@@ -8,7 +8,7 @@ use super::{
 };
 use crate::game::artifacts::{Catalog, Operation};
 use crate::game::events::{self, DrawReason, EventId, EventKind, ExileFace};
-use crate::game::scheduler::{NativeDecisionReceipt, SchedulerEvent, StackEntry, StackKind, child_cast};
+use crate::game::scheduler::{NativeDecisionReceipt, StackEntry, StackKind, child_cast, dungeon_disclosure};
 use crate::game::state::{FaceState, ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, OfferId, Selection, Target, Viewer};
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 const ROOM: DungeonRoomRef = DungeonRoomRef::new(DungeonId::MadMage, 8);
 const SLOT: &str = "captured_draw_cast";
 
-pub(super) fn is_room(catalog: &Catalog, entry: &StackEntry) -> bool {
+pub(crate) fn is_room(catalog: &Catalog, entry: &StackEntry) -> bool {
     entry.object.kind == StackKind::TriggeredAbility
         && entry.instruction == 0
         && catalog.dungeon_room(ROOM).is_some_and(|(card, ability)| {
@@ -26,43 +26,10 @@ pub(super) fn is_room(catalog: &Catalog, entry: &StackEntry) -> bool {
         })
 }
 
-fn announcement(state: &State, parent: StackId) -> Option<(EventId, SeatId, ObjectRef)> {
-    let mut rows = events::journal(state).iter().filter_map(|row| {
-        let EventKind::Scheduler(SchedulerEvent::StackAdded {
-            stack,
-            controller,
-            disclosure: Some(public),
-        }) = &row.kind
-        else {
-            return None;
-        };
-        let EventKind::DungeonEntered {
-            owner,
-            visit,
-            source,
-            ..
-        } = &events::event_at(state, row.cause?)?.kind
-        else {
-            return None;
-        };
-        if *stack != parent
-            || owner != controller
-            || *source != public.source
-            || visit.room != ROOM
-            || visit.incarnation == 0
-            || Some(public.program.card.as_str()) != ROOM.dungeon.ordinary_oracle_id()
-            || public.program.ability.as_ref()
-                != Some(&format!(
-                    "{}:room:front:{}",
-                    public.program.card, ROOM.index
-                ))
-        {
-            return None;
-        }
-        Some((row.id, *controller, public.source))
-    });
-    let result = rows.next()?;
-    rows.next().is_none().then_some(result)
+pub(crate) fn disclosed_copy(
+    state: &State, catalog: &Catalog, entry: &StackEntry, source: ObjectRef,
+) -> bool {
+    is_room(catalog, entry) && dungeon_disclosure::disclosed_copy(state, entry, ROOM, source)
 }
 
 pub(super) fn frame(
@@ -71,28 +38,23 @@ pub(super) fn frame(
     entry: &StackEntry,
 ) -> Result<EventId, Error> {
     let bad = || invalid_state("Mad Wizard requires the exact public room trigger");
-    let (id, actor, source) = announcement(state, entry.id).ok_or_else(bad)?;
-    if catalog.schema_version() != 6
-        || !is_room(catalog, entry)
-        || entry.public_announcement != Some(id)
-        || !state.object(source).is_ok_and(|card| {
-            card.zone == Zone::Command
-                && card.definition == entry.object.program.card
-                && card.owner == actor
-        })
-        || entry.object.controller != actor
-        || entry.object.source != Some(source)
-        || !entry.targets_checked
-        || !entry.object.targets.is_empty()
-        || entry.is_copy
-        || !entry.reflexive_body.is_empty()
-        || entry.paid_cost.is_some()
-        || entry.trigger_occurrence.map(|receipt| receipt.cause)
-            != events::event_at(state, id).and_then(|row| row.cause)
+    let seal = dungeon_disclosure::announcement(state, entry.id, ROOM).ok_or_else(bad)?;
+    let origin_valid = if seal.copied {
+        entry.trigger_occurrence.is_none() && entry.trigger_declaration.is_none()
+            && matches!(entry.trigger_context, events::TriggerContext::None)
+    } else {
+        entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == seal.entered)
+    };
+    if catalog.schema_version() != 6 || !is_room(catalog, entry)
+        || entry.public_announcement != Some(seal.id) || entry.is_copy != seal.copied
+        || entry.object.controller != seal.controller || entry.object.source != Some(seal.source)
+        || !entry.targets_checked || !entry.object.targets.is_empty()
+        || !entry.reflexive_body.is_empty() || entry.paid_cost.is_some()
+        || entry.action_announcement.is_some() || !origin_valid
     {
         return Err(bad());
     }
-    Ok(id)
+    Ok(seal.id)
 }
 
 // Movement IDs are the causes of the actual public draw occurrences. Neither
@@ -170,10 +132,14 @@ fn reveal_matches(state: &State, actor: SeatId, cause: EventId, faces: &[ExileFa
         })
 }
 
-pub(crate) fn was_free_cast_source(state: &State, parent: StackId, source: ObjectRef) -> bool {
-    let Some((cause, actor, _)) = announcement(state, parent) else {
+pub(crate) fn was_free_cast_source(
+    state: &State, parent: StackId, announcement: EventId, source: ObjectRef,
+) -> bool {
+    let Some(seal) = dungeon_disclosure::announcement(state, parent, ROOM) else {
         return false;
     };
+    if seal.id != announcement { return false; }
+    let (cause, actor) = (seal.id, seal.controller);
     captured(state, actor, cause).is_ok_and(|(_, faces)| {
         faces.iter().any(|face| face.object == source)
             && reveal_matches(state, actor, cause, &faces)

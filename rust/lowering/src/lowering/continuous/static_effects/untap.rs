@@ -331,6 +331,19 @@ fn parse_public_condition(
         require_present(envelope, "scope", "untap step public_condition")?,
         "untap step public_condition.scope",
     )?;
+    if scope == "subject_controller_not_monarch" {
+        if schema_version < 6 || envelope.len() != 2
+            || envelope.get("condition") != Some(&serde_json::json!({
+                "amount": null,
+                "counter_name": null,
+                "kind": "controller_is_monarch",
+                "schema_version": 1
+            }))
+        {
+            return Err(LoweringError::native("invalid subject-controller monarch exception"));
+        }
+        return Ok(UntapPublicCondition::SubjectControllerNotMonarch);
+    }
     let controller = match scope {
         "any_opponent" => ControllerRelation::Opponent,
         "source_controller" => ControllerRelation::ContextController,
@@ -1225,6 +1238,16 @@ mod tests {
             }
         });
         assert!(lower_untap_step_handler(&monarch, 6).is_err());
+        let mut attached = monarch;
+        attached["subject"]["relation"] = json!("attached_object");
+        attached["subject"]["predicate"] = creature_battlefield_pred();
+        assert!(matches!(lower_untap_step_handler(&attached, 6).unwrap().rule,
+            UntapStepRuleKind::Conditional {
+                condition: UntapPublicCondition::SubjectControllerNotMonarch, ..
+            }));
+        assert!(lower_untap_step_handler(&attached, 5).is_err());
+        attached["public_condition"]["condition"]["amount"] = json!(1);
+        assert!(lower_untap_step_handler(&attached, 6).is_err());
 
         let quest = json!({
             "condition": { "source_state": "any", "turn_relation": "other_player" },

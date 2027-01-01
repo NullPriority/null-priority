@@ -1,3 +1,4 @@
+use crate::game::scheduler::Step;
 use super::*;
 use crate::game::artifacts::cost::{GiftCostSpec, GiftKind};
 use crate::game::artifacts::{
@@ -238,6 +239,79 @@ fn promised_octopus_reaches_only_the_chosen_opponent_after_restore() {
 }
 
 #[test]
+fn target_preparation_pays_tap_and_mana_for_a_legal_creature_and_restores() {
+    use crate::game::artifacts::{CardFaceDefinition, CardLayout};
+
+    let mut source = card(STONE, "Preparation land", CardType::Land, ManaColor::Colorless);
+    source.basic = false;
+    source.subtypes.clear();
+    let ability_id = format!("{STONE}:prepare");
+    let mut activation = ActivationSpec::from_v1(ManaColor::Colorless);
+    activation.cost.mana = fixed_cost(3);
+    activation.result = ActivationResult::Stack;
+    source.abilities.push(fixture_ability(
+        ability_id.clone(), AbilityKind::Activated { activation },
+        vec![TargetRequirement::Creature], vec![Operation::PrepareTarget { target: 0 }],
+    ));
+    let mut prepared = v6_card(
+        CLAW, "Preparation carrier", CardType::Creature, ManaColor::Black, Some(fixed_cost(0)),
+    );
+    prepared.layout = CardLayout::Prepare;
+    let inset_id = format!("{CLAW}:spell:Inset");
+    prepared.secondary_face = Some(CardFaceDefinition {
+        face_id: "Inset".into(), name: "Inset".into(), card_types: vec![CardType::Instant],
+        legendary: false, basic: false, snow: false, world: false, subtypes: vec![],
+        power: None, toughness: None, loyalty: None, defense: None, keywords: vec![],
+        colors: vec![ManaColor::Black], mana_cost: Some(fixed_cost(0)), aura_enchant: None,
+        saga_final_chapter: None,
+        abilities: vec![fixture_ability(inset_id.clone(), AbilityKind::Spell, vec![],
+            vec![Operation::GainLife { amount: 1 }])],
+    });
+    let mut game = v6_game(
+        vec![source, prepared, card(ELVES, "Ordinary creature", CardType::Creature, ManaColor::Green),
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)],
+        vec![fixture_card(STONE, A, Zone::Battlefield), fixture_card(CLAW, A, Zone::Battlefield),
+            fixture_card(ELVES, B, Zone::Battlefield), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield), fixture_card(MOUNTAIN, A, Zone::Battlefield)],
+    );
+    let source = stable_object(&game, STONE);
+    let carrier = stable_object(&game, CLAW);
+    let ordinary = stable_object(&game, ELVES);
+    let pick = |action: &Action| matches!(action, Action::Activate { ability, .. } if *ability == ability_id);
+    let make = |object| command(&game, A, pick, vec![target(Target::Object { object })]);
+    let wrong = make(source);
+    assert!(game.submit(&wrong).is_err());
+    assert!(!game.state.object(source).unwrap().tapped);
+
+    let make = |object| command(&game, A, pick, vec![target(Target::Object { object })]);
+    let no_op = make(ordinary);
+    let exact = make(carrier);
+    let mut other = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    other.submit(&no_op).unwrap();
+    pass(&mut other, A);
+    pass(&mut other, B);
+    assert!(other.state.object(source).unwrap().tapped);
+    assert!(!other.state.object(ordinary).unwrap().is_prepared());
+
+    game.submit(&exact).unwrap();
+    assert!(game.state.object(source).unwrap().tapped);
+    let entry = &crate::game::scheduler::stack(&game.state)[0];
+    assert_eq!(entry.paid_cost.as_ref().unwrap().mana_spent.iter().sum::<u32>(), 3);
+    assert!(!game.state.object(carrier).unwrap().is_prepared());
+    pass(&mut game, A);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(pass(&mut game, B).events, pass(&mut replay, B).events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    assert!(game.state.object(carrier).unwrap().is_prepared());
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { ability, .. } if *ability == inset_id), vec![]);
+    game.submit(&cast).unwrap();
+    assert!(!game.state.object(carrier).unwrap().is_prepared());
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert_eq!(game.state.player(A).unwrap().life, 41);
+}
+
+#[test]
 fn entry_token_changes_the_prepare_condition_before_the_inset_is_offered() {
     use crate::game::artifacts::instruction_path::EffectCondition;
     use crate::game::artifacts::quantity::{OpponentGreaterMetric, PublicCondition};
@@ -396,5 +470,90 @@ fn entry_token_changes_the_prepare_condition_before_the_inset_is_offered() {
             |offer| matches!(offer.action, Action::Cast { ability, .. } if ability == inset_id),
         );
         assert_eq!(offer, prepared);
+    }
+}
+
+#[test]
+fn fish_gift_replays_the_tapped_token_and_suppresses_only_the_promised_return() {
+    use crate::game::artifacts::instruction::{LinkedBlinkSubject, LinkedExileSubject};
+    use crate::game::state::ExileLinkLifetime;
+    let mut spell = v6_card(CLAW, "Fish Gift fixture", CardType::Instant, ManaColor::White, Some(fixed_cost(0)));
+    let host = spell.abilities[0].id.clone();
+    let child = format!("{host}:delayed:1");
+    let token = format!("token:{host}:0");
+    let selection = LinkedBlinkSubject::AnnouncedNontokenCreature;
+    spell.abilities[0].targets = vec![TargetRequirement::Object { predicate: ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], token: Some(false),
+        ..Default::default()
+    } }];
+    spell.abilities[0].costs = Some(CostSpec {
+        gift: Some(GiftCostSpec { kind: GiftKind::Fish }), ..Default::default()
+    });
+    spell.abilities[0].instructions = vec![
+        Operation::CreatePromisedToken { token: token.clone() },
+        Operation::LinkedExileSetup {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect, subject: LinkedExileSubject::DelayedBlinkSet { selection },
+        },
+        Operation::ScheduleDelayedTrigger { timing: selection.timing(), ability_id: child.clone(), bind_source: true, object_binding: None },
+    ];
+    spell.abilities.push(fixture_ability(child, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+        vec![], vec![Operation::ReturnDelayedLinkedCohort { arrival: selection.arrival() }]));
+    let fish = TokenDefinition {
+        id: token.clone(), parent_card: CLAW.into(), parent_ability: host, instruction_path: None,
+        definition_sha256: String::new(), name: "Fish".into(), card_types: vec![CardType::Creature],
+        subtypes: vec!["fish".into()], colors: vec![ManaColor::Blue], power: Some(1), toughness: Some(1),
+        keywords: vec![], abilities: vec![], legendary: false,
+    };
+    let creature = card(ELVES, "Exile fixture", CardType::Creature, ManaColor::Green);
+    let catalog = Arc::new(fixture_catalog_v6_with_tokens(vec![spell, creature], vec![fish]).unwrap());
+    for promise in [false, true] {
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), Fixture {
+            game_id: format!("fish-gift-{promise}"), seed: 9, first_player: A, config: GameConfig::default(),
+            players: [A, B].into_iter().map(|seat| FixturePlayer { label: format!("Seat {}", seat.0), life: 40 }).collect(),
+            cards: vec![fixture_card(CLAW, A, Zone::Hand), fixture_card(ELVES, B, Zone::Battlefield)],
+        }).unwrap();
+        let subject = stable_object(&game, ELVES);
+        let cast = |game: &Game, recipient| {
+            let mut choices = vec![target(Target::Object { object: subject })];
+            if let Some(seat) = recipient {
+                choices.push(choice("gift_recipient", vec![ChoiceValue::Option { id: format!("opponent_{}", seat) }]));
+            }
+            command(game, A, |action| matches!(action, Action::Cast { .. }), choices)
+        };
+        let before = game.snapshot();
+        assert!(game.submit(&cast(&game, Some(0))).is_err());
+        assert_eq!(game.snapshot(), before);
+        let command = cast(&game, promise.then_some(1));
+        game.submit(&command).unwrap();
+        let mut restored = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+        assert_eq!(pass(&mut game, A).events, pass(&mut restored, A).events);
+        let result = pass(&mut game, B);
+        assert_eq!(result.events, pass(&mut restored, B).events);
+        let exile = result.events.iter().position(|row| matches!(row.kind, EventKind::ZoneChanged {
+            from: Some(prior), destination: Zone::Exile, ..
+        } if prior == subject)).unwrap();
+        let creation = result.events.iter().position(|row| matches!(row.kind, EventKind::TokensCreated { creator: B, .. }));
+        assert_eq!(creation.is_some(), promise);
+        if let Some(index) = creation { assert!(index < exile); }
+        assert_eq!(game.state.battlefield().filter(|card| card.definition == token && card.controller == B && card.tapped).count(),
+            usize::from(promise));
+        for _ in 0..40 {
+            if crate::game::scheduler::turn(&game.state).step == Step::End { break; }
+            let actor = game.decision_owner().unwrap();
+            let next = super::command(&game, actor, |action| matches!(action,
+                Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers), vec![]);
+            assert_eq!(game.submit(&next).unwrap().events, restored.submit(&next).unwrap().events);
+        }
+        assert_eq!(crate::game::scheduler::turn(&game.state).step, Step::End);
+        assert_eq!(crate::game::scheduler::stack(&game.state).len(), usize::from(!promise));
+        if !promise {
+            for seat in [A, B] {
+                assert_eq!(pass(&mut game, seat).events, pass(&mut restored, seat).events);
+            }
+        }
+        let result = game.state.card(subject.id).unwrap();
+        assert_eq!(result.zone, if promise { Zone::Exile } else { Zone::Battlefield });
+        assert_eq!(result.counters.get("+1/+1").copied().unwrap_or(0), u32::from(!promise));
+        assert_eq!(snapshot(&game), snapshot(&restored));
     }
 }

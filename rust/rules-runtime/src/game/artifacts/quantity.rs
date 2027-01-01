@@ -360,10 +360,12 @@ impl QueryDomain {
 pub enum QueryReduction {
     Count,
     Maximum(EffectiveStat),
+    MaximumPowerOrToughness,
     MaximumNameCount,
     Sum(EffectiveStat),
     Minimum(EffectiveStat),
     DistinctTypes,
+    DistinctPermanentTypes,
     DistinctSubtypes,
     DistinctColors,
     DistinctPublicNames,
@@ -435,6 +437,15 @@ impl QueryQuantity {
     }
 
     pub fn validate(&self) -> Result<(), Error> {
+        if self.reduction == QueryReduction::DistinctPermanentTypes {
+            return if self.domain == (QueryDomain::Graveyard { scope: ZoneScope::Controller })
+                && self.predicate == (ObjectPredicate { zones: vec![Zone::Graveyard], ..Default::default() })
+            {
+                Ok(())
+            } else {
+                Err(unsupported("permanent types require the controller's complete graveyard"))
+            };
+        }
         if let QueryDomain::TurnHistory(metric) = &self.domain {
             if let TurnMetric::PermanentsOfSubtypeDied { subtype }
                 | TurnMetric::ControlledSubtypeEntries { subtype } = metric
@@ -519,6 +530,9 @@ impl QueryQuantity {
                 ))
             };
         }
+        if self.reduction == QueryReduction::MaximumPowerOrToughness && self.domain != QueryDomain::Battlefield {
+            return Err(unsupported("combined power or toughness maximum requires the battlefield"));
+        }
         if let QueryDomain::Sum { terms } = &self.domain {
             if self.reduction != QueryReduction::Count
                 || self.predicate != ObjectPredicate::default()
@@ -595,6 +609,15 @@ impl QueryQuantity {
                 }
             }
             QueryDomain::Battlefield => {
+                if self.reduction == QueryReduction::MaximumPowerOrToughness
+                    && self.predicate != (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                        controller: super::ControllerRelation::ContextController,
+                        exclude_source: true, ..Default::default()
+                    })
+                {
+                    return Err(unsupported("combined power or toughness maximum requires other controlled creatures"));
+                }
                 if self.predicate.zones.as_slice() != [Zone::Battlefield] {
                     return Err(unsupported(
                         "quantity requires an explicit battlefield predicate",
@@ -716,10 +739,12 @@ impl QueryQuantity {
                 self.reduction,
                 QueryReduction::Minimum(_)
                     | QueryReduction::DistinctTypes
+                    | QueryReduction::DistinctPermanentTypes
                     | QueryReduction::DistinctSubtypes
                     | QueryReduction::DistinctColors
                     | QueryReduction::DistinctPublicNames
                     | QueryReduction::Distinct(_)
+                    | QueryReduction::MaximumPowerOrToughness
                     | QueryReduction::MaximumManaValue
                     | QueryReduction::SumManaValue
                     | QueryReduction::DistinctManaValues
@@ -737,6 +762,7 @@ impl QueryQuantity {
             || matches!(
                 self.reduction,
                 QueryReduction::Maximum(_)
+                    | QueryReduction::MaximumPowerOrToughness
                     | QueryReduction::Minimum(_)
                     | QueryReduction::Sum(_)
                     | QueryReduction::Distinct(_)
@@ -759,6 +785,12 @@ impl QueryQuantity {
             && !self.predicate.exclude_source
             && !self.needs_completed_stats()
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SacrificePowerSubtype {
+    Giant,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -785,6 +817,7 @@ pub enum BoundAmountRef {
     CommittedCastManaValue,
     CommittedCastXValue,
     CommittedEventAmount,
+    ReflexiveSacrificedCreaturePower { double_for_subtype: Option<SacrificePowerSubtype> },
     /// Distinct colors of mana (W/U/B/R/G, excluding colorless per CR 105.4)
     /// spent to cast the resolving spell (converge / *Sweep the Skies*).
     CastManaColorCount,
@@ -1060,6 +1093,7 @@ impl AmountExpr {
                 | BoundAmountRef::CommittedCastXValue
                 | BoundAmountRef::PaidEntryCopyCount
                 | BoundAmountRef::CommittedEventAmount
+                | BoundAmountRef::ReflexiveSacrificedCreaturePower { .. }
                 | BoundAmountRef::CastManaColorCount
                 | BoundAmountRef::CastManaSpentTotal
                 | BoundAmountRef::CastSnowManaCount
@@ -1263,6 +1297,7 @@ pub fn is_valid_card_name(name: &str) -> bool {
 pub enum PublicCondition {
     ControllerCreatedTokenThisTurn,
     ControllerCompletedDungeon,
+    SourceCaseSolved,
     ControllerAttackedWithTwoDistinctCreatures,
     CurrentCombatAfterBlockers,
     FirstCombatBeforeDamage,
@@ -1496,6 +1531,7 @@ impl PublicCondition {
         match self {
             Self::ControllerPutPlusOneOnCreatureThisTurn => true,
             Self::ControllerCompletedDungeon
+            | Self::SourceCaseSolved
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::CurrentCombatAfterBlockers
             | Self::FirstCombatBeforeDamage
@@ -1592,6 +1628,7 @@ impl PublicCondition {
         match self {
             Self::ControllerPutPlusOneOnCreatureThisTurn => false,
             Self::ControllerCompletedDungeon
+            | Self::SourceCaseSolved
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::CurrentCombatAfterBlockers
             | Self::FirstCombatBeforeDamage
@@ -1692,6 +1729,7 @@ impl PublicCondition {
         match self {
             Self::ControllerPutPlusOneOnCreatureThisTurn => false,
             Self::ControllerCompletedDungeon
+            | Self::SourceCaseSolved
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::CurrentCombatAfterBlockers
             | Self::FirstCombatBeforeDamage
@@ -1808,6 +1846,9 @@ impl PublicCondition {
                 return Err(unsupported("public count threshold must be positive"));
             }
             Self::ControllerPutPlusOneOnCreatureThisTurn => {},
+            Self::SourceCaseSolved => {
+                return Err(unsupported("solved Case condition requires its exact static role"));
+            }
             Self::ControllerCompletedDungeon
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::CurrentCombatAfterBlockers

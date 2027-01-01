@@ -193,6 +193,16 @@ fn parse_conjunct_condition(
         )));
     }
 
+    let player = serde_json::json!({"field":"player","op":"eq","value":"$source.controller"});
+    let initiative = serde_json::json!({"field":"defender_has_initiative","op":"eq","value":true});
+    if items.contains(&player) && items.contains(&initiative) {
+        return Ok(PlayerAttackedSpec {
+            attacker: PlayerAttackedAttacker::Controller,
+            defender: PlayerAttackedDefender::InitiativeHolder,
+            min_attackers: 1, per_player: true,
+        });
+    }
+
     let mut defender_seen = false;
     let mut min_attackers: Option<u32> = None;
 
@@ -448,7 +458,80 @@ pub(crate) fn lower_player_attacked_subscription(
         LoweringError::native("combat.player_attacked requires an explicit event_condition")
     })?;
     let spec = parse_player_attacked_spec(condition, ability.has_coverage(COVERAGE_BATCH))?;
+    if spec.defender == PlayerAttackedDefender::InitiativeHolder
+        && !["variant.initiative.take", "trigger.event.direct_player_attack",
+            "trigger.event.normalized_public_action", "trigger.placement.apnap"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(LoweringError::native("initiative-holder attack requires its direct-attack authority"));
+    }
     spec.into_ability_kind().map(Some)
+}
+
+/// Match the precise ordered effect nodes of an attached-player attack reward.
+pub(crate) fn attached_player_attack_reward(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    node: &serde_json::Map<String, Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+) -> Option<_np_rules_native::game::artifacts::Operation> {
+    use _np_rules_native::game::artifacts::{Operation, RecipientRef};
+    use serde_json::json;
+
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+    {
+        return None;
+    }
+    let ability = ctx.current_ability?;
+    let index = ctx.current_instruction_index?;
+    if ability.event != "combat.player_attacked" || ability.active_zone != "battlefield"
+        || condition_opt(ability) != Some(&json!({
+            "field": "source_attached_player", "op": "eq", "value": "$context.defender",
+        }))
+        || non_null_opt(&ability.trigger_limit).is_some() || !ability.modes.is_empty()
+        || non_null_opt(&ability.target_schema).is_some() || ability.has_coverage(COVERAGE_BATCH)
+        || !ability.has_capability("trigger.event.direct_player_attack")
+        || !ability.has_capability("trigger.effect.fixed_event")
+        || ability.effects.get(index).and_then(Value::as_object) != Some(node)
+    {
+        return None;
+    }
+    if index == 1
+        && ability.has_capability("trigger.effect.enchanted_player_attack_draw")
+        && ability.has_capability("zone.draw.library_to_hand")
+        && ability.effects == [
+            json!({"op":"draw", "player":"$controller", "count":1, "private":true}),
+            json!({"op":"draw", "enchanted_player_attack_draw_version":1}),
+        ]
+    {
+        return Some(Operation::DrawFor { amount: 1, recipient: RecipientRef::ContextPlayer });
+    }
+    let owner_untap = json!({"op":"set_public_tap_state", "source":"$source", "tapped":false,
+                "set":{"controller_relation":"actor", "exclude_source":false, "target_controller":null,
+                    "query":{"zones":["battlefield"], "controller":null, "owner":null, "exclude_ref":null,
+                        "excluded_types":["land"], "include_phased_out":false, "known_to_actor":null,
+                        "colors_all":[], "colors_any":[], "subtypes_all":[], "supertypes_all":[],
+                        "tapped":null, "token":null, "types_all":[], "types_any":[]}}});
+    let attackers_untap = json!({"op":"set_public_tap_state", "enchanted_player_attack_untap_version":1});
+    if !ability.has_capability("trigger.effect.enchanted_player_attack_untap")
+        || !ability.has_capability("permanent.tap_state.fixed_set")
+    {
+        return None;
+    }
+    let [controller, attacker] = ability.effects.as_slice() else { return None };
+    let mut controller = controller.clone();
+    let query = controller.get_mut("set")?.get_mut("query")?.as_object_mut()?;
+    // The two empty filters are equivalent to their absent form. Retain
+    // every nonempty or malformed value for the exact cohort comparison.
+    for key in ["keywords_all", "subtypes_any"] {
+        if query.get(key).and_then(Value::as_array).is_some_and(Vec::is_empty) {
+            query.remove(key);
+        }
+    }
+    if controller != owner_untap || *attacker != attackers_untap {
+        return None;
+    }
+    Operation::attached_player_attack_untap_body().get(index).cloned()
 }
 
 /// Typed parsed representation of a `player.attacks` trigger condition

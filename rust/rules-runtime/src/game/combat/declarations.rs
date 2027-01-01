@@ -1199,6 +1199,13 @@ pub fn blocker_offers(
         }
     }
 
+    let restrictions: Vec<_> = crate::game::events::journal(state).iter().filter_map(|row| {
+        match row.kind {
+            crate::game::events::EventKind::LoneBlockerChosen { defender, except, turn }
+                if defender == actor && turn == state.turn_sequence() => Some(except),
+            _ => None,
+        }
+    }).collect();
     let mut options = Vec::new();
     let mut possible_blockers = BTreeMap::<ObjectRef, usize>::new();
     for card in state
@@ -1206,6 +1213,9 @@ pub fn blocker_offers(
         .filter(|card| card.controller == actor)
     {
         let blocker = card.reference();
+        if restrictions.iter().any(|except| *except != Some(blocker)) {
+            continue;
+        }
         let Some(creature) = live_battlefield_creature(&read, blocker, Some(actor))? else {
             continue;
         };

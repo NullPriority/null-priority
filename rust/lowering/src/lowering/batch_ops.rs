@@ -481,6 +481,32 @@ fn parse_optional_payment_cost(
 /// Accepts exact keys `["op"]` or `["op", "proliferate_order_version"]` with
 /// `proliferate_order_version == 1`. Fails closed on
 /// `proliferate_phase_out_version` or any other extra field.
+pub fn lower_arrival_proliferate(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_v6(ctx, "arrival proliferate")?;
+    require_exact_keys(map, &["op", "player"])?;
+    let ability = ctx.current_ability.ok_or_else(|| err("arrival proliferate needs its activated source"))?;
+    if map["player"] != "$controller" || !targets.is_empty()
+        || ability.event != "activate" || ability.active_zone != "battlefield"
+        || ability.effects.len() != 1 || ctx.has_instruction_children()
+        || !ability.has_capability("counter.producer.proliferate_for_controlled_nontoken_arrivals")
+        || !ability.has_capability("counter.producer.proliferate")
+        || !ability.has_capability("counter.placement.quantity_replacement")
+        || ability.template_id() != Some("controlled-nontoken-arrival-proliferate-v1")
+        || !matches!(ability.handlers.as_slice(), [handler]
+            if handler["handler_id"] == "activation.catalog.pinned.v1"
+                && handler["ability"]["effect_text"] ==
+                    "Proliferate X times, where X is the number of nontoken creatures you control that entered this turn.")
+    {
+        return Err(err("arrival proliferate requires its exact activated program"));
+    }
+    Ok(Operation::ProliferateForCreatureArrivals)
+}
+
 pub fn lower_proliferate(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1238,17 +1264,29 @@ pub fn lower_choose_mana(
         let ability = ctx.current_ability.ok_or_else(|| err("mana choice lacks ability"))?;
         let choice = if ver == 6 {
             require_exact_keys(map, &["op","schema_version","source","player","amount","selection","spend_restriction"])?;
-            if !super::context::is_spell_source(ctx)
-                || !ctx.has_capability("mana.activated.restricted_fixed_output")
+            let loyalty_choice = (ability.event.as_str(), ability.active_zone.as_str())
+                == ("activate", "battlefield")
+                && ctx.has_capability("activation.loyalty.positive_counter_cost")
+                && ability.cost_schema.as_ref().is_some_and(|cost|
+                    cost.get("loyalty_delta").and_then(Value::as_i64) == Some(1))
+                && ctx.current_mode.is_none()
+                && !ctx.has_instruction_children()
+                && ctx.current_instruction_index == Some(0)
+                && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map));
+            let amount = match map["amount"].as_u64() {
+                Some(4) if super::context::is_spell_source(ctx) => 4,
+                Some(2) if loyalty_choice => 2,
+                _ => return Err(err("unsupported restricted chosen mana")),
+            };
+            if !ctx.has_capability("mana.activated.restricted_fixed_output")
                 || !ctx.has_capability("mana.production.fixed_resolution")
-                || map["amount"].as_u64() != Some(4)
                 || str_field(map,"selection") != Some("combination")
                 || str_field(map,"spend_restriction") != Some("mana-restriction-v1|spell.subtypes_any=dragon")
             {
                 return Err(err("unsupported restricted chosen mana"));
             }
             Operation::ChooseManaAmount {
-                amount: AmountExpr::Fixed(4), colors: [true; 5], combination: true,
+                amount: AmountExpr::Fixed(amount), colors: [true; 5], combination: true,
                 restriction: Some(ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()])),
             }
         } else {

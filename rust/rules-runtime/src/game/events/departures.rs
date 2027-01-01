@@ -131,6 +131,8 @@ pub struct DepartureFacts {
     pub offering_credit: Option<crate::game::artifacts::ManaCost>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ordinary_squad_source: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen_creature_type: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -439,6 +441,12 @@ impl DepartureReceipt {
                 "departure characteristics have a different subject",
             ));
         }
+        if self.facts.chosen_creature_type.as_ref().is_some_and(|kind| {
+            origin != Zone::Battlefield || kind.trim() != kind.as_str()
+                || kind.is_empty() || kind.chars().count() > 256 || kind.chars().any(char::is_control)
+        }) {
+            return Err(EventError::Invalid("departure has an invalid chosen creature type"));
+        }
         if let Some(attack) = self.facts.attack {
             if attack.declaration.0 == 0
                 || attack.declaration >= self.event
@@ -621,6 +629,13 @@ impl CapturedDeparture {
             && state.copied_token_form(source).is_none() && state.synthetic_token_form(source).is_none()
             && catalog.card(&before.definition).is_some_and(|def| def.abilities.iter().any(|ability|
                 ability.costs.as_ref().and_then(|cost| cost.squad_discard_slot()).is_some()));
+        let chosen_creature_type = (demand.effective && before.origin == Zone::Battlefield
+            && catalog.card(&before.definition).is_some_and(|definition|
+                definition.all_face_abilities().any(|ability| ability.instructions.iter().any(|operation|
+                    matches!(operation, Operation::ReanimateOwnCreatureWithRider {
+                        rider: crate::game::artifacts::instruction::ReanimateCreatureRider::ChosenCreatureTypeFinality,
+                    })))))
+            .then(|| state.chosen_creature_type(source).map(str::to_owned)).flatten();
         Ok(Self {
             before,
             cause,
@@ -638,6 +653,7 @@ impl CapturedDeparture {
                 tapped_before_return,
                 offering_credit,
                 ordinary_squad_source,
+                chosen_creature_type,
             },
         })
     }
@@ -932,6 +948,55 @@ pub(crate) fn is_library_departure_for(state: &State, event: &Event, seat: SeatI
     to.or(*from).is_some_and(|object| state.retained_object_owner(object.id) == Some(seat))
 }
 
+/// Authorize an intrinsic Mayhem land only through its exact discard arrival.
+pub(crate) fn is_current_turn_discard_arrival(
+    state: &State,
+    actor: crate::game::state::SeatId,
+    arrival: ObjectRef,
+) -> bool {
+    use super::EventKind;
+    use crate::game::scheduler::SchedulerEvent;
+
+    if !state.object(arrival).is_ok_and(|card|
+        card.zone == Zone::Graveyard && card.owner == actor && card.kind.is_card())
+    {
+        return false;
+    }
+    let Some(incarnation) = arrival.incarnation.checked_sub(1) else { return false; };
+    let previous = ObjectRef { incarnation, ..arrival };
+    let Some(receipt) = departure(state, previous) else { return false; };
+    if receipt.arrival != arrival || receipt.destination != Zone::Graveyard
+        || receipt.before.origin != Zone::Hand || receipt.before.owner != actor
+    {
+        return false;
+    }
+
+    let turn = state.turn_sequence();
+    let journal = super::journal(state);
+    let turn_start = journal.iter().rev().find_map(|event| match event.kind {
+        EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) if number == turn => Some(event.id),
+        _ => None,
+    });
+    if !super::event_time(state,receipt.event).map_or_else(
+        || turn_start.map_or(turn == 0, |start| receipt.event > start),
+        |stamp| stamp.turn_sequence == turn,
+    ) {
+        return false;
+    }
+
+    matches!(&receipt.cause,
+        DepartureCause::PaidCost { payer, operation: PaidDepartureKind::Discard, .. }
+        | DepartureCause::SelectedPaidCost { payer, operation: PaidDepartureKind::Discard, .. }
+        if *payer == actor)
+        || super::events_after(state, receipt.event).iter().any(|row| match &row.kind {
+            EventKind::EffectDiscarded { owner, members, .. } =>
+                *owner == actor && members.contains(&receipt.event),
+            EventKind::Cycled { seat, discard_event, .. } =>
+                *seat == actor && *discard_event == receipt.event,
+            _ => false,
+        })
+}
+
 pub fn departure(state: &State, reference: ObjectRef) -> Option<&DepartureReceipt> {
     state.events.departures.get(reference)
 }
@@ -1002,6 +1067,7 @@ pub(super) fn capture_batch(
     prior: &[ZoneDeparture],
     mut requests: DepartureRequests,
 ) -> Result<BTreeMap<ObjectRef, CapturedDeparture>, EventError> {
+    capture_cast_spell_colors(state, catalog, prior, &mut requests);
     if prior
         .iter()
         .any(|departure| departure.origin == Zone::Battlefield)
@@ -1021,7 +1087,35 @@ pub(super) fn capture_batch(
         if !attached_departures.is_empty() {
             capture_attachment_demand(&mut requests, &refs, attached_departures);
         }
-        // CR 702.43a: Modular (and counter-transfer triggers) need the pre-departure
+        // A self-dies trigger is published after this move. It isn't in the
+    // waiting queue yet, so seal its requested last-known stats now.
+    if catalog.schema_version() >= 6 {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        for departure in prior.iter().filter(|d| d.origin == Zone::Battlefield) {
+            let Ok(card) = state.object(departure.object) else { continue };
+            let Some((_, programs)) = super::occurrences::source_programs(&read, catalog, card)?
+                else { continue };
+            for ability in programs {
+                let crate::game::artifacts::AbilityKind::Triggered { event } = &ability.kind else { continue };
+                if !event.subscriptions().iter().any(|sub| matches!(sub.timing,
+                    super::Timing::Zone { transition: super::ZoneTiming::Dies,
+                        subject: super::SubjectRelation::Source, .. })) { continue; }
+                for op in &ability.instructions {
+                    let body = match op {
+                        Operation::OptionalControlled { optional } => optional.body.as_slice(),
+                        _ => std::slice::from_ref(op),
+                    };
+                    for demand in body.iter().flat_map(Operation::amount_operands)
+                        .filter_map(source_amount_departure_demand)
+                    {
+                        let quantities = &mut ensure_demand(&mut requests, departure.object).quantities;
+                        if !quantities.contains(&demand) { quantities.push(demand); }
+                    }
+                }
+            }
+        }
+    }
+    // CR 702.43a: Modular (and counter-transfer triggers) need the pre-departure
         // counter snapshot on the receipt when a permanent leaves the battlefield with
         // counters, before zone transition clears `card.counters`.
         let mut read = None;
@@ -1441,6 +1535,42 @@ fn capture_blocked_attacker_damage_lki(
     }
 }
 
+fn capture_cast_spell_colors(
+    state: &State,
+    catalog: &Catalog,
+    prior: &[ZoneDeparture],
+    requests: &mut DepartureRequests,
+) {
+    use crate::game::artifacts::instruction::EventPlusOneCounterAmount;
+    let departures: std::collections::BTreeSet<_> = prior.iter()
+        .filter(|departure| departure.origin == Zone::Stack)
+        .map(|departure| departure.object)
+        .collect();
+    if departures.is_empty() {
+        return;
+    }
+    let mut inspect = |context, ability_id: &str, next: usize| {
+        if let super::TriggerContext::Cast { spell, .. } = context
+            && departures.contains(&spell)
+            && catalog.ability(ability_id).is_some_and(|ability| matches!(
+                ability.instructions.get(next..), Some([Operation::AddEventPlusOneCounters {
+                    amount: EventPlusOneCounterAmount::CastSpellColors,
+                }])
+            ))
+        {
+            ensure_demand(requests, spell).effective = true;
+        }
+    };
+    for entry in stack(state) {
+        if let Some(ability) = entry.object.program.ability.as_deref() {
+            inspect(entry.trigger_context, ability, entry.instruction);
+        }
+    }
+    for trigger in state.events.triggers.waiting().chain(crate::game::scheduler::pending_trigger_frames(state)) {
+        inspect(trigger.context, &trigger.ability, 0);
+    }
+}
+
 fn capture_event_object_lki(
     state: &State,
     requests: &mut DepartureRequests,
@@ -1525,7 +1655,8 @@ fn capture_event_object_lki(
         let _ = ensure_demand(requests, subject);
     }
     if refs.contains(&subject) && instructions.iter().any(|op|
-        matches!(op, Operation::DamageFromOccurrence { .. } | Operation::GoadedAttackerDamagesItsController))
+        matches!(op, Operation::DamageFromOccurrence { .. } | Operation::GoadedAttackerDamagesItsController
+            | Operation::TappedCreatureDamageEachOpponent { .. }))
     {
         ensure_demand(requests, subject).damage = true;
     }
@@ -1605,6 +1736,16 @@ fn add_program_demands<'a>(
             }) {
                 ensure_demand(requests, source).effective = true;
             }
+            if matches!(operation, Operation::ReanimateOwnCreatureWithRider {
+                rider: crate::game::artifacts::instruction::ReanimateCreatureRider::ChosenCreatureTypeFinality,
+            }) {
+                ensure_demand(requests, source).effective = true;
+            }
+            if matches!(operation, Operation::Library {
+                instruction: crate::game::artifacts::LibraryInstruction::MillEnchantedPlayerByTurnGraveyardArrivals,
+            } | Operation::DamageSourceAttachmentController { .. }) {
+                ensure_demand(requests, source).attachments = true;
+            }
             if operation.uses_damage_source() {
                 ensure_demand(requests, source).damage = true;
             }
@@ -1619,7 +1760,8 @@ fn add_program_demands<'a>(
             {
                 ensure_demand(requests, source).effective = true;
             }
-            if matches!(operation, Operation::OfferModularCounterTransfer { .. }
+            if matches!(operation, Operation::CreateTokenBySourceCounterThreshold { .. }
+                | Operation::OfferModularCounterTransfer { .. }
                 | Operation::PlaceSourceDepartureCounters { .. }
                 | Operation::DrawForSourceDeathCounter { .. }
                 | Operation::WinOnAttackTotals
@@ -1640,6 +1782,14 @@ fn add_program_demands<'a>(
                         ensure_demand(requests, source).quantities.push(QuantityDemand::SourceStat(stat));
                     }
                 }
+            }
+            if matches!(operation, Operation::Library {
+                instruction: crate::game::artifacts::LibraryInstruction::Selection {
+                    selection: crate::game::artifacts::LibrarySelection::SearchLibrary { filter, .. },
+                },
+            } if filter.search_rule == Some(crate::game::artifacts::LibrarySearchRule::LegendaryPermanentBelowSourcePower))
+            {
+                ensure_demand(requests, source).quantities.push(QuantityDemand::SourceStat(EffectiveStat::Power));
             }
             for demand in operation.amount_operands().filter_map(source_amount_departure_demand) {
                 ensure_demand(requests, source).quantities.push(demand);

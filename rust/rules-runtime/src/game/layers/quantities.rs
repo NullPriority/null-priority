@@ -43,9 +43,11 @@ pub enum ExtendedReduction {
     Count,
     MaximumNameCount,
     Maximum(EffectiveStat),
+    MaximumPowerOrToughness,
     Minimum(EffectiveStat),
     Sum(EffectiveStat),
     DistinctTypes,
+    DistinctPermanentTypes,
     DistinctSubtypes,
     DistinctColors,
     DistinctPublicNames,
@@ -62,9 +64,11 @@ impl From<QueryReduction> for ExtendedReduction {
             QueryReduction::Count => Self::Count,
             QueryReduction::MaximumNameCount => Self::MaximumNameCount,
             QueryReduction::Maximum(stat) => Self::Maximum(stat),
+            QueryReduction::MaximumPowerOrToughness => Self::MaximumPowerOrToughness,
             QueryReduction::Minimum(stat) => Self::Minimum(stat),
             QueryReduction::Sum(stat) => Self::Sum(stat),
             QueryReduction::DistinctTypes => Self::DistinctTypes,
+            QueryReduction::DistinctPermanentTypes => Self::DistinctPermanentTypes,
             QueryReduction::DistinctSubtypes => Self::DistinctSubtypes,
             QueryReduction::DistinctColors => Self::DistinctColors,
             QueryReduction::DistinctPublicNames => Self::DistinctPublicNames,
@@ -1199,7 +1203,7 @@ pub(crate) fn reduce_extended<'a>(
                 };
                 largest_group = largest_group.max(next_count);
             }
-            ExtendedReduction::DistinctTypes => {
+            ExtendedReduction::DistinctTypes | ExtendedReduction::DistinctPermanentTypes => {
                 if let Some(early) = &stable {
                     distinct_types.extend(early.types.iter().copied());
                 } else if let Some(facts) = &completed {
@@ -1287,6 +1291,14 @@ pub(crate) fn reduce_extended<'a>(
                     "named counter total overflow",
                 )?;
             }
+            ExtendedReduction::MaximumPowerOrToughness => {
+                let facts = completed.ok_or_else(|| unsupported("stat reduction requires completed facts"))?;
+                let (Some(power), Some(toughness)) = (facts.power, facts.toughness) else {
+                    return Err(unsupported("selected object has no admitted creature P/T"));
+                };
+                let value = power.max(toughness);
+                maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+            }
             ExtendedReduction::Maximum(characteristic)
             | ExtendedReduction::Minimum(characteristic)
             | ExtendedReduction::Sum(characteristic)
@@ -1313,7 +1325,9 @@ pub(crate) fn reduce_extended<'a>(
                     }
                     ExtendedReduction::Count
                     | ExtendedReduction::MaximumNameCount
+                    | ExtendedReduction::MaximumPowerOrToughness
                     | ExtendedReduction::DistinctTypes
+                    | ExtendedReduction::DistinctPermanentTypes
                     | ExtendedReduction::DistinctSubtypes
                     | ExtendedReduction::DistinctColors
                     | ExtendedReduction::DistinctPublicNames
@@ -1327,13 +1341,19 @@ pub(crate) fn reduce_extended<'a>(
             }
         }
     }
+    if reduction == ExtendedReduction::DistinctPermanentTypes {
+        distinct_types.retain(|kind| matches!(kind,
+            CardType::Artifact | CardType::Battle | CardType::Creature | CardType::Enchantment
+            | CardType::Land | CardType::Planeswalker));
+    }
     Ok(match reduction {
         ExtendedReduction::Count => count,
         ExtendedReduction::MaximumNameCount => largest_group,
-        ExtendedReduction::Maximum(_) => i64::from(maximum.unwrap_or(0)),
+        ExtendedReduction::Maximum(_) | ExtendedReduction::MaximumPowerOrToughness =>
+            i64::from(maximum.unwrap_or(0)),
         ExtendedReduction::Minimum(_) => i64::from(minimum.unwrap_or(0)),
         ExtendedReduction::Sum(_) => sum,
-        ExtendedReduction::DistinctTypes => i64::try_from(distinct_types.len())
+        ExtendedReduction::DistinctTypes | ExtendedReduction::DistinctPermanentTypes => i64::try_from(distinct_types.len())
             .map_err(|_| invalid_state("distinct type count overflow"))?,
         ExtendedReduction::DistinctSubtypes => i64::try_from(distinct_subtypes.len())
             .map_err(|_| invalid_state("distinct subtype count overflow"))?,
@@ -1553,6 +1573,11 @@ pub fn public_condition_holds(
             }
             Ok(false)
         }
+        PublicCondition::SourceCaseSolved => Ok(context.source
+            .and_then(|source| state.object(source).ok())
+            .is_some_and(|card| card.zone == Zone::Battlefield && !card.face_down && !card.phased_out
+                && card.permanent_statuses().case_solved
+                && crate::game::effects::cases::is_case(catalog, card))),
         PublicCondition::ControllerCompletedDungeon => Ok(
             state.player(context.controller).is_ok_and(|player| player.in_game)
                 && state.dungeon_journey(context.controller).is_some_and(|journey| journey.has_completed_any())
@@ -1643,15 +1668,7 @@ pub fn public_condition_holds(
                 PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { minimum } => *minimum as usize,
                 _ => 2,
             };
-            let mut seen = BTreeSet::new();
-            for event in current_turn_events(state)? {
-                if let EventKind::Combat(CombatEvent::AttackersDeclared { player, attackers, .. }) = &event.kind
-                    && *player == context.controller
-                {
-                    seen.extend(attackers.iter().map(|assignment| assignment.attacker));
-                }
-            }
-            Ok(seen.len() >= minimum)
+            Ok(distinct_attackers_this_turn(state, Some(context.controller))? >= minimum)
         }
         PublicCondition::ControllerAttackedWithSubtypeAtLeast { subtype, minimum } => {
             if crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_err() || *minimum == 0 {
@@ -2782,6 +2799,29 @@ pub(super) fn base_values(
         values.toughness = None;
     } else if values.power.is_none() || values.toughness.is_none() {
         let target_ref = card.reference();
+        // The earlier type layer has already seen the copy. Read its Layer 1
+        // stats before rejecting a creature whose printed face has no stats.
+        if card.zone == Zone::Battlefield {
+            let copied_stat = |get: fn(&super::forms::CopyValues) -> Option<Option<i32>>| {
+                state.continuous_effects.iter().enumerate().filter_map(|(index, effect)| {
+                    if effect.target != target_ref || super::forms::copy_duration_survived_cleanup(
+                        effect.duration, effect.applied_turn, state.turn_sequence(),
+                    ) {
+                        return None;
+                    }
+                    let copy = effect.copy_values.as_ref()?;
+                    let stat = get(copy).or_else(|| {
+                        (copy.power.is_none() && copy.toughness.is_none()
+                            && copy.card_types.as_ref().is_some_and(|types| !types.contains(&CardType::Creature)))
+                            .then_some(None)
+                    })?;
+                    Some((effect.copy_timestamp.unwrap_or(0), index, stat))
+                }).max_by_key(|&(timestamp, index, _)| (timestamp, index))
+                    .and_then(|(_, _, stat)| stat)
+            };
+            values.power = values.power.or_else(|| copied_stat(|copy| copy.power));
+            values.toughness = values.toughness.or_else(|| copied_stat(|copy| copy.toughness));
+        }
         for effect in &state.continuous_effects {
             if effect.target == target_ref {
                 if let Some(p) = effect.base_power {
@@ -3095,6 +3135,21 @@ pub(crate) fn players_attacked_by_source(
         }
     }
     Ok(players)
+}
+
+pub(crate) fn distinct_attackers_this_turn(
+    state: &State,
+    controller: Option<SeatId>,
+) -> Result<usize, Error> {
+    let mut seen = BTreeSet::new();
+    for event in current_turn_events(state)? {
+        if let EventKind::Combat(CombatEvent::AttackersDeclared { player, attackers, .. }) = &event.kind
+            && controller.is_none_or(|controller| controller == *player)
+        {
+            seen.extend(attackers.iter().map(|assignment| assignment.attacker));
+        }
+    }
+    Ok(seen.len())
 }
 
 pub(crate) fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
@@ -6179,6 +6234,7 @@ mod tests {
         ] {
             events::emit(&mut state, EventKind::CounterPlaced {
                 subject: obj(20, 0), actor: Some(actor), amount: 1, counter: name.into(), was_creature,
+                recipient_controller: None,
             }).unwrap();
             assert_eq!(placed(&state).ok(), expected);
         }

@@ -224,7 +224,7 @@ pub(crate) fn prepare(
             "allocated damage carries both triggered and paid target groups",
         ));
     }
-    let (paid_declaration, declared_groups, damage_shares) = if let Some(receipt) =
+    let (paid_declaration, damage_shares) = if let Some(receipt) =
         entry.paid_cost.as_ref()
     {
         if receipt.payer != entry.object.controller
@@ -236,13 +236,11 @@ pub(crate) fn prepare(
         }
         (
             Some(&receipt.declaration),
-            receipt.declaration.target_groups.as_slice(),
             receipt.declaration.damage_shares.as_slice(),
         )
     } else if entry.object.kind == StackKind::TriggeredAbility {
         (
             None,
-            entry.triggered_target_groups.as_slice(),
             entry.triggered_damage_shares.as_slice(),
         )
     } else {
@@ -250,6 +248,7 @@ pub(crate) fn prepare(
             "allocated damage has no actual spell declaration",
         ));
     };
+    let declared_groups = bindings::effective_target_groups(state, entry)?;
     let ability = super::super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("allocated damage has no bound ability"))?;
     let view = bindings::target_context(entry);
@@ -344,11 +343,11 @@ pub(crate) fn prepare(
                 && matches!(operand, AllocatedDamage::SplitAmount {
                     total: AmountExpr::Captured(crate::game::artifacts::quantity::BoundAmountRef::AnnouncedX), ..
                 })
-                && bindings::paid_announced_x(catalog, entry).is_ok())
+                && bindings::paid_announced_x(state, catalog, entry).is_ok())
             || (group.optional_doubled_damage_split()
                 && matches!(operand, AllocatedDamage::SplitByAnnouncedX { total, .. }
                     if group.division_spec.as_ref().is_some_and(|division| &division.total == total))
-                && bindings::paid_announced_x(catalog, entry).is_ok()))
+                && bindings::paid_announced_x(state, catalog, entry).is_ok()))
     {
         if !damage_shares.is_empty() || declared_groups.len() != 1 {
             return Err(invalid_selection("an empty damage split cannot retain shares or extra groups"));

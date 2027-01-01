@@ -879,8 +879,16 @@ fn lower_prevent_all_rule(
     let enchanted_creature = ctx.schema_version == 6
         && recipient == DamageRecipientPredicate::SelfSource
         && raw_source == Some(&serde_json::json!(["creature","enchanted"]));
+    let source_subtype = (ctx.schema_version == 6
+        && raw_source == Some(&serde_json::json!(["desert"]))
+        && recipient == DamageRecipientPredicate::SelfSource
+        && scope.get("target_controller_relation").and_then(Value::as_str) == Some("any")
+        && combat.is_none())
+        .then(|| "desert".to_owned());
     let types_all = if creature_with_first_strike || enchanted_creature {
         vec![CardType::Creature]
+    } else if source_subtype.is_some() {
+        vec![]
     } else {
         parse_sorted_card_types(raw_source, "source_characteristics_all")?
     };
@@ -889,7 +897,7 @@ fn lower_prevent_all_rule(
         "source_characteristics_any",
     )?;
     let colors_any = parse_sorted_colors(scope.get("source_colors_any"), "source_colors_any")?;
-    if (enchanted_creature || creature_with_first_strike)
+    if (enchanted_creature || creature_with_first_strike || source_subtype.is_some())
         && (source_rel != ControllerRelation::Any || exclude_source || !types_any.is_empty()
             || !subtypes_any.is_empty() || !colors_any.is_empty() || source_controller_turn_only
             || application_group.is_some())
@@ -906,7 +914,7 @@ fn lower_prevent_all_rule(
         controller: source_rel,
         types_all,
         types_any,
-        subtypes_any,
+        subtypes_any: source_subtype.iter().cloned().chain(subtypes_any).collect(),
         colors_all: colors_any,
         exclude_source,
         keywords_all: if creature_with_first_strike { vec![_np_rules_native::game::artifacts::Keyword::FirstStrike] }
@@ -914,7 +922,9 @@ fn lower_prevent_all_rule(
         state_predicate: enchanted_creature.then_some(ObjectStatePredicate {
             enchanted: Some(true), ..Default::default()
         }),
-        zones: if enchanted_creature || creature_with_first_strike { vec![Zone::Battlefield] }
+        zones: if enchanted_creature || creature_with_first_strike || source_subtype.is_some() {
+            vec![Zone::Battlefield]
+        }
             else { ObjectPredicate::default().zones },
         ..ObjectPredicate::default()
     };
@@ -2700,6 +2710,35 @@ mod tests {
                 }
             }
         ));
+    }
+
+    #[test]
+    fn prevents_damage_to_self_from_the_exact_source_subtype() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let lower = |scope| lower_damage_rule(&ctx, &damage_ability(json!({
+            "handler_id": "prevention.damage.all.v1", "schema_version": 1, "event": "damage",
+            "condition": {"scopes":[{"damage_kind":"any","scope":scope,"source_controller_turn_only":false}]},
+            "modification": {"amount":"all"},
+        }), EVENT_DAMAGE, &["damage.prevention.persistent_amount"]));
+        let mut scope = json!({
+            "excluded_source_ref":null,"excluded_target_ref":null,
+            "source_characteristics_all":["desert"],"source_characteristics_any":[],
+            "source_characteristics_none":[],"source_colors_any":[],"source_colors_none":[],
+            "source_controller_relation":"any","source_ref":null,
+            "target_characteristics_all":[],"target_characteristics_any":[],
+            "target_characteristics_none":[],"target_controller_relation":"any",
+            "target_kinds":[],"target_ref":"$source"
+        });
+        assert!(matches!(lower(scope.clone()).unwrap(), Some(AbilityKind::DamageRule {
+            rule: DamageRule::PreventAll { source, recipient: DamageRecipientPredicate::SelfSource,
+                combat: None, .. },
+        }) if source == (ObjectPredicate {
+            zones: vec![Zone::Battlefield], subtypes_any: vec!["desert".into()], ..Default::default()
+        })));
+        scope["source_characteristics_any"] = json!(["creature"]);
+        assert!(lower(scope).is_err());
     }
 
     #[test]

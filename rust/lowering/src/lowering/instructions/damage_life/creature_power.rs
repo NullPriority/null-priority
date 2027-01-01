@@ -64,6 +64,34 @@ pub(super) fn lower_tapped_creature_power_to_its_controller(
     })
 }
 
+pub(super) fn lower_source_power_to_opponents_on_combat_or_spell_target(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _np_rules_native::game::events::{BlockSubject, Timing};
+    use crate::lowering::triggers::combat::attack_or_target;
+    let ability = ctx.current_ability.ok_or_else(|| err("opponent damage requires its source trigger"))?;
+    if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || attack_or_target::attacks_blocks_spell_target_damage().as_object() != Some(map)
+        || !["damage.amount.positive", "damage.creature_power.fixed_interaction",
+            "damage.creature_power.source_opponents", "damage.source.stack_current_or_lki",
+            "damage.result.player_life"].iter().all(|cap| ctx.has_capability(cap))
+        || !attack_or_target::lower_self_attack_or_spell_target(ctx.schema_version, ability)?
+            .is_some_and(|event| matches!(event.subscriptions(),
+                [_, block, _] if matches!(block.timing, Timing::Block { subject: BlockSubject::Source })))
+    {
+        return Err(err("opponent damage requires its exact source attack, block or spell-target trigger"));
+    }
+    Ok(Operation::DamageBatch { batch: DamageBatch {
+        amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Power, read: ObjectRead::CurrentOrDeparture },
+        recipients: vec![RecipientRef::Opponents],
+    }})
+}
+
 pub(super) fn lower_source_power_damage_to_opposing_caster(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

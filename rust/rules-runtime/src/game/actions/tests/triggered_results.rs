@@ -1,4 +1,331 @@
+use crate::game::scheduler;
 use super::*;
+
+#[test]
+fn own_creature_sacrifice_uses_departure_while_destruction_does_not_trigger() {
+    use crate::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone, RecipientRef, TriggerEvent, fixture_ability};
+    use crate::game::artifacts::trigger::PlayerRelation;
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+    let hand=ApnapSelection {
+        players:RecipientRef::Opponents,zone:ApnapZone::Hand,
+        predicate:ObjectPredicate {zones:vec![Zone::Hand],..Default::default()},
+        count:1,count_expr:None,alternative_discard:None,minimum:None,hidden:true,action:ApnapAction::Discard,
+    };
+    let mut creature=card(ELVES,"Self sacrifice trigger",CardType::Creature,ManaColor::Black);
+    let predicate=ObjectPredicate {zones:vec![Zone::Battlefield],types_all:vec![CardType::Creature],..Default::default()};
+    creature.abilities.push(fixture_ability(format!("{ELVES}:sacrificed"),AbilityKind::Triggered {
+        event:TriggerEvent::Subscription(Subscription {
+            source:SourceRoster::Battlefield,cardinality:Cardinality::EachMember,limit:None,intervening:None,
+            timing:Timing::Sacrificed {subject:SubjectRelation::Source,predicate:predicate.clone(),
+                previous_controller:PlayerRelation::Controller,token:None,during_own_turn:false},
+        }),
+    },vec![],vec![
+        Operation::ChooseCardsApnap {selection:hand},
+        Operation::Draw {amount:1},
+        Operation::GainLife {amount:2},
+    ]));
+    for sacrifice in [true,false] {
+        let mut spell=card(BOLT,"Cause departure",CardType::Sorcery,ManaColor::Red);
+        spell.mana_cost=Some(fixed_cost(0));
+        if sacrifice {
+            spell.abilities[0].instructions=vec![Operation::ChooseCardsApnap {selection:ApnapSelection {
+                players:RecipientRef::Controller,zone:ApnapZone::Battlefield,predicate:predicate.clone(),
+                count:1,count_expr:None,alternative_discard:None,minimum:None,hidden:false,action:ApnapAction::Sacrifice,
+            }}];
+        } else {
+            spell.abilities[0].targets=vec![TargetRequirement::Creature];
+            spell.abilities[0].instructions=vec![Operation::Damage {amount:5,target:0}];
+        }
+        let mut game=v6_game(vec![
+            spell,creature.clone(),card(PLAINS,"Drawn land",CardType::Land,ManaColor::White),
+            card(ISAMARU,"Opponent's card",CardType::Creature,ManaColor::White),
+        ],vec![
+            fixture_card(BOLT,A,Zone::Hand),fixture_card(ELVES,A,Zone::Battlefield),
+            fixture_card(PLAINS,A,Zone::Library),fixture_card(ISAMARU,B,Zone::Hand),
+        ]);
+        let departed=stable_object(&game,ELVES);
+        let discard=stable_object(&game,ISAMARU);
+        let cast=command(&game,A,|action|matches!(action,Action::Cast { .. }),
+            if sacrifice {vec![]} else {vec![target(Target::Object {object:departed})]});
+        game.submit(&cast).unwrap();
+        pass(&mut game,A);
+        pass(&mut game,B);
+        let reply=|game:&Game, pilot, object|{
+            let action=decision(game,pilot);
+            let slot=&action.offers[0].choices[0].id;
+            command(game,pilot,|action|*action==Action::Choose,
+                vec![choice(slot,vec![ChoiceValue::Target {target:Target::Object {object}}])])
+        };
+        if sacrifice {
+            let choice=reply(&game,A,departed);
+            game.submit(&choice).unwrap();
+            pass(&mut game,A);
+            pass(&mut game,B);
+            let bad=reply(&game,B,departed);
+            reject_unchanged(&mut game,&bad,ErrorCode::InvalidSelection);
+            let picked=reply(&game,B,discard);
+            let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+            assert_eq!(game.submit(&picked).unwrap().events,restored.submit(&picked).unwrap().events);
+            assert_eq!(snapshot(&game),snapshot(&restored));
+        }
+        assert_eq!(game.state.card(departed.id).unwrap().zone,Zone::Graveyard);
+        assert_eq!(game.state.player(A).unwrap().life,if sacrifice {42} else {40});
+        assert_eq!(game.state.card(discard.id).unwrap().zone,if sacrifice {Zone::Graveyard} else {Zone::Hand});
+    }
+}
+
+fn advance_to_scheduled_test_step(game:&mut Game, active:SeatId, step:crate::game::scheduler::Step) {
+    for _ in 0..72 {
+        let turn=crate::game::scheduler::turn(&game.state);
+        if turn.active == active && turn.step == step { return; }
+        let actor=game.decision_owner().unwrap();
+        let view=decision(game,actor);
+        let action=view.offers.iter().find(|offer| matches!(offer.action,
+            Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers))
+            .expect("ordinary advance decision").action.clone();
+        let next=command(game,actor,|choice| *choice == action,vec![]);
+        game.submit(&next).unwrap();
+    }
+    panic!("scheduled test did not reach its step");
+}
+
+fn scheduled_test_kind(step:crate::game::scheduler::Step, player:crate::game::artifacts::trigger::PlayerRelation) -> AbilityKind {
+    use crate::game::artifacts::TriggerEvent;
+    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+    AbilityKind::Triggered { event:TriggerEvent::Subscription(Subscription {
+        source:SourceRoster::Battlefield, cardinality:Cardinality::EachMember,limit:None,intervening:None,
+        timing:Timing::Step { step,player:StepPlayer::Controller(player),only_first_postcombat_main:false },
+    })}
+}
+
+#[test]
+fn controller_end_step_blight_draws_before_one_untargeted_counter_choice() {
+    use crate::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone, CounterKind, RecipientRef, fixture_ability, trigger::PlayerRelation};
+    use crate::game::scheduler::Step;
+    let mut source=card(ISAMARU,"End-step blight source",CardType::Enchantment,ManaColor::Black);
+    source.abilities.push(fixture_ability(format!("{ISAMARU}:trigger:front:n1"),
+        scheduled_test_kind(Step::End,PlayerRelation::Controller),vec![],vec![
+            Operation::Draw { amount:1 },
+            Operation::ChooseCardsApnap { selection:ApnapSelection {
+                players:RecipientRef::Controller,zone:ApnapZone::Battlefield,
+                predicate:ObjectPredicate { zones:vec![Zone::Battlefield],types_all:vec![CardType::Creature],
+                    controller:ControllerRelation::ContextController,..Default::default() },
+                count:1,count_expr:None,alternative_discard:None,minimum:Some(1),hidden:false,
+                action:ApnapAction::PlaceCounters { kind:CounterKind::MinusOneMinusOne,amount:1 },
+            }},
+        ]));
+    let mut game=v6_game(vec![source,card(ELVES,"Controlled eligible",CardType::Creature,ManaColor::Green),
+        card(BOLT,"Opponent creature fixture",CardType::Creature,ManaColor::Red),
+        card(FOREST,"Forest",CardType::Land,ManaColor::Green)],vec![
+        fixture_card(ISAMARU,A,Zone::Battlefield),fixture_card(ELVES,A,Zone::Battlefield),
+        fixture_card(BOLT,B,Zone::Battlefield),fixture_card(FOREST,A,Zone::Library),
+    ]);
+    advance_to_scheduled_test_step(&mut game,A,Step::End);
+    pass(&mut game,A);
+    pass(&mut game,B);
+    assert_eq!(game.state.objects_in(A,Zone::Hand).len(),1);
+    let slot=decision(&game,A).offers.into_iter().find(|offer| offer.action == Action::Choose)
+        .unwrap().choices.remove(0);
+    let own=stable_object(&game,ELVES);
+    let foreign=stable_object(&game,BOLT);
+    let choose=|game:&Game, object| command(game,A,|action| *action == Action::Choose,
+        vec![choice(&slot.id,vec![ChoiceValue::Target { target:Target::Object { object } }])]);
+    let before=snapshot(&game);
+    assert!(game.submit(&choose(&game,foreign)).is_err());
+    assert_eq!(snapshot(&game),before);
+    let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    let reply=choose(&game,own);
+    assert_eq!(game.submit(&reply).unwrap().events,restored.submit(&reply).unwrap().events);
+    assert_eq!(snapshot(&game),snapshot(&restored));
+    assert_eq!(restored.state.counter_kind_count(own,CounterKind::MinusOneMinusOne).unwrap(),1);
+    assert_eq!(restored.state.counter_kind_count(foreign,CounterKind::MinusOneMinusOne).unwrap(),0);
+}
+
+#[test]
+fn controller_toughness_thresholds_apply_draw_untap_and_rounded_loss_in_order() {
+    use crate::game::artifacts::{TriggerEvent, fixture_ability, instruction::PublicDrawCount, trigger::PlayerRelation};
+    use crate::game::artifacts::quantity::{EffectiveStat, PowerAggregateReduction, PublicCondition};
+    use crate::game::events::InterveningCondition;
+    use crate::game::scheduler::Step;
+    for total in [9,10,20,40] {
+        let mut source=card(ISAMARU,"Threshold source",CardType::Enchantment,ManaColor::White);
+        let mut kind=scheduled_test_kind(Step::End,PlayerRelation::Controller);
+        let AbilityKind::Triggered { event:TriggerEvent::Subscription(sub) }=&mut kind
+        else { panic!("expected step trigger"); };
+        sub.intervening=Some(InterveningCondition::Public {
+            condition:PublicCondition::PublicPowerAggregateAtLeast {
+                characteristic:EffectiveStat::Toughness,reduction:PowerAggregateReduction::Sum,minimum:10,
+            },
+        });
+        let ability=format!("{ISAMARU}:trigger:front:n1");
+        source.abilities.push(fixture_ability(ability.clone(),kind,vec![],
+            vec![Operation::DrawByPublicCount { quantity:PublicDrawCount::ControllerToughnessThresholds }]));
+        let mut creature=card(ELVES,"Toughness fixture",CardType::Creature,ManaColor::Green);
+        creature.toughness=Some(total);
+        let catalog=Arc::new(crate::game::artifacts::fixture_catalog_v6(vec![
+            source,creature,card(FOREST,"Forest",CardType::Land,ManaColor::Green),
+        ]).unwrap());
+        let mut game=Game::from_checked_fixture(Arc::clone(&catalog),Fixture {
+            game_id:format!("toughness-threshold-{total}"),seed:64,first_player:A,config:GameConfig::default(),
+            players:vec![FixturePlayer { label:"Controller".into(),life:40 },
+                FixturePlayer { label:"Opponent".into(),life:41 }],
+            cards:vec![fixture_card(ISAMARU,A,Zone::Battlefield), FixtureCard {
+                tapped:true,..fixture_card(ELVES,A,Zone::Battlefield)
+            },fixture_card(FOREST,A,Zone::Library)],
+        }).unwrap();
+        advance_to_scheduled_test_step(&mut game,A,Step::End);
+        let triggered=scheduler::stack(&game.state).last().is_some_and(|item|
+            item.object.program.ability.as_deref() == Some(ability.as_str()));
+        assert_eq!(triggered,total >= 10);
+        if !triggered { continue; }
+        let mut restored=Game::restore(catalog,game.snapshot()).unwrap();
+        for seat in [A,B] { assert_eq!(pass(&mut game,seat).events,pass(&mut restored,seat).events); }
+        assert_eq!(snapshot(&game),snapshot(&restored));
+        assert_eq!(restored.state.objects_in(A,Zone::Hand).len(),1);
+        let subject=stable_object(&restored,ELVES);
+        assert_eq!(restored.state.object(subject).unwrap().tapped,total < 20);
+        assert_eq!(restored.state.player(B).unwrap().life,if total >= 40 {20} else {41});
+    }
+}
+
+#[test]
+fn upkeep_least_power_untargeted_choice_denies_a_stronger_creature_and_restores() {
+    use crate::game::artifacts::{fixture_ability, instruction::PublicObjectChoice, trigger::PlayerRelation};
+    use crate::game::scheduler::Step;
+    const LOW_A:&str="46000000-0000-4000-8000-000000002001";
+    const LOW_B:&str="46000000-0000-4000-8000-000000002002";
+    let mut source=card(ISAMARU,"Least power source",CardType::Enchantment,ManaColor::White);
+    source.abilities.push(fixture_ability(format!("{ISAMARU}:trigger:front:n1"),
+        scheduled_test_kind(Step::Upkeep,PlayerRelation::Controller),vec![],
+        vec![Operation::ChoosePublicObject { choice:PublicObjectChoice::LeastPowerDestroy }]));
+    let mut low_a=card(LOW_A,"Low A",CardType::Creature,ManaColor::Green);
+    low_a.power=Some(-1);
+    low_a.keywords.push(Keyword::Shroud);
+    let mut low_b=card(LOW_B,"Low B",CardType::Creature,ManaColor::Green);
+    low_b.power=Some(-1);
+    let mut game=v6_game(vec![source,low_a,low_b,card(ELVES,"High",CardType::Creature,ManaColor::Green)],vec![
+        fixture_card(ISAMARU,B,Zone::Battlefield),fixture_card(LOW_A,A,Zone::Battlefield),
+        fixture_card(LOW_B,B,Zone::Battlefield),fixture_card(ELVES,A,Zone::Battlefield),
+    ]);
+    advance_to_scheduled_test_step(&mut game,B,Step::Upkeep);
+    pass(&mut game,B);
+    pass(&mut game,A);
+    let public=|action:&Action| *action == Action::Choose;
+    let pick=|game:&Game, object| command(game,B,public,vec![choice("choose_public_object",
+        vec![ChoiceValue::Target { target:Target::Object { object } }])]);
+    let strongest=stable_object(&game,ELVES);
+    let low_a=stable_object(&game,LOW_A);
+    let low_b=stable_object(&game,LOW_B);
+    let before=snapshot(&game);
+    assert!(game.submit(&pick(&game,strongest)).is_err());
+    assert_eq!(snapshot(&game),before);
+    let reply=pick(&game,low_a);
+    let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    assert_eq!(game.submit(&reply).unwrap().events,restored.submit(&reply).unwrap().events);
+    assert_eq!(snapshot(&game),snapshot(&restored));
+    assert_eq!(restored.state.card(low_a.id).unwrap().zone,Zone::Graveyard);
+    assert_eq!(restored.state.card(low_b.id).unwrap().zone,Zone::Battlefield);
+}
+
+#[test]
+fn opposing_upkeep_sacrifice_offer_respects_payer_and_mandatory_fallback() {
+    use crate::game::artifacts::{RecipientRef, fixture_ability, instruction::OptionalPaymentCost, trigger::PlayerRelation};
+    use crate::game::scheduler::Step;
+    let mut source=card(ISAMARU,"Upkeep sacrifice fixture",CardType::Enchantment,ManaColor::Red);
+    source.abilities.push(fixture_ability(format!("{ISAMARU}:trigger:front:n1"),
+        scheduled_test_kind(Step::Upkeep,PlayerRelation::Opponent),vec![],
+        vec![Operation::OfferOptionalPayment {
+            payer:RecipientRef::ContextPlayer,
+            cost:OptionalPaymentCost::Sacrifice { amount:1, predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield],types_all:vec![CardType::Creature],..Default::default()
+            }},
+            mandatory:false, then_body:vec![],
+            else_body:vec![Operation::DamageTo { amount:2, recipient:RecipientRef::ContextPlayer }],
+        }]));
+    let mut game=v6_game(vec![source,card(ELVES,"Payer creature",CardType::Creature,ManaColor::Green),
+        card(FOREST,"Forest",CardType::Land,ManaColor::Green)],vec![
+        fixture_card(ISAMARU,A,Zone::Battlefield),fixture_card(ELVES,B,Zone::Battlefield),
+        fixture_card(FOREST,B,Zone::Battlefield),
+    ]);
+    advance_to_scheduled_test_step(&mut game,B,Step::Upkeep);
+    pass(&mut game,B);
+    pass(&mut game,A);
+    let pay=|game:&Game, object| command(game,B,|action| *action == Action::Choose,vec![
+        choice("optional_payment",vec![ChoiceValue::Option { id:"pay".into() }]),
+        choice("optional_payment_objects",vec![ChoiceValue::CostObject { object }]),
+    ]);
+    let before=snapshot(&game);
+    let pay_without_objects=command(&game,B,|action|*action == Action::Choose,vec![
+        choice("optional_payment",vec![ChoiceValue::Option { id:"pay".into() }]),
+    ]);
+    assert!(game.submit(&pay_without_objects).is_err());
+    assert_eq!(snapshot(&game),before);
+    let invalid=pay(&game,stable_object(&game,FOREST));
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(snapshot(&game),before);
+    let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    let creature=stable_object(&game,ELVES);
+    let accept=pay(&game,creature);
+    game.submit(&accept).unwrap();
+    assert_eq!(game.state.card(creature.id).unwrap().zone,Zone::Graveyard);
+    assert_eq!(game.state.player(B).unwrap().life,40);
+    let decline=command(&restored,B,|action| *action == Action::Choose,vec![
+        choice("optional_payment",vec![ChoiceValue::Option { id:"decline".into() }]),
+    ]);
+    restored.submit(&decline).unwrap();
+    assert_eq!(restored.state.card(creature.id).unwrap().zone,Zone::Battlefield);
+    assert_eq!(restored.state.player(B).unwrap().life,38);
+    assert_eq!(restored.state.player(A).unwrap().life,40);
+}
+
+#[test]
+fn aura_end_step_damage_uses_live_artifact_controller_after_source_departure() {
+    use crate::game::artifacts::{AuraEnchant, attachment::enchant_predicate, fixture_ability, trigger::PlayerRelation};
+    use crate::game::scheduler::Step;
+    let mut aura=v6_card(ISAMARU,"Artifact controller Aura fixture",CardType::Enchantment,ManaColor::Red,Some(fixed_cost(0)));
+    aura.subtypes=vec!["aura".into()];
+    let enchant=AuraEnchant { ability:format!("{ISAMARU}:static:front:n1"),player:None,
+        predicate:Some(enchant_predicate(CardType::Artifact, ControllerRelation::Any, true)) };
+    aura.abilities[0].targets=vec![enchant.target_requirement()];
+    aura.aura_enchant=Some(enchant);
+    aura.abilities.push(fixture_ability(format!("{ISAMARU}:trigger:front:n2"),
+        scheduled_test_kind(Step::End,PlayerRelation::Controller),vec![],
+        vec![Operation::DamageSourceAttachmentController { amount:2, required_type:CardType::Artifact }]));
+    let mut wrong = aura.clone();
+    let invalid_enchant = wrong.aura_enchant.as_mut().unwrap();
+    invalid_enchant.predicate.as_mut().unwrap().exclude_source = false;
+    wrong.abilities[0].targets = vec![invalid_enchant.target_requirement()];
+    assert!(crate::game::artifacts::fixture_catalog_v6(vec![wrong]).is_err());
+    let mut removal=v6_card(BOLT,"Remove Aura fixture",CardType::Instant,ManaColor::Green,Some(fixed_cost(0)));
+    removal.abilities[0].targets=vec![TargetRequirement::Object {
+        predicate:ObjectPredicate { zones:vec![Zone::Battlefield],types_all:vec![CardType::Enchantment], ..Default::default() }
+    }];
+    removal.abilities[0].instructions=vec![Operation::Destroy { target:0 }];
+    let mut game=v6_game(vec![aura,removal,card(ELVES,"Artifact host",CardType::Artifact,ManaColor::Blue)],vec![
+        fixture_card(ISAMARU,A,Zone::Hand),fixture_card(BOLT,B,Zone::Hand),
+        fixture_card(ELVES,B,Zone::Battlefield),
+    ]);
+    let host=stable_object(&game,ELVES);
+    let cast=command(&game,A,|action| matches!(action,Action::Cast { .. }),
+        vec![target(Target::Object { object:host })]);
+    game.submit(&cast).unwrap();
+    pass(&mut game,A);
+    pass(&mut game,B);
+    advance_to_scheduled_test_step(&mut game,A,Step::End);
+    pass(&mut game,A);
+    let aura=stable_object(&game,ISAMARU);
+    let remove=command(&game,B,|action| matches!(action,Action::Cast { .. }),
+        vec![target(Target::Object { object:aura })]);
+    game.submit(&remove).unwrap();
+    pass(&mut game,B);
+    pass(&mut game,A);
+    assert_eq!(game.state.card(aura.id).unwrap().zone,Zone::Graveyard);
+    let mut replay=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    for seat in [A,B] { assert_eq!(pass(&mut game,seat).events,pass(&mut replay,seat).events); }
+    assert_eq!(snapshot(&game),snapshot(&replay));
+    assert_eq!(replay.state.player(A).unwrap().life,40);
+    assert_eq!(replay.state.player(B).unwrap().life,38);
+}
 use crate::game::artifacts::{ControllerRelation, Keyword};
 
 #[test]
@@ -699,4 +1026,89 @@ fn same_turn_entry_watcher_counts_a_two_type_entrant_once_and_ignores_casts() {
             .zone,
         Zone::Hand
     );
+}
+
+
+
+
+
+#[test]
+fn persistent_protection_animation_follows_its_exact_opponent_cast_through_restore() {
+    use crate::game::artifacts::protection::ProtectionQuality;
+    use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition};
+    use crate::game::artifacts::{TriggerEvent, fixture_ability};
+    use crate::game::events::{Cardinality, InterveningCondition, SourceRoster, Subscription, Timing};
+
+    for qualifies in [false, true] {
+        let mut source = card(ISAMARU, "Protected animation", CardType::Enchantment, ManaColor::White);
+        let mut timing = Timing::case_controller_nonlegendary_creature_cast();
+        let Timing::SpellCast { predicate, .. } = &mut timing else { unreachable!() };
+        predicate.controller = ControllerRelation::Opponent;
+        predicate.legendary = None;
+        source.abilities.push(fixture_ability(format!("{ISAMARU}:trigger:front:n1"),
+            AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                cardinality: Cardinality::EachMember,
+                timing,
+                limit: None,
+                intervening: Some(InterveningCondition::Public {
+                    condition: PublicCondition::ObjectMatches {
+                        subject: ConditionSubject::Source,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment],
+                            ..Default::default()
+                        },
+                    },
+                }),
+            }) }, vec![], vec![Operation::ModifySourceCharacteristics {
+                protection_color: Some(ManaColor::Red), base_power: Some(3), base_toughness: Some(4),
+                card_types: Some(vec![CardType::Creature]), colors: None,
+                subtypes: Some(vec!["gargoyle".into()]), keywords: vec![Keyword::Flying],
+                retain_types: false, retain_creature_subtypes: false, remove_all_abilities: false,
+                persistent: true,
+            }]));
+        let mut spell = card(BOLT, "Opposing ordinary cast",
+            if qualifies { CardType::Creature } else { CardType::Instant }, ManaColor::Blue);
+        spell.mana_cost = Some(fixed_cost(0));
+        if !qualifies {
+            spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+        }
+        let mut fixtures = vec![fixture_card(ISAMARU, A, Zone::Battlefield), fixture_card(BOLT, B, Zone::Hand)];
+        if qualifies {
+            // A creature spell requires the opponent's own main phase.
+            fixtures.extend((0..4).map(|_| fixture_card(FOREST, B, Zone::Library)));
+        }
+        let mut game = v6_game(vec![source, spell, card(FOREST,"Forest",CardType::Land,ManaColor::Green)], fixtures);
+        for _ in 0..48 {
+            let actor = game.decision_owner().unwrap();
+            if actor == B && decision(&game, B).offers.iter().any(|offer| matches!(offer.action, Action::Cast { .. })) {
+                break;
+            }
+            let advance = command(&game, actor, |action| matches!(action,
+                Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers), vec![]);
+            game.submit(&advance).unwrap();
+        }
+        let cast = command(&game, B, |action| matches!(action, Action::Cast { .. }), vec![]);
+        game.submit(&cast).unwrap();
+        assert_eq!(crate::game::scheduler::stack(&game.state).len(), if qualifies { 2 } else { 1 });
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        for actor in [B, A] {
+            assert_eq!(pass(&mut game, actor).events, pass(&mut restored, actor).events);
+        }
+        assert_eq!(snapshot(&game), snapshot(&restored));
+        let subject = stable_object(&game, ISAMARU);
+        let facts = current_characteristics(&game.state, &game.catalog, subject).unwrap().unwrap();
+        assert_eq!(facts.colors, [ManaColor::White]);
+        if qualifies {
+            assert_eq!(facts.types, [CardType::Creature]);
+            assert_eq!((facts.power, facts.toughness), (Some(3), Some(4)));
+            assert_eq!(facts.subtypes, ["gargoyle"]);
+            assert!(facts.keywords.contains(&Keyword::Flying));
+            assert_eq!(facts.protection, [ProtectionQuality::Color(ManaColor::Red)]);
+        } else {
+            assert_eq!(facts.types, [CardType::Enchantment]);
+            assert!(facts.protection.is_empty());
+        }
+        Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    }
 }

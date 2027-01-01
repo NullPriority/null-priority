@@ -70,6 +70,10 @@ pub enum SbaEvent {
         object: ObjectRef,
         target: AttachmentTarget,
     },
+    UnattachedAuraDeath {
+        aura: ObjectRef,
+        host_death: events::EventId,
+    },
     OpposedCountersCanceled {
         object: ObjectRef,
         each: u32,

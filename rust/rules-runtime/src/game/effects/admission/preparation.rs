@@ -9,6 +9,36 @@ use crate::game::artifacts::{
     TargetRequirement, TriggerEvent,
 };
 
+pub(super) fn admitted_target(
+    catalog: &Catalog,
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+    groups: &[TargetGroup],
+    target: u8,
+) -> bool {
+    use crate::game::artifacts::{ActivationTiming, CardType, ObjectPredicate};
+    use crate::game::state::Zone;
+
+    catalog.schema_version() == 6
+        && target == 0
+        && groups.is_empty()
+        && !ability.has_mode_shape()
+        && instructions == [Operation::PrepareTarget { target }]
+        && (targets == [TargetRequirement::Creature]
+            || targets == [TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }])
+        && matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::BattlefieldController
+                && activation.timing == ActivationTiming::Priority
+                && activation.result == ActivationResult::Stack)
+}
+
 pub(super) fn admitted_result(
     catalog: &Catalog,
     ability: &AbilityDefinition,

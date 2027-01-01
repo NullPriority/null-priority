@@ -30,6 +30,12 @@ pub struct GoadDesignation {
 }
 
 impl State {
+    pub(crate) fn clear_goad_designations(&mut self, object: ObjectRef) -> Result<(), StateError> {
+        self.require_battlefield_object(object)?;
+        self.object_mut(object)?.goad_designations.clear();
+        Ok(())
+    }
+
     pub fn is_goaded(&self, object: ObjectRef) -> bool {
         self.require_battlefield_object(object)
             .is_ok_and(|card| !card.goad_designations.is_empty())
@@ -153,7 +159,13 @@ impl State {
         catalog: &crate::game::artifacts::Catalog,
         object: ObjectRef,
     ) -> Result<bool, crate::game::wire::Error> {
-        Ok(self.is_goaded(object) || !self.attached_goaders(catalog, object)?.is_empty())
+        if self.is_goaded(object) || !self.attached_goaders(catalog, object)?.is_empty() {
+            return Ok(true);
+        }
+        Ok(crate::game::layers::current_characteristics(self, catalog, object)?
+            .is_some_and(|facts| facts.declaration_rules.contains(
+                &crate::game::combat::declaration_rules::DeclarationRestriction::GoadedWithoutGoader,
+            )))
     }
 
 

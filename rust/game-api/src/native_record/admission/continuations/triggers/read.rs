@@ -139,6 +139,7 @@ pub(crate) fn parse_usage_limit(raw: &str, path: &str) -> io::Result<UsageLimit>
         "once_per_turn_event_incarnation" | "event_incarnation" => {
             Ok(UsageLimit::OncePerTurnEventIncarnation)
         }
+        "once_per_turn_optional_result" => Ok(UsageLimit::OncePerTurnOptionalResult),
         _ => Err(malformed(path)),
     }
 }

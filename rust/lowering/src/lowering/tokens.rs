@@ -22,6 +22,7 @@ pub(crate) mod populate;
 pub(crate) mod roles;
 
 pub(crate) mod ability_fragments;
+mod equipment_attack;
 use ring::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -433,6 +434,20 @@ fn finalize_token(
     Ok(token)
 }
 
+/// Derive the fixed token represented by the checked reanimation subtype rider.
+pub(super) fn reanimation_elf_warriors(
+    ctx: &LoweringContext<'_>,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<CardId> {
+    let (id, parent, path) = token_id_for_context(ctx)?;
+    let token = finalize_token(
+        ctx, id, parent, path, "Elf Warrior Token", vec![CardType::Creature], false,
+        vec!["elf".into(), "warrior".into()], vec![ManaColor::Green],
+        Some(1), Some(1), vec![], vec![],
+    )?;
+    Ok(register_token(derivatives, token))
+}
+
 /// Recruit has its own fixed token authority. It cannot supply arbitrary characteristics.
 pub(super) fn recruit_soldier(ctx: &LoweringContext<'_>) -> LoweringResult<TokenDefinition> {
     if ctx.schema_version < 6 || !ctx.has_capability("hand.recruit.fixed_controller")
@@ -562,6 +577,7 @@ fn lower_predefined_ability_token(
     ctx.require_version(spec.min_version, spec.type_line)?;
     let is_heartwood = spec.profile == "tap_red_or_green_mana_v1";
     let sacrifice_mana_life = spec.kind == PredefinedTokenKind::SacrificeChoiceManaLife;
+    let fixed_single_color = spec.kind == PredefinedTokenKind::FixedSingleColorMana;
     require_keys(
         raw_chars,
         PREDEFINED_REQUIRED_KEYS,
@@ -569,7 +585,7 @@ fn lower_predefined_ability_token(
     )?;
     allow_keys(
         raw_chars,
-        if is_heartwood || sacrifice_mana_life {
+        if is_heartwood || sacrifice_mana_life || fixed_single_color {
             PREDEFINED_COLORED_KEYS
         } else {
             PREDEFINED_KEYS
@@ -665,7 +681,7 @@ fn lower_predefined_ability_token(
     {
         return Err(LoweringError::native(spec.error));
     }
-    if sacrifice_mana_life && !chars.get("colors").is_none_or(|value|
+    if (sacrifice_mana_life || fixed_single_color) && !chars.get("colors").is_none_or(|value|
         value.as_array().is_some_and(Vec::is_empty))
     {
         return Err(LoweringError::native(spec.error));
@@ -685,9 +701,14 @@ fn lower_predefined_ability_token(
     {
         return Err(LoweringError::native(spec.error));
     }
+    if fixed_single_color && (!token_keywords.is_empty() || !ctx.has_capability("mana.activated.fixed_output")) {
+        return Err(LoweringError::native(spec.error));
+    }
 
     let (token_id, parent_ability, instruction_path) = token_id_for_context(ctx)?;
     let (targets, instructions, result, costs) = match spec.subtype {
+        "" if fixed_single_color => (Vec::new(), Vec::new(),
+            _np_rules_native::game::artifacts::token::exact_three_of_one_color(), None),
         "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result(), None),
         subtype if subtype == "heartwood" || sacrifice_mana_life => (
             Vec::new(),
@@ -1778,10 +1799,17 @@ pub(super) fn equipment_child_parent<'a>(
     let stem = child.ability_id.strip_prefix("static:")
         .and_then(|s| s.strip_suffix(":token:1"))
         .or_else(|| child.ability_id.strip_prefix("ability:granted:")
-            .and_then(|s| s.strip_suffix(":token:2")))?;
+            .and_then(|s| s.strip_suffix(":token:2").or_else(|| s.strip_suffix(":token:3"))))
+        .or_else(|| child.ability_id.strip_prefix("trigger:")
+            .and_then(|s| s.strip_suffix(":granted:token:2")))?;
+    let is_attachment_attack = child.event == "creature.attacks"
+        && child.ability_id == format!("trigger:{stem}:granted:token:2")
+        && child.event_condition.as_ref() == Some(&serde_json::json!({
+            "field":"source_attachment_target_ref","op":"eq","value":"$context.card"
+        }));
     if child.provenance.get("granted_only")?.as_bool() != Some(true)
         || child.active_zone != "battlefield"
-        || child.event_condition.is_some()
+        || (child.event_condition.is_some() && !is_attachment_attack)
         || child.destination.is_some()
         || child.trigger_limit.is_some()
         || !child.modes.is_empty()
@@ -1796,6 +1824,8 @@ pub(super) fn equipment_child_parent<'a>(
             && p.effects[0]["op"] == "create_token"
             && matches!(p.effects[0]["characteristics"]["type_line"].as_str(),
                 Some("Token Artifact — Equipment" | "Token Legendary Artifact — Equipment"))
+            && (!child.ability_id.ends_with(":token:3") && !child.ability_id.contains(":granted:token:")
+                || equipment_attack::references_child(&p.effects[0], child))
     });
     let parent = parents.next()?;
     parents.next().is_none().then_some(parent)
@@ -1826,12 +1856,13 @@ fn lower_equipment_token(
     let chars = &raw["characteristics"];
     allow_keys(chars, &["type_line", "colors", "literal_token_name_version", "ability_fragments"],
         "Equipment token characteristics")?;
-    if chars["colors"] != json!([]) || chars["literal_token_name_version"] != 1 {
-        return Err(invalid());
-    }
-    let [component, fragment] = chars["ability_fragments"].as_array().ok_or_else(invalid)?.as_slice()
-    else {
-        return Err(invalid());
+    if chars["literal_token_name_version"] != 1 { return Err(invalid()); }
+    let fragments = chars["ability_fragments"].as_array().ok_or_else(invalid)?;
+    let (component, fragment, attack) = match fragments.as_slice() {
+        [component, fragment] if chars["colors"] == json!([]) => (component, fragment, None),
+        [component, trigger, duplicate, fragment] if legendary && chars["colors"] == json!(["W"]) =>
+            (component, fragment, Some((trigger, duplicate))),
+        _ => return Err(invalid()),
     };
     let lookup = |id: String| {
         let mut children = ctx.program.abilities.iter().filter(|a| a.ability_id == id);
@@ -1845,7 +1876,8 @@ fn lower_equipment_token(
         Ok(child)
     };
     let attached = lookup(format!("static:{stem}:token:1"))?;
-    let equip = lookup(format!("ability:granted:{stem}:token:2"))?;
+    let equip_index = if attack.is_some() { 3 } else { 2 };
+    let equip = lookup(format!("ability:granted:{stem}:token:{equip_index}"))?;
     if component != &json!({"kind":"static_component","value":{
         "schema_version":1,"semantic_key":attached.key
     }})
@@ -1873,8 +1905,18 @@ fn lower_equipment_token(
     else {
         return Err(invalid());
     };
+    let mut bodies = vec![static_body, activation];
+    let mut colors = Vec::new();
+    if let Some((trigger, duplicate)) = attack {
+        if parent.event != "creature.dies.self" || parent.active_zone != "battlefield" {
+            return Err(invalid());
+        }
+        let child = lookup(format!("trigger:{stem}:granted:token:2"))?;
+        bodies.push(equipment_attack::lower(&id, child, trigger, duplicate)?);
+        colors.push(ManaColor::White);
+    }
     finalize_token(ctx, id, parent_key, path, name, vec![CardType::Artifact], legendary,
-        vec!["equipment".into()], vec![], None, None, vec![], vec![static_body, activation])
+        vec!["equipment".into()], colors, None, None, vec![], bodies)
 }
 
 pub(super) fn lower_attached_armor(

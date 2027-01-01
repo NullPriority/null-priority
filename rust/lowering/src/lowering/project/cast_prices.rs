@@ -215,7 +215,7 @@ pub(super) fn verified_authored_spell_price(
                         return None;
                     }
                     let bargain = super::super::costs::bargain_cost_spec(&ctx, source).ok()??;
-                    if bargain.instance_id != "front:bargain:1" {
+                    if bargain.instance_id != format!("front:bargain:{line}") {
                         return None;
                     }
                     artifacts::CostSpec {

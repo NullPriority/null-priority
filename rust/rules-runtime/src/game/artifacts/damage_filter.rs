@@ -89,6 +89,7 @@ pub enum DamageRecipientFilter {
     /// Any permanent matching `predicate` on the battlefield.
     Permanent { predicate: ObjectPredicate },
     /// A creature to which the trigger source was attached when damage was committed.
+    SourceOrSoulbondPartner,
     SourceAttachedCreature,
     /// Either a player or a creature.
     PlayerOrCreature,
@@ -194,7 +195,7 @@ impl DamageRecipientFilter {
             Self::SourceController => {
                 ctx.target_is_player && ctx.target_seat == Some(ctx.trigger_controller)
             }
-            Self::Permanent { .. } | Self::SourceAttachedCreature => {
+            Self::Permanent { .. } | Self::SourceAttachedCreature | Self::SourceOrSoulbondPartner => {
                 !ctx.target_is_player && ctx.target_matches_predicate
             }
             Self::PlayerOrCreature => ctx.target_is_player || ctx.target_is_creature,
@@ -228,6 +229,7 @@ impl DamageRecipientFilter {
             | Self::Player
             | Self::OpponentOfSourceController
             | Self::SourceController
+            | Self::SourceOrSoulbondPartner
             | Self::SourceAttachedCreature
             | Self::PlayerOrCreature => Ok(()),
         }
@@ -248,6 +250,16 @@ impl DamageDealtFilter {
             combat_only:Some(true),source_relation:DamageSourceRelation::ControlledCommander,
             source_predicate:Some(ObjectPredicate {zones:vec![Zone::Battlefield],..Default::default()}),
             recipient:DamageRecipientFilter::OpponentOfSourceController,
+            ..Default::default()
+        }
+    }
+
+    pub fn attached_creature_hits_opponent() -> Self {
+        Self {
+            combat_only: Some(true), source_relation: DamageSourceRelation::AttachedToSource,
+            source_predicate: Some(ObjectPredicate { zones: vec![Zone::Battlefield],
+                types_all: vec![super::CardType::Creature], ..Default::default() }),
+            recipient: DamageRecipientFilter::OpponentOfSourceController,
             ..Default::default()
         }
     }

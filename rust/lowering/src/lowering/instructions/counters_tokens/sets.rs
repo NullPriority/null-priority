@@ -2137,6 +2137,39 @@ pub(crate) fn lower_double_controller_counters(
     Ok(Operation::DoubleControllerCounters)
 }
 
+pub(crate) fn implicit_counter_kind_increment_target(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
+    let raw = serde_json::json!({
+        "op":"p2_b5_31_powerful_broker", "player":"$controller", "p2_b5_31_version":1,
+    });
+    matches_printed_legacy_activation(ctx, ability, &raw,
+        "activated.powerful_broker.double_counter_kinds_on_target")
+        && printed_activation_line(ctx, ability) == Some(concat!(
+            "{T}: For each kind of counter on target permanent or player, give that permanent or player ",
+            "another counter of that kind. Activate only as a sorcery."))
+}
+
+pub(crate) fn lower_activated_increment_counter_kinds(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0)
+        || targets != [TargetRequirement::PermanentOrPlayer]
+        || !ctx.current_ability.is_some_and(|ability|
+            implicit_counter_kind_increment_target(ctx, ability)
+                && ability.effects[0].as_object() == Some(map))
+    {
+        return Err(err("activated counter-kind increment requires exactly one permanent or player"));
+    }
+    Ok(Operation::IncrementTargetCounterKinds { target: 0 })
+}
+
 pub(crate) fn lower_increment_counter_kinds(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

@@ -1292,7 +1292,8 @@ pub(crate) fn lower_multi_target_modifier_with_group(
             announced_target_count: false,
             duration: MultiModifierDuration::UntilEndOfTurn,
             ..
-        } if max == 1 && matches!(group.count, TargetCount::UpTo(1)) => {
+        } if max == 1 && matches!(group.count,
+            TargetCount::UpTo(1) | TargetCount::Range { minimum: 0, maximum: 1 }) => {
             let power = lower_dynamic_turn_history_amount(&power)?;
             let toughness = lower_dynamic_turn_history_amount(&toughness)?;
             let op = Operation::ModifyTargetDynamic {
@@ -1848,14 +1849,16 @@ mod tests {
                 ..
             }
         ));
-        assert!(
+        assert_eq!(
             lower_multi_target_modifier_with_group(
-                &mod1_dyn,
-                &[],
-                &[make_group(TargetCount::Fixed(1))],
-                6,
-            )
-            .is_err()
+                &mod1_dyn, &[], &[make_group(TargetCount::Range { minimum: 0, maximum: 1 })], 6,
+            ).unwrap(),
+            lowered_dyn,
         );
+        for count in [TargetCount::Fixed(1), TargetCount::Range { minimum: 1, maximum: 1 }] {
+            assert!(lower_multi_target_modifier_with_group(
+                &mod1_dyn, &[], &[make_group(count)], 6,
+            ).is_err());
+        }
     }
 }

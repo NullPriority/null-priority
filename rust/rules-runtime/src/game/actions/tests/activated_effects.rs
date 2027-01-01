@@ -1,6 +1,8 @@
 use super::*;
 
-fn activation_regression_fixture(
+
+
+pub(super) fn activation_regression_fixture(
     id: &str,
     kind: CardType,
     access: crate::game::artifacts::ActivationAccess,
@@ -758,4 +760,129 @@ fn tap_activation_marks_the_unblocked_attacker_after_blockers_and_restore() {
         pass(&mut game, actor);
     }
     assert!(game.state.combat().is_blocked_attacker(attacker));
+}
+
+
+
+
+
+
+#[test]
+fn additive_activation_retains_color_types_and_rejects_foreign_target() {
+    use crate::game::artifacts::{ActivationAccess, ControllerRelation};
+    let source = activation_regression_fixture(ISAMARU, CardType::Creature,
+        ActivationAccess::BattlefieldController, false, 1,
+        vec![TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, ..ObjectPredicate::default()
+        }}],
+        Operation::add_artifact_and_color(ManaColor::Blue));
+    let mut game = v6_game(vec![source,
+        card(ELVES, "Green creature", CardType::Creature, ManaColor::Green),
+        card(BOLT, "Foreign creature", CardType::Creature, ManaColor::Red),
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green)],
+        vec![fixture_card(ISAMARU, A, Zone::Battlefield), fixture_card(ELVES, A, Zone::Battlefield),
+            fixture_card(BOLT, B, Zone::Battlefield), fixture_card(FOREST, A, Zone::Battlefield)]);
+    let source = stable_object(&game, ISAMARU);
+    let own = stable_object(&game, ELVES);
+    let rival = stable_object(&game, BOLT);
+    let activate = |action: &Action| matches!(action, Action::Activate { source: actual, .. } if *actual == source);
+    let wrong = command(&game, A, activate, vec![target(Target::Object { object: rival })]);
+    let before = game.snapshot();
+    assert!(game.submit(&wrong).is_err());
+    assert_eq!(game.snapshot(), before);
+    let legal = command(&game, A, activate, vec![target(Target::Object { object: own })]);
+    game.submit(&legal).unwrap();
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for seat in [A, B] {
+        assert_eq!(pass(&mut game, seat).events, pass(&mut replay, seat).events);
+    }
+    let now = current_characteristics(&game.state, &game.catalog, own).unwrap().unwrap();
+    assert!(now.has_type(CardType::Artifact) && now.has_type(CardType::Creature));
+    assert!(now.colors.contains(&ManaColor::Blue) && now.colors.contains(&ManaColor::Green));
+    assert_eq!(game.snapshot(), replay.snapshot());
+}
+
+#[test]
+fn tapped_source_cohort_adds_both_stats_to_each_existing_creature() {
+    use crate::game::artifacts::ActivationAccess;
+    use crate::game::layers::Modifier;
+    let source = activation_regression_fixture(ISAMARU, CardType::Artifact,
+        ActivationAccess::BattlefieldController, true, 2, vec![],
+        Operation::ModifyCreatureSelectionWhileSourceTapped {
+            modifier: Modifier { power: 2, toughness: 2, ..Modifier::default() }
+        });
+    let mut game = v6_game(vec![source,
+        card(ELVES, "Our creature", CardType::Creature, ManaColor::Green),
+        card(BOLT, "Their creature", CardType::Creature, ManaColor::Red),
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green)],
+        vec![fixture_card(ISAMARU, A, Zone::Battlefield), fixture_card(ELVES, A, Zone::Battlefield),
+            fixture_card(BOLT, B, Zone::Battlefield), fixture_card(FOREST, A, Zone::Battlefield),
+            fixture_card(FOREST, A, Zone::Battlefield)]);
+    let source = stable_object(&game, ISAMARU);
+    let activate = |action: &Action| matches!(action, Action::Activate { source: actual, .. } if *actual == source);
+    let wrong = command(&game, A, activate, vec![target(Target::Player { seat: B })]);
+    let before = game.snapshot();
+    assert!(game.submit(&wrong).is_err());
+    assert_eq!(game.snapshot(), before);
+    let legal = command(&game, A, activate, vec![]);
+    game.submit(&legal).unwrap();
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for seat in [A, B] {
+        assert_eq!(pass(&mut game, seat).events, pass(&mut replay, seat).events);
+    }
+    assert!(game.state.object(source).unwrap().tapped);
+    for id in [ELVES, BOLT] {
+        let now = current_characteristics(&game.state, &game.catalog,
+            stable_object(&game, id)).unwrap().unwrap();
+        assert_eq!((now.power, now.toughness), (Some(4), Some(4)));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+}
+
+#[test]
+fn opposing_pilot_pays_to_suspend_only_the_source_self_prevention_through_restore() {
+    use crate::game::artifacts::{ActivationAccess, DamageRule, fixture_ability};
+    use crate::game::artifacts::damage_rules::DamageRecipientPredicate;
+    for generic in [2, 3] {
+        let rule = format!("{ELVES}:static:front:n1");
+        let mut source = activation_regression_fixture(ELVES, CardType::Creature,
+            ActivationAccess::BattlefieldAnyPlayer, false, generic, vec![],
+            Operation::SuppressSourceSelfPrevention { ability: rule.clone() });
+        source.abilities.push(fixture_ability(rule, AbilityKind::DamageRule {
+            rule: DamageRule::PreventAll {
+                source: ObjectPredicate::default(), recipient: DamageRecipientPredicate::SelfSource,
+                combat: None, source_controller_turn_only: false, application_group: None,
+            }
+        }, vec![], vec![]));
+        let mut burn = card(BOLT, "Damage fixture", CardType::Instant, ManaColor::Red);
+        burn.abilities[0].targets = vec![TargetRequirement::Creature];
+        burn.abilities[0].instructions = vec![Operation::Damage { amount: 1, target: 0 }];
+        let mut cards = vec![fixture_card(ELVES, B, Zone::Battlefield),
+            fixture_card(BOLT, A, Zone::Hand), fixture_card(BOLT, A, Zone::Hand)];
+        cards.extend((0..generic+2).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        let mut game = v6_game(vec![source, burn, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], cards);
+        let source = stable_object(&game, ELVES);
+        let cast = |action: &Action| matches!(action, Action::Cast { .. });
+        let activate = |action: &Action| matches!(action, Action::Activate { source: actual, .. } if *actual == source);
+        let first = command(&game, A, cast, vec![target(Target::Object { object: source })]);
+        game.submit(&first).unwrap();
+        for seat in [A, B] { pass(&mut game, seat); }
+        assert_eq!(game.state.object(source).unwrap().marked_damage, 0);
+        let wrong = command(&game, A, activate, vec![target(Target::Player { seat: B })]);
+        let before = game.snapshot();
+        assert!(game.submit(&wrong).is_err());
+        assert_eq!(game.snapshot(), before);
+        let paid = command(&game, A, activate, vec![]);
+        game.submit(&paid).unwrap();
+        for seat in [A, B] { pass(&mut game, seat); }
+        let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        let second = command(&game, A, cast, vec![target(Target::Object { object: source })]);
+        assert_eq!(game.submit(&second).unwrap().events, replay.submit(&second).unwrap().events);
+        for seat in [A, B] {
+            assert_eq!(pass(&mut game, seat).events, pass(&mut replay, seat).events);
+        }
+        assert_eq!(game.state.object(source).unwrap().marked_damage, 1);
+        assert_eq!(game.snapshot(), replay.snapshot());
+    }
 }

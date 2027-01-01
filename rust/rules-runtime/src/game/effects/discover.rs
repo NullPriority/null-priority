@@ -3,7 +3,7 @@
 use super::{
     EffectProgress, PendingInstruction, amounts, cause, completed, invalid_state, pending_effect,
 };
-use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{CardDefinition, CardLayout, CardType, Catalog, Operation};
 use crate::game::events::{
@@ -52,6 +52,16 @@ struct Scan<'a> {
 
 // Library identities are private before exile. Bind only face-up arrivals,
 // in journal order, to the exact interval and stack instruction.
+fn optional_scan_approved(
+    state: &State, path: &InstructionPath, stack: StackId, actor: SeatId, start: EventId,
+) -> bool {
+    matches!(path.children(), [child] if child.branch == InstructionBranch::Optional && child.slot == 0)
+        && events::event_at(state, start).is_some_and(|row| matches!(&row.kind,
+            EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
+                actor: chooser, stack: parent, path: accepted, ..
+            }) if *chooser == actor && *parent == stack && path.parent().as_ref() == Some(accepted)))
+}
+
 fn scan_receipt(state: &State, at: EventId) -> Option<Scan<'_>> {
     let row = events::event_at(state, at)?;
     let EventKind::Scheduler(SchedulerEvent::DiscoverScan {
@@ -66,7 +76,9 @@ fn scan_receipt(state: &State, at: EventId) -> Option<Scan<'_>> {
     else {
         return None;
     };
-    if *start >= at || (hit.is_none() && missed.is_empty()) {
+    if *start >= at || (hit.is_none() && missed.is_empty())
+        || !path.children().is_empty() && !optional_scan_approved(state, path, *stack, *actor, *start)
+    {
         return None;
     }
     if missed
@@ -132,19 +144,19 @@ fn exact_hit_scan(
         return None;
     }
     let scan = scan_receipt(state, at)?;
-    (scan.limit == limit && scan.path.children().is_empty()).then_some(scan)
+    (scan.limit == limit).then_some(scan)
 }
 
 pub(crate) fn authorized_exile_hit(
     state: &State,
     parent: StackId,
     announcement: EventId,
-    instruction: usize,
+    path: &InstructionPath,
     source: ObjectRef,
     limit: u32,
 ) -> Option<SeatId> {
     let scan = exact_hit_scan(state, parent, source, limit)?;
-    (scan.start >= announcement && scan.path.root() == instruction).then_some(scan.actor)
+    (scan.start >= announcement && scan.path == path).then_some(scan.actor)
 }
 
 pub(crate) fn validates_declared_settlement(
@@ -413,19 +425,7 @@ impl DiscoverRequest {
 /// - Split cards off the stack sum the mana values of both halves (CR 709.4b).
 /// - Other multi-face layouts use the front face's mana value (CR 712.8e).
 pub(crate) fn discover_mana_value(card: &CardDefinition) -> u32 {
-    let front = layers::printed_mana_value(card);
-    if card.layout == CardLayout::Split {
-        let back = card
-            .secondary_face
-            .as_ref()
-            .and_then(|face| face.mana_cost)
-            .map_or(0, |cost| {
-                u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
-            });
-        front.saturating_add(back)
-    } else {
-        front
-    }
+    layers::printed_mana_value_for_face(card, crate::game::state::FaceState::Front, Zone::Exile)
 }
 
 /// CR 701.55a: True when `card` is a nonland card whose mana value is less than
@@ -820,6 +820,13 @@ fn execute_discover_for_player(
         ));
     }
     let start = events::tail(state);
+    if !path.children().is_empty()
+        && (!super::resolution_ability(catalog, entry)?
+            .is_some_and(|ability| ability.terminal_optional_death_discover(path.root()).is_some())
+            || !optional_scan_approved(state, path, entry.id, actor, start))
+    {
+        return Err(invalid_state("nested Discover lacks its exact terminal optional acceptance"));
+    }
     let mut missed = Vec::new();
     let mut hit = None;
     while let Some(top) = state.top_of_library(actor) {
@@ -877,12 +884,6 @@ fn execute_discover_for_player(
     let Some(hit) = hit else {
         return start_move(state, catalog, entry, path, Move::Bottom { scan });
     };
-    if !path.children().is_empty() {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "Nested Discover requires a nested resolving cast window",
-        ));
-    }
     let def = catalog.card(&state.object(hit)?.definition)
         .ok_or_else(|| invalid_state("Discover hit lost its definition"))?;
     let ordinary_declaration = ordinary_declaration_needed(def);
@@ -1270,6 +1271,7 @@ mod tests {
             crate::game::scheduler::SchedulerEvent::StackAdded {
                 stack: entry.id, controller: entry.object.controller,
                 disclosure: Some(crate::game::scheduler::PublicStackAnnouncement {
+                    declared_modes: Vec::new(),
                     source: entry.object.source.unwrap(), program: entry.object.program.clone(),
                     basis: crate::game::scheduler::StackDisclosureBasis::PublicSource,
                 }),
@@ -1535,7 +1537,7 @@ mod tests {
         let parent = &scheduler::stack(game.trusted_state())[0];
         let announcement = parent.public_announcement.unwrap();
         assert_eq!(
-            authorized_exile_hit(game.trusted_state(), parent_id, announcement, 1, hit, 3),
+            authorized_exile_hit(game.trusted_state(), parent_id, announcement, &InstructionPath::flat(1).unwrap(), hit, 3),
             None,
         );
         for live in [&mut game, &mut replay] {

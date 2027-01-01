@@ -548,7 +548,13 @@ pub struct ProjectionSourceSlot {
 /// Public source-slot representation input for [`build_card_source_slots`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectionSlotRepresentation {
-    /// One authored cast-X entry rule and its unprinted front spell shell.
+    PrintedSpecialMana {
+        spell: String,
+        ordinary: super::ManaCost,
+        x_units: u16,
+        extended: super::cost::ExtendedManaCost,
+        spell_wire_sha256: String,
+    },
     PrintedXEntry {
         printed_mana: ManaCost,
         x_units: u16,
@@ -617,6 +623,9 @@ pub enum ProjectionSlotRepresentation {
     CastCost {
         ability: String,
         price: ManaCost,
+    },
+    BargainPriceReduction {
+        spell_wire_sha256: String,
     },
     AuthoredSpellPrice {
         ability: String,
@@ -849,6 +858,10 @@ pub fn is_ordinary_equip_ability(ability: &AbilityDefinition) -> bool {
 }
 
 /// Validate and wrap one card's source-slot entries without exposing `artifacts::source_slots`.
+pub fn is_kicked_targeted_entry_result(ability: &super::AbilityDefinition) -> bool {
+    super::source_slots::entry_payments::is_kicked_targeted_entry_result(ability)
+}
+
 pub fn build_card_source_slots(
     card: &CardDefinition,
     stock_preflight_program_fingerprint: String,
@@ -863,6 +876,11 @@ pub fn build_card_source_slots(
             face_id: slot.face_id,
             source_line: slot.source_line,
             representation: match slot.representation {
+                ProjectionSlotRepresentation::PrintedSpecialMana {
+                    spell, ordinary, x_units, extended, spell_wire_sha256,
+                } => source_slots::SlotRepresentation::PrintedSpecialMana {
+                    spell, ordinary, x_units, extended, spell_wire_sha256,
+                },
                 ProjectionSlotRepresentation::PrintedXEntry {
                     printed_mana, x_units, wire_sha256, spell_wire_sha256,
                 } => source_slots::SlotRepresentation::PrintedXEntry {
@@ -924,6 +942,8 @@ pub fn build_card_source_slots(
                 ProjectionSlotRepresentation::CastCost { ability, price } => {
                     source_slots::SlotRepresentation::CastCost { ability, price }
                 }
+                ProjectionSlotRepresentation::BargainPriceReduction { spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::BargainPriceReduction { spell_wire_sha256 },
                 ProjectionSlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 } =>
                     source_slots::SlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 },
                 ProjectionSlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 } =>

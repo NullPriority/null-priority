@@ -1076,6 +1076,52 @@ pub(crate) fn synchronize_control_effects_with_catalog(
     synchronize_control_effects(state, journal, cause)
 }
 
+/// An attachment's static Layer 2 effect starts when its reciprocal link commits.
+pub(crate) fn reconcile_attached_source_control(
+    state: &mut State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    cause: EventId,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let read = layers::CharacteristicRead::new(state, catalog);
+    if active_attached_control_modifiers(&read, source, state.object(source)?)?.is_empty() {
+        return Ok(());
+    }
+    reconcile_static_attached_control(state, catalog, Some(cause))
+}
+
+/// Expire the exact source or host incarnation after its committed zone movement.
+pub(crate) fn reconcile_departed_attachment_control(
+    state: &mut State,
+    catalog: &Catalog,
+    arrivals: &[events::ZoneArrival],
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let mut related = arrivals.iter().filter(|arrival| {
+        state.control_effects.iter().any(|effect| is_attached_source_control(effect)
+            && (effect.duration_source == Some(arrival.previous) || effect.target == arrival.previous))
+    });
+    let Some(first) = related.next() else { return Ok(()); };
+    let cause = related.next().is_none().then_some(first.event);
+    reconcile_static_attached_control(state, catalog, cause)
+}
+
+fn reconcile_static_attached_control(
+    state: &mut State,
+    catalog: &Catalog,
+    cause: Option<EventId>,
+) -> Result<(), Error> {
+    let mut journal = std::mem::take(&mut state.control_effects);
+    let result = synchronize_control_effects_with_catalog(state, catalog, &mut journal, cause);
+    state.control_effects = journal;
+    result.map(|_| ())
+}
+
 pub(crate) fn synchronize_control_effects(
     state: &mut State,
     journal: &mut Vec<ControlEffect>,

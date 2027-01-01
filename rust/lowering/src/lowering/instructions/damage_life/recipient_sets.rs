@@ -750,3 +750,207 @@ pub(in crate::lowering::instructions) fn lower_attacking_creature_drain(
         gain: CompanionGain::Simultaneous { amount, recipient: RecipientRef::Controller },
     } })
 }
+
+/// Auras which mirror a committed combat hit may use the original attached
+/// creature as dealer. The condition and the opponent exclusion are coupled.
+pub(super) fn is_exact_auras_dealer_repeat(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR, map: &Map<String, Value>,
+) -> LoweringResult<bool> {
+    use _np_rules_native::game::artifacts::DamageDealtFilter;
+    use serde_json::json;
+    if ability.event != "damage.dealt" || !map.contains_key("enchanted_combat_dealer") { return Ok(false); }
+    let type_line = ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str());
+    let (_, types, subtypes) = crate::lowering::input::parse_type_line(type_line);
+    if !types.iter().any(|kind| kind == "enchantment") || !subtypes.iter().any(|kind| kind == "aura")
+        || !["attachment.reference.current_or_lki", "damage.result.enchanted_creature_combat_other_opponents",
+            "quantity_expression.scalar_effect_amount", "trigger.event.normalized_damage"].into_iter()
+            .all(|cap| ability.has_capability(cap))
+        || json!({ "op":"damage_each_opponent", "enchanted_combat_dealer":true,
+            "exclude_original_damaged_player":true,
+            "source":{"event":"damage.dealt","kind":"event_damage_source","schema_version":1},
+            "amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+                "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1}
+        }).as_object() != Some(map)
+    {
+        return Err(err("attached creature damage must mirror its original combat hit to each other opponent"));
+    }
+    let Some(raw) = ability.event_condition.as_ref() else { return Err(err("missing attached combat condition")); };
+    if crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(raw)? != DamageDealtFilter::attached_creature_hits_opponent() {
+        return Err(err("attached combat copy requires the exact creature and opponent filter"));
+    }
+    Ok(true)
+}
+
+
+pub(super) fn lower_equipped_tap_opponent_damage(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR, map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
+    let type_line = ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str());
+    let (_, types, subtypes) = crate::lowering::input::parse_type_line(type_line);
+    let Some(amount) = crate::lowering::triggers::tap_mana::equipped_tap_damage_amount(ability)
+        .filter(|_| ability.effects[0].as_object() == Some(map) && types.iter().any(|kind| kind == "artifact")
+            && subtypes.iter().any(|kind| kind == "equipment")) else {
+        return Err(err("tap opponent damage requires a checked equipped-creature occurrence"));
+    };
+    Ok(Operation::TappedCreatureDamageEachOpponent { amount })
+}
+
+
+#[cfg(test)]
+#[test]
+fn attached_damage_results_require_the_pinned_dealer_and_opponent_scope() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    for (type_line, event, condition, effect, caps) in [
+        ("Artifact — Equipment", "permanent.tap",
+            json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"}),
+            json!({"amount":1,"op":"damage_each_opponent","source":{"event":"permanent.tap","kind":"event_damage_source","schema_version":1}}),
+            ["damage.amount.positive","damage.result.player_life","damage.source.event_object_current_or_lki","damage.source.stack_current_or_lki","trigger.effect.fixed_event","trigger.event.normalized_public_action","trigger.placement.apnap"].map(str::to_owned).to_vec()),
+        ("Enchantment — Aura", "damage.dealt",
+            json!({"all":[{"field":"source_attachment_target_ref","op":"eq","value":"$context.source"},{"field":"source_zone","op":"eq","value":"battlefield"},{"field":"source_types","op":"contains_any","value":["creature"]},{"field":"combat","op":"eq","value":true},{"field":"target_kind","op":"eq","value":"player"},{"field":"target","op":"ne","value":"$source.controller"}]}),
+            json!({"amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,"kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1},"enchanted_combat_dealer":true,"exclude_original_damaged_player":true,"op":"damage_each_opponent","source":{"event":"damage.dealt","kind":"event_damage_source","schema_version":1}}),
+            ["attachment.reference.current_or_lki","damage.amount.positive","damage.result.enchanted_creature_combat_other_opponents","damage.result.player_life","damage.source.event_object_current_or_lki","damage.source.stack_current_or_lki","quantity_expression.scalar_effect_amount","trigger.effect.fixed_event","trigger.event.normalized_damage","trigger.placement.apnap"].map(str::to_owned).to_vec()),
+    ] {
+        let record = CardRecord { type_line: type_line.into(), ..Default::default() };
+        let program = CardProgram::default();
+        let mut ability = AbilityIR { event: event.into(), active_zone: "battlefield".into(),
+            event_condition: Some(condition), effects: vec![effect], capability_dependencies: caps,
+            ..Default::default() };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            super::lower_damage_batch(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut vec![])
+        };
+        assert_eq!(lower(&ability).unwrap(), if event == "permanent.tap" {
+            Operation::TappedCreatureDamageEachOpponent { amount: 1 }
+        } else { Operation::RepeatCombatDamageToOtherOpponents });
+        if event == "permanent.tap" {
+            ability.event_condition.as_mut().unwrap()["value"] = json!("$source.ref");
+        } else { ability.effects[0]["exclude_original_damaged_player"] = json!(false); }
+        assert!(lower(&ability).is_err());
+    }
+}
+
+
+pub(super) fn is_exact_chosen_source_controller_reflection(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> bool {
+    use crate::lowering::context::is_spell_source;
+    ctx.schema_version >= 6 && is_spell_source(ctx) && targets.is_empty()
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability| ability.effects.len() == 1
+            && ability.effects[0].as_object() == Some(map) && ability.target_schema.is_none())
+        && has_all_caps(ctx, &["damage.prevention.aftermath.damage", "damage.prevention.persistent_amount"])
+        && map.len() == 4 && map["op"] == "choose_damage_source"
+        && map["source_predicate"] == json!({"colors_all":[],"colors_any":[],"controller":null,
+            "exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],
+            "known_to_actor":true,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,
+            "token":null,"types_all":[],"types_any":[],"zones":["battlefield","command","exile","graveyard","stack"]})
+        && map["shield"] == json!({ "op":"create_damage_prevention_shield", "source":"$source",
+            "duration":"until_end_of_turn","mode":"next_instance","subject":"$controller",
+            "aftermath":[{"fixed_amount":0,"kind":"deal_damage","per_prevented":1,"recipient":null,
+                "recipient_kind":"prevented_source_controller","source":"$source"}]
+        })
+}
+
+
+#[cfg(test)]
+#[test]
+fn chosen_source_reflection_requires_the_exact_controller_aftermath() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    let record = CardRecord { type_line: "Instant".into(), ..Default::default() };
+    let program = CardProgram::default();
+    let mut ability = AbilityIR { event: "resolve".into(), active_zone: "stack".into(),
+        effects: vec![json!({"op":"choose_damage_source","prompt":"Choose the source whose damage will be prevented.","shield":{"aftermath":[{"fixed_amount":0,"kind":"deal_damage","per_prevented":1,"recipient":null,"recipient_kind":"prevented_source_controller","source":"$source"}],"duration":"until_end_of_turn","mode":"next_instance","op":"create_damage_prevention_shield","source":"$source","subject":"$controller"},"source_predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield","command","exile","graveyard","stack"]}})],
+        capability_dependencies: ["damage.prevention.aftermath.damage","damage.prevention.persistent_amount"].map(str::to_owned).to_vec(),
+        ..Default::default() };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(ability);
+        super::lower_choose_damage_source(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut vec![])
+    };
+    assert!(matches!(lower(&ability).unwrap(), Operation::ChooseDamageSource {
+        outcome: _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::ReflectNextToSourceController, ..
+    }));
+    ability.effects[0]["shield"]["aftermath"][0]["per_prevented"] = json!(2);
+    assert!(lower(&ability).is_err());
+}
+
+
+pub(super) fn lower_life_fraction_damage(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() || !is_event_zone(ctx, "activate", "battlefield")
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !ctx.current_ability.is_some_and(|ability| ability.target_schema.is_none()
+            && ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map))
+        || !has_all_caps(ctx, &["damage.batch.per_player_current_life_fraction", "damage.batch.fixed_set",
+            "quantity_expression.current_player_value", "damage.source.stack_current_or_lki", "damage.result.player_life"])
+        || json!({ "op":"damage_fixed_set", "source":"$source", "groups":[{"kind":"players","relation":"all"}],
+            "amount":{"kind":"per_player_current_life_damage_amount","relation":"all","schema_version":1,
+                "fraction":{"divisor":2,"rounding":"down","kind":"half_quantity","schema_version":1}}
+        }).as_object() != Some(map)
+    {
+        return Err(err("per-player damage needs exactly half of each player's current life, rounded down"));
+    }
+    Ok(Operation::DamageEachPlayerHalfLife)
+}
+
+pub(super) fn lower_excess_power_and_trample(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::context::is_spell_source;
+    let amount = req_positive_u32(map, "amount")?;
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || !crate::lowering::targets::is_creature_target_list(targets)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !ctx.current_ability.is_some_and(|ability| ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map))
+        || !has_all_caps(ctx, &["damage.result.committed_excess_power_and_trample", "combat.damage.assignment.trample",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution"])
+        || json!({"op":"damage","source":"$source","target":"$target.0","amount":amount,
+            "committed_excess_power_and_trample_version":1}).as_object() != Some(map)
+    {
+        return Err(err("excess power and trample needs one announced creature"));
+    }
+    Ok(Operation::TargetedDamageWithExcessPowerAndTrample { amount, target: 0 })
+}
+
+
+#[cfg(test)]
+#[test]
+fn half_life_damage_refuses_a_shared_amount_or_opponent_only_recipient() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    let record = CardRecord { type_line: "Creature".into(), ..Default::default() };
+    let program = CardProgram::default();
+    let mut ability = AbilityIR { event: "activate".into(), active_zone: "battlefield".into(),
+        effects: vec![json!({"amount":{"fraction":{"divisor":2,"kind":"half_quantity","rounding":"down","schema_version":1},"kind":"per_player_current_life_damage_amount","relation":"all","schema_version":1},"groups":[{"kind":"players","relation":"all"}],"op":"damage_fixed_set","source":"$source"})],
+        capability_dependencies: ["damage.amount.positive","damage.batch.fixed_set","damage.batch.per_player_current_life_fraction","damage.result.player_life","damage.source.stack_current_or_lki","quantity_expression.current_player_value"].map(str::to_owned).to_vec(),
+        ..Default::default() };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(ability);
+        lower_life_fraction_damage(&ctx, ability.effects[0].as_object().unwrap(), &[])
+    };
+    assert_eq!(lower(&ability).unwrap(), Operation::DamageEachPlayerHalfLife);
+    ability.effects[0]["amount"]["relation"] = json!("opponents");
+    assert!(lower(&ability).is_err());
+}
+
+
+#[cfg(test)]
+#[test]
+fn excess_damage_requires_its_single_creature_and_exact_result_marker() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    let record = CardRecord { type_line: "Instant".into(), ..Default::default() };
+    let program = CardProgram::default();
+    let mut ability = AbilityIR { event: "resolve".into(), active_zone: "stack".into(),
+        effects: vec![json!({"amount":5,"committed_excess_power_and_trample_version":1,"op":"damage","source":"$source","target":"$target.0"})],
+        capability_dependencies: ["combat.damage.assignment.trample","continuous.resolution.fixed_characteristics_until_end_of_turn","damage.amount.positive","damage.result.committed_excess_power_and_trample","damage.result.multitype_permanent","damage.source.stack_current_or_lki","target.revalidate_resolution"].map(str::to_owned).to_vec(),
+        ..Default::default() };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(ability);
+        lower_excess_power_and_trample(&ctx, ability.effects[0].as_object().unwrap(), &[TargetRequirement::Creature])
+    };
+    assert_eq!(lower(&ability).unwrap(), Operation::TargetedDamageWithExcessPowerAndTrample { amount:5, target:0 });
+    ability.effects[0]["committed_excess_power_and_trample_version"] = json!(2);
+    assert!(lower(&ability).is_err());
+}

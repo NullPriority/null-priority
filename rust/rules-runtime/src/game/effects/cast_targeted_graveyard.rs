@@ -28,7 +28,9 @@ use crate::game::artifacts::instruction::{
     GraveyardSpellExile, GraveyardSpellOwner, GraveyardSpellPayment, GraveyardSpellSource,
 };
 use crate::game::artifacts::instruction_path::InstructionPath;
-use crate::game::artifacts::{CardDefinition, CardLayout, CardType, Catalog};
+use crate::game::artifacts::{CardDefinition, CardType, Catalog};
+#[cfg(test)]
+use crate::game::artifacts::CardLayout;
 use crate::game::events::{self, EventKind};
 use crate::game::layers;
 use crate::game::scheduler::{self, SchedulerEvent, StackEntry};
@@ -180,19 +182,7 @@ pub(crate) fn has_cast_spell_this_turn(state: &State, actor: SeatId) -> bool {
 
 /// Printed mana value of a graveyard card (CR 202.3a / CR 709.4b split sum).
 pub(crate) fn graveyard_card_mana_value(card: &CardDefinition) -> u32 {
-    let front = layers::printed_mana_value(card);
-    if card.layout == CardLayout::Split {
-        let back = card
-            .secondary_face
-            .as_ref()
-            .and_then(|face| face.mana_cost)
-            .map_or(0, |cost| {
-                u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
-            });
-        front.saturating_add(back)
-    } else {
-        front
-    }
+    layers::printed_mana_value_for_face(card, crate::game::state::FaceState::Front, Zone::Graveyard)
 }
 
 fn owner_matches(owner: GraveyardSpellOwner, actor: SeatId, card_owner: SeatId) -> bool {

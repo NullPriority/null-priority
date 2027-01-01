@@ -568,6 +568,25 @@ fn lower_stock_activation_condition(
             )?;
             Ok(true)
         }
+        "graveyard_distinct_permanent_types" if has_base_keys && cond_obj["card_type"].is_null() => {
+            let minimum = exact_i32(&cond_obj["minimum"], "graveyard_distinct_permanent_types.minimum")?;
+            if ctx.schema_version < 6
+                || !(1..=6).contains(&minimum)
+                || !ctx.has_capability("activation.condition.graveyard_distinct_permanent_types")
+            {
+                return Err(LoweringError::native("permanent-type threshold requires an exact V6 activation"));
+            }
+            set_condition(requirements, PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+                    predicate: ObjectPredicate { zones: vec![Zone::Graveyard], ..Default::default() },
+                    reduction: QueryReduction::DistinctPermanentTypes,
+                },
+                minimum,
+            })?;
+            Ok(true)
+        }
         "graveyard_distinct_types" if has_base_keys && cond_obj["card_type"].is_null() => {
             if ctx.schema_version < 6 {
                 return Err(LoweringError::native(
@@ -1586,6 +1605,39 @@ mod tests {
         raw["condition"]["predicate"]["tapped"] = Value::Null;
         raw["condition"]["predicate"]["numeric_characteristic"]["comparison"] = json!("at_most");
         assert!(lower(&raw, 6).is_err());
+    }
+
+    #[test]
+    fn graveyard_permanent_type_threshold_requires_its_own_capability_and_positive_bound() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut ability = AbilityIR {
+            capability_dependencies: vec!["activation.condition.graveyard_distinct_permanent_types".into()],
+            ..Default::default()
+        };
+        let node = json!({"card_type": null, "kind": "graveyard_distinct_permanent_types", "minimum": 4});
+        let lower = |ability: &AbilityIR, node: &Value| {
+            let mut ctx = test_ctx(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            let mut requirements = ActivationRequirements::default();
+            lower_activation_conditions(&ctx, std::slice::from_ref(node), &mut requirements)?;
+            Ok::<_, LoweringError>(requirements)
+        };
+        let requirements = lower(&ability, &node).unwrap();
+        assert_eq!(requirements.condition, Some(PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+                predicate: ObjectPredicate { zones: vec![Zone::Graveyard], ..Default::default() },
+                reduction: QueryReduction::DistinctPermanentTypes,
+            },
+            minimum: 4,
+        }));
+        let mut invalid = node.clone();
+        invalid["minimum"] = json!(7);
+        assert!(lower(&ability, &invalid).is_err());
+        ability.capability_dependencies.clear();
+        assert!(lower(&ability, &node).is_err());
     }
 
     #[test]

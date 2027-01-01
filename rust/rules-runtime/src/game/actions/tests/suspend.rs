@@ -1,3 +1,4 @@
+use crate::game::artifacts::TriggerEvent;
 use super::*;
 use crate::game::artifacts::{CounterKind, fixture_ability};
 use crate::game::scheduler::{StackKind, Step};
@@ -220,7 +221,7 @@ fn selected_time_counter_price_offers_owned_suspended_card_and_replays_payment()
         let result = original.submit(&command).unwrap();
         assert_eq!(result.events, restored.submit(&command).unwrap().events);
         assert!(result.events.iter().any(|event| matches!(&event.kind,
-            EventKind::CounterRemoved { subject, counter, amount: 1, payment: Some(cause) }
+            EventKind::CounterRemoved { subject, counter, amount: 1, payment: Some(cause), .. }
                 if *subject == valid && counter == "time" && cause.payer == A)));
         assert_eq!(snapshot(&original), snapshot(&restored));
         assert_eq!(original.state.counter_kind_count(valid, CounterKind::Time), Ok(0));
@@ -504,6 +505,301 @@ fn global_time_counter_modes_apply_to_both_players_without_targeting() {
         assert_eq!(crate::game::scheduler::stack(&game.state).iter().any(|entry|
             entry.object.source == Some(suspended) && entry.object.kind == StackKind::TriggeredAbility), !add);
     }
+}
+
+#[test]
+fn owner_time_counter_surveillance_requires_the_actual_removing_player() {
+    use crate::game::artifacts::LibraryInstruction;
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+
+    // Use the admitted hand-Suspend spell form for the exile trigger and counter lifecycle.
+    let mut source = card(SPELL, "Exile counter observer", CardType::Sorcery, ManaColor::Red);
+    source.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    source.abilities.push(fixture_ability(
+        format!("{SPELL}:suspend"),
+        AbilityKind::CastPermission { permission: CastPermission::Suspend {
+            mana: ManaCost { generic: 0, colored: [0, 0, 0, 1, 0, 0] }, time_counters: 3,
+        }},
+        vec![], vec![],
+    ));
+    let watch = format!("{SPELL}:watch");
+    source.abilities.push(fixture_ability(
+        watch.clone(),
+        AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Exile,
+            timing: Timing::CounterRemoved {
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate { zones: vec![Zone::Exile], ..Default::default() },
+                counter: Some("time".into()), last_only: false, exile_source: true, owner_only: true,
+            },
+            cardinality: Cardinality::EachMember, limit: None, intervening: None,
+        })},
+        vec![], vec![Operation::Library { instruction: LibraryInstruction::Surveil { count: 1 } }],
+    ));
+    let mut remove = card(BOLT, "Public time removal", CardType::Instant, ManaColor::Blue);
+    remove.mana_cost = Some(fixed_cost(0));
+    for remover in [A, B] {
+        let mut remove = remove.clone();
+        if remover == A {
+            remove.abilities[0].instructions = vec![Operation::TimeTravel];
+        } else {
+            remove.abilities[0].targets = vec![TargetRequirement::PermanentOrSuspended {
+                battlefield: crate::game::artifacts::action_targets::SuspendedBattlefieldBranch::AnyPermanent,
+            }];
+            remove.abilities[0].instructions = vec![Operation::RemoveCounters {
+                target: Some(0), kind: CounterKind::Time, count: 2,
+            }];
+        }
+        let mut cards = vec![fixture_card(SPELL, A, Zone::Hand), fixture_card(BOLT, remover, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield)];
+        cards.extend((0..3).map(|_| fixture_card(MOUNTAIN, A, Zone::Library)));
+        let mut game = v6_game(vec![source.clone(), remove.clone(),
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], cards);
+        let suspend = command(&game, A,
+            |action| matches!(action, Action::ExileForLater { designation: ExileForLaterKind::Suspend, .. }),
+            vec![]);
+        game.submit(&suspend).unwrap();
+        let exile = stable_object(&game, SPELL);
+        assert_eq!(game.state.counter_kind_count(exile, CounterKind::Time), Ok(3));
+        let targets = if remover == B {
+            pass(&mut game, A);
+            vec![target(Target::Object { object: exile })]
+        } else {
+            vec![]
+        };
+        let cast = command(&game, remover, |action| matches!(action, Action::Cast { .. }), targets);
+        game.submit(&cast).unwrap();
+        pass(&mut game, remover);
+        pass(&mut game, if remover == A { B } else { A });
+        if remover == A {
+            let travel = command(&game, A, |action| matches!(action, Action::Choose), vec![
+                choice("time_travel_remove", vec![ChoiceValue::CostObject { object: exile }]),
+            ]);
+            game.submit(&travel).unwrap();
+        }
+        let removed = if remover == A { 1 } else { 2 };
+        assert_eq!(game.state.counter_kind_count(exile, CounterKind::Time), Ok(3 - removed));
+        assert!(crate::game::events::journal(&game.state).iter().any(|row|
+            matches!(&row.kind, EventKind::CounterRemoved {
+                subject, counter, amount, actor: Some(actor), ..
+            } if *subject == exile && counter == "time" && *amount == removed && *actor == remover)));
+        let stack = crate::game::scheduler::stack(&game.state);
+        if remover == B {
+            assert!(stack.is_empty());
+            continue;
+        }
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].object.program.ability.as_deref(), Some(watch.as_str()));
+        let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        pass(&mut replay, A);
+        pass(&mut replay, B);
+        let top = game.state.top_of_library(A).unwrap();
+        let choose = command(&game, A, |action| matches!(action, Action::Choose), vec![
+            choice("surveil_top", vec![]),
+            choice("surveil_graveyard", vec![ChoiceValue::Target { target: Target::Object { object: top } }]),
+        ]);
+        let foreign = Command { pilot: B, ..choose.clone() };
+        reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+        assert_eq!(game.submit(&choose).unwrap().events, replay.submit(&choose).unwrap().events);
+        assert_eq!(snapshot(&game), snapshot(&replay));
+        assert_eq!(game.state.card(top.id).unwrap().zone, Zone::Graveyard);
+    }
+}
+
+#[test]
+fn creature_suspend_pays_exile_casts_from_the_last_counter_and_keeps_only_original_haste() {
+    use crate::game::artifacts::{Keyword, LibraryInstruction};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+    use crate::game::layers::Duration;
+
+    const CONTROL: &str = "46000000-0000-0000-0000-000000000094";
+    let mut watcher = card(SPELL, "Creature Suspend observer", CardType::Creature, ManaColor::Red);
+    watcher.abilities.push(fixture_ability(format!("{SPELL}:suspend"),
+        AbilityKind::CastPermission { permission: CastPermission::Suspend {
+            mana: ManaCost { generic: 0, colored: [0, 0, 0, 1, 0, 0] },
+            time_counters: 1,
+        } }, vec![], vec![]));
+    watcher.abilities.push(fixture_ability(format!("{SPELL}:surveil"),
+        AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Exile,
+            timing: Timing::CounterRemoved {
+                owner_only: true, subject: SubjectRelation::Source,
+                predicate: ObjectPredicate { zones: vec![Zone::Exile], ..Default::default() },
+                counter: Some("time".into()), last_only: false, exile_source: true,
+            },
+            cardinality: Cardinality::EachMember, limit: None, intervening: None,
+        })}, vec![], vec![Operation::Library { instruction: LibraryInstruction::Surveil { count: 1 } }]));
+    let mut control = card(CONTROL, "One-turn control", CardType::Instant, ManaColor::Blue);
+    control.mana_cost = Some(fixed_cost(0));
+    control.abilities[0].targets = vec![TargetRequirement::Creature];
+    control.abilities[0].instructions = vec![Operation::GainControl {
+        target: 0, duration: Duration::UntilEndOfTurn, source_bound: false,
+    }];
+    let mut bounce = card(BOLT, "Ordinary bounce", CardType::Instant, ManaColor::Blue);
+    bounce.mana_cost = Some(fixed_cost(0));
+    bounce.abilities[0].targets = vec![TargetRequirement::Creature];
+    bounce.abilities[0].instructions = vec![Operation::ReturnToHand { target: 0 }];
+
+    let mut cards = vec![fixture_card(SPELL, A, Zone::Hand), fixture_card(SPELL, A, Zone::Exile),
+        fixture_card(MOUNTAIN, A, Zone::Battlefield), fixture_card(CONTROL, B, Zone::Hand),
+        fixture_card(BOLT, B, Zone::Hand)];
+    for seat in [A, B] {
+        cards.extend((0..6).map(|_| fixture_card(MOUNTAIN, seat, Zone::Library)));
+    }
+    let mut game = v6_game(vec![watcher, control, bounce,
+        card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], cards);
+    let ordinary = game.state.card(game.state.objects_in(A, Zone::Exile)[0]).unwrap().reference();
+    let land = game.state.card(game.state.objects_in(A, Zone::Battlefield)[0]).unwrap().reference();
+    let (_, suspended) = exile_from_hand(&mut game);
+    assert!(game.state.object(land).unwrap().tapped);
+    assert!(!game.state.has_live_suspended(A, ordinary));
+
+    let is_suspend_cast = |action: &Action| matches!(action, Action::Cast { source, .. } if *source == suspended);
+    let mut ordered = false;
+    let mut surveilled = false;
+    for _ in 0..160 {
+        let actor = game.decision_owner().unwrap();
+        let view = decision(&game, actor);
+        if view.offers.iter().any(|offer| is_suspend_cast(&offer.action)) {
+            break;
+        }
+        let choices: Vec<ChoiceInput> = if let Some(slot) = view.offers.iter()
+            .flat_map(|offer| &offer.choices).find(|slot| slot.id == "trigger_order")
+        {
+            ordered = true;
+            let watch = crate::game::events::journal(&game.state).iter().find_map(|row| {
+                match &row.kind {
+                    EventKind::TriggerDiscovered { occurrence }
+                        if occurrence.source == Some(suspended) && occurrence.ability.ends_with(":surveil") =>
+                        Some(format!("trigger:{}", occurrence.id.0)),
+                    _ => None,
+                }
+            }).unwrap();
+            let mut choices = slot.options.clone();
+            // The scheduler places the last selected trigger on top.
+            choices.sort_by_key(|value| matches!(value, ChoiceValue::Option { id } if id == &watch));
+            vec![choice("trigger_order", choices)]
+        } else if view.offers.iter().any(|offer| offer.choices.iter().any(|slot| slot.id == "surveil_top")) {
+            surveilled = true;
+            let top = game.state.top_of_library(A).unwrap();
+            vec![choice("surveil_top", vec![ChoiceValue::Target { target: Target::Object { object: top } }]),
+                choice("surveil_graveyard", vec![])]
+        } else {
+            vec![]
+        };
+        let order = command(&game, actor, |action| {
+            if choices.is_empty() {
+                matches!(action, Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers)
+            } else {
+                *action == Action::Choose
+            }
+        }, choices.clone());
+        game.submit(&order).unwrap();
+    }
+    assert!(ordered);
+    assert_eq!(game.state.counter_kind_count(suspended, CounterKind::Time), Ok(0));
+    let open = decision(&game, A);
+    assert!(!open.offers.iter().any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == ordinary)));
+    let cast = command(&game, A, is_suspend_cast, vec![]);
+    let foreign = Command { pilot: B, ..cast.clone() };
+    reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let transition = game.submit(&cast).unwrap();
+    assert_eq!(transition.events, restored.submit(&cast).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&restored));
+    assert!(transition.events.iter().any(|event| matches!(event.kind,
+        EventKind::SpellCast { origin: Zone::Exile, spent: [0, 0, 0, 0, 0, 0], .. })));
+    let stack_form = game.state.card(suspended.id).unwrap().reference();
+    let has_haste = |game: &Game, object| current_characteristics(&game.state, &game.catalog, object)
+        .unwrap().unwrap().keywords.contains(&Keyword::Haste);
+    assert!(has_haste(&game, stack_form));
+    let restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert!(has_haste(&restored, stack_form));
+    let mut forged = serde_json::to_value(game.snapshot()).unwrap();
+    let haste = forged["state"]["continuous_effects"].as_array_mut().unwrap().iter_mut()
+        .find(|effect| !effect["duration"]["until_suspend_control_changes"].is_null()).unwrap();
+    haste["duration"]["until_suspend_control_changes"]["receipt"] = serde_json::json!(0);
+    assert!(Game::restore(Arc::clone(&game.catalog), serde_json::from_value(forged).unwrap()).is_err());
+    for _ in 0..16 {
+        if game.state.card(suspended.id).unwrap().zone != Zone::Stack {
+            break;
+        }
+        let actor = game.decision_owner().unwrap();
+        if decision(&game, actor).offers.iter().any(|offer|
+            offer.choices.iter().any(|slot| slot.id == "surveil_top"))
+        {
+            surveilled = true;
+            let top = game.state.top_of_library(A).unwrap();
+            let choose = command(&game, A, |action| *action == Action::Choose, vec![
+                choice("surveil_top", vec![ChoiceValue::Target { target: Target::Object { object: top } }]),
+                choice("surveil_graveyard", vec![]),
+            ]);
+            game.submit(&choose).unwrap();
+        } else {
+            pass(&mut game, actor);
+        }
+    }
+    assert!(surveilled);
+    let permanent = game.state.card(suspended.id).unwrap().reference();
+    assert_eq!(game.state.object(permanent).unwrap().zone, Zone::Battlefield);
+    assert!(has_haste(&game, permanent));
+    game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert!(has_haste(&game, permanent));
+
+    let mut attacks = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    advance_until(&mut attacks, |game| game.decision_owner() == Some(A)
+        && decision(game, A).offers.iter().any(|offer| offer.action == Action::DeclareAttackers));
+    let attack = command(&attacks, A, |action| *action == Action::DeclareAttackers, vec![
+        choice(&crate::game::combat::declaration_slot_id(permanent),
+            vec![ChoiceValue::Target { target: Target::Player { seat: B } }]),
+    ]);
+    attacks.submit(&attack).unwrap();
+    assert!(attacks.state.object(permanent).unwrap().tapped);
+
+    let cast_at = |game: &Game, actor, id| {
+        let source = stable_object(game, id);
+        command(game, actor, |action| matches!(action, Action::Cast { source: actual, .. } if *actual == source),
+            vec![target(Target::Object { object: permanent })])
+    };
+    pass(&mut game, A);
+    let steal = cast_at(&game, B, CONTROL);
+    game.submit(&steal).unwrap();
+    pass(&mut game, B);
+    pass(&mut game, A);
+    assert_eq!(game.state.object(permanent).unwrap().controller, B);
+    assert!(!has_haste(&game, permanent));
+    advance_until(&mut game, |game| game.state.object(permanent).unwrap().controller == A);
+    assert!(!has_haste(&game, permanent));
+    let before = game.snapshot();
+    game = Game::restore(Arc::clone(&game.catalog), before).unwrap();
+    assert!(!has_haste(&game, permanent));
+
+    advance_until(&mut game, |game| game.decision_owner() == Some(B)
+        && decision(game, B).offers.iter().any(|offer| matches!(offer.action, Action::Cast { source, .. }
+            if source == stable_object(game, BOLT))));
+    let leave = cast_at(&game, B, BOLT);
+    game.submit(&leave).unwrap();
+    pass(&mut game, B);
+    pass(&mut game, A);
+    assert!(game.state.object(permanent).is_err());
+    let returned = game.state.card(suspended.id).unwrap().reference();
+    assert_eq!(game.state.object(returned).unwrap().zone, Zone::Hand);
+    assert!(!has_haste(&game, returned));
+    game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    // The same card cast normally gets a new incarnation and no Suspend grant.
+    let normal = |action: &Action| matches!(action, Action::Cast { source, .. } if *source == returned);
+    advance_until(&mut game, |game| game.decision_owner() == Some(A)
+        && decision(game, A).offers.iter().any(|offer| normal(&offer.action)));
+    let cast = command(&game, A, normal, vec![]);
+    game.submit(&cast).unwrap();
+    assert!(!has_haste(&game, game.state.card(returned.id).unwrap().reference()));
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let ordinary_arrival = game.state.card(returned.id).unwrap().reference();
+    assert_eq!(game.state.object(ordinary_arrival).unwrap().zone, Zone::Battlefield);
+    assert!(!has_haste(&game, ordinary_arrival));
 }
 
 #[test]

@@ -138,6 +138,27 @@ fn plan<'a>(
     Ok(Some(Plan { seats, excluded }))
 }
 
+pub(super) fn controlled_creatures_of_type(
+    state:&State, catalog:&Catalog, controller:SeatId, subtype:&str,
+) -> Result<u32, Error> {
+    let query = crate::game::artifacts::quantity::QueryQuantity {
+        domain:crate::game::artifacts::quantity::QueryDomain::Battlefield,
+        predicate:crate::game::artifacts::ObjectPredicate {
+            zones:vec![crate::game::state::Zone::Battlefield],
+            controller:crate::game::artifacts::ControllerRelation::ContextController,
+            types_all:vec![crate::game::artifacts::CardType::Creature],
+            subtypes_any:vec![subtype.into()],
+            ..Default::default()
+        },
+        reduction:crate::game::artifacts::quantity::QueryReduction::Count,
+    };
+    let count = crate::game::layers::read_quantity(
+        state,catalog,&query,crate::game::layers::MatchContext { controller,source:None },
+        crate::game::layers::ReadStage::StablePublic,
+    )?.ok_or_else(||invalid_state("chosen-type Treasure lost its creature count"))?;
+    u32::try_from(count).map_err(|_|invalid_state("chosen-type Treasure count is out of range"))
+}
+
 impl Request {
     pub(crate) fn begin(
         state: &State, catalog: &Catalog, entry: &StackEntry, at: InstructionPath,

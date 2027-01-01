@@ -789,6 +789,45 @@ fn exact_target_source_next_damage(
     Ok(true)
 }
 
+fn lower_target_players_creature_combat(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let fail = || err("target-player combat prevention requires its exact opponent and spell clause");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let awakened = map.get("source_controller_target").and_then(Value::as_str)
+        == Some("$target_group.clause_0.0");
+    if ctx.schema_version != 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || ability.trust_level != "trusted" || ability.requires_arbiter
+        || !ability.has_capability("damage.prevention.target_player_sources")
+        || !ability.has_capability("damage.prevention.persistent_amount")
+        || !ability.has_capability("target.revalidate_resolution")
+        || ability.effects.first().and_then(Value::as_object) != Some(map)
+        || json!({
+            "op":"create_damage_prevention_shield","source":"$source","subject":"*",
+            "mode":"all","damage_kind":"combat","duration":"until_end_of_turn",
+            "source_controller_target": if awakened {"$target_group.clause_0.0"} else {"$target.0"},
+            "source_controller_target_version":1
+        }).as_object() != Some(map)
+    {
+        return Err(fail());
+    }
+    let target_matches = if awakened {
+        matches!(targets, [TargetRequirement::OpponentPlayer, land] if land.is_battlefield_object())
+            && crate::lowering::awaken::verify(ctx, ability)?.is_some_and(|pair| pair.paid)
+    } else {
+        targets == [TargetRequirement::OpponentPlayer] && ability.effects.len() == 1
+    };
+    if !target_matches {
+        return Err(fail());
+    }
+    Ok(Operation::PreventCombatDamageFromTargetPlayersCreatures)
+}
+
 pub(super) fn lower_create_damage_prevention_shield(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -799,6 +838,9 @@ pub(super) fn lower_create_damage_prevention_shield(
         return Err(err(
             "create_damage_prevention_shield requires schema version 6+",
         ));
+    }
+    if map.contains_key("source_controller_target") {
+        return lower_target_players_creature_combat(ctx, map, targets);
     }
     if map.get("subject_binding_version").is_some() {
         if let Some(operation) = attached::lower_counter_shield(ctx, map, targets)? {
@@ -829,6 +871,35 @@ pub(super) fn lower_create_damage_prevention_shield(
         ));
     }
 
+    let source_pool = serde_json::json!({
+        "op": "create_damage_prevention_shield", "source": "$source",
+        "subject": "*", "mode": "amount", "amount": 1,
+        "chosen_source": "$source", "duration": "until_end_of_turn"
+    });
+    if source_pool.as_object() == Some(map) {
+        let exact_activation = ctx.current_ability.is_some_and(|ability| {
+            ability.event == "activate" && ability.active_zone == "battlefield"
+                && ability.has_capability("damage.prevention.persistent_amount")
+                && ability.effects.as_slice() == std::slice::from_ref(&source_pool)
+        });
+        if !exact_activation || !targets.is_empty() || ctx.current_mode.is_some()
+            || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        {
+            return Err(err("shared source shield requires its exact untargeted battlefield activation"));
+        }
+        return Ok(Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Any,
+            mode: DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1) },
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None,
+            scope: Some(DamagePreventionScope::only_source()),
+            aftermath: None,
+        });
+    }
+
+    if map.get("selector").and_then(|value| value.get("kind")).and_then(Value::as_str) == Some("shares_color_with") {
+        return lower_shared_color_creature_shield(ctx, map, targets);
+    }
     if let Some(selector) = map.get("selector") {
         if map.len() != 7
             || selector != &serde_json::json!({
@@ -1041,6 +1112,63 @@ pub(super) fn lower_create_damage_prevention_shield(
         application_group,
         scope,
         aftermath,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn shared_color_shield_requires_the_actual_announced_creature_anchor() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let mut ability = AbilityIR { event: "activate".into(), active_zone: "battlefield".into(),
+        effects: vec![json!({"op":"create_damage_prevention_shield","source":"$source","mode":"amount",
+            "duration":"until_end_of_turn","amount":1,
+            "selector":{"kind":"shares_color_with","anchor":"$target.0","types_all":["creature"]}})],
+        target_schema: Some(json!({"categories":["permanent"],"count":1,"types_all":["creature"],"zones":["battlefield"]})),
+        capability_dependencies: ["damage.prevention.persistent_amount","target.revalidate_resolution"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(ability);
+        lower_create_damage_prevention_shield(&ctx, ability.effects[0].as_object().unwrap(),
+            &[TargetRequirement::Creature], &mut vec![])
+    };
+    assert!(matches!(lower(&ability).unwrap(), Operation::CreateDamagePreventionShield {
+        subject: DamagePreventionSubject::TargetAndCreaturesSharingColor { slot: 0 }, ..
+    }));
+    ability.effects[0]["selector"]["anchor"] = json!("$target.1");
+    assert!(lower(&ability).is_err());
+}
+
+fn lower_shared_color_creature_shield(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    let amount = map.get("amount").and_then(Value::as_i64).and_then(|value| i32::try_from(value).ok())
+        .filter(|&amount| amount > 0).ok_or_else(|| err("shared-color shields require a fixed positive amount"))?;
+    if !ctx.current_ability.is_some_and(|ability| ability.event == "activate" && ability.active_zone == "battlefield"
+        && ability.modes.is_empty() && ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+        && ability.target_schema.as_ref() == Some(&serde_json::json!({"categories":["permanent"],
+            "count":1,"types_all":["creature"],"zones":["battlefield"]})))
+        || !ctx.has_capability("damage.prevention.persistent_amount") || !ctx.has_capability("target.revalidate_resolution")
+        || !matches!(targets, [TargetRequirement::Creature] | [TargetRequirement::Object { predicate: _ }])
+        || matches!(targets, [TargetRequirement::Object { predicate }]
+            if *predicate != (ObjectPredicate { zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature], ..Default::default() }))
+        || serde_json::json!({"op":"create_damage_prevention_shield","source":"$source","mode":"amount",
+            "duration":"until_end_of_turn","amount":amount,
+            "selector":{"kind":"shares_color_with","anchor":"$target.0","types_all":["creature"]}}).as_object() != Some(map)
+    {
+        return Err(err("shared-color shield requires the single announced battlefield creature"));
+    }
+    Ok(Operation::CreateDamagePreventionShield {
+        subject: DamagePreventionSubject::TargetAndCreaturesSharingColor { slot: 0 },
+        mode: DamagePreventionMode::Amount { amount: AmountExpr::Fixed(amount) },
+        damage_kind: DamagePreventionKind::Any, application_group: None, scope: None, aftermath: None,
     })
 }
 
@@ -1409,6 +1537,31 @@ mod tests {
     }
 
     #[test]
+    fn targeted_opponent_combat_prevention_requires_the_exact_source_filter() {
+        use crate::lowering::input::AbilityIR;
+        let (record, program) = test_data();
+        let mut ability = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(), trust_level: "trusted".into(),
+            capability_dependencies: ["damage.prevention.target_player_sources", "damage.prevention.persistent_amount",
+                "target.revalidate_resolution"].map(str::to_owned).to_vec(),
+            effects: vec![json!({"op":"create_damage_prevention_shield","source":"$source","subject":"*",
+                "mode":"all","damage_kind":"combat","duration":"until_end_of_turn",
+                "source_controller_target":"$target.0","source_controller_target_version":1})],
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR, target| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_create_damage_prevention_shield(&ctx, ability.effects[0].as_object().unwrap(), &[target], &mut vec![])
+        };
+        assert_eq!(lower(&ability, TargetRequirement::OpponentPlayer).unwrap(),
+            Operation::PreventCombatDamageFromTargetPlayersCreatures);
+        assert!(lower(&ability, TargetRequirement::Player).is_err());
+        ability.effects[0]["damage_kind"] = json!("any");
+        assert!(lower(&ability, TargetRequirement::OpponentPlayer).is_err());
+    }
+
+    #[test]
     fn grouped_prevention_preserves_the_two_creature_roles_and_rejects_a_missing_member() {
         use crate::lowering::input::AbilityIR;
         let (record,program)=test_data();
@@ -1467,6 +1620,42 @@ mod tests {
             if scope.source_ref==Some(ScopeObjectRef::Target{slot:0})));
         ability.effects[0]["delta"]["characteristic"]=json!("toughness");
         assert!(lower(&ability).is_err());
+    }
+
+    #[test]
+    fn shared_source_shield_requires_its_fixed_activated_clause() {
+        use crate::lowering::input::AbilityIR;
+
+        let (record, program) = test_data();
+        let node = json!({"op":"create_damage_prevention_shield","source":"$source",
+            "subject":"*","mode":"amount","amount":1,"chosen_source":"$source",
+            "duration":"until_end_of_turn"});
+        let lower = |node: &Value, event: &str| {
+            let ability = AbilityIR {
+                event: event.into(), active_zone: "battlefield".into(), effects: vec![node.clone()],
+                capability_dependencies: vec!["damage.prevention.persistent_amount".into()],
+                ..Default::default()
+            };
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(&ability);
+            lower_create_damage_prevention_shield(
+                &ctx, node.as_object().unwrap(), &[], &mut Vec::new(),
+            )
+        };
+        let operation = lower(&node, "activate").unwrap();
+        assert_eq!(operation, Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Any,
+            mode: DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1) },
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None,
+            scope: Some(DamagePreventionScope::only_source()),
+            aftermath: None,
+        });
+        operation.validate().unwrap();
+        assert!(lower(&node, "step.begin").is_err());
+        let mut wrong = node;
+        wrong["amount"] = json!(2);
+        assert!(lower(&wrong, "activate").is_err());
     }
 
     #[test]

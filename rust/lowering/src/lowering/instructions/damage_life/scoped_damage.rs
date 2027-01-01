@@ -547,6 +547,64 @@ pub(crate) fn lower_bounded_spell_x_damage(
     }})
 }
 
+fn attack_counter_then_modified_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+    use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use serde_json::json;
+
+    let Some(ability) = ctx.current_ability else { return Ok(None) };
+    let [first, second] = ability.effects.as_slice() else { return Ok(None) };
+    let own_creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_any: vec![CardType::Creature],
+        ..Default::default()
+    };
+    if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(1) || second.as_object() != Some(map)
+        || str_field(map, "op") != Some("damage_each_opponent") || str_field(map, "source") != Some("$source")
+        || !ability.modes.is_empty() || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.trigger_limit.as_ref().is_some_and(|limit| !limit.is_null())
+        || ability.event_condition.as_ref() != Some(&json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || !matches!(targets, [TargetRequirement::Object { predicate }] if *predicate == own_creature)
+        || first != &json!({"op":"place_counters", "card":"$target.0", "counter":"+1/+1", "amount":1, "source":"$source"})
+        || !has_all_caps(ctx, &[
+            "trigger.event.normalized_self_attack", "counter.producer.fixed_event_trigger",
+            "counter.producer.fixed_effect", "target.revalidate_resolution", "damage.source.stack_current_or_lki",
+            "damage.result.player_life", "quantity_expression.public_query_effect_amount",
+            "quantity_expression.live_qualified_creature_count",
+        ])
+    {
+        return Ok(None);
+    }
+    require_exact_keys(map, &["op", "source", "amount"])?;
+    let amount = lower_amount_with_bindings(req_field(map, "amount")?, None, None, ctx.schema_version)?;
+    let expected = AmountExpr::PublicQuery {
+        read: ObjectRead::Current,
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                types_any: Vec::new(),
+                exclude_source: true,
+                state_predicate: Some(ObjectStatePredicate { modified: Some(true), ..Default::default() }),
+                ..own_creature
+            },
+        },
+    };
+    if amount != expected {
+        return Err(err("attack counter damage must count other modified creatures you control"));
+    }
+    Ok(Some(Operation::DamageBatch { batch: DamageBatch {
+        amount, recipients: vec![RecipientRef::Opponents],
+    }}))
+}
+
 pub(crate) fn lower_damage_batch_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -769,6 +827,9 @@ pub(crate) fn lower_damage_batch_w9(
     }
     if !declared_player_attack && !exact_hand_channel {
         require_resolving_source_w9(ctx, v6, v6)?;
+    }
+    if let Some(operation) = attack_counter_then_modified_damage(ctx, map, targets)? {
+        return Ok(operation);
     }
     if !targets.is_empty() || str_field(map, "source") != Some("$source") || !has_stack_cap {
         if v6 && has_stack_cap && !targets.is_empty() && str_field(map, "source") == Some("$source")

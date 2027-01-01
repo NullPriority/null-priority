@@ -31,9 +31,86 @@ pub(crate) fn has_announced_target_move(ability: &AbilityIR) -> bool {
             .is_some_and(|p| matches!(p, "x" | "any_number"))
 }
 
+fn unpriced_public_move(
+    ability: &AbilityIR,
+    group: &TargetGroup,
+    node: &Value,
+) -> LoweringResult<Operation> {
+    let invalid = || err("unpriced move requires its exact owned or counter-marked battlefield group");
+    if ability.cost_schema.is_some() || !ability.has_capability("target.cardinality.any_number") {
+        return Err(invalid());
+    }
+    let op = node.get("op").and_then(Value::as_str).ok_or_else(invalid)?;
+    let movement = match op {
+        "return_permanent_targets_to_owner_hand" if ability.has_capability("permanent.return.owner_hand") =>
+            AnnouncedTargetMove::BattlefieldToOwnerHand,
+        "exile_permanent_targets" if ability.has_capability("permanent.exile.effect")
+            && ability.has_capability("state_query.permanent.public_state_predicate") =>
+            AnnouncedTargetMove::BattlefieldToExile,
+        _ => return Err(invalid()),
+    };
+    if !group.accepts_unpriced_public_move(movement)
+        || *node != json!({
+            "op":op, "cards":"$targets", "announced_target_count":true,
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1}
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::MoveAnnouncedTargets { movement })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpriced_moves_keep_ownership_separate_from_control_and_reject_weaker_filters() {
+        use crate::lowering::input::{CardRecord, CardProgram};
+        let record = CardRecord::default();
+        let program = CardProgram {
+            faces: vec![crate::lowering::input::FaceIR {
+                face_id: "front".into(), type_line: "Sorcery".into(),
+                mana_cost: Some("{1}{W}".into()), ..Default::default()
+            }], ..Default::default()
+        };
+        for (op, extra, movement) in [
+            ("return_permanent_targets_to_owner_hand", json!({"owner_relation":"you"}),
+                AnnouncedTargetMove::BattlefieldToOwnerHand),
+            ("exile_permanent_targets", json!({"types_any":["creature"],"state_predicate":{
+                "counter_name":"-1/-1","minimum_counter_count":1,
+                "entered_this_turn":false,"tapped":null
+            }}), AnnouncedTargetMove::BattlefieldToExile),
+        ] {
+            let mut schema = json!({"categories":["permanent"],"zones":["battlefield"],
+                "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"}});
+            schema.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let node = json!({"op":op,"cards":"$targets","announced_target_count":true,
+                "maximum_targets":{"kind":"selected_target_count","schema_version":1}});
+            let ability = AbilityIR {
+                event:"resolve".into(), active_zone:"stack".into(), trust_level:"trusted".into(),
+                effects:vec![node.clone()],target_schema:Some(schema.clone()),
+                capability_dependencies:["target.cardinality.any_number","permanent.exile.effect",
+                    "permanent.return.owner_hand","resolution.effect.fixed_homogeneous_target_set",
+                    "state_query.permanent.public_state_predicate","target.revalidate_resolution"]
+                    .map(str::to_string).to_vec(),..Default::default()
+            };
+            let base = LoweringContext::new(&record, &program, 6);
+            assert!(lower(&base, &node, &[], &[]).is_err());
+            let ctx = base.for_ability(&ability).unwrap().for_instruction(0);
+            let groups=crate::lowering::targets::lower_target_groups(&ctx,&schema).unwrap();
+            assert_eq!(lower(&ctx,&node,&[],&groups).unwrap(),Operation::MoveAnnouncedTargets { movement });
+            let mut other = groups[0].clone();
+            other.requirement=TargetRequirement::Creature;
+            assert!(unpriced_public_move(&ability,&other,&node).is_err());
+            let mut wrong=node.clone();
+            wrong["maximum_targets"]["coefficient"]=json!(2);
+            assert!(unpriced_public_move(&ability,&groups[0],&wrong).is_err());
+            let mut no_cap = ability.clone();
+            no_cap.capability_dependencies.retain(|c|c!="target.cardinality.any_number");
+            assert!(unpriced_public_move(&no_cap,&groups[0],&node).is_err());
+        }
+    }
 
     #[test]
     fn announced_move_dispatch_retains_the_spell_and_loyalty_boundaries() {
@@ -101,6 +178,38 @@ pub(crate) fn lower_modal_twice_x_graveyard_exile(
     Ok(Operation::MoveAnnouncedTargets { movement: AnnouncedTargetMove::GraveyardToExile })
 }
 
+pub(crate) fn is_activated_creature_return(ability: &AbilityIR) -> bool {
+    ability.event == "activate" && ability.active_zone == "battlefield"
+        && ability.has_capability("activation.mana_cost.announced_x_fixed_discard")
+        && ability.effects == [json!({
+            "op":"return_permanent_targets_to_owner_hand","cards":"$targets","announced_target_count":true,
+            "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}
+        })]
+}
+
+fn lower_activated_creature_return(
+    ctx:&LoweringContext<'_>,ability:&AbilityIR,node:&Value,flat:&[TargetRequirement],group:&TargetGroup,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType,ManaColor,ObjectPredicate,action_targets::TargetGroupId};
+    use _np_rules_native::game::state::Zone;
+    let allowed = |types_all,types_any| TargetRequirement::Object {predicate:ObjectPredicate {
+        zones:vec![Zone::Battlefield],types_all,types_any,..Default::default()
+    }};
+    let count = TargetCount::AnnouncedX {minimum:0,coefficient:1,up_to:false};
+    if !flat.is_empty() || !ability.modes.is_empty() || ability.effects.as_slice()!=std::slice::from_ref(node)
+        || group != &TargetGroup::new(TargetGroupId(0),group.requirement.clone(),count)
+        || ![TargetRequirement::Creature,allowed(vec![],vec![CardType::Creature]),allowed(vec![CardType::Creature],vec![])]
+            .contains(&group.requirement)
+        || !["target.cardinality.mana_announced_x","target.revalidate_resolution",
+            "permanent.return.owner_hand","resolution.effect.fixed_homogeneous_target_set"]
+            .iter().all(|cap|ability.has_capability(cap))
+        || !crate::lowering::activations::verified_fixed_discard_x(ctx,2,ManaColor::Blue)?
+    {
+        return Err(err("activated creature return needs its complete X, tap and fixed discard price"));
+    }
+    Ok(Operation::MoveAnnouncedTargets {movement:AnnouncedTargetMove::BattlefieldToOwnerHand})
+}
+
 pub(crate) fn lower(
     ctx: &LoweringContext<'_>,
     node: &Value,
@@ -113,6 +222,9 @@ pub(crate) fn lower(
     let ability = ctx
         .current_ability
         .ok_or_else(|| err("announced move lacks its resolving spell"))?;
+    if is_activated_creature_return(ability) {
+        return lower_activated_creature_return(ctx,ability,node,flat,group);
+    }
     if ctx.schema_version < 6
         || !is_spell_source(ctx)
         || !flat.is_empty()
@@ -133,8 +245,9 @@ pub(crate) fn lower(
         ));
     }
 
-    let price = crate::lowering::costs::lower_spell_cost(ctx, ability)?
-        .ok_or_else(|| err("announced move lacks its declared price"))?;
+    let Some(price) = crate::lowering::costs::lower_spell_cost(ctx, ability)? else {
+        return unpriced_public_move(ability, group, node);
+    };
     let cap = match group.count {
         TargetCount::AnnouncedX {
             minimum: 0,

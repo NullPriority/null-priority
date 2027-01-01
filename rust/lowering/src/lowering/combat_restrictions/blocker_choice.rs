@@ -2,22 +2,29 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{Operation, PublicObjectChoice};
 
-use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
+use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
-/// `opponent_choose_lone_blocker` (Goblin War Cry, `dist=2` / `solo=2`) — fails
-/// closed until a native `Operation::OpponentChooseLoneBlocker` variant exists.
+/// Let the announced opponent choose the exception to a same-turn blocking rule.
 pub(crate) fn lower_opponent_choose_lone_blocker(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let restriction = str_field(map, "restriction").unwrap_or("<missing>");
-    Err(err(format!(
-        "opponent_choose_lone_blocker (restriction={restriction:?}) requires missing variant Operation::OpponentChooseLoneBlocker"
-    )))
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || targets != [TargetRequirement::OpponentPlayer]
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "resolve"
+            && ability.active_zone == "stack" && ability.effects.len() == 1 && ability.modes.is_empty())
+        || !["combat.declaration.typed_components", "continuous.resolution.declaration_rules_until_end_of_turn",
+             "target.revalidate_resolution"].iter().all(|cap| ctx.has_capability(cap))
+        || serde_json::json!({"op":"opponent_choose_lone_blocker","opponent_choose_lone_blocker_version":1,
+                           "player":"$target.0","restriction":"cant_block"}).as_object() != Some(map)
+    {
+        return Err(err("Lone blocker requires the exact targeted opponent blocking rule"));
+    }
+    Ok(Operation::ChoosePublicObject { choice: PublicObjectChoice::OpponentLoneBlocker })
 }
 
 #[cfg(test)]
@@ -67,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn opponent_choose_lone_blocker_reports_missing_variant() {
+    fn opponent_choose_lone_blocker_requires_exact_opponent_source() {
         let (record, program) = make_ctx_data();
         let ctx = LoweringContext::new(&record, &program, 6);
         let mut defs = Vec::new();
@@ -85,9 +92,7 @@ mod tests {
                 &[TargetRequirement::OpponentPlayer],
                 &mut defs
             )
-            .unwrap_err()
-            .to_string()
-            .contains("Operation::OpponentChooseLoneBlocker")
+            .is_err()
         );
     }
 }

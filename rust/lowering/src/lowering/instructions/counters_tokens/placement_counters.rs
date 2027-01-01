@@ -372,6 +372,38 @@ pub(crate) fn lower_offer_optional_counter_placement(
 // 2. counter_all_subtype -> Operation::PlaceCountersOnSet
 // ============================================================================
 
+pub(crate) fn lower_controller_power_above_base_counters(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+
+    let effect = json!({"op": "place_controller_power_above_base_counters", "schema_version": 1});
+    let condition = json!({"field": "card", "op": "eq", "value": "$source.ref"});
+    let ability = ctx.current_ability.ok_or_else(|| err("power counters lack their triggering ability"))?;
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children() || !targets.is_empty()
+        || effect.as_object() != Some(map)
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&condition)
+        || !matches!(ability.effects.as_slice(), [only] if *only == effect)
+        || ![
+            "counter.placement.quantity_replacement",
+            "counter.producer.controller_power_above_base",
+            "counter.producer.fixed_effect",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+        ].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("power counters require the exact untargeted self-attack source"));
+    }
+    Ok(Operation::CounterControlledCreaturesByPowerAboveBase)
+}
+
 /// Lower `counter_all_subtype` into [`Operation::PlaceCountersOnSet`] when
 /// `query_counter_placement == 1` (predicate-scoped counter placement, e.g.
 /// "each modified creature you control" via `state_predicate.modified: true`).

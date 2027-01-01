@@ -688,6 +688,7 @@ fn parse_state_predicate(
         ));
     }
     let state_pred = ObjectStatePredicate {
+        other_aura: false,
         equipped,
         enchanted,
         goaded,

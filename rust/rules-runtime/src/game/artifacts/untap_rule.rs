@@ -106,6 +106,8 @@ pub enum UntapPublicCondition {
     },
     /// True when the rule's source object satisfies `predicate`.
     SourceMatches { predicate: ObjectPredicate },
+    /// True during the attached permanent controller's untap step while they are not monarch.
+    SubjectControllerNotMonarch,
 }
 
 impl UntapPublicCondition {
@@ -125,6 +127,7 @@ impl UntapPublicCondition {
             }
             Self::MatchingObjectCountAtMost { predicate, .. } => predicate.validate(),
             Self::SourceMatches { predicate } => predicate.validate(),
+            Self::SubjectControllerNotMonarch => Ok(()),
         }
     }
 }
@@ -333,12 +336,23 @@ impl UntapStepRule {
                 Ok(())
             }
             UntapStepRuleKind::Conditional {
-                subject, condition, ..
+                subject, condition, source_must_be_untapped
             } => {
                 if matches!(subject, UntapSubject::Query { .. }) {
                     return Err(invalid_rule(
                         "conditional untap rule subject must be source or attached_object",
                     ));
+                }
+                if matches!(condition, UntapPublicCondition::SubjectControllerNotMonarch)
+                    && (*source_must_be_untapped
+                        || !matches!(subject, UntapSubject::AttachedObject { filter: Some(filter) }
+                        if *filter == ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Battlefield],
+                            types_all: vec![super::CardType::Creature],
+                            ..ObjectPredicate::default()
+                        }))
+                {
+                    return Err(invalid_rule("monarch exception requires an attached creature"));
                 }
                 subject.validate()?;
                 condition.validate()

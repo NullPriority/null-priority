@@ -127,6 +127,7 @@ pub(crate) fn defeat_program(definition: &CardDefinition) -> Option<&crate::game
             && matches!(&sub.timing, Timing::CounterRemoved {
                 subject: SubjectRelation::Source, predicate, counter: Some(counter),
                 last_only: true, exile_source: false,
+                owner_only: false,
             } if counter == "defense" && *predicate == crate::game::artifacts::ObjectPredicate {
                 zones: vec![Zone::Battlefield], ..Default::default()
             }))

@@ -450,3 +450,128 @@ mod tests {
         assert!(!check(&derivative));
     }
 }
+
+
+const ADDITIONAL_MAP: &str = r#"If you would create one or more artifact tokens, instead create those tokens plus an additional Map token. (It's an artifact with "{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.")"#;
+
+pub(super) fn reconcile_replacement_map(
+    text: &str,
+    line: &str,
+    ability: &AbilityDefinition,
+    source: &AbilityIR,
+    expected: &BTreeSet<String>,
+    actual: &mut BTreeSet<String>,
+) {
+    if expected.contains("explore") && line == ADDITIONAL_MAP
+        && exact_span(source, text, line.chars().count())
+        && source.trust_level == "trusted" && !source.requires_arbiter
+        && source.event == "token.create" && source.active_zone == "battlefield"
+        && source.has_capability("token.creation.additional_replacement")
+        && matches!(source.handlers.as_slice(), [handler] if handler["handler_id"] == "replacement.token.additional.v2")
+        && has_exact_additional_map(ability)
+    {
+        actual.insert("explore".into());
+    }
+}
+
+fn has_exact_additional_map(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::{TokenReplacementEffect, TokenReplacementQuantity};
+    use _np_rules_native::game::artifacts::TokenReplacementController;
+    matches!(&ability.kind, AbilityKind::TokenCreationReplacement { rule }
+        if rule.filter.controller == TokenReplacementController::SourceController
+            && rule.filter.types_all == [CardType::Artifact] && rule.filter.subtypes_all.is_empty()
+            && !rule.filter.effect_generated
+            && matches!(&rule.effect, TokenReplacementEffect::AddTokens {
+                quantity: TokenReplacementQuantity::Fixed(1), token,
+            } if token.ability_profile.as_deref() == Some("one_tap_sac_explore_controlled_creature_v1")
+                && token.validate().is_ok()))
+        && !ability.has_mode_shape() && ability.targets.is_empty() && ability.target_groups.is_empty()
+        && ability.instructions.is_empty() && ability.costs.is_none()
+}
+
+const FOOD_DEATH_CLAUSE: &str = r#"with "When this token dies, create a Food token." (A Food token is an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")"#;
+
+pub(super) fn reconcile_granted_food(
+    record: &CardRecord,
+    text: &str,
+    line: &str,
+    ability: &AbilityDefinition,
+    source: &AbilityIR,
+    derivatives: &[TokenDefinition],
+    expected: &BTreeSet<String>,
+    actual: &mut BTreeSet<String>,
+) {
+    if !expected.contains("food") || !line.starts_with("Create ") || !line.ends_with(FOOD_DEATH_CLAUSE)
+        || !exact_span(source, text, line.chars().count())
+        || source.trust_level != "trusted" || source.requires_arbiter
+        || !source.has_capability("token.creation.typed_ability_definition")
+    {
+        return;
+    }
+    let [Operation::CreateToken { token: parent, count, .. }] = ability.instructions.as_slice() else {
+        return;
+    };
+    if *count == 0 || !matches!(ability.kind, AbilityKind::Spell) || ability.has_mode_shape() {
+        return;
+    }
+    let Some(created) = unique_token(record, ability, derivatives, parent) else { return; };
+    let mut receipts = created.abilities.iter().filter(|child| {
+        if !matches!(&child.kind, AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+                timing: Timing::Zone { transition: ZoneTiming::Dies, subject: SubjectRelation::Source,
+                    predicate, token: None, mana_value_at_most: None, equipped: None },
+                limit: None, intervening: None,
+            })
+        } if *predicate == _np_rules_native::game::artifacts::ObjectPredicate {
+            zones: vec![_np_rules_native::game::state::Zone::Battlefield], ..Default::default()
+        }) || !child.targets.is_empty() || !child.target_groups.is_empty() || child.has_mode_shape()
+        {
+            return false;
+        }
+        let [Operation::CreateToken { token, count: 1, recipient: None, tapped: false, attacking: false, cleanup: None }]
+            = child.instructions.as_slice() else { return false; };
+        let mut food = derivatives.iter().filter(|definition| definition.id == *token);
+        food.next().is_some_and(|definition| {
+            definition.parent_card == record.oracle_id
+                && (definition.parent_ability == child.id
+                    || child.id.strip_prefix(&format!("{}:granted:", created.id))
+                        == Some(definition.parent_ability.as_str()))
+                && definition.card_types == [CardType::Artifact]
+                && definition.subtypes == ["food"] && definition.validate_for_pack(6)
+        }) && food.next().is_none()
+    });
+    if receipts.next().is_some() && receipts.next().is_none() {
+        actual.insert("food".into());
+    }
+}
+
+#[test]
+fn replacement_map_proof_requires_executable_profile_and_controller_scope() {
+    let mut ability = crate::lowering::make_ability(
+        "typed-replacement".into(),
+        serde_json::from_value(serde_json::json!({
+            "kind": "token_creation_replacement",
+            "rule": {
+                "filter": {"controller": "source_controller", "types_all": ["artifact"]},
+                "effect": {"kind": "add_tokens", "quantity": {"kind": "fixed", "value": 1},
+                    "token": {"name": "Map Token", "card_types": ["artifact"], "subtypes": ["map"],
+                    "ability_profile": "one_tap_sac_explore_controlled_creature_v1"}}
+            }
+        })).unwrap(),
+        vec![], vec![], None, vec![], None,
+    );
+    assert!(has_exact_additional_map(&ability));
+    let AbilityKind::TokenCreationReplacement { rule } = &mut ability.kind else { unreachable!(); };
+    let _np_rules_native::game::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
+        else { unreachable!(); };
+    let profile = token.ability_profile.take();
+    let mut wrong_scope = ability.clone();
+    assert!(!has_exact_additional_map(&ability));
+    let AbilityKind::TokenCreationReplacement { rule } = &mut wrong_scope.kind else { unreachable!(); };
+    let _np_rules_native::game::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
+        else { unreachable!(); };
+    token.ability_profile = profile;
+    rule.filter.controller = _np_rules_native::game::artifacts::TokenReplacementController::Any;
+    assert!(!has_exact_additional_map(&wrong_scope));
+}

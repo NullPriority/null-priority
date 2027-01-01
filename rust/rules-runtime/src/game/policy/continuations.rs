@@ -26,6 +26,17 @@ pub(super) fn selection(
         .private_selection_advice()
         .filter(|advice| advice.offer == offer.id)
     {
+        if let [cards, bottom] = offer.choices.as_slice()
+            && cards.id == "selection_cards"
+            && super::super::scheduler::replies::is_library_remainder_order(&bottom.id)
+        {
+            let chosen: Vec<_> = cards.options.iter().take(usize::from(cards.max)).cloned().collect();
+            let order: Vec<_> = bottom.options.iter().filter(|value| !chosen.contains(value)).cloned().collect();
+            return Some(Some(Selection { choices: vec![
+                ChoiceInput { slot: cards.id.clone(), values: chosen },
+                ChoiceInput { slot: bottom.id.clone(), values: order },
+            ] }));
+        }
         let [slot] = offer.choices.as_slice() else {
             return Some(None);
         };
@@ -158,6 +169,13 @@ fn optional_effect(
             },
         ] => *count > 0,
         [Operation::MovePublicZoneSet { selection }] => match selection {
+            PublicZoneSelection::AnnouncedPlayerGraveyardsToExile => view.stack.last()
+                .filter(|frame| frame.controller == seat)
+                .is_some_and(|frame| frame.targets.iter().any(|target| {
+                    matches!(target, super::super::wire::Target::Player { seat: other }
+                        if *other != seat && view.player(*other).is_some_and(|player|
+                            !player.eliminated && !player.graveyard.is_empty()))
+                })),
             PublicZoneSelection::OpponentsGraveyardsToExile => view
                 .players
                 .iter()

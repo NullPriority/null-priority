@@ -257,6 +257,7 @@ pub enum DamageScope {
     Target(DamageTarget),
     Source(ObjectRef),
     Protection(ObjectRef),
+    ProtectionFromOpponents(SeatId),
     ControllerSourcesToOpponents {
         controller: SeatId,
         color: ManaColor,
@@ -299,6 +300,9 @@ pub enum PreventionAftermath {
     CreateTokens {
         controller: SeatId,
         per_damage: u32,
+    },
+    ReflectToSourceController {
+        source: DamageSource,
     },
     ReflectToSourceCreatureOrController {
         source: DamageSource,
@@ -370,7 +374,7 @@ impl NewDamageModifier {
                 .validate()
                 .map_err(|_| EventError::Invalid("damage modifier scope filter is invalid"))?;
         }
-        if matches!(self.scope, DamageScope::Protection(_)) {
+        if matches!(self.scope, DamageScope::Protection(_) | DamageScope::ProtectionFromOpponents(_)) {
             return Err(EventError::Invalid(
                 "protection derives from current damage recipients",
             ));
@@ -721,6 +725,8 @@ struct DamageBasis {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     protection_sources: Vec<(ObjectRef, DamageProtectionFacts)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protected_players: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prevention_prohibitions:
         Vec<(SeatId, crate::game::artifacts::damage_rules::PreventionProhibition)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -769,6 +775,7 @@ impl DamageBasis {
                 catalog_modifiers: Vec::new(),
                 combat_sources: Vec::new(),
                 source_creatures: Vec::new(),
+                protected_players: Vec::new(),
                 protection_sources: Vec::new(),
                 prevention_prohibitions: Vec::new(),
                 scoped_prevention_prohibitions: Vec::new(),
@@ -1025,6 +1032,17 @@ impl DamageBasis {
         } else {
             Vec::new()
         };
+        let mut protected_players = Vec::new();
+        if catalog.schema_version() == 6 {
+            let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+            for &player in &apnap {
+                if crate::game::layers::player_has_protection_from_opponents(&read, player)
+                    .map_err(EventError::Dependency)?
+                {
+                    protected_players.push(player);
+                }
+            }
+        }
         let basis = Self {
             apnap,
             life,
@@ -1034,6 +1052,7 @@ impl DamageBasis {
             combat_sources,
             source_creatures,
             protection_sources,
+            protected_players,
             prevention_prohibitions,
             scoped_prevention_prohibitions,
             scope_objects,
@@ -1198,6 +1217,16 @@ impl DamageBasis {
                     },
                 }),
         );
+        active.extend(self.protected_players.iter().enumerate().map(|(index, &player)| DamageModifier {
+            id: ModifierId(modifiers::PROTECTION_MODIFIER_ID + self.objects.len() as u64 + index as u64),
+            spec: NewDamageModifier {
+                scope: DamageScope::ProtectionFromOpponents(player),
+                effect: DamageModifierEffect::Prevent { amount: PreventionAmount::All, aftermath: None },
+                label: "Protection from opponents".into(),
+                expires_after_turn: None, combat: None, application_group: None, source: None,
+                scope_filter: None, aftermath_token: None,
+            },
+        }));
         active.extend(self.objects.iter().enumerate().filter(|(_, recipient)| recipient.shield_counters > 0)
             .map(|(index, recipient)| DamageModifier {
                 id: CounterShieldBatch::modifier(index),
@@ -1486,6 +1515,8 @@ fn applicable(
         },
         DamageScope::Target(target) => row.current == target,
         DamageScope::Source(object) => row.proposal.source.object == Some(object),
+        DamageScope::ProtectionFromOpponents(player) => row.current == DamageTarget::Player(player)
+            && row.proposal.source.controller != player,
         DamageScope::Protection(object) => {
             if row.current != DamageTarget::Object(object) {
                 return Ok(false);
@@ -1510,8 +1541,19 @@ fn applicable(
                         .protection_creature
                         .map(|creature| ProtectionSource::new(creature, source.colors))
                 });
-            protected_from(&recipient.protection, protection_source)
-                .map_err(EventError::Dependency)?
+            if let Some(facts) = protection_source {
+                protected_from(&recipient.protection, Some(facts.with_controller(source.controller)))
+                    .map_err(EventError::Dependency)?
+            } else if recipient.protection.contains(&ProtectionQuality::FromPlayer(source.controller)) {
+                true
+            } else if recipient.protection.iter().any(|quality| matches!(quality, ProtectionQuality::FromPlayer(_))) {
+                let other = recipient.protection.iter()
+                    .filter(|quality| !matches!(quality, ProtectionQuality::FromPlayer(_)))
+                    .cloned().collect::<Vec<_>>();
+                protected_from(&other, None).map_err(EventError::Dependency)?
+            } else {
+                protected_from(&recipient.protection, None).map_err(EventError::Dependency)?
+            }
         }
         DamageScope::ControllerSourcesToOpponents { controller, .. } => {
             actor != controller
@@ -2003,6 +2045,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: Vec::new(),
             source_creatures: Vec::new(),
+            protected_players: Vec::new(),
             protection_sources: Vec::new(),
             prevention_prohibitions: Vec::new(),
             scoped_prevention_prohibitions: Vec::new(),
@@ -2084,6 +2127,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![(alice, rule)],
             scoped_prevention_prohibitions: vec![],
@@ -2162,6 +2206,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2256,6 +2301,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2346,6 +2392,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2419,6 +2466,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2560,6 +2608,7 @@ mod protection_tests {
             catalog_modifiers: vec![make_cat(0), make_cat(1)],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![modifiers::ScopedPreventionRule {
@@ -2649,6 +2698,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![(
                 source_obj,
                 DamageProtectionFacts {
@@ -2745,6 +2795,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2832,6 +2883,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -2917,6 +2969,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -3012,6 +3065,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -3122,6 +3176,7 @@ mod protection_tests {
             catalog_modifiers: vec![],
             combat_sources: vec![],
             source_creatures: vec![],
+            protected_players: Vec::new(),
             protection_sources: vec![],
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
@@ -3586,6 +3641,12 @@ fn reflected_proposals(
                             combat: false,
                         },
                     ));
+                }
+                Some(PreventionAftermath::ReflectToSourceController { source }) => {
+                    reflected.push(((row.id, application.modifier), DamageProposal {
+                        source, target: DamageTarget::Player(row.proposal.source.controller),
+                        amount: application.prevented, combat: false,
+                    }));
                 }
                 Some(PreventionAftermath::ReflectToSourceCreatureOrController {
                     source,
@@ -4313,6 +4374,31 @@ fn commit_damage_transaction(
         } else {
             emit(state, kind)?
         };
+        if catalog.schema_version() >= 6 && row.amount > 0 && row.proposal.combat
+            && matches!(row.current, DamageTarget::Player(_))
+            && row.proposal.source.protection_creature == Some(true)
+            && let Some(creature) = row.proposal.source.object
+        {
+            let mut providers = Vec::new();
+            for &provider in &state.object(creature)?.attachments {
+                let card = state.object(provider)?;
+                let observes = !card.face_down && catalog.card(&card.definition).is_some_and(|definition| {
+                    definition.abilities.iter().any(|ability| matches!(&ability.kind,
+                        crate::game::artifacts::AbilityKind::Triggered {
+                            event: crate::game::artifacts::TriggerEvent::DamageDealtFiltered { filter, .. }
+                        } if *filter == crate::game::artifacts::DamageDealtFilter::attached_creature_hits_opponent()))
+                });
+                if observes && crate::game::attachments::current_object_attachment(state, provider)
+                    .map_err(EventError::Dependency)?.is_some_and(|link| link.recipient == creature)
+                {
+                    providers.push(provider);
+                }
+            }
+            if !providers.is_empty() {
+                providers.sort_unstable();
+                emit_caused(state, root, EventKind::EventObjectAttachmentObservers { creature, providers })?;
+            }
+        }
         damage_events.insert(row.id, root);
         if row.amount > 0 {
             if catalog.schema_version() >= 6
@@ -4340,6 +4426,18 @@ fn commit_damage_transaction(
                 if !providers.is_empty() {
                     emit_caused(state, root, EventKind::DamageRecipientAttachments { creature, providers })?;
                 }
+            }
+            if catalog.schema_version() >= 6 && !state.soulbond_pairs().is_empty()
+                && let DamageTarget::Object(recipient) = row.current
+                && let Some(partner) = crate::game::layers::live_soulbond_partner(
+                    &crate::game::layers::CharacteristicRead::new(state, catalog), recipient,
+                ).map_err(EventError::Dependency)?
+                && catalog.cards().any(|card| card.all_face_abilities().any(|ability| matches!(&ability.kind,
+                    crate::game::artifacts::AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::DamageDealtFiltered { filter, .. }
+                    } if filter.recipient == crate::game::artifacts::DamageRecipientFilter::SourceOrSoulbondPartner)))
+            {
+                emit_caused(state, root, EventKind::DamageRecipientSoulbond { recipient, partner })?;
             }
             if let (Some(source), DamageTarget::Object(target)) =
                 (row.proposal.source.object, row.current)
@@ -4374,13 +4472,15 @@ fn commit_damage_transaction(
                                     actor: Some(row.proposal.source.controller),
                                     was_creature: draft.basis.objects.iter()
                                         .find(|facts| facts.object == subject).map(|facts| facts.is_creature),
+                                    recipient_controller: draft.basis.objects.iter()
+                                        .find(|facts| facts.object == subject).map(|facts| facts.controller),
                                 }
                             } else {
                                 EventKind::CounterRemoved {
                                     subject,
                                     counter: change.counter.name().into(),
                                     amount: change.amount,
-                                    payment: None,
+                                    payment: None, actor: None,
                                 }
                             };
                             emit_caused(state, root, event_kind)?;
@@ -4543,7 +4643,7 @@ fn commit_damage_transaction(
                     return Err(EventError::Invalid("shield counter prevention lacks its permanent"));
                 };
                 emit_caused(state, receipt, EventKind::CounterRemoved {
-                    subject, counter: CounterKind::Shield.name().into(), amount: 1, payment: None,
+                    subject, counter: CounterKind::Shield.name().into(), amount: 1, payment: None, actor: None,
                 })?;
             }
             if let Some((subject, counter, amount)) =
@@ -4556,7 +4656,7 @@ fn commit_damage_transaction(
                         subject,
                         counter,
                         amount,
-                        payment: None,
+                        payment: None, actor: None,
                     },
                 )?;
             }
@@ -4690,6 +4790,7 @@ fn execute_pending_aftermaths(
                             amount,
                             actor: None,
                             was_creature: None,
+                            recipient_controller: None,
                         },
                     )?;
                 }

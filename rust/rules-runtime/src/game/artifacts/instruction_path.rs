@@ -44,6 +44,8 @@ pub enum ReturnToHandCheck {
 #[serde(rename_all = "snake_case")]
 pub enum EffectCondition {
     PaidKicker,
+    OtherSpellCastThisTurn,
+    NamedHandCastAfterAnother { name: String },
     AnnouncedXAtLeast { minimum: u32 },
     PriorZoneCardType {
         slot: u8,
@@ -64,12 +66,17 @@ impl EffectCondition {
             self,
             Self::PriorZonePermanentCard { .. } | Self::ReturnToHandResult { .. }
                 | Self::PublicCondition(_) | Self::AnnouncedXAtLeast { .. }
+                | Self::OtherSpellCastThisTurn | Self::NamedHandCastAfterAnother { .. }
         )
     }
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::PaidKicker => Ok(()),
+            Self::PaidKicker | Self::OtherSpellCastThisTurn => Ok(()),
+            Self::NamedHandCastAfterAnother { name }
+                if !name.is_empty() && name.trim() == name && !name.chars().any(char::is_control)
+                    && !name.contains(" // ") => Ok(()),
+            Self::NamedHandCastAfterAnother { .. } => Err(invalid_artifact("invalid resolved spell name")),
             Self::AnnouncedXAtLeast { minimum } if *minimum > 0 => Ok(()),
             Self::AnnouncedXAtLeast { .. } => Err(invalid_artifact("announced X threshold must be positive")),
             Self::PriorZoneCardType { origin, .. } | Self::PriorZonePermanentCard { origin, .. } => {
@@ -142,6 +149,7 @@ impl InstructionBranch {
             (Self::Optional, Operation::OptionalControlled { optional }) => Some(&optional.body),
             (Self::Then, Operation::Conditional { then_body, .. })
             | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. })
+            | (Self::Then, Operation::OfferFlexibleManaPayment { then_body, .. })
             | (Self::Then, Operation::OfferOptionalPayment { then_body, .. }) => {
                 Some(then_body)
             }

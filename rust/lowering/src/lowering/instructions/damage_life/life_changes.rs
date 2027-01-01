@@ -93,6 +93,23 @@ pub(super) fn lower_opposing_entrant_owner_life_loss(
     }}))
 }
 
+/// The source query can omit an unused state predicate or spell it out as null.
+pub(super) fn is_controller_life_lock_protection(value: &Value) -> bool {
+    let mut expected = serde_json::json!({
+        "op":"modify_all_matching_permanents_until_end_of_turn","power":0,"toughness":0,
+        "keywords":["Hexproof","Indestructible"],
+        "predicate":{"colors_all":[],"colors_any":[],"controller":"$controller",
+            "exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],
+            "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+            "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]}
+    });
+    if value == &expected {
+        return true;
+    }
+    expected["predicate"]["state_predicate"] = Value::Null;
+    value == &expected
+}
+
 pub(crate) fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a str> {
     map.get(key)
         .ok_or_else(|| err(format!("{label} missing required field `{key}`")))?

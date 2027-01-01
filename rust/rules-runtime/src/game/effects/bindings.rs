@@ -4,7 +4,7 @@ use super::{effect_error, invalid_state};
 use crate::game::actions::{self, TargetContext};
 use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
 use crate::game::artifacts::instruction::EventCounterBinding;
-use crate::game::artifacts::{Catalog, RecipientRef};
+use crate::game::artifacts::{Catalog, RecipientRef, TargetRequirement};
 use crate::game::combat::AttackRecipient;
 use crate::game::events::{
     self, DamageSource, DamageTarget, EventKind, PaidDepartureKind, TriggerContext,
@@ -59,6 +59,39 @@ pub(super) fn current_bound_target(
     Ok(target_exists(state, target).then_some(target))
 }
 
+/// Bind a player slot to its admitted declaration and the original announced player.
+pub(super) fn declared_player_target(
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    expected: TargetRequirement,
+) -> Result<SeatId, Error> {
+    let ability = super::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_state("player target has no admitted declaration"))?;
+    let requirements = super::instruction_target_bindings(catalog, Some(ability), entry)?;
+    if requirements.get(slot).copied() != Some(&expected) {
+        return Err(invalid_state("player target changed its admitted declaration"));
+    }
+    let Some(Target::Player { seat }) = entry.object.targets.get(slot) else {
+        return Err(invalid_state("player target lost its announced seat"));
+    };
+    Ok(*seat)
+}
+
+/// Recheck the exact player against the current protection rules before using it.
+pub(super) fn legal_player_target(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    expected: TargetRequirement,
+) -> Result<Option<SeatId>, Error> {
+    let seat = declared_player_target(catalog, entry, slot, expected.clone())?;
+    let target = Target::Player { seat };
+    Ok(actions::target_is_legal(state, catalog, target_context(entry), &expected, &target)?
+        .then_some(seat))
+}
+
 /// Return the committed target group declarations for `entry`, failing closed if
 /// the frame carries conflicting triggered and paid target group lists.
 #[allow(dead_code)]
@@ -79,6 +112,15 @@ pub(super) fn declared_target_groups(entry: &StackEntry) -> Result<&[DeclaredTar
         .map_or(entry.triggered_target_groups.as_slice(), |paid| {
             paid.declaration.target_groups.as_slice()
         }))
+}
+
+/// Use the original declaration's cardinalities and the most recent committed
+/// replacement witnesses. A target change never edits the payment receipt.
+pub(super) fn effective_target_groups<'a>(
+    state: &'a State, entry: &'a StackEntry,
+) -> Result<&'a [DeclaredTargetGroup], Error> {
+    let original = declared_target_groups(entry)?;
+    Ok(scheduler::latest_retarget_groups(state, entry.id).unwrap_or(original))
 }
 
 /// Return the immutable slice of announced targets belonging to `group`.
@@ -669,6 +711,14 @@ pub(super) fn bound_player_set(
         RecipientRef::OpponentGroup { group } => announced_player_group(state, entry, *group, true),
         RecipientRef::TargetControllers { group } => target_group_controllers(state, entry, *group),
         RecipientRef::ContextPlayer => Ok(vec![context_player(state, entry)?]),
+        RecipientRef::AttackingPlayer => {
+            let (declaration, attacker, _) = events::occurrences::direct_attack_seats(state, entry.trigger_context)
+                .map_err(invalid_state)?;
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == declaration) {
+                return Err(invalid_state("attacking player lost the committed declaration"));
+            }
+            Ok(state.player(attacker)?.in_game.then_some(attacker).into_iter().collect())
+        }
         RecipientRef::OccurrenceOwner => {
             let TriggerContext::SubscribedZone { event, subject } = entry.trigger_context else {
                 return Err(invalid_state("owner loss requires the original departure"));
@@ -784,6 +834,7 @@ pub(super) fn resolve_recipient(
         | RecipientRef::OpponentGroup { .. }
         | RecipientRef::TargetControllers { .. }
         | RecipientRef::ContextPlayer
+        | RecipientRef::AttackingPlayer
         | RecipientRef::OccurrenceOwner
         | RecipientRef::OccurrenceController
         | RecipientRef::ContextPlayerOpponents => Ok(bound_player_set(state, entry, recipient)?
@@ -1054,7 +1105,8 @@ pub(super) fn live_battlefield_source(state: &State, entry: &StackEntry) -> Opti
 }
 
 pub(super) fn event_plus_one_counter_amount(
-    state: &State, entry: &StackEntry, amount: crate::game::artifacts::instruction::EventPlusOneCounterAmount,
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    amount: crate::game::artifacts::instruction::EventPlusOneCounterAmount,
 ) -> Result<Option<(ObjectRef, u32)>, Error> {
     use crate::game::artifacts::instruction::EventPlusOneCounterAmount;
     let receipt = entry.trigger_occurrence.ok_or_else(|| invalid_state("event counters require a trigger receipt"))?;
@@ -1065,6 +1117,43 @@ pub(super) fn event_plus_one_counter_amount(
             else { return Err(invalid_state("event counters require a committed combat damage occurrence")); };
             let Some(object) = source.object else { return Ok(None); };
             (object, *dealt)
+        }
+        (EventPlusOneCounterAmount::DamagedPlayerLands,
+            TriggerContext::Damage { event } | TriggerContext::CombatHits { event, .. })
+            if event == receipt.cause =>
+        {
+            use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+            let Some(EventKind::Damage { source, target: DamageTarget::Player(seat),
+                combat: true, dealt: 1.., .. }) = events::event_at(state, event).map(|row| &row.kind)
+            else { return Err(invalid_state("land count lacks positive combat damage to a player")); };
+            let Some(object) = entry.object.source.filter(|object| Some(*object) == source.object) else {
+                return Err(invalid_state("land count names a different combat damage source"));
+            };
+            if !state.player(*seat).is_ok_and(|player| player.in_game) {
+                return Ok(None);
+            }
+            let lands = layers::select_battlefield(state, catalog, &ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Land],
+                controller: ControllerRelation::ContextController, ..Default::default()
+            }, layers::MatchContext { controller: *seat, source: Some(object) })?;
+            (object, u32::try_from(lands.len()).map_err(|_| invalid_state("land counter count overflow"))?)
+        }
+        (EventPlusOneCounterAmount::CastSpellColors, TriggerContext::Cast { spell, caster }) => {
+            use crate::game::artifacts::ManaColor;
+            if caster != entry.object.controller
+                || !matches!(events::event_at(state, receipt.cause).map(|row| &row.kind),
+                    Some(EventKind::SpellCast { source, seat, .. }) if *source == spell && *seat == caster)
+            {
+                return Err(invalid_state("spell colors lack the committed cast"));
+            }
+            let Some(object) = live_battlefield_source(state, entry) else { return Ok(None) };
+            let facts = layers::current_characteristics(state, catalog, spell)?
+                .or_else(|| events::departure(state, spell).and_then(|receipt| receipt.effective()).cloned())
+                .filter(|facts| facts.reference == spell && facts.zone == Zone::Stack)
+                .ok_or_else(|| invalid_state("spell lost its live or departed colors"))?;
+            let colors = facts.colors.into_iter().filter(|color| *color != ManaColor::Colorless)
+                .fold(0u8, |mask, color| mask | (1 << color.index()));
+            (object, colors.count_ones())
         }
         (EventPlusOneCounterAmount::ExistingOnAttachedAttacker, TriggerContext::Attack { attacker, declaration, .. })
             if declaration == receipt.cause =>
@@ -1385,7 +1474,11 @@ pub(super) fn declared_attack_recipient(
 
 /// Read only X from the payment belonging to this frame. Activated abilities
 /// keep the announced source identity, whereas a cast changes incarnation.
-pub(super) fn paid_announced_x(catalog: &Catalog, entry: &StackEntry) -> Result<u32, Error> {
+pub(super) fn paid_announced_x(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<u32, Error> {
+    if entry.is_copy && entry.object.kind == StackKind::Spell {
+        return scheduler::copied_choices::announced_x(catalog, state, entry)
+            .ok_or_else(|| invalid_state("spell copy lacks its sealed announced X"));
+    }
     use crate::game::artifacts::AbilityKind;
     use crate::game::artifacts::activation::ActivationResult;
 

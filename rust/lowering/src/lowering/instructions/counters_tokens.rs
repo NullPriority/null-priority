@@ -6,6 +6,7 @@ pub(crate) mod endure;
 pub(crate) mod event_binding;
 mod event_player_counters;
 pub(crate) mod fabricate;
+pub(crate) mod counter_growth;
 pub(crate) mod placement;
 pub(crate) mod placement_counters;
 pub(crate) mod placement_s01_remaining;
@@ -25,6 +26,7 @@ pub(crate) mod token_batch;
 pub(crate) mod transfer;
 
 mod damage_recipient_tokens;
+mod modal_creature_count;
 
 use serde_json::{Map, Value};
 
@@ -223,6 +225,36 @@ pub(super) fn lower_investigate_sequential(
     let op = Operation::InvestigateSequential { clue_token, count };
     op.validate().map_err(|e| err(e.detail))?;
     Ok(op)
+}
+
+pub(super) fn lower_combat_investigation_ungoad(
+    ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+        || ctx.current_mode.is_some() || ability.effects.as_slice() != std::slice::from_ref(node)
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty()
+        || !has_all_caps(ctx, &["keyword_action.investigate.fixed", "token.creation.fixed_definition",
+            "trigger.beginning_combat.investigate_per_goaded_then_ungoad", "trigger.placement.apnap"])
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"beginning_combat"},
+        ]}))
+        || node != &json!({"op":"p2_b1_24_serene_sleuth_combat_investigate_ungoad","p2_b1_24_version":1})
+    {
+        return Err(err("investigate and clear goad requires the exact controller beginning-of-combat frame"));
+    }
+    let descriptor = json!({"op":"investigate_sequential","schema_version":1,
+        "controller":"$controller","count":1});
+    let Operation::InvestigateSequential { clue_token, .. } =
+        lower_investigate_sequential(ctx, descriptor.as_object().unwrap(), targets, derivatives)?
+    else {
+        return Err(err("combat investigation lost its Clue derivative"));
+    };
+    Ok(Operation::InvestigateSequential { clue_token, count: InvestigateCount::GoadedCreaturesThenClear })
 }
 
 pub(super) fn lower_populate(
@@ -545,6 +577,15 @@ pub(super) fn lower_place_counters(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if targets.is_empty() && !ctx.has_instruction_children() && ctx.current_mode.is_none()
+        && let Some(ability) = ctx.current_ability
+        && ability.effects.first().and_then(Value::as_object) == Some(map)
+        && let Some((_, amount)) = crate::lowering::triggers::entry_and_zone::counters::event_counter_quantity(
+            ctx.schema_version, ability,
+        )
+    {
+        return Ok(Operation::AddEventPlusOneCounters { amount });
+    }
     if let Some(operation) =
         crate::lowering::triggers::combat::attached_attack_counters::lower_counter(ctx, map, targets)?
     {
@@ -1519,6 +1560,24 @@ pub(super) fn lower_remove_all_counters(
         ));
     }
 
+    if map.contains_key("opponents_lose_all_counters_version") {
+        require_exact_keys(map, &["op", "source", "opponents_lose_all_counters_version"])?;
+        let printed = ctx.current_mode.and_then(|mode| ctx.face.and_then(|face| {
+            face.oracle_text.lines()
+                .filter_map(|line| line.trim_start().strip_prefix("• "))
+                .nth(usize::from(mode))
+        }));
+        if !is_spell_source(ctx) || ctx.has_instruction_children()
+            || ctx.current_instruction_index != Some(0)
+            || !ctx.has_capability("counter.removal.opponents_all_kinds")
+            || map["opponents_lose_all_counters_version"].as_u64() != Some(1)
+            || printed != Some("Each opponent loses all counters.")
+        {
+            return Err(err("opponent counter sweep requires its exact printed mode"));
+        }
+        return Ok(Operation::RemoveAllOpponentPlayerCounters);
+    }
+
     // Named counter sweep (e.g. Oblivion Stone ab2: counter = "fate").
     if map.contains_key("all_permanents_named_version") {
         require_exact_keys(
@@ -1731,12 +1790,64 @@ fn lower_token_stat_with_paired_death_history(
     super::damage_life::life_changes::lower_dynamic_amount(ctx, targets, raw, label)
 }
 
+fn lower_source_counter_threshold_tokens(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let invalid = || err("threshold token quantity requires its original counter placement and artifact entry");
+    let ability = require_ability(ctx)?;
+    let [counter_op, token_op] = ability.effects.as_slice() else { return Err(invalid()); };
+    let condition = json!({"all":[{"field":"controller","op":"eq","value":"$source.controller"},
+        {"field":"token","op":"eq","value":false}]});
+    let quantity = req_field(map, "quantity")?;
+    let name = quantity["count"]["counter_name"].as_str().ok_or_else(invalid)?;
+    let minimum = support::as_positive_u32(&quantity["minimum"]).ok_or_else(invalid)?;
+    let counter = lower_counter_kind(name, ctx.schema_version)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(1)
+        || ability.event != "artifact.enter" || ability.active_zone != "battlefield"
+        || ability.target_schema.is_some() || ability.trigger_limit.is_some()
+        || ability.event_condition.as_ref() != Some(&condition) || token_op.as_object() != Some(map)
+        || !has_all_caps(ctx, &["counter.producer.fixed_effect", "quantity_expression.scalar_effect_amount",
+            "token.creation.fixed_definition", "token.creation.quantity_replacement",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap"])
+        || counter_op != &json!({"op":"place_counters", "card":"$source.zone_object",
+            "source":"$source", "counter":name, "amount":1})
+        || quantity != &json!({"schema_version":1, "kind":"source_counter_token_threshold",
+            "below":1, "at_least":2, "minimum":minimum, "count":{
+                "binding_id":null, "characteristic":null, "coefficient":1, "counter_name":name,
+                "history_fact":null, "kind":"scalar_effect_amount", "origin":"source_characteristic", "schema_version":2
+            }})
+        || str_field(map, "controller") != Some("$controller")
+    {
+        return Err(invalid());
+    }
+    let mut fixed = map.clone();
+    fixed.insert("quantity".into(), Value::from(1));
+    let token = register_token(derivatives, lower_fixed_token(ctx, &Value::Object(fixed))?);
+    Ok(Operation::CreateTokenBySourceCounterThreshold { token, counter, minimum })
+}
+
 pub(super) fn lower_create_token(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("source_death_power_tokens") {
+        return crate::lowering::death_power_tokens::lower(ctx, map, targets, derivatives);
+    }
+    if map.get("quantity").and_then(|quantity| quantity.get("combat_d20_token_count_version")).is_some() {
+        return crate::lowering::die_token_triggers::lower(ctx, map, targets, derivatives);
+    }
+    if map.get("quantity").and_then(|quantity| quantity.get("kind")).and_then(Value::as_str)
+        == Some("target_player_public_query_amount")
+    {
+        return modal_creature_count::lower(ctx, map, targets, derivatives);
+    }
     if map.get("quantity").and_then(|quantity| quantity.get("kind")).and_then(Value::as_str)
         == Some("paid_creature_toughness_food_quantity")
     {
@@ -1746,6 +1857,11 @@ pub(super) fn lower_create_token(
         == Some("damaged_player_artifact_treasures")
     {
         return damage_recipient_tokens::lower_artifact_treasures(ctx, map, targets, derivatives);
+    }
+    if map.get("quantity").and_then(|quantity| quantity.get("kind")).and_then(Value::as_str)
+        == Some("source_counter_token_threshold")
+    {
+        return lower_source_counter_threshold_tokens(ctx, map, targets, derivatives);
     }
     if map.contains_key("controller_experience_token_quantity") {
         return experience_tokens::lower(ctx, map, targets, derivatives);

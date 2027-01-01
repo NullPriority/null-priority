@@ -92,6 +92,7 @@ pub(super) fn decision_for(
         PendingKind::Combat { prompt, .. } => {
             vec![combat::offer(catalog, state, seat, *prompt)?]
         }
+        PendingKind::ManaRetention(request) => super::mana_retention::offers(catalog, state, seat, request)?,
         PendingKind::CombatReplacement(continuation) => {
             vec![offer(
                 0,
@@ -116,6 +117,7 @@ pub(super) fn decision_for(
                 offers
             }
         }
+        PendingKind::TopLibraryCast(window) => super::top_library_cast::offers(state, catalog, window, seat)?,
         PendingKind::Runestone(window) => super::runestone::offers(state, catalog, window, seat)?,
         PendingKind::MiracleReveal(frame) => {
             frame.validate(state, catalog, seat)?;

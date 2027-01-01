@@ -30,6 +30,7 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::LibraryTopLifeAuthorized { actor, .. }
 
             | S::EnergyChoicePaid { actor, .. }
+            | S::ReflexiveCreatureSacrificed { actor, .. }
             | S::CastLifeReply { actor, .. }
             | S::PublicCardChosen { actor, .. }
             | S::PermanentSpared { actor, .. }
@@ -52,8 +53,15 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::CommanderFlashbackLocked { .. }
             | S::RunestoneLandPlayed { .. }
             | S::RunestoneClosed { .. }
+            | S::TopLibraryCastOpened { .. }
+            | S::TopLibraryCastClosed { .. }
+            | S::TopLibraryOpponentChosen { .. }
+            | S::TopLibraryCardExcluded { .. }
             | S::TriggerDeclared { .. }
             | S::AwakenCopyDeclared { .. }
+            | S::StackExileCopyDeclared { .. }
+            | S::OriginalSpellChoices { .. }
+            | S::CopiedSpellChoices { .. }
             | S::TriggerCopyDeclared { .. }
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
@@ -66,14 +74,22 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::CascadeFinished { .. }
             | S::DiscoverDeclined { .. }
             | S::CreatedTokenGroupCleanup { .. }
+            | S::DrawOfferAnswered { .. }
+            | S::DrawOfferStage { .. }
+            | S::ReanimationDepartureRegistered { .. }
+            | S::PublicDrawCountSealed { .. }
             | S::TurnAgendaInitialized { .. }
             | S::ExtraTurnDeparted { .. }
             | S::TurnEntryBegan { .. },
         )
         | EventKind::TriggerDiscovered { .. }
+        | EventKind::EventObjectAttachmentObservers { .. }
+        | EventKind::DamageRecipientSoulbond { .. }
         | EventKind::DamageRecipientAttachments { .. }
         | EventKind::DepartedPlayerArtifactCount { .. }
         | EventKind::SpellManaPaid { .. }
+        | EventKind::OptionalHandRedrawDecision { .. }
+        | EventKind::OptionalHandRedrawCommitted { .. }
         | EventKind::StaticCastPaymentCommitted { .. }
         | EventKind::ColoredLifeReductionPaid { .. }
         | EventKind::PrintedManaSymbolPaid { .. }
@@ -98,6 +114,8 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::TurnOrderReversed { .. }
             | S::StepBegan { .. }
             | S::PriorityPassed { .. }
+            | S::ManaRecolored { .. }
+            | S::CreatureSubtypeChosen { .. }
             | S::StackAdded { .. }
             | S::StackResolved { .. }
             | S::StackFizzled { .. }
@@ -116,6 +134,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::TriggeredManaProduced { .. }
         | EventKind::TapChanged { .. }
         | EventKind::LibraryAction { .. }
+        | EventKind::LoneBlockerChosen { .. }
         | EventKind::ManaUndone { .. }
         | EventKind::ResolutionManaPaid { .. }
         | EventKind::Cycled { .. }
@@ -127,6 +146,8 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::HauntLinked { .. }
         | EventKind::SpellCast { .. }
         | EventKind::ZoneChanged { .. }
+        | EventKind::UnlimitedHandSizeGranted { .. }
+        | EventKind::Investigated { .. }
         | EventKind::TokensCreated { .. }
         | EventKind::LibraryShuffled { .. }
         | EventKind::LibraryTopRevealed { .. }
@@ -159,6 +180,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::AttackerBecameBlocked { .. }
         | EventKind::CreatureKept { .. }
         | EventKind::PermanentKeptByType { .. }
+        | EventKind::GoadDesignationCleared { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
         | EventKind::ClassLevelChanged { .. }
@@ -178,6 +200,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::InitiativeChanged { .. }
         | EventKind::DungeonEntered { .. }
         | EventKind::DungeonCompleted { .. }
+        | EventKind::DieRolled { .. }
         | EventKind::DelayedTriggerFired { .. } => EventScope::Public,
     }
 }
@@ -302,6 +325,7 @@ pub(super) fn validate_untap_phasing_receipts(
                 phased_out.binary_search(&object).is_ok() && state.player(source.controller).is_ok()
                     && journal(state).iter().take_while(|event| event.id < row.id).any(|event|
                         matches!(&event.kind, EventKind::DamageRecipientAttachments { creature, .. }
+                            | EventKind::EventObjectAttachmentObservers { creature, .. }
                             if *creature == object))
             }))
             && phased_in.iter().chain(phased_out)
@@ -353,6 +377,45 @@ pub(super) fn validate_untap_phasing_receipts(
                     }
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_dealer_attachment_receipts(state: &State) -> Result<(), EventError> {
+    use super::DamageTarget;
+    let mut seen = std::collections::BTreeSet::new();
+    for row in journal(state) {
+        let EventKind::EventObjectAttachmentObservers { creature, providers } = &row.kind else { continue; };
+        let Some(cause) = row.cause.filter(|cause| *cause < row.id && seen.insert(*cause)) else {
+            return Err(EventError::Invalid("attachment receipt requires one exact earlier cause"));
+        };
+        let authentic = match event_at(state, cause).map(|event| &event.kind) {
+            Some(EventKind::TapChanged { before, tapped: true, .. }) =>
+                before.reference == *creature && before.has_type(crate::game::artifacts::CardType::Creature),
+            Some(EventKind::Damage { source, dealt: 1.., combat: true, target: DamageTarget::Player(_), .. }) =>
+                source.object == Some(*creature) && source.protection_creature == Some(true),
+            _ => false,
+        };
+        if !authentic || providers.is_empty() || providers.windows(2).any(|pair| pair[0] >= pair[1])
+            || providers.iter().any(|provider| provider == creature || !state.recognized_incarnation(*provider))
+        {
+            return Err(EventError::Invalid("attachment dealer receipt does not match a committed creature occurrence"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_damage_soulbond_receipts(state: &State) -> Result<(), EventError> {
+    let mut occurrences = std::collections::BTreeSet::new();
+    for row in journal(state) {
+        let EventKind::DamageRecipientSoulbond { recipient, partner } = row.kind else { continue; };
+        if recipient == partner || !state.recognized_incarnation(partner)
+            || !row.cause.is_some_and(|cause| cause < row.id && occurrences.insert(cause)
+                && matches!(event_at(state, cause).map(|event| &event.kind),
+                    Some(EventKind::Damage { target: DamageTarget::Object(actual), dealt: 1.., .. }) if *actual == recipient))
+        {
+            return Err(EventError::Invalid("soulbond damage witness does not match its committed damage"));
         }
     }
     Ok(())
@@ -412,6 +475,10 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
     let mut result = EventChanges::default();
     use EventKind as E;
     match &event.kind {
+        E::DieRolled { roller, source, .. } => {
+            result.player(*roller);
+            result.object(*source);
+        }
         E::DungeonEntered { owner, source, .. } | E::DungeonCompleted { owner, source, .. } => {
             result.player(*owner);
             result.object(*source);
@@ -529,6 +596,7 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             }
         }
         E::Damage { target, dealt, .. } if *dealt > 0 => result.combat_recipient(*target),
+        E::UnlimitedHandSizeGranted { player, .. } => result.player(*player),
         E::TokensCreated { creator, objects, .. } => {
             result.player(*creator);
             for &object in objects {
@@ -577,6 +645,7 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             }
         }
         E::StateBased(SbaEvent::OpposedCountersCanceled { object, .. }) => result.object(*object),
+        E::StateBased(SbaEvent::UnattachedAuraDeath { aura, .. }) => result.object(*aura),
         E::StateBased(SbaEvent::Detached { object, target }) => {
             result.object(*object);
             match *target {

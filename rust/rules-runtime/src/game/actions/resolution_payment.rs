@@ -26,6 +26,8 @@ use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Ta
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod hybrid;
+
 const ANSWER: &str = "resolution_payment";
 const WARD_ANSWER: &str = "ward_payment";
 const WARD_DISCARD: &str = "ward_discard";
@@ -49,6 +51,14 @@ pub(crate) struct ResolutionManaRequest {
     pub(crate) target_spell: Option<StackId>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hybrid_wb: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) hybrid_colors: Option<[ManaColor; 2]>,
+    #[serde(default, skip_serializing_if = "no_life_cost")]
+    pub(crate) life_cost: u32,
+}
+
+fn no_life_cost(cost: &u32) -> bool {
+    *cost == 0
 }
 
 pub(crate) enum ResolutionPaymentAnswer {
@@ -82,8 +92,11 @@ pub(crate) fn resolution_mana_slots(
     request: &ResolutionManaRequest,
 ) -> Result<Vec<ChoiceSlot>, Error> {
     validate_resolving(state, catalog, request)?;
+    if request.hybrid_colors.is_some() {
+        return hybrid::slots(state, catalog, request);
+    }
     with_window(state, catalog, request, None, |payment| {
-        let payable = payment.payable();
+        let payable = payment.payable() && can_pay_life_with_catalog(state, catalog, request.payer, request.life_cost)?;
         let mut slots = vec![answer_slot(payable)];
         if payable {
             slots.extend(payment.slots()?);
@@ -99,6 +112,9 @@ pub(crate) fn resolution_mana_quote(
     prefix: &Selection,
 ) -> Result<PaymentQuote, Error> {
     validate_resolving(state, catalog, request)?;
+    if request.hybrid_colors.is_some() {
+        return hybrid::quote(state, catalog, request, prefix);
+    }
     match answer(prefix)? {
         Some(Answer::Decline) => {
             ensure_only_answer_slot(prefix, "Declining cannot submit a mana payment")?;
@@ -110,7 +126,7 @@ pub(crate) fn resolution_mana_quote(
             })
         }
         Some(Answer::Pay) => with_window(state, catalog, request, Some(prefix), |payment| {
-            if !payment.payable() {
+            if !payment.payable() || !can_pay_life_with_catalog(state, catalog, request.payer, request.life_cost)? {
                 return Err(invalid("The resolving price cannot be paid now"));
             }
             payment.quote(prefix, &payment.slots()?, Vec::new(), true)
@@ -120,7 +136,8 @@ pub(crate) fn resolution_mana_quote(
                 return Err(invalid("Choose whether to pay before selecting funding"));
             }
             let payable =
-                with_window(state, catalog, request, None, |window| Ok(window.payable()))?;
+                with_window(state, catalog, request, None, |window| Ok(window.payable()))?
+                && can_pay_life_with_catalog(state, catalog, request.payer, request.life_cost)?;
             Ok(PaymentQuote {
                 updates: Vec::new(),
                 next: vec![answer_slot(payable)],
@@ -144,6 +161,9 @@ pub(crate) fn commit_resolution_mana(
             Ok(ResolutionPaymentAnswer::Declined)
         }
         Some(Answer::Pay) => {
+            if !can_pay_life_with_catalog(state, catalog, request.payer, request.life_cost)? {
+                return Err(invalid("The resolving life price cannot be paid now"));
+            }
             let plan = with_window(state, catalog, request, Some(selection), |payment| {
                 payment.plan(selection)
             })?;
@@ -203,7 +223,9 @@ fn with_window<R>(
 ) -> Result<R, Error> {
     let player = live_player(state, request.payer)?;
     let sources = funding::discover(state, catalog, player)?;
-    let effective_cost = if request.hybrid_wb {
+    let effective_cost = if request.hybrid_colors.is_some() {
+        hybrid::selected_cost(state, catalog, player, request, &sources, selection)?
+    } else if request.hybrid_wb {
         let chosen = match selection {
             Some(selection) => selected_hybrid_wb_color(selection)?,
             None => None,
@@ -566,6 +588,7 @@ pub enum WardPaymentCost {
     Discard {
         count: u16,
     },
+    DiscardRandom,
     CollectEvidence { minimum: u16 },
     DiscardOrGeneric { generic: u16 },
     SacrificePermanent,
@@ -580,6 +603,7 @@ impl From<WardCost> for WardPaymentCost {
             WardCost::CollectEvidence(minimum) => Self::CollectEvidence { minimum },
             WardCost::DiscardOrGeneric(generic) => Self::DiscardOrGeneric { generic },
             WardCost::Discard(count) => Self::Discard { count },
+            WardCost::DiscardRandom => Self::DiscardRandom,
             WardCost::SacrificePermanent => Self::SacrificePermanent,
             WardCost::Sacrifice(scope) => Self::Sacrifice { scope },
         }
@@ -957,6 +981,9 @@ pub(crate) fn ward_payment_slots(
                 Ok(slots)
             })
         }
+        WardPaymentCost::DiscardRandom => {
+            Ok(vec![ward_answer_slot(!ward_discard_candidates(state, request.payer).is_empty())])
+        }
         WardPaymentCost::Discard { count } => {
             let candidates = ward_discard_candidates(state, request.payer);
             let payable = candidates.len() >= usize::from(count);
@@ -1049,6 +1076,13 @@ pub(crate) fn ward_payment_quote(
                 Ok(PaymentQuote { updates:Vec::new(), next:Vec::new(), can_finish:true, price:None })
             }
             WardPaymentCost::DiscardOrGeneric { .. } => Err(invalid("Ward alternative was not bound")),
+            WardPaymentCost::DiscardRandom => {
+                ensure_only_ward_answer_slot(prefix, "Random discard does not accept object choices")?;
+                if ward_discard_candidates(state, request.payer).is_empty() {
+                    return Err(invalid("Ward requires one card in hand to discard at random"));
+                }
+                Ok(PaymentQuote { updates: Vec::new(), next: Vec::new(), can_finish: true, price: None })
+            }
             WardPaymentCost::Discard { count } => {
                 check_ward_object_slots(prefix, WARD_DISCARD)?;
                 let candidates = ward_discard_candidates(state, request.payer);
@@ -1201,19 +1235,28 @@ pub(crate) fn commit_ward_payment(
                 Ok(WardPaymentAnswer::CollectedEvidence { events: arrivals.into_iter().map(|arrival| arrival.event).collect() })
             }
             WardPaymentCost::DiscardOrGeneric { .. } => Err(invalid("Ward alternative was not bound")),
-            WardPaymentCost::Discard { count } => {
-                check_ward_object_slots(selection, WARD_DISCARD)?;
+            cost @ (WardPaymentCost::Discard { .. } | WardPaymentCost::DiscardRandom) => {
                 let ability = ability_opt
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| invalid("Ward discard trigger lacks an ability identifier"))?;
                 let candidates = ward_discard_candidates(state, request.payer);
-                let chosen = read_ward_objects(
-                    selection,
-                    WARD_DISCARD,
-                    usize::from(count),
-                    &candidates,
-                    "Select distinct cards from hand to discard for Ward",
-                )?;
+                let chosen = if let WardPaymentCost::Discard { count } = cost {
+                    check_ward_object_slots(selection, WARD_DISCARD)?;
+                    read_ward_objects(
+                        selection, WARD_DISCARD, usize::from(count), &candidates,
+                        "Select distinct cards from hand to discard for Ward",
+                    )?
+                } else {
+                    ensure_only_ward_answer_slot(selection, "Random discard does not accept object choices")?;
+                    let index = match candidates.len() {
+                        0 => return Err(invalid("Ward requires one card in hand to discard at random")),
+                        1 => 0,
+                        count => state.random_below(Some("discard-random"), count as u64)
+                            .map_err(Error::from)? as usize,
+                    };
+                    vec![candidates[index]]
+                };
+                let count = chosen.len();
                 let mut proposals = Vec::with_capacity(chosen.len());
                 for object in chosen {
                     let movement = ZoneProposal::for_object(state, object, Zone::Graveyard, None)
@@ -1232,7 +1275,7 @@ pub(crate) fn commit_ward_payment(
                 }
                 let arrivals =
                     move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
-                if arrivals.len() != usize::from(count) {
+                if arrivals.len() != count {
                     return Err(invalid(
                         "Ward discard did not retain each discarded card",
                     ));

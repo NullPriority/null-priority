@@ -57,9 +57,6 @@ fn actual_cast<'a>(state: &State, catalog: &'a Catalog, cast: EventId) -> Option
         .iter()
         .filter(|word| **word == Keyword::Cascade)
         .count();
-    let count = printed.checked_add(crate::game::effects::spell_grants::cascade_instances(
-        state, cast, *seat, *origin, facts,
-    ))?;
     let x_units = catalog
         .ability(ability)?
         .costs
@@ -68,6 +65,11 @@ fn actual_cast<'a>(state: &State, catalog: &'a Catalog, cast: EventId) -> Option
     let ceiling = facts
         .mana_value?
         .checked_add(x_units.checked_mul(announced_x.unwrap_or(0))?)?;
+    let mut stack_facts = facts.clone();
+    stack_facts.mana_value = Some(ceiling);
+    let count = printed.checked_add(crate::game::effects::spell_grants::cascade_instances(
+        state, cast, *seat, *origin, &stack_facts,
+    ))?;
     (state.retained_object_definition(source.id) == Some(card.id.as_str())).then_some(CastFacts {
         card,
         actor: *seat,

@@ -1570,6 +1570,170 @@ fn parse_single_fixed_color(output: &Map<String, Value>, label: &str) -> Lowerin
         .ok_or_else(|| LoweringError::native(format!("{label} has unsupported color {sym:?}")))
 }
 
+fn source_power_combination(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<Option<ManaOutput>> {
+    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    let clause = format!(
+        "Add X mana in any combination of {{U}} and/or {{R}}, where X is {}'s power. Activate only during your turn and only once each turn.",
+        ctx.record.name,
+    );
+    if meta.effect_text != clause {
+        return Ok(None);
+    }
+    let expected = json!({
+        "handler_id":PUBLIC_QUANTITY,"event":"activate","schema_version":1,
+        "ability":{
+            "costs":{"ability_id":meta.ability_id,"line_index":meta.line_index,
+                "cost_text":"{0}","effect_text":clause,"oracle_line":meta.oracle_line,
+                "life_payment":0,"tap_source":false,"sacrifice_source":false,
+                "activation_conditions":[{"card_type":null,"kind":"controllers_turn","minimum":null}],
+                "activation_limit":"once_per_turn",
+                "mana_cost":mana_cost_to_json(mana),
+                "modes":[{"bundle":{"B":0,"C":0,"G":1,"R":0,"U":0,"W":0}}]},
+            "output":{"kind":"public_quantity_mana","schema_version":1,
+                "colors":["R","U"],"selection":"combination","restriction":null,
+                "amount":{"kind":"scalar_effect_amount","schema_version":1,
+                    "binding_id":null,"characteristic":"power","coefficient":1,
+                    "history_fact":null,"origin":"source_characteristic"}}
+        }
+    });
+    let label = "Source-power mana combination";
+    let oracle = crate::lowering::cast_permissions::verified_front_text(ctx, ability, label)?;
+    if descriptor != &expected || mana_is_nonzero(mana)
+        || !ability.has_capability("activation.usage.once_per_turn")
+        || meta.oracle_line != format!("{{0}}: {clause}")
+        || oracle.lines().nth(meta.line_index as usize) != Some(meta.oracle_line.as_str())
+    {
+        return Err(LoweringError::native(format!("{label} differs from its printed price or timing")));
+    }
+    Ok(Some(ManaOutput::Scalar {
+        amount: ScalarManaAmount::SourcePowerCombination,
+        domain: ManaColorDomain::FixedColors(vec![ManaColor::Blue, ManaColor::Red]),
+        per_unit: 1,
+    }))
+}
+
+fn defender_combination(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<Option<ManaOutput>> {
+    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    const CLAUSE: &str = "Add X mana in any combination of colors, where X is the number of creatures you control with defender.";
+    if meta.effect_text != CLAUSE {
+        return Ok(None);
+    }
+    let expected = json!({
+        "handler_id":PUBLIC_QUANTITY,"event":"activate","schema_version":1,
+        "ability":{
+            "costs":{"ability_id":meta.ability_id,"line_index":meta.line_index,
+                "cost_text":"{T}","effect_text":CLAUSE,"oracle_line":meta.oracle_line,
+                "life_payment":0,"tap_source":true,"sacrifice_source":false,
+                "mana_cost":mana_cost_to_json(mana),
+                "modes":[{"bundle":{"B":0,"C":0,"G":1,"R":0,"U":0,"W":0}}]},
+            "output":{"kind":"public_quantity_mana","schema_version":1,
+                "colors":["B","G","R","U","W"],"selection":"combination","restriction":null,
+                "amount":{"kind":"live_battlefield_quantity","schema_version":1,
+                    "controller_relation":"source_controller","exclude_source":false,
+                    "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                        "excluded_types":[],"include_phased_out":false,"keywords_all":["defender"],
+                        "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                        "tapped":null,"token":null,"types_all":["creature"],"types_any":[],
+                        "zones":["battlefield"]}}}
+        }
+    });
+    let label = "Defender mana combination";
+    let oracle = crate::lowering::cast_permissions::verified_front_text(ctx, ability, label)?;
+    if descriptor != &expected || mana_is_nonzero(mana)
+        || !ability.has_capability("quantity_expression.live_battlefield_count")
+        || meta.oracle_line != format!("{{T}}: {CLAUSE}")
+        || oracle.lines().nth(meta.line_index as usize) != Some(meta.oracle_line.as_str())
+    {
+        return Err(LoweringError::native(format!("{label} differs from its printed tap and live count")));
+    }
+    Ok(Some(ManaOutput::Scalar {
+        amount: ScalarManaAmount::ControlledDefenderCombination,
+        domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+        per_unit: 1,
+    }))
+}
+
+#[cfg(test)]
+#[test]
+fn captured_live_mana_distributions_require_exact_amount_domain_and_timing() {
+    use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    let cases: [(&str, &str, &str, &[&str], &str, ScalarManaAmount); 2] = [
+        (
+            r##"Axebane Guardian"##,
+            r##"Defender
+{T}: Add X mana in any combination of colors, where X is the number of creatures you control with defender."##,
+            "69b7f3e84c03e68b60587233e7af8e8b4ae830e90682b1cf4128301540ac3e9f",
+            &["mana.production.public_quantity", "quantity_expression.live_battlefield_count"],
+            r##"{"ability":{"costs":{"ability_id":"ab2","cost_text":"{T}","effect_text":"Add X mana in any combination of colors, where X is the number of creatures you control with defender.","life_payment":0,"line_index":1,"mana_cost":{"B":0,"C":0,"G":0,"GENERIC":0,"R":0,"U":0,"W":0},"modes":[{"bundle":{"B":0,"C":0,"G":1,"R":0,"U":0,"W":0}}],"oracle_line":"{T}: Add X mana in any combination of colors, where X is the number of creatures you control with defender.","sacrifice_source":false,"tap_source":true},"output":{"amount":{"controller_relation":"source_controller","exclude_source":false,"kind":"live_battlefield_quantity","query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":["defender"],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1},"colors":["B","G","R","U","W"],"kind":"public_quantity_mana","restriction":null,"schema_version":1,"selection":"combination"}},"event":"activate","handler_id":"ability.activated.mana.public-quantity.v1","schema_version":1}"##,
+            ScalarManaAmount::ControlledDefenderCombination,
+        ),
+        (
+            r##"Vivi Ornitier"##,
+            r##"{0}: Add X mana in any combination of {U} and/or {R}, where X is Vivi Ornitier's power. Activate only during your turn and only once each turn.
+Whenever you cast a noncreature spell, put a +1/+1 counter on Vivi Ornitier and it deals 1 damage to each opponent."##,
+            "2a79571481aad073382453b0b37562880f3eded9b0c782dcc96183f42627e133",
+            &["activation.usage.once_per_turn", "mana.production.public_quantity"],
+            r##"{"ability":{"costs":{"ability_id":"ab1","activation_conditions":[{"card_type":null,"kind":"controllers_turn","minimum":null}],"activation_limit":"once_per_turn","cost_text":"{0}","effect_text":"Add X mana in any combination of {U} and/or {R}, where X is Vivi Ornitier's power. Activate only during your turn and only once each turn.","life_payment":0,"line_index":0,"mana_cost":{"B":0,"C":0,"G":0,"GENERIC":0,"R":0,"U":0,"W":0},"modes":[{"bundle":{"B":0,"C":0,"G":1,"R":0,"U":0,"W":0}}],"oracle_line":"{0}: Add X mana in any combination of {U} and/or {R}, where X is Vivi Ornitier's power. Activate only during your turn and only once each turn.","sacrifice_source":false,"tap_source":false},"output":{"amount":{"binding_id":null,"characteristic":"power","coefficient":1,"history_fact":null,"kind":"scalar_effect_amount","origin":"source_characteristic","schema_version":1},"colors":["R","U"],"kind":"public_quantity_mana","restriction":null,"schema_version":1,"selection":"combination"}},"event":"activate","handler_id":"ability.activated.mana.public-quantity.v1","schema_version":1}"##,
+            ScalarManaAmount::SourcePowerCombination,
+        ),
+    ];
+    for (name, printed, pin, capabilities, authority, amount) in cases {
+        let descriptor: Value = serde_json::from_str(authority).unwrap();
+        let costs = &descriptor["ability"]["costs"];
+        let meta = SourceMeta {
+            ability_id: costs["ability_id"].as_str().unwrap().into(),
+            line_index: u32::try_from(costs["line_index"].as_u64().unwrap()).unwrap(),
+            oracle_line: costs["oracle_line"].as_str().unwrap().into(),
+            cost_text: costs["cost_text"].as_str().unwrap().into(),
+            effect_text: costs["effect_text"].as_str().unwrap().into(),
+        };
+        let record = CardRecord {
+            oracle_id: "capture".into(), name: name.into(), layout: "normal".into(),
+            oracle_text: printed.into(), ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: record.oracle_id.clone(), oracle_source_hash: pin.into(),
+            faces: vec![FaceIR { face_id: "front".into(), oracle_text_hash: Some(pin.into()), ..Default::default() }],
+            abilities: vec![AbilityIR {
+                face_id: Some("front".into()),
+                capability_dependencies: capabilities.iter().map(|cap| (*cap).into()).collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap();
+        let check = |handler: &Value| {
+            let raw = json!({
+                "dynamic_mana_output":handler["ability"]["output"], "fixed_mana_outputs":[],
+                "color_set_mana_output":null, "mana_spend_restriction":null,
+                "tap_source":costs["tap_source"],"sacrifice_source":false,"life_payment":0
+            });
+            public_quantity_mana(&ctx, ability, handler, raw.as_object().unwrap(), &meta, super::catalog::zero_mana())
+        };
+        assert!(matches!(check(&descriptor).unwrap(), ManaOutput::Scalar { amount: actual, .. } if actual == amount));
+        let mut wrong = descriptor.clone();
+        wrong["ability"]["output"]["colors"] = json!(["R","W"]);
+        assert!(check(&wrong).is_err());
+        wrong = descriptor.clone();
+        wrong["ability"]["costs"]["activation_limit"] = json!("twice_per_turn");
+        assert!(check(&wrong).is_err());
+    }
+}
+
 pub(super) fn public_quantity_mana(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1630,8 +1794,13 @@ pub(super) fn public_quantity_mana(
     }
     if output.get("selection").and_then(Value::as_str) == Some("combination") {
         use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-        // Domain is inherently bounded by the five basic land types. Other
-        // live combinations cannot be enumerated within the fixed mode bound.
+        if let Some(output) = source_power_combination(ctx, ability, descriptor, meta, mana)? {
+            return Ok(output);
+        }
+        if let Some(output) = defender_combination(ctx, ability, descriptor, meta, mana)? {
+            return Ok(output);
+        }
+        // Basic land type combinations are inherently bounded by the five types.
         let expected = json!({
             "handler_id":PUBLIC_QUANTITY, "event":"activate", "schema_version":1,
             "ability": {

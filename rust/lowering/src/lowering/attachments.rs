@@ -759,6 +759,7 @@ fn lower_typed_enchant(
         }
         match exact_str(&public_state["kind"], "typed Enchant public_state.kind")? {
             "modified_creature" => return lower_modified_creature_enchant(ctx, ability, spec),
+            "creature_with_other_aura" => return lower_other_aura_enchant(ctx, ability, spec),
             "nonbasic_land" => {
                 if spec["subject"].as_str() != Some("permanent")
                     || spec["controller_relation"].as_str() != Some("any")
@@ -1090,6 +1091,45 @@ fn lower_modified_creature_enchant(
             types_all: vec![CardType::Creature],
             exclude_source: true,
             state_predicate: Some(ObjectStatePredicate { modified: Some(true), ..Default::default() }),
+            ..Default::default()
+        }),
+        player: None,
+    };
+    aura.validate_for_pack(&ctx.record.oracle_id, ctx.schema_version)
+        .map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(aura)
+}
+
+fn lower_other_aura_enchant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    spec: &Map<String, Value>,
+) -> LoweringResult<AuraEnchant> {
+    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+
+    ctx.require_version(6, "creature with another Aura Enchant")?;
+    let exact_domain = json!({
+        "characteristic_forms_any": [], "colors_any": [], "colors_none": [],
+        "commander": null, "controller_relation": "any", "player_relation": "any",
+        "public_state": {"kind": "creature_with_other_aura", "schema_version": 1},
+        "schema_version": 4, "subject": "permanent", "subtypes_any": [],
+        "subtypes_none": [], "supertypes_any": [], "types_all": ["creature"],
+        "types_any": [], "types_none": [],
+    });
+    let exact_target = json!({
+        "categories": ["permanent"], "controller": "any", "count": 1, "source_exclusion": true,
+        "predicate": "other_aura_attached", "types_all": ["creature"], "zones": ["battlefield"],
+    });
+    if exact_domain.as_object() != Some(spec) || ability.target_schema.as_ref() != Some(&exact_target) {
+        return Err(LoweringError::native("Enchant creature with another Aura requires its exact recipient state"));
+    }
+    let aura = AuraEnchant {
+        ability: ability.key.clone(),
+        predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            exclude_source: true,
+            state_predicate: Some(ObjectStatePredicate { other_aura: true, ..Default::default() }),
             ..Default::default()
         }),
         player: None,
@@ -3700,7 +3740,7 @@ mod tests {
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
         assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
 
-        // Unsupported public_state kinds fail closed explicitly.
+        // Incorrect source-state declarations fail closed.
         for (kind, types_all, target) in [
             (
                 "modified_creature",
@@ -3725,7 +3765,7 @@ mod tests {
                     "count": 1,
                     "source_exclusion": true,
                     "types_all": ["creature"],
-                    "predicate": "other_aura_attached",
+                    "predicate": "enchanted",
                 }),
             ),
         ] {

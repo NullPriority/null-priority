@@ -29,7 +29,14 @@ pub(in crate::lowering) fn parse(
         return Ok(None);
     }
     let scope = spec.get("public_end_step_scope").and_then(Value::as_str);
-    if !combat && scope.is_none() && !matches!(version, Some(12 | 13 | 14)) {
+    let fish_gift = (timing, version) == (Some("next_end_step"), Some(1))
+        && ability.has_capability("casting.additional_cost.gift_fish_counter_return")
+        && ability.cost_schema.as_ref().is_some_and(|cost|
+            cost.get("gift_a_tapped_fish").is_some_and(|fish|
+                fish["schema_version"] == 2
+                    && ability.target_schema.as_ref() == fish.get("promised")
+                    && ability.target_schema.as_ref() == fish.get("unpromised")));
+    if !combat && !fish_gift && scope.is_none() && !matches!(version, Some(12 | 13 | 14)) {
         return Ok(None);
     }
     let invalid = || err("delayed linked blink differs from its source, target, or return clause");
@@ -87,6 +94,14 @@ pub(in crate::lowering) fn parse(
                 "categories":["player"],"count":1,"player_relation":"any","zones":["player"]
             })),
         ),
+        (Some(1), None, "resolve", "stack") if fish_gift => (
+            LinkedBlinkSubject::AnnouncedNontokenCreature,
+            "$targets",
+            Some(json!({
+                "categories":["permanent"],"count":1,"token":false,
+                "types_any":["creature"],"zones":["battlefield"]
+            })),
+        ),
         (Some(13), None, "resolve", "stack") => (
             LinkedBlinkSubject::ControlledPermanent,
             "$targets",
@@ -114,6 +129,8 @@ pub(in crate::lowering) fn parse(
     });
     if combat {
         expected["keywords"] = json!(["Haste"]);
+    } else if fish_gift {
+        expected["entry_counters"] = json!([["+1/+1",1]]);
     }
     if let Some(scope) = scope {
         expected["public_end_step_scope"] = json!(scope);
@@ -144,6 +161,12 @@ pub(in crate::lowering) fn targets(
     use _np_rules_native::game::artifacts::ControllerRelation;
     let targets = match selection {
         LinkedBlinkSubject::PlayerNonlands => vec![TargetRequirement::Player],
+        LinkedBlinkSubject::AnnouncedNontokenCreature => vec![TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                token: Some(false), ..Default::default()
+            },
+        }],
         LinkedBlinkSubject::ControlledPermanent => vec![TargetRequirement::Object {
             predicate: ObjectPredicate {
                 zones: vec![Zone::Battlefield],

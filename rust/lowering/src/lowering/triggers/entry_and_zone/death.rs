@@ -572,6 +572,27 @@ pub(crate) fn lower_dies_observer_condition(
 ///   `fixed_public_state_condition{kind: "death_keyword_absence"}`
 /// - **Hawkeye, Avenging Archer**: `departing_creature_controller_is_source_opponent` +
 ///   `source_dealt_damage_to_dead_incarnation_this_turn`
+pub(crate) fn is_flying_death_mana_return(ability: &AbilityIR) -> bool {
+    ability.event == "permanent.graveyard" && ability.active_zone == "battlefield"
+        && ability.event_condition.as_ref() == Some(&serde_json::json!({
+            "all":[{"field":"types","op":"contains_any","value":["creature"]},
+                {"any":[{"field":"card_object_identity","op":"eq","value":"$source.logical_object_id"},
+                    {"all":[{"field":"controller","op":"eq","value":"$source.controller"},
+                        {"field":"keywords","op":"contains_any","value":["flying"]}]}]}]
+        }))
+        && ability.target_schema.as_ref() == Some(&serde_json::json!({
+            "categories":["card"],"count":1,"owner_relation":"you",
+            "predicate":"mana_value_less_than_original_death","types_any":["creature"],"zones":["graveyard"]
+        }))
+        && ability.effects == [serde_json::json!({
+            "op":"reanimate","card":"$target.0","controller":"$controller","tapped":false
+        })]
+        && ["target.card.mana_value_less_than_death_occurrence", "target.revalidate_resolution",
+            "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+            "zone.change.destination_replacement", "zone.reanimate.fixed_target"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+}
+
 pub(crate) fn lower_dies_observer_extended(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<LoweredDiesObserver>> {

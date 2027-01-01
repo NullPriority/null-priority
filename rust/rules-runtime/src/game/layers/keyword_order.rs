@@ -88,6 +88,7 @@ pub const fn is_defensive_keyword(keyword: Keyword) -> bool {
         | Keyword::Infect
         | Keyword::Intimidate
         | Keyword::Islandwalk
+        | Keyword::ArtifactLandwalk
         | Keyword::LegendaryLandwalk
         | Keyword::Desertwalk
         | Keyword::NonbasicLandwalk
@@ -119,7 +120,7 @@ pub const fn is_defensive_keyword(keyword: Keyword) -> bool {
 /// Resolve a trimmed keyword label using `Keyword::label()` (case-insensitive).
 pub fn keyword_from_label(label: &str) -> Option<Keyword> {
     let trimmed = label.trim();
-    const ALL_KEYWORDS: [Keyword; 62] = [
+    const ALL_KEYWORDS: [Keyword; 63] = [
         Keyword::Flying,
         Keyword::Reach,
         Keyword::Vigilance,
@@ -155,6 +156,7 @@ pub fn keyword_from_label(label: &str) -> Option<Keyword> {
         Keyword::Infect,
         Keyword::Intimidate,
         Keyword::Islandwalk,
+        Keyword::ArtifactLandwalk,
         Keyword::LegendaryLandwalk,
         Keyword::Desertwalk,
         Keyword::NonbasicLandwalk,
@@ -325,6 +327,7 @@ mod tests {
             Keyword::Infect,
             Keyword::Intimidate,
             Keyword::Islandwalk,
+            Keyword::ArtifactLandwalk,
             Keyword::LegendaryLandwalk,
             Keyword::Desertwalk,
             Keyword::NonbasicLandwalk,

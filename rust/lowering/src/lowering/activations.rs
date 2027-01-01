@@ -20,6 +20,7 @@ mod requirements;
 pub(crate) mod selected_costs;
 pub(crate) mod zone_returns;
 
+use _np_rules_native::game::artifacts::ManaCost;
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::input::AbilityIR;
@@ -508,7 +509,69 @@ fn parse_random_discard_payment(
     Ok(count)
 }
 
+/// Verify a bounded fixed owned-hand discard alongside an ordinary paid X.
+pub(crate) fn verified_fixed_discard_x(
+    ctx: &LoweringContext<'_>,
+    count: u16,
+    color: _np_rules_native::game::artifacts::ManaColor,
+) -> LoweringResult<bool> {
+    use _np_rules_native::game::artifacts::{ManaCost, ObjectPredicate};
+    use _np_rules_native::game::artifacts::cost::ObjectCost;
+    use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+    use _np_rules_native::game::state::Zone;
+    let Some(ability) = ctx.current_ability else { return Ok(false); };
+    if ctx.schema_version != 6 || ability.event != "activate" || ability.active_zone != "battlefield"
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !["activation.mana_cost.announced_x", "activation.mana_cost.announced_x_fixed_discard",
+            "activation.selected_zone_change.fixed", "quantity_expression.declared_effect_amount"]
+            .into_iter().all(|capability| ctx.has_capability(capability))
+    {
+        return Ok(false);
+    }
+    let mut expected_mana = [0; 6];
+    expected_mana[color.index()] = 1;
+    let Some(AbilityKind::Activated { activation }) = lower_activation(ctx, ability)? else { return Ok(false); };
+    if activation.access != ActivationAccess::BattlefieldController
+        || activation.result != ActivationResult::Stack || activation.timing != ActivationTiming::Priority
+        || !activation.requirements.is_empty() || activation.spend_restriction.is_some()
+        || activation.cost != base_cost(ManaCost { generic: 0, colored: expected_mana }, true, false)
+    {
+        return Ok(false);
+    }
+    let Some(supplemental) = lower_object_costs(ctx, ability)? else { return Ok(false); };
+    Ok(matches!(supplemental.objects.as_slice(), [ObjectCost::Selected { term }]
+        if term.operation == SelectedOperation::Discard && term.access == PayerAccess::OwnHand
+            && term.source_relation == SourceRelation::Eligible && term.count == count
+            && term.predicate.as_ref().is_none_or(|predicate| predicate == &ObjectPredicate {
+                zones: vec![Zone::Hand], ..Default::default()
+            })
+            && supplemental == CostSpec {x_units: 1, objects: supplemental.objects.clone(), ..Default::default() }))
+}
+
 /// Lower a checked activation into `artifacts::AbilityKind::Activated`.
+/// Recover exact executable operands for a legacy producer whose duplicated
+/// action fields were omitted. The normal activation catalog still signs price.
+pub(crate) fn matches_printed_legacy_activation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    node: &Value,
+    capability: &str,
+) -> bool {
+    ctx.schema_version == 6 && ctx.is_current_face(ability)
+        && ability.event == "activate" && ability.active_zone == "battlefield"
+        && ability.target_schema.is_none() && ability.modes.is_empty()
+        && ability.trust_level == "trusted" && !ability.requires_arbiter
+        && ability.has_capability(capability)
+        && ability.effects.as_slice() == std::slice::from_ref(node)
+}
+
+pub(crate) fn printed_activation_line<'a>(
+    ctx: &LoweringContext<'a>,
+    ability: &AbilityIR,
+) -> Option<&'a str> {
+    ctx.face?.oracle_text.lines().nth(usize::try_from(ability.source_line()?.checked_sub(1)?).ok()?)
+}
+
 pub fn lower_activation(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1112,13 +1175,16 @@ pub fn lower_activation(
                     && requirements.limit.is_none()
                     && requirements.extra_limits.is_empty()
                     && requirements.price_options.is_empty()));
+        let is_live_power_mana = matches!(&chosen_output, Some(ManaOutput::Scalar {
+            amount: _np_rules_native::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
+        })) && !graveyard && supplemental.is_none();
         let graveyard_disallowed = graveyard && ctx.schema_version < 6;
         if (!requirements.is_empty() || supplemental.is_some())
             && (graveyard_disallowed
                 || (flags.mana_ability
                     && !is_conditional_mana_candidate
                     && !is_supplemental_mana_candidate
-                    && fixed_mana_aftermath.is_none()))
+                    && !is_live_power_mana && fixed_mana_aftermath.is_none()))
         {
             if !graveyard && flags.mana_ability {
                 match crate::lowering::activations::mana::conditions::try_lower_w8_mana_condition(ctx.schema_version, raw) {
@@ -1579,7 +1645,31 @@ pub fn lower_activation(
         || is_verified_gain_life_builtin_key(ctx, ability, raw, flags)
         || verified_equip_key
         || (scoped_max_speed && raw.get("builtin_semantic_key") == Some(&Value::Null));
-    let cost_schema_ok = ability.cost_schema.as_ref() == Some(&expected_cost)
+    let printed_only_price = authorities.is_empty()
+        && access == ActivationAccess::BattlefieldController
+        && !flags.sacrifice_source && !flags.mana_ability
+        && (!flags.sorcery_speed
+            || super::instructions::counters_tokens::sets::implicit_counter_kind_increment_target(ctx, ability))
+        && !untap_source && !exile_source && life_payment == 0 && energy_payment == 0
+        && loyalty_delta.is_none() && requirements.is_empty() && supplemental.is_none()
+        && !has_price_options && (
+            (!flags.tap_source && meta.cost_text == "{3}{W}" && mana == (ManaCost { generic: 3, colored: [1, 0, 0, 0, 0, 0] })
+                && super::instructions::library_hand::selection::printed_paid_library_lookup(ctx, ability))
+            || (!flags.tap_source && meta.cost_text == "{2}{R}" && mana == (ManaCost { generic: 2, colored: [0, 0, 0, 1, 0, 0] })
+                && super::instructions::damage_life::printed_token_or_planeswalker_damage(ctx, ability))
+            || (flags.tap_source && ability.cost_schema.is_none() && meta.cost_text == "{T}" && mana == zero_mana()
+                && super::instructions::modifiers_keywords::implicit_blocker_filter_target(ctx, ability))
+            || (flags.tap_source && ability.cost_schema.is_none() && meta.cost_text == "{3}, {T}"
+                && mana == (ManaCost { generic: 3, colored: [0; 6] })
+                && super::gain_control::implicit_tap_or_control_target(ctx, ability))
+            || (flags.tap_source && ability.cost_schema.is_none() && meta.cost_text == "{2}{W}, {T}"
+                && mana == (ManaCost { generic: 2, colored: [1, 0, 0, 0, 0, 0] })
+                && super::instructions::damage_life::implicit_combat_damage_target(ctx, ability).is_some())
+            || (flags.tap_source && flags.sorcery_speed && ability.cost_schema.is_none()
+                && meta.cost_text == "{T}" && mana == zero_mana()
+                && super::instructions::counters_tokens::sets::implicit_counter_kind_increment_target(ctx, ability))
+        );
+    let cost_schema_ok = printed_only_price || ability.cost_schema.as_ref() == Some(&expected_cost)
         || (!loyalty_x && requirements.waterbend.is_none() && source_payment.is_none() && draw_price.is_none()
             && energy_payment == 0
             && !untap_source
@@ -1658,11 +1748,15 @@ pub fn lower_activation(
         let storage_pair = ctx.schema_version >= 6
             && chosen_output.as_ref().and_then(ManaOutput::storage_pair).is_some()
             && authorities.len() == 1 && handler_id(authorities[0]) == Some(STORAGE_SPLIT);
+        let live_power_mana = matches!(&chosen_output, Some(ManaOutput::Scalar {
+            amount: _np_rules_native::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
+        }));
         if ctx.schema_version >= 6
             && !flags.tap_source
             && !flags.sorcery_speed
             && ability.target_schema.is_none()
             && !storage_pair
+            && !live_power_mana
             && !is_selected_cost_mana
         {
             if spend_restriction == Some(ManaSpendRestriction::SpellFromZone(_np_rules_native::game::state::Zone::Graveyard))
@@ -1736,7 +1830,7 @@ pub fn lower_activation(
             return Ok(Some(AbilityKind::Activated { activation }));
         }
         if authorities.len() != 1
-            || (!flags.tap_source && !is_selected_cost_mana && !storage_pair)
+            || (!flags.tap_source && !is_selected_cost_mana && !storage_pair && !live_power_mana)
             || flags.sorcery_speed
             || !ability.effects.is_empty()
             || ability.target_schema.is_some()
@@ -2004,6 +2098,11 @@ pub fn lower_activation(
     if verified_equip_key && requirements.attachment.is_none() {
         requirements.attachment = Some(AttachmentActivation::Equip);
     }
+    let public_prevention = super::instructions::zone_moves::destruction_removal_sac::
+        self_prevention_suspension_price(ctx, ability).is_some_and(|amount|
+            timing == ActivationTiming::Priority && mana.generic == amount && mana.colored == [0; 6]
+                && !cost.reserves_source() && !cost.has_non_mana_payment()
+                && supplemental.is_none() && authorities.is_empty() && requirements.is_empty());
     let public_destroy = ctx.schema_version >= 6
         && ability.has_capability("activation.permission.public_battlefield")
         && ability.cost_schema.as_ref().and_then(|cost| cost.get("public_activation"))
@@ -2015,7 +2114,7 @@ pub fn lower_activation(
         ];
     stack_activation_for_version(
         ctx.schema_version,
-        if public_destroy || source_verified_public_timing.is_some() {
+        if public_destroy || public_prevention || source_verified_public_timing.is_some() {
             ActivationAccess::BattlefieldAnyPlayer
         } else {
             ActivationAccess::BattlefieldController

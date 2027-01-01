@@ -54,7 +54,8 @@ fn collect_scope_creatures(
             .into_iter().collect()),
         ExtraCombatUntapScope::TargetCreature =>
             Ok(super::bindings::legal_target_object(state, catalog, entry, 0)?.into_iter().collect()),
-        ExtraCombatUntapScope::AttackingCreatures => {
+        ExtraCombatUntapScope::AttackingCreatures
+        | ExtraCombatUntapScope::AttackingCreaturesAfterFirstMostLifeAttack => {
             Ok(combat::current_attackers(state).collect())
         }
         ExtraCombatUntapScope::ControlledCreatures
@@ -76,6 +77,22 @@ fn collect_scope_creatures(
                     continue;
                 };
                 if facts.controller == controller && facts.has_type(CardType::Creature) {
+                    objects.push(reference);
+                }
+            }
+            Ok(objects)
+        }
+        ExtraCombatUntapScope::ControlledModifiedCreatures => {
+            let mut predicate = ExtraCombatPlan::modified_attack_predicate();
+            predicate.controller = crate::game::artifacts::ControllerRelation::ContextController;
+            let context = layers::MatchContext { controller, source: entry.object.source };
+            let mut objects = Vec::new();
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let reference = card.reference();
+                if let Some(facts) = layers::current_characteristics(state, catalog, reference)
+                    .map_err(|error| effect_error(entry, error))?
+                    && layers::predicates::matches_with_state(state, catalog, card, &facts, &predicate, context)
+                {
                     objects.push(reference);
                 }
             }
@@ -313,7 +330,9 @@ pub(super) fn execute(
         .collect();
 
     if !tapped_objects.is_empty() {
-        let emitted = if matches!(plan.untap, ExtraCombatUntapScope::Source | ExtraCombatUntapScope::TargetCreature) {
+        let emitted = if matches!(plan.untap, ExtraCombatUntapScope::Source
+            | ExtraCombatUntapScope::TargetCreature | ExtraCombatUntapScope::ControlledModifiedCreatures)
+        {
             events::commit_public_tap_state_snapshot(state, catalog, &tapped_objects, false)
         } else {
             events::commit_ordinary_taps(state, catalog, &tapped_objects, false, events::CommittedTapCause::Effect)

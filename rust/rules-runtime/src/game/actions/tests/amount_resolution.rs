@@ -1,4 +1,67 @@
 use super::*;
+
+#[test]
+fn announced_x_apnap_spell_completes_each_round_in_order_through_restore() {
+    use crate::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone, RecipientRef};
+    use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+    let x=AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+    let round=|zone:ApnapZone,action:ApnapAction,hidden:bool,types_all:Vec<CardType>|Operation::ChooseCardsApnap {selection:ApnapSelection {
+        players:RecipientRef::AllPlayers,zone,predicate:ObjectPredicate {zones:vec![zone.as_zone()],types_all,..Default::default()},
+        action,hidden,count:1,count_expr:Some(x.clone()),minimum:None,alternative_discard:None,
+    }};
+    let mut spell=card(BOLT,"Paid X rounds",CardType::Sorcery,ManaColor::Black);
+    spell.mana_cost=Some(fixed_cost(0));
+    spell.abilities[0].costs=Some(CostSpec {x_units:1,..Default::default()});
+    spell.abilities[0].instructions=vec![
+        Operation::LifeBatch {batch:LifeBatch {amount:x.clone(),losers:RecipientRef::AllPlayers,gain:CompanionGain::None}},
+        round(ApnapZone::Hand,ApnapAction::Discard,true,vec![]),
+        round(ApnapZone::Battlefield,ApnapAction::Sacrifice,false,vec![CardType::Creature]),
+        round(ApnapZone::Battlefield,ApnapAction::Sacrifice,false,vec![CardType::Land]),
+    ];
+    let mut game=v6_game(vec![
+        spell,card(ELVES,"Creature",CardType::Creature,ManaColor::Green),
+        card(PLAINS,"Land",CardType::Land,ManaColor::White),
+        card(ISAMARU,"Hand card",CardType::Creature,ManaColor::White),
+    ],[A,B].into_iter().flat_map(|seat|[
+        fixture_card(ELVES,seat,Zone::Battlefield),fixture_card(PLAINS,seat,Zone::Battlefield),
+        fixture_card(ISAMARU,seat,Zone::Hand),
+    ]).chain([fixture_card(BOLT,A,Zone::Hand)]).collect());
+    let object=|game:&Game,actor,id|game.state.cards().find(|card|card.owner==actor&&card.definition==id).unwrap().reference();
+    let spell = object(&game, A, BOLT);
+    let cast = command(
+        &game, A,
+        |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+        vec![choice("x", vec![ChoiceValue::Number { value: 1 }])],
+    );
+    game.submit(&cast).unwrap();
+    let paid = crate::game::scheduler::stack(&game.state)[0].paid_cost.as_ref().unwrap();
+    assert_eq!(paid.declaration.announced_x, Some(1));
+    assert_eq!(paid.mana_spent[ManaColor::White.index()], 1);
+    pass(&mut game,A);
+    pass(&mut game,B);
+    assert_eq!(game.state.player(A).unwrap().life,39);
+    assert_eq!(game.state.player(B).unwrap().life,39);
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    for id in [ISAMARU,ELVES,PLAINS] {
+        for actor in [A,B] {
+            let decision = decision(&game, actor);
+            let slot = &decision.offers.iter().find(|offer| offer.action == Action::Choose)
+                .unwrap().choices.iter().find(|slot| slot.id == crate::game::scheduler::replies::SELECTION_CARDS).unwrap().id;
+            let choose=|subject|command(&game,actor,|action|*action==Action::Choose,vec![
+                choice(slot,vec![ChoiceValue::Target {target:Target::Object {object:subject}}])
+            ]);
+            let foreign=object(&game,if actor==A {B}else{A},id);
+            let selected=object(&game,actor,id);
+            let reply=choose(selected);
+            let wrong=choose(foreign);
+            reject_unchanged(&mut game,&wrong,ErrorCode::InvalidSelection);
+            assert_eq!(game.submit(&reply).unwrap().events,restored.submit(&reply).unwrap().events);
+            assert_eq!(snapshot(&game),snapshot(&restored));
+        }
+        assert!([A,B].into_iter().all(|actor|game.state.card(object(&game,actor,id).id).unwrap().zone==Zone::Graveyard));
+    }
+}
 use crate::game::artifacts::{
     Keyword, TriggerEvent,
     continuous::{ContinuousModifier, RecipientBinding},
@@ -734,4 +797,102 @@ fn paid_choose_one_graveyard_exile_rechecks_the_original_twice_x_group() {
     assert_eq!(restored.state.card(first.id).unwrap().zone, Zone::Exile);
     assert_eq!(restored.state.card(second.id).unwrap().zone, Zone::Hand);
     assert_eq!(restored.state.card(extra.id).unwrap().zone, Zone::Graveyard);
+}
+
+
+
+#[test]
+fn destroy_then_draw_excludes_only_the_announced_creature_incarnation() {
+    use crate::game::artifacts::instruction::DrawResultSource;
+    use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    let make_destroy = |id, name| {
+        let mut spell = card(id, name, CardType::Instant, ManaColor::Red);
+        spell.abilities[0].targets = vec![TargetRequirement::Creature];
+        spell.abilities[0].instructions = vec![
+            Operation::DestructionBatch { batch: DestructionBatch {
+                recipients: RecipientRef::AnnouncedTarget { slot:0 },
+                regeneration: RegenerationPolicy::Allowed,
+            }},
+        ];
+        spell
+    };
+    let mut followup = make_destroy(BOLT,"Destruction with a death draw");
+    followup.abilities[0].instructions.push(Operation::DrawFromResult {
+        result: DrawResultSource::OtherCreatureDiedThisTurn,
+    });
+    for another in [false,true] {
+        let mut rows = vec![
+            fixture_card(BOLT,A,Zone::Hand), fixture_card(MOUNTAIN,A,Zone::Battlefield),
+            fixture_card(MOUNTAIN,A,Zone::Library), fixture_card(ELVES,B,Zone::Battlefield),
+        ];
+        if another {
+            rows.extend([
+                fixture_card(COUNTERSPELL,A,Zone::Hand), fixture_card(MOUNTAIN,A,Zone::Battlefield),
+                fixture_card(ISAMARU,B,Zone::Battlefield),
+            ]);
+        }
+        let mut game = v6_game(vec![followup.clone(),make_destroy(COUNTERSPELL,"Earlier destruction"),
+            card(MOUNTAIN,"Mountain",CardType::Land,ManaColor::Red),
+            card(ELVES,"Final target",CardType::Creature,ManaColor::Green),
+            card(ISAMARU,"Other target",CardType::Creature,ManaColor::White),
+        ],rows);
+        let cast = |game: &Game, spell, object| command(game,A,
+            |action| matches!(action,Action::Cast {source,..} if *source==spell),
+            vec![target(Target::Object {object})]);
+        if another {
+            let earlier = cast(&game,stable_object(&game,COUNTERSPELL),stable_object(&game,ISAMARU));
+            game.submit(&earlier).unwrap();
+            pass(&mut game,A);
+            pass(&mut game,B);
+        }
+        let spell = stable_object(&game,BOLT);
+        let object = stable_object(&game,ELVES);
+        let wrong = command(&game,A,|action|matches!(action,Action::Cast {source,..} if *source==spell),
+            vec![target(Target::Player {seat:B})]);
+        reject_unchanged(&mut game,&wrong,ErrorCode::InvalidSelection);
+        let exact = cast(&game,spell,object);
+        game.submit(&exact).unwrap();
+        let mut replay = Game::restore(game.catalog.clone(),game.snapshot()).unwrap();
+        for seat in [A,B] {
+            assert_eq!(pass(&mut game,seat).events,pass(&mut replay,seat).events);
+        }
+        assert_eq!(snapshot(&game),snapshot(&replay));
+        assert_eq!(replay.state.objects_in(A,Zone::Hand).len(),usize::from(another));
+    }
+}
+
+#[test]
+fn destroy_nonbasic_controller_damage_uses_exact_land_facts_after_restore() {
+    use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    let mut spell = card(BOLT,"Non-Swamp destruction",CardType::Sorcery,ManaColor::Red);
+    spell.abilities[0].targets = vec![TargetRequirement::Object { predicate: ObjectPredicate {
+        zones:vec![Zone::Battlefield],types_any:vec![CardType::Land],subtypes_none:vec!["swamp".into()],
+        ..Default::default()
+    }}];
+    spell.abilities[0].instructions = vec![
+        Operation::DestructionBatch { batch:DestructionBatch {
+            recipients:RecipientRef::AnnouncedTarget {slot:0},regeneration:RegenerationPolicy::Allowed,
+        }},
+        Operation::DamageNonbasicDestroyTargetController {amount:2},
+    ];
+    for basic in [false,true] {
+        let mut land = card(FOREST,"Forest",CardType::Land,ManaColor::Green);
+        land.basic = basic;
+        let mut game = v6_game(vec![spell.clone(),land,card(MOUNTAIN,"Mountain",CardType::Land,ManaColor::Red)],
+            vec![fixture_card(BOLT,A,Zone::Hand),fixture_card(MOUNTAIN,A,Zone::Battlefield),
+                fixture_card(FOREST,B,Zone::Battlefield)]);
+        let object = stable_object(&game,FOREST);
+        let choose = |target_value| command(&game,A,|action|matches!(action,Action::Cast {..}),vec![target(target_value)]);
+        let wrong = choose(Target::Player {seat:B});
+        let exact = choose(Target::Object {object});
+        reject_unchanged(&mut game,&wrong,ErrorCode::InvalidSelection);
+        game.submit(&exact).unwrap();
+        let mut replay = Game::restore(game.catalog.clone(),game.snapshot()).unwrap();
+        for seat in [A,B] {
+            assert_eq!(pass(&mut game,seat).events,pass(&mut replay,seat).events);
+        }
+        assert_eq!(snapshot(&game),snapshot(&replay));
+        assert_eq!(replay.state.card(object.id).unwrap().zone,Zone::Graveyard);
+        assert_eq!(replay.state.player(B).unwrap().life,if basic {40} else {38});
+    }
 }

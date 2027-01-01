@@ -65,6 +65,7 @@ impl TargetContext {
 struct TargetQuery {
     context: TargetContext,
     trigger: Option<TriggerContext>,
+    trigger_cause: Option<crate::game::events::EventId>,
     target_player: Option<SeatId>,
 }
 
@@ -73,6 +74,7 @@ impl TargetQuery {
         Self {
             context,
             trigger: None,
+            trigger_cause: None,
             target_player: None,
         }
     }
@@ -85,6 +87,7 @@ impl TargetQuery {
                 source_stack: None,
             },
             trigger: Some(trigger.context),
+            trigger_cause: Some(trigger.cause),
             target_player: None,
         }
     }
@@ -108,19 +111,41 @@ impl TargetQuery {
         })
     }
 
-    fn triggered(self, state: &State) -> Option<TriggerContext> {
-        self.trigger.or_else(|| {
-            let id = self.context.source_stack?;
-            stack(state)
-                .iter()
-                .find(|entry| {
-                    entry.id == id
-                        && entry.object.kind == StackKind::TriggeredAbility
-                        && entry.object.controller == self.context.actor
-                        && entry.object.source == self.context.source
-                })
-                .map(|entry| entry.trigger_context)
+    fn active_trigger(self, state: &State) -> Option<&StackEntry> {
+        let id = self.context.source_stack?;
+        stack(state).iter().find(|entry| {
+            entry.id == id
+                && entry.object.kind == StackKind::TriggeredAbility
+                && entry.object.controller == self.context.actor
+                && entry.object.source == self.context.source
         })
+    }
+
+    fn triggered(self, state: &State) -> Option<TriggerContext> {
+        self.trigger.or_else(|| self.active_trigger(state).map(|entry| entry.trigger_context))
+    }
+
+    fn death_occurrence(self, state: &State) -> Option<(ObjectRef, u32)> {
+        let cause = self.trigger_cause.or_else(|| Some(self.active_trigger(state)?.trigger_occurrence?.cause))?;
+        let TriggerContext::SubscribedZone { event, subject } = self.triggered(state)? else {
+            return None;
+        };
+        let receipt = crate::game::events::departure(state, subject)?;
+        if cause != event || receipt.event != cause || !receipt.left_battlefield_to_graveyard() {
+            return None;
+        }
+        Some((subject, receipt.effective()?.mana_value?))
+    }
+
+    fn self_entry_payment(self, state: &State) -> Option<(ObjectRef, crate::game::events::EventId)> {
+        let source = self.context.source?;
+        let cause = self.trigger_cause.or_else(|| Some(self.active_trigger(state)?.trigger_occurrence?.cause))?;
+        match self.triggered(state)? {
+            TriggerContext::Entry { permanent } if permanent == source => Some((source, cause)),
+            TriggerContext::SubscribedZone { event, subject } if event == cause && subject == source =>
+                Some((source, cause)),
+            _ => None,
+        }
     }
 }
 
@@ -187,7 +212,9 @@ pub(crate) fn stack_spell_mana_value(
         .and_then(|id| frame.catalog().ability(id)).and_then(|ability| ability.costs.as_ref())
         .map_or(0, |spec| u32::from(spec.x_units));
     if units == 0 { return Ok(Some(base)); }
-    let Some(x) = super::modal_targets::bound_target_x(entry) else { return Ok(None) };
+    let Some(x) = super::modal_targets::bound_target_x(entry).or_else(||
+        crate::game::scheduler::copied_choices::announced_x(frame.catalog(), frame.state(), entry))
+    else { return Ok(None) };
     Ok(units.checked_mul(x).and_then(|value| base.checked_add(value)))
 }
 
@@ -269,6 +296,10 @@ pub(super) fn quoted_x_slots(
     Ok(Some(slots))
 }
 
+pub(crate) fn bind_copy_announced_target(requirement: &TargetRequirement, x: u32) -> TargetRequirement {
+    bind_announced_target(requirement, AnnouncedTargetBinding::Declared(x)).into_owned()
+}
+
 pub fn target_is_legal(
     state: &State,
     catalog: &Catalog,
@@ -283,7 +314,9 @@ pub fn target_is_legal(
             entry.id == id && entry.object.controller == context.actor
                 && entry.object.source == context.source
         }) else { return Ok(false) };
-        let Some(x) = super::modal_targets::bound_target_x(entry) else { return Ok(false) };
+        let Some(x) = super::modal_targets::bound_target_x(entry).or_else(||
+            crate::game::scheduler::copied_choices::announced_x(catalog, state, entry))
+        else { return Ok(false) };
         bound = bind_announced_target(requirement, AnnouncedTargetBinding::Declared(x));
         bound.as_ref()
     } else {
@@ -314,7 +347,7 @@ fn resolve_source_facts(
 }
 
 fn protection_subject_from_facts(facts: &CharacteristicFacts) -> ProtectionSubject<'_> {
-    ProtectionSubject::for_object_full(
+    let mut subject = ProtectionSubject::for_object_full(
         &facts.types,
         &facts.subtypes,
         &facts.colors,
@@ -324,7 +357,9 @@ fn protection_subject_from_facts(facts: &CharacteristicFacts) -> ProtectionSubje
         false,
         facts.snow,
         facts.world,
-    )
+    );
+    subject.controller = Some(facts.controller);
+    subject
 }
 
 /// CR 702.11d: quality-qualified hexproof ("hexproof from artifacts",
@@ -447,10 +482,12 @@ fn blocked_by_player_target_protection(
             };
             match protection {
                 PlayerTargetProtection::Shroud => return Ok(true),
-                PlayerTargetProtection::Hexproof if opposing => return Ok(true),
+                PlayerTargetProtection::Hexproof | PlayerTargetProtection::ProtectionFromOpponents
+                    if opposing => return Ok(true),
                 PlayerTargetProtection::HexproofDuringControllerTurn
                     if opposing && crate::game::scheduler::active_player(state) == seat => return Ok(true),
-                PlayerTargetProtection::Hexproof | PlayerTargetProtection::HexproofDuringControllerTurn => {}
+                PlayerTargetProtection::Hexproof | PlayerTargetProtection::HexproofDuringControllerTurn
+                | PlayerTargetProtection::ProtectionFromOpponents => {}
             }
         }
     }
@@ -825,6 +862,8 @@ fn stack_item_filter_matches(
     match filter {
         InstantOrSorceryOrAbility | InstantOrSorceryOrTriggered =>
             Ok(facts.has_type(CardType::Instant) || facts.has_type(CardType::Sorcery)),
+        SingleTargetInstantOrSorcery => Ok(entry.object.targets.len() == 1
+            && (facts.has_type(CardType::Instant) || facts.has_type(CardType::Sorcery))),
         LegendaryOrAbility => Ok(facts.legendary),
         ColorlessOrTriggered => Ok(facts.colors.iter().all(|color| *color == ManaColor::Colorless)),
         CreaturePowerOrToughnessAtMostTwo => Ok(facts.has_type(CardType::Creature)
@@ -955,6 +994,23 @@ fn matches_target_predicate(
                         AbilityKind::Activated {activation}
                             if activation.access == crate::game::artifacts::ActivationAccess::CyclingHand)))
         }
+        TargetPredicateFilter::ManaValueAtMostSelfEntrySpent
+        | TargetPredicateFilter::ManaValueLessThanDeathOccurrence
+        | TargetPredicateFilter::SourceChosenTypeGraveyardCreature => false,
+        TargetPredicateFilter::OwnedExiledFlashbackCard => {
+            card.zone == Zone::Exile && card.kind == ObjectKind::Card && !card.face_down
+                && card.owner == actor
+                && frame.catalog().card(&card.definition).is_some_and(|definition| {
+                    // Both split halves contribute characteristics off the stack.
+                    let back = definition.secondary_face.iter().filter(|_| {
+                        definition.layout == crate::game::artifacts::CardLayout::Split
+                    }).flat_map(|face| &face.abilities);
+                    definition.abilities.iter().chain(back).any(|ability| {
+                        matches!(&ability.kind, AbilityKind::CastPermission { permission }
+                            if permission.cast_method() == Some(crate::game::artifacts::cast_permissions::CastMethod::Flashback))
+                    })
+                })
+        }
         TargetPredicateFilter::SharedCreatureType =>
             card.kind == ObjectKind::Card && card.zone == Zone::Graveyard && card.owner == actor,
         TargetPredicateFilter::TotalPowerAndToughnessAtMost(bound) => {
@@ -979,6 +1035,7 @@ fn matches_object_predicate(
     context: MatchContext,
     target_player: Option<SeatId>,
     source_power: Option<i32>,
+    trigger: Option<TriggerContext>,
 ) -> bool {
     let state = frame.state();
     let catalog = frame.catalog();
@@ -1014,9 +1071,14 @@ fn matches_object_predicate(
                     return false;
                 }
             }
-            ControllerSeatBinding::DefendingPlayer | ControllerSeatBinding::ContextPlayer => {
-                return false;
+            ControllerSeatBinding::DefendingPlayer => {
+                if !matches_target_dynamic_seat(
+                    state, trigger, target_player, card, DynamicSeatRelation::DefendingPlayer,
+                ) {
+                    return false;
+                }
             }
+            ControllerSeatBinding::ContextPlayer => return false,
         }
     }
     if let Some(relation) = predicate.owner
@@ -1071,7 +1133,9 @@ fn matches_object_predicate(
     }
     if let Some(state_pred) = &predicate.state_predicate {
         if let Some(required) = state_pred.goaded
-            && (!card.goad_designations().is_empty()) != required
+            && (!card.goad_designations().is_empty() || facts.declaration_rules.contains(
+                &crate::game::combat::declaration_rules::DeclarationRestriction::GoadedWithoutGoader,
+            )) != required
         {
             return false;
         }
@@ -1099,6 +1163,12 @@ fn matches_object_predicate(
         }
         if let Some(required) = state_pred.face_down
             && card.face_down != required
+        {
+            return false;
+        }
+        if state_pred.other_aura
+            && !crate::game::layers::predicates::has_other_aura(state, catalog, card, context.source)
+                .is_ok_and(|has_aura| has_aura)
         {
             return false;
         }
@@ -1155,6 +1225,7 @@ fn matches_object_predicate(
                     context,
                     target_player,
                     source_power,
+                    trigger,
                 )
             })
     {
@@ -1328,6 +1399,66 @@ fn target_is_legal_in(
                     Ok(false)
                 };
             }
+            let death_bound_requirement;
+            let requirement = if *requirement == TargetRequirement::below_death_mana_graveyard_creature() {
+                let Some((dead, maximum)) = query.death_occurrence(state) else {
+                    return Ok(false);
+                };
+                if dead.id == card.id || facts.mana_value.is_none_or(|value| value >= maximum) {
+                    return Ok(false);
+                }
+                death_bound_requirement = TargetRequirement::OwnGraveyard {
+                    predicate: ObjectPredicate { zones: vec![Zone::Graveyard],
+                        types_any: vec![CardType::Creature], ..Default::default() },
+                    maximum_mana_value: Some(maximum - 1),
+                };
+                &death_bound_requirement
+            } else {
+                requirement
+            };
+            let chosen_type_requirement;
+            let requirement = if *requirement == TargetRequirement::source_chosen_type_graveyard_creature() {
+                let Some(chosen) = context.source.and_then(|source| {
+                    state.chosen_creature_type(source).or_else(|| {
+                        crate::game::events::departure(state, source)?.facts.chosen_creature_type.as_deref()
+                    })
+                }) else {
+                    return Ok(false);
+                };
+                if !facts.all_creature_types && !facts.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case(chosen)) {
+                    return Ok(false);
+                }
+                chosen_type_requirement = TargetRequirement::OwnGraveyard {
+                    predicate: ObjectPredicate { zones: vec![Zone::Graveyard],
+                        types_any: vec![CardType::Creature], ..Default::default() },
+                    maximum_mana_value: None,
+                };
+                &chosen_type_requirement
+            } else {
+                requirement
+            };
+            let entry_paid_requirement;
+            let requirement = if *requirement == TargetRequirement::self_entry_spent_graveyard_card() {
+                let Some((entering, cause)) = query.self_entry_payment(state) else {
+                    return Ok(false);
+                };
+                let bound = crate::game::events::occurrences::self_entry_mana_spent(state, entering, cause)
+                    .map_err(Error::from)?;
+                let TargetRequirement::OwnGraveyard { predicate, .. } = requirement else {
+                    return Err(Error::new(ErrorCode::InvalidState, "entry payment lost its graveyard scope"));
+                };
+                let mut predicate = predicate.clone();
+                predicate.target_predicate = None;
+                entry_paid_requirement = TargetRequirement::OwnGraveyard {
+                    predicate, maximum_mana_value: Some(bound),
+                };
+                if facts.mana_value.is_none_or(|mana_value| mana_value > bound) {
+                    return Ok(false);
+                }
+                &entry_paid_requirement
+            } else {
+                requirement
+            };
             let match_context = context.match_context();
             Ok(match requirement {
                 TargetRequirement::PermanentOrSuspended { battlefield } => {
@@ -1337,8 +1468,10 @@ fn target_is_legal_in(
                             SuspendedBattlefieldBranch::AnyPermanent => true,
                             SuspendedBattlefieldBranch::PermanentWithTimeCounter => time > 0,
                             SuspendedBattlefieldBranch::NonlandPermanent => !facts.has_type(CardType::Land),
+                            SuspendedBattlefieldBranch::ControlledPermanentOrOwnedSuspended => facts.controller == context.actor,
                         },
                         Zone::Exile => time > 0
+                            && (*battlefield != SuspendedBattlefieldBranch::ControlledPermanentOrOwnedSuspended || card.owner == context.actor)
                             && state.counter_subject_is_live(card, crate::game::artifacts::CounterKind::Time),
                         _ => false,
                     }
@@ -1385,6 +1518,7 @@ fn target_is_legal_in(
                     match_context,
                     query.bound_target_player(state),
                     source_power,
+                    query.triggered(state),
                 ),
                 TargetRequirement::ObjectAlternatives { predicates } => {
                     predicates.iter().any(|predicate| {
@@ -1396,6 +1530,7 @@ fn target_is_legal_in(
                             match_context,
                             query.bound_target_player(state),
                             source_power,
+                            query.triggered(state),
                         )
                     })
                 }
@@ -1416,9 +1551,20 @@ fn target_is_legal_in(
                     StackAbilityKind::Activated => StackAbilityKindFilter::ActivatedOnly,
                     StackAbilityKind::Triggered => StackAbilityKindFilter::TriggeredOnly,
                 };
+                // The stack zone binds the ability occurrence. This exact predicate
+                // excludes the announcing source by identity, even when the target
+                // ability's source has left its zone without characteristic LKI.
+                let exclusion_only = source_predicate.as_ref().is_some_and(|predicate| {
+                    *predicate == ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        exclude_source: true,
+                        ..ObjectPredicate::default()
+                    }
+                });
                 let filter = StackAbilityFilter {
                     kind: kind_filter,
-                    source_predicate: source_predicate.as_ref(),
+                    exclude_self: exclusion_only,
+                    source_predicate: source_predicate.as_ref().filter(|_| !exclusion_only),
                     ..StackAbilityFilter::default()
                 };
                 return stack_ability_entry_matches(frame, context, entry, &filter);
@@ -1429,7 +1575,8 @@ fn target_is_legal_in(
                     (false, true, None),
                 TargetRequirement::Object { .. } if requirement.is_spell_or_battlefield_permanent() =>
                     (false, false, None),
-                TargetRequirement::Object { .. } if requirement.is_opponent_spell_or_nonland_permanent() =>
+                TargetRequirement::Object { .. } if requirement.is_spell_or_nonland_permanent()
+                    || requirement.is_opponent_spell_or_nonland_permanent() =>
                     (false, true, None),
                 TargetRequirement::StackSpell {
                     exclude_self,
@@ -1556,6 +1703,7 @@ pub(crate) enum WardCost {
     CollectEvidence(u16),
     DiscardOrGeneric(u16),
     Discard(u16),
+    DiscardRandom,
     SacrificePermanent,
     Sacrifice(crate::game::artifacts::continuous::WardSacrificeScope),
 }
@@ -1580,6 +1728,7 @@ fn ward_cost_from_grant(granted: &GrantedAbility) -> Option<WardCost> {
         GrantedAbility::WardCollectEvidence { minimum } => Some(WardCost::CollectEvidence(*minimum)),
         GrantedAbility::WardDiscardOrGeneric { generic } => Some(WardCost::DiscardOrGeneric(*generic)),
         GrantedAbility::WardDiscardOne => Some(WardCost::Discard(1)),
+        GrantedAbility::WardDiscardRandom => Some(WardCost::DiscardRandom),
         GrantedAbility::WardSacrificePermanent => Some(WardCost::SacrificePermanent),
         GrantedAbility::WardSacrifice { scope } => Some(WardCost::Sacrifice(*scope)),
         _ => None,
@@ -1901,6 +2050,7 @@ pub(crate) fn stack_ability_entry_matches(
                 &pred_facts,
                 predicate,
                 context.match_context(),
+                None,
                 None,
                 None,
             )
@@ -2260,7 +2410,8 @@ fn candidates<'a>(
         | TargetRequirement::PlayerOrPlaneswalker => Box::new(players().chain(battlefield())),
         TargetRequirement::Object { .. }
             if requirement.is_spell_or_battlefield_creature() || requirement.is_spell_or_battlefield_permanent()
-                || requirement.is_opponent_spell_or_nonland_permanent() =>
+                || requirement.is_opponent_spell_or_nonland_permanent()
+                || requirement.is_spell_or_nonland_permanent() =>
             Box::new(battlefield().chain(stack(state).iter()
                 .filter(|item| item.object.kind == StackKind::Spell)
                 .map(|item| Target::Stack { stack: item.id }))),
@@ -5599,6 +5750,40 @@ mod tests {
             group_candidates(&frame, ctx, None, &artifact_source).unwrap(),
             vec![Target::Stack { stack: StackId(1) }]
         );
+
+        let moved_source = state.move_object(ench_ref, Zone::Graveyard, None).unwrap();
+        assert_ne!(moved_source, ench_ref);
+        let frame = CharacteristicRead::new(&state, &catalog);
+        assert!(resolve_stack_ability_source_facts(&state, &frame, ench_ref).unwrap().is_none());
+        let exclusion = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            exclude_source: true,
+            ..ObjectPredicate::default()
+        };
+        let ability_with_source_exclusion = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(exclusion.clone()),
+        };
+        let target = Target::Stack { stack: StackId(2) };
+        assert!(target_is_legal_in(&frame, query, &ability_with_source_exclusion, &target).unwrap());
+        assert_eq!(
+            group_candidates(&frame, ctx, None, &ability_with_source_exclusion).unwrap(),
+            vec![Target::Stack { stack: StackId(1) }, target],
+        );
+
+        let same_source = TargetQuery::current(TargetContext { source: Some(ench_ref), ..ctx });
+        assert!(!target_is_legal_in(&frame, same_source, &ability_with_source_exclusion, &target).unwrap());
+        let new_source = TargetQuery::current(TargetContext { source: Some(moved_source), ..ctx });
+        assert!(target_is_legal_in(&frame, new_source, &ability_with_source_exclusion, &target).unwrap());
+
+        let qualified_ability = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                types_any: vec![CardType::Enchantment],
+                ..exclusion
+            }),
+        };
+        assert!(!target_is_legal_in(&frame, query, &qualified_ability, &target).unwrap());
     }
 
     #[test]
@@ -6011,6 +6196,7 @@ mod tests {
         let query = TargetQuery {
             context: TargetContext::announcing(SeatId(0), card_a),
             trigger: Some(damage_ctx),
+            trigger_cause: None,
             target_player: None,
         };
         let requirement = TargetRequirement::Object {

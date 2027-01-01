@@ -17,6 +17,7 @@ pub(super) fn set_controller_base_to_x(
     catalog: &Catalog,
     entry: &StackEntry,
     amount: &crate::game::artifacts::quantity::AmountExpr,
+    all_creature_types: bool,
 ) -> Result<bool, Error> {
     let value = super::amounts::signed_value(state, catalog, entry, amount)?;
     let predicate = ObjectPredicate {
@@ -33,6 +34,11 @@ pub(super) fn set_controller_base_to_x(
         layers::set_source_characteristics_for_duration(
             state, catalog, *object, Some(value), Some(value), None, None, None, Vec::new(),
             false, false, false, layers::Duration::UntilEndOfTurn,
+        )?;
+    }
+    if all_creature_types {
+        layers::add_creature_subtype_set_until_end_of_turn(
+            state, catalog, &recipients, CreatureSubtypeSet::All, None,
         )?;
     }
     Ok(!recipients.is_empty())
@@ -90,6 +96,7 @@ pub(super) fn apply_target(
         },
         CreatureModifierPlan::FlyingAndSpiderLife => flying(2),
         CreatureModifierPlan::GrowAndDrawIfToxic => stats(2),
+        CreatureModifierPlan::CombatGrowthIfToxic => stats(if facts.toxic_value > 0 { 2 } else { 1 }),
         CreatureModifierPlan::FlyingAndAllSubtypesBaseFour => flying(0),
         CreatureModifierPlan::ShrinkByTargetControllerHand => {
             let cards = state.objects_in(facts.controller, Zone::Hand).len();

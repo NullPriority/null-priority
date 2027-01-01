@@ -32,6 +32,8 @@ pub(crate) mod payments_reflexive_opt;
 
 pub(crate) mod apnap;
 pub(crate) mod modes;
+pub(crate) mod top_library_cast;
+pub(crate) mod tap_state;
 pub(crate) mod payments;
 
 use std::collections::BTreeSet;
@@ -1462,6 +1464,14 @@ pub(super) fn lower_choose_option(
         return Err(err("expected opcode `choose_option`"));
     }
 
+    if let Some(reference) = map.get("target").and_then(Value::as_str)
+        .filter(|reference| reference.starts_with("$target_group."))
+    {
+        return tap_state::lower_grouped_choice(ctx, map, targets, reference);
+    }
+    if map.contains_key("optional_equipped_tap_state") {
+        return modes::lower_equipped_tap_state(ctx, map, targets);
+    }
     if map.contains_key("paid_attacker_counter_choice") {
         return lower_paid_attacker_counter(ctx, map, targets);
     }
@@ -2233,6 +2243,87 @@ mod tests {
     fn as_map(value: &Value) -> &Map<String, Value> {
         value.as_object().expect("test fixture must be JSON object")
     }
+
+    #[test]
+    fn paired_tap_state_source_keeps_distinct_fixed_groups_and_printed_order() {
+        use _np_rules_native::game::artifacts::TargetGroup;
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![
+            "permanent.tap_state.optional_choice", "permanent.tap.effect",
+            "permanent.untap.effect", "target.revalidate_resolution",
+        ]);
+        let effect = |id| {
+            let reference = format!("$target_group.{id}.0");
+            json!({
+                "op":"choose_option", "player":"$controller",
+                "prompt":"Tap, untap, or leave the target unchanged.", "target":reference,
+                "options":[{"id":"tap","label":"Tap"},{"id":"untap","label":"Untap"},
+                           {"id":"decline","label":"Leave unchanged"}],
+                "then_by_choice":{"tap":[{"op":"tap","card":reference}],
+                                  "untap":[{"op":"untap","card":reference}],"decline":[]}
+            })
+        };
+        let mut schema = json!({"globally_distinct":true,"groups":[
+            {"id":"first","min":1,"max":1,"categories":["permanent"],"zones":["battlefield"]},
+            {"id":"second","min":1,"max":1,"categories":["permanent"],"zones":["battlefield"]}
+        ]});
+        let ability = &mut program.abilities[0];
+        ability.target_schema = Some(schema.clone());
+        ability.effects = vec![effect("first"), effect("second")];
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        assert!(tap_state::has_distinct_pair(&program.abilities[0]));
+        let groups = tap_state::lower_pair_group(&ctx, &schema).unwrap();
+        assert_eq!(groups, TargetGroup::distinct_permanent_pair());
+        for (slot, effect) in program.abilities[0].effects.iter().enumerate() {
+            let position = ctx.for_instruction(slot);
+            let wrong_position = ctx.for_instruction(1 - slot);
+            assert!(tap_state::lower_pair_choice(&position, as_map(effect), &groups).is_ok());
+            assert!(tap_state::lower_pair_choice(&wrong_position, as_map(effect), &groups).is_err());
+        }
+        schema["globally_distinct"] = json!(false);
+        assert!(tap_state::lower_pair_group(&ctx, &schema).is_err());
+    }
+
+    #[test]
+    fn grouped_tap_state_choice_binds_nonzero_target_and_rejects_cross_slot_branch() {
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![
+            "permanent.tap_state.optional_choice", "permanent.tap.effect",
+            "permanent.untap.effect", "target.revalidate_resolution",
+        ]);
+        let input = json!({
+            "op":"choose_option", "player":"$controller",
+            "prompt":"Tap, untap, or leave the target unchanged.", "target":"$target_group.second.0",
+            "options":[{"id":"tap","label":"Tap"},{"id":"untap","label":"Untap"},
+                       {"id":"decline","label":"Leave unchanged"}],
+            "then_by_choice":{"tap":[{"op":"tap","card":"$target_group.second.0"}],
+                              "untap":[{"op":"untap","card":"$target_group.second.0"}],"decline":[]}
+        });
+        program.abilities[0].target_schema = Some(json!({"globally_distinct":true,"groups":[
+            {"id":"first","min":1,"max":1,"categories":["permanent"],"zones":["battlefield"]},
+            {"id":"second","min":1,"max":1,"categories":["permanent"],"zones":["battlefield"]}
+        ]}));
+        program.abilities[0].effects = vec![input.clone()];
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let permanent = TargetRequirement::Object {
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+        };
+        let targets = [permanent.clone(), permanent];
+        let lower = |payload: &Value| lower_choose_option(&ctx, as_map(payload), &targets, &mut vec![]);
+        assert_eq!(lower(&input).unwrap(), Operation::ChooseOption {
+            player: RecipientRef::Controller, target: Some(1),
+            options: vec![vec![Operation::TapTarget { target: 1 }],
+                          vec![Operation::UntapTarget { target: 1 }], vec![]],
+        });
+        let mut wrong = input.clone();
+        wrong["then_by_choice"]["tap"][0]["card"] = json!("$target_group.first.0");
+        assert!(lower(&wrong).is_err());
+        let mut wrong = input;
+        wrong["target"] = json!("$target_group.second.1");
+        assert!(lower(&wrong).is_err());
+    }
+
+
 
     #[test]
     fn landfall_ordinal_requires_control_and_preserves_all_three_results() {

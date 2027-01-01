@@ -809,7 +809,7 @@ impl State {
                 }
             } else if card.zone == Zone::Stack
                 && card.controller != card.owner
-                && !crate::game::scheduler::child_cast::validates_foreign_siege_stack_card(
+                && !crate::game::scheduler::child_cast::validates_foreign_resolution_cast(
                     self, catalog, card.reference(), card.controller,
                 )
             {

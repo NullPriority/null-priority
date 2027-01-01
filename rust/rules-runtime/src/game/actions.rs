@@ -4,6 +4,7 @@ pub(crate) mod activation;
 mod activation_requirements;
 mod cast_costs;
 mod cast_offers;
+mod convoke;
 pub(crate) mod colored_life;
 use cast_offers::append_cast_offers;
 mod cast_paths;
@@ -45,6 +46,7 @@ pub(crate) use cast_costs::{buyback_price, spell_default_destination};
 pub use cast_paths::{OfferedCastRoute, offered_cast_route, spell_mana_spent, spell_treasure_mana_spent};
 pub(crate) use cast_paths::{has_route_bound_life_price, paid_mana_counter_prohibition, sealed_counter_prohibition, validate_cast_method_receipt};
 pub use declaration::offers_paid_kicker;
+pub(crate) use grouped_targets::rebind_copy_groups;
 pub use grouped_targets::{DeclarationSlot, bound_group, declaration_slot};
 pub(crate) use grouped_targets::validate_resolution_shared_types;
 pub(crate) use land_entry::{LandAnnouncement, PendingLandPlay, commit_land_play};
@@ -53,7 +55,7 @@ pub(crate) use modal_targets::{
     announced_trigger_declaration, bound_ability_body,
     bound_mode_parts_for_entry, quote_reflexive_trigger_targets, quote_trigger_targets,
     reflexive_trigger_target_slots, validate_reflexive_stack_declaration,
-    validate_stack_declaration,
+    validate_stack_declaration, validate_stack_declaration_with_x,
 };
 pub use modal_targets::{mode_id, mode_target_index, offered_modal_branches};
 pub use payment::{PaymentQuote, QuoteDomainUpdate, QuotedManaPrice, QuotedSlotDomain};
@@ -71,7 +73,7 @@ pub(crate) use targets::{matches_damage_history_before, stack_spell_mana_value};
 pub use resolution_payment::WardPaymentCost;
 pub(crate) use resolution_payment::{PreparedWard, prepare_ward_triggers};
 pub use targets::{TargetContext, target_index, target_is_legal};
-pub(crate) use targets::{announced_targets, count_legal_targets, legal_target_candidates, trigger_target_slots};
+pub(crate) use targets::{announced_targets, bind_copy_announced_target, count_legal_targets, legal_target_candidates, trigger_target_slots};
 
 use super::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
 use super::artifacts::cast_permissions::{CastMethod, CastPermission};
@@ -89,7 +91,7 @@ use super::events::{
 use super::layers::CharacteristicRead;
 use super::scheduler::{ProgramRef, ProvisionalCast, StackKind, StackObject, begin_cast_placement};
 use super::state::{
-    Card, ConsumedPlayPermission, ManaPool, ObjectRef, PlayPermissionId, Player, SeatId, State,
+    Card, ConsumedPlayPermission, ManaPool, ObjectId, ObjectRef, PlayPermissionId, Player, SeatId, State,
     Zone,
 };
 use super::wire::{
@@ -230,17 +232,21 @@ fn add_offer(
 }
 
 fn spell_cost_blocker(cost: &CostSpec, hybrid: Option<ManaColor>, printed_symbol: bool) -> Result<Option<&'static str>, Error> {
+    spell_cost_blocker_for_method(cost, hybrid, printed_symbol, CastMethod::Printed)
+}
+
+fn spell_cost_blocker_for_method(
+    cost: &CostSpec, hybrid: Option<ManaColor>, printed_symbol: bool, method: CastMethod,
+) -> Result<Option<&'static str>, Error> {
     if cost.objects.iter().any(ObjectCost::has_choice)
         && object_payment::sacrifice_or_mana(cost).is_none()
     {
         return Ok(Some("Unsupported alternative spell payment"));
     }
     let fixed_life_total = cost.checked_life_payment_total()?;
-    if cost
-        .objects
-        .iter()
-        .any(|term| matches!(term, ObjectCost::LifePayment { .. }))
-        || fixed_life_total > 0
+    if method != CastMethod::GraveyardPaid
+        && (cost.objects.iter().any(|term| matches!(term, ObjectCost::LifePayment { .. }))
+            || fixed_life_total > 0)
     {
         return Ok(Some(
             "Additional life payment costs for spells are not yet wired",
@@ -545,6 +551,18 @@ fn max_modifier_generic_discount(slots: &[ChoiceSlot]) -> i64 {
         .saturating_add(i64::try_from(delve_ids.len()).unwrap_or(i64::MAX))
 }
 
+fn can_complete_convoke(
+    state: &State, catalog: &Catalog, player: &Player, price: Price, scope: SpendScope,
+    funding: &[funding::FundingGroup], slot: &ChoiceSlot, excluded: &BTreeSet<ObjectId>,
+    funding_ids: &BTreeSet<ObjectId>,
+) -> Result<bool, Error> {
+    Ok(convoke::affordable(price, slot, excluded, funding_ids, |price, selected| {
+        let fuel: Vec<_> = funding.iter().filter(|group|
+            !selected.iter().any(|object| object.id == group.source.id)).cloned().collect();
+        Ok(spell_payment(state, player, catalog, price, scope, &fuel)?.payable())
+    })?.is_some())
+}
+
 fn has_modifier_choices(plan: &object_payment::ModifierPaymentDeclaration) -> bool {
     !plan.convoke.is_empty() || !plan.delve.is_empty() || !plan.improvise.is_empty()
 }
@@ -597,13 +615,10 @@ fn read_modifier_payments(
             })
             .collect()
     };
-    let convoke = read_objects(
-        object_payment::CONVOKE_SLOT,
-        "Expected an issued creature to tap for Convoke",
-    )?
-    .into_iter()
-    .map(|object| (object, None))
-    .collect();
+    let convoke = choice_values(selection, object_payment::CONVOKE_SLOT).iter()
+        .map(|choice| convoke::read_choice(choice)
+            .ok_or_else(|| reject("Expected one issued creature and payment color for Convoke")))
+        .collect::<Result<Vec<_>, _>>()?;
     let delve = read_objects(
         object_payment::DELVE_SLOT,
         "Expected an issued graveyard card to exile for Delve",
@@ -1081,7 +1096,7 @@ fn promised_opponent(
     if values.is_empty() { return Ok(None); }
     if let [chosen] = values
         && cost.and_then(|spec| spec.gift).is_some_and(|gift|
-            gift.kind == super::artifacts::cost::GiftKind::Octopus)
+            matches!(gift.kind, super::artifacts::cost::GiftKind::Octopus | super::artifacts::cost::GiftKind::Fish))
         && let Some((seat, _)) = gift_options(actor, seats).into_iter().find(|(_, option)| option == chosen)
     {
         return Ok(Some(seat));
@@ -1180,7 +1195,7 @@ fn cast(
     let fixed_alternate_payment = fixed_alternate::quote_payment(definition, &quote);
     if let Some(cost) = quote.ability.costs.as_ref()
         && fixed_alternate_payment.is_none()
-        && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?
+        && let Some(reason) = spell_cost_blocker_for_method(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some(), quote.path.method)?
     {
         return Err(reject(reason));
     }
@@ -1256,14 +1271,19 @@ fn cast(
         }
         quote.ability.clone()
     };
-    let mut declaration = object_payment::declare_with_fixed_alternate(
+    let mut declaration = object_payment::declare_with_life_origin(
         &CharacteristicRead::new(state, catalog),
         actor,
         source,
         priced.costs.as_ref(),
         selection,
         terms,
-        fixed_alternate_payment,
+        if quote.path.method == CastMethod::GraveyardPaid {
+            object_payment::LifeCostOrigin::PaidGraveyard
+        } else {
+            fixed_alternate_payment.map_or(object_payment::LifeCostOrigin::Battlefield,
+                object_payment::LifeCostOrigin::FixedAlternate)
+        },
     )?;
     let authored_object_count = declaration.objects.len();
     let escape_plan = read_escape_exile_choices(
@@ -1362,6 +1382,20 @@ fn cast(
     let life = colored_life::Plan::read(state, catalog, actor, &quote, selection)?;
     declaration.colored_life_sources = life.authorities().to_vec();
     declaration.printed_symbol = quote.printed_symbol;
+    let symbol_life = printed_symbol::life_cost(quote.printed_symbol);
+    if symbol_life > 0 {
+        let authored = quote.ability.costs.as_ref();
+        let fixed_life = authored.map(CostSpec::checked_life_payment_total).transpose()?.unwrap_or(0);
+        let kicker_life = if terms.kicker_paid { authored.and_then(|cost| cost.kicker_life).unwrap_or(0) } else { 0 };
+        let other_life = fixed_life.saturating_add(kicker_life)
+            .saturating_add(buyback.map_or(0, |price| price.life()))
+            .saturating_add(symbol_life);
+        let total_life = life.check_with_other_life(state, catalog, actor, other_life)?;
+        if !can_pay_life_with_catalog(state, catalog, actor, total_life)? {
+            return Err(reject("Combined life costs exceed available life"));
+        }
+    }
+    let quote = quote.with_bargain_reduction(declaration.bargain_sacrifice.is_some());
     let total_price = terms.checked_price_with_life_reductions(
         &quote, &extra_mana, &modifier_plan.discount, life.reductions(),
     )?;
@@ -1392,6 +1426,17 @@ fn cast(
         Some((land, payment.cost_spec().checked_life_payment_total()?))
     } else {
         None
+    };
+    let graveyard_life = if quote.path.method == CastMethod::GraveyardPaid {
+        let (_, amount, _, _) = definition.spell_ability().and_then(|spell|
+            crate::game::artifacts::cast_permissions::graveyard_payment(definition, spell))
+            .ok_or_else(|| reject("Missing printed graveyard life payment"))?;
+        if amount > 0 && !can_pay_life_with_catalog(state, catalog, actor, amount).map_err(Error::from)? {
+            return Err(reject("Insufficient life to pay the graveyard cast cost"));
+        }
+        amount
+    } else {
+        0
     };
     let flashback_life = flashback_life_payment(definition, quote.path.method);
     let flashback_life_total = if flashback_life > 0 {
@@ -1490,8 +1535,8 @@ fn cast(
         if quote.path.permission().is_some() {
             return Err(reject("A resolving child cast cannot consume an unrelated play grant"));
         }
-        if proof.mana() == super::scheduler::child_cast::ChildMana::SiegeBack {
-            ready.authorize_siege_cast(state, catalog, proof)?;
+        if proof.mana().permits_foreign_exile() {
+            ready.authorize_resolving_exile_cast(state, catalog, proof)?;
         }
         let arrivals = super::events::commit_zone_change_with_demands(
             state, catalog, ready,
@@ -1677,6 +1722,9 @@ fn cast(
     let life_events = if let Some(amount) = buyback.map(|price| price.life()).filter(|amount| *amount > 0) {
         vec![pay_life_with_event(state, catalog, actor, amount, None, Some(arrival_event)).map_err(Error::from)?
             .ok_or_else(|| reject("Buyback life payment lost its committed debit"))?]
+    } else if graveyard_life > 0 {
+        vec![pay_life_with_event(state, catalog, actor, graveyard_life, None, Some(arrival_event))?
+            .ok_or_else(|| reject("Graveyard life payment lost its committed debit"))?]
     } else if fixed_alternate_life > 0 {
         vec![pay_life_with_event(state, catalog, actor, fixed_alternate_life, None, Some(arrival_event))?
             .ok_or_else(|| reject("Fixed alternate life payment lost its committed debit"))?]
@@ -1939,7 +1987,7 @@ pub(crate) fn quote_payment_for_window(
             }.ok_or_else(|| reject("Spell is no longer available"))?;
             if let Some(cost) = quote.ability.costs.as_ref()
                 && fixed_alternate::quote_payment(printed, &quote).is_none()
-                && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?
+                && let Some(reason) = spell_cost_blocker_for_method(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some(), quote.path.method)?
             {
                 return Err(reject(reason));
             }
@@ -2248,11 +2296,45 @@ pub(crate) fn quote_payment_for_window(
                     updates.push(QuoteDomainUpdate::inactive(slot));
                 }
             }
+            let bargain = declaration::read_bargain_sacrifice(quote.ability.costs.as_ref(), prefix)?;
+            let scope = quote.spend_scope.with_kicked(terms.kicker_paid);
+            let quote = quote.with_bargain_reduction(bargain.is_some());
             let price = terms.checked_price_with_life_reductions(
                 &quote, &extra_mana, &modifier_plan.discount, life.reductions(),
             )?;
-            let scope = quote.spend_scope.with_kicked(terms.kicker_paid);
             let window = spell_payment(state, player, catalog, price, scope, &fuel)?;
+            if !window.payable()
+                && let Some(slot) = offer.choices.iter().find(|slot| slot.id == object_payment::CONVOKE_SLOT)
+            {
+                let excluded = modifier_plan.convoke.iter().map(|(object, _)| object.id)
+                    .chain(modifier_plan.improvise.iter().map(|object| object.id)).collect();
+                let funding_ids = fuel.iter().map(|group| group.source.id).collect();
+                if can_complete_convoke(state, catalog, player, price, scope, &fuel, slot,
+                    &excluded, &funding_ids)?
+                {
+                    let mut next = slot.clone();
+                    next.min = u16::try_from(choice_values(prefix, &slot.id).len())
+                        .unwrap_or(slot.max).saturating_add(1);
+                    required.push(next);
+                    return Ok(PaymentQuote { updates, next: required, can_finish: false, price: None });
+                }
+            }
+            if bargain.is_none() && !window.payable()
+                && let Some(slot) = offer.choices.iter().find(|slot| slot.id == declaration::BARGAIN_SLOT)
+                && quote.ability.costs.as_ref().and_then(|cost| cost.bargain.as_ref())
+                    .is_some_and(|cost| cost.generic_reduction != 0)
+            {
+                let discounted = quote.clone().with_bargain_reduction(true);
+                let price = terms.checked_price_with_life_reductions(
+                    &discounted, &extra_mana, &modifier_plan.discount, life.reductions(),
+                )?;
+                if spell_payment(state, player, catalog, price, scope, &fuel)?.payable() {
+                    let mut next = slot.clone();
+                    next.min = 1;
+                    required.push(next);
+                    return Ok(PaymentQuote { updates, next: required, can_finish: false, price: None });
+                }
+            }
             let remaining: Vec<_> = offer.choices.iter()
                 .filter(|slot| colored_life::is_slot(&slot.id) && choice_values(prefix, &slot.id).is_empty())
                 .cloned().collect();

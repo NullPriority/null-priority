@@ -9,6 +9,7 @@ pub(crate) mod untap;
 
 pub(crate) mod characteristic_definition;
 pub(crate) mod legend;
+pub(crate) mod nonowner;
 pub(crate) mod prohibitions;
 pub(crate) mod trigger_participation;
 

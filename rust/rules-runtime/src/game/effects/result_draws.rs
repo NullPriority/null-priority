@@ -24,6 +24,23 @@ pub(super) fn valid(
     ability: &AbilityDefinition,
     result: DrawResultSource,
 ) -> bool {
+    if result == DrawResultSource::OtherCreatureDiedThisTurn {
+        use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+        return catalog.schema_version() == 6 && !ability.has_mode_shape() && ability.target_groups.is_empty()
+            && matches!(ability.kind, AbilityKind::Spell)
+            && (ability.targets == [TargetRequirement::Creature]
+                || matches!(ability.targets.as_slice(), [TargetRequirement::Object { predicate }]
+                    if *predicate == (crate::game::artifacts::ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                        ..Default::default()
+                    })))
+            && matches!(ability.instructions.as_slice(), [
+                Operation::DestructionBatch { batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot:0 }, regeneration: RegenerationPolicy::Allowed,
+                }},
+                Operation::DrawFromResult { result:DrawResultSource::OtherCreatureDiedThisTurn },
+            ]);
+    }
     if catalog.schema_version() != 6
         || ability.has_mode_shape()
         || !ability.target_groups.is_empty()
@@ -67,7 +84,7 @@ pub(super) fn valid(
                     only_first_postcombat_main: false,
                 }
             ),
-            DrawResultSource::RevealedOpponentHand { .. } => false,
+            DrawResultSource::RevealedOpponentHand { .. } | DrawResultSource::OtherCreatureDiedThisTurn => false,
         }
 }
 
@@ -103,6 +120,17 @@ pub(super) fn plan(
 ) -> Result<Vec<(SeatId, u32)>, Error> {
     let actor = entry.object.controller;
     match result {
+        DrawResultSource::OtherCreatureDiedThisTurn => {
+            let [Target::Object { object }] = entry.object.targets.as_slice() else {
+                return Err(invalid_state("death-conditioned draw lost its original target"));
+            };
+            let died = amounts::current_turn_events(state)?.iter().any(|row| matches!(&row.kind,
+                EventKind::ZoneChanged { from: Some(from), origin: Zone::Battlefield,
+                    destination: Zone::Graveyard, details: Some(details), .. }
+                if from != object && details.before.as_ref().is_some_and(|facts|
+                    facts.reference == *from && facts.has_type(CardType::Creature))));
+            Ok(died.then_some((actor, 1)).into_iter().collect())
+        }
         DrawResultSource::CombatHitPlayers => {
             let TriggerContext::Damage { event } = entry.trigger_context else {
                 return Err(invalid_state("combat draw lacks its damage occurrence"));
@@ -170,7 +198,7 @@ pub(super) fn plan(
             if !state.player(*active)?.in_game {
                 return Ok(vec![]);
             }
-            let count = amounts::attacking_token_magnitude(
+            let count = amounts::magnitude_with_source_counter_lki(
                 state,
                 catalog,
                 entry,

@@ -130,7 +130,9 @@ pub(super) fn validate_mill_player(
         }
         crate::game::artifacts::library::MillPlayer::TargetGroup { group } => {
             if version < 6
-                || group != 0
+                || (group != 0 && !(group == 1
+                    && crate::game::artifacts::target_plan::admits_optional_destroy_player_mill(
+                        ability, targets, &ability.target_groups)))
                 || !ability.target_groups.get(usize::from(group)).is_some_and(|g| {
                     matches!(
                         g.requirement,
@@ -149,6 +151,95 @@ pub(super) fn validate_mill_player(
         | crate::game::artifacts::library::MillPlayer::Opponents => {}
     }
     Ok(())
+}
+
+pub(super) fn is_announced_x_creature_control_copy(
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    operation: &Operation,
+) -> bool {
+    if !matches!(operation, Operation::Sequence { .. })
+        || !matches!(ability.kind, AbilityKind::Spell)
+        || ability.has_mode_shape() || !ability.target_groups.is_empty()
+        || ability.costs.as_ref() != Some(&crate::game::artifacts::CostSpec {
+            x_units: 1, ..Default::default()
+        })
+        || ability.instructions.as_slice() != std::slice::from_ref(operation)
+    {
+        return false;
+    }
+    let (target, body) = Operation::announced_x_creature_control_copy();
+    targets == [target] && *operation == body
+}
+
+pub(in crate::game::effects) fn is_named_hand_cast_win(ability: &AbilityDefinition, operation: &Operation) -> bool {
+    use crate::game::artifacts::instruction_path::EffectCondition;
+    use crate::game::state::{LibraryPosition, Zone};
+    matches!(ability.kind, AbilityKind::Spell) && ability.costs.is_none()
+        && !ability.has_mode_shape() && ability.targets.is_empty() && ability.target_groups.is_empty()
+        && ability.instructions.as_slice() == std::slice::from_ref(operation)
+        && matches!(operation, Operation::Conditional {
+            condition: EffectCondition::NamedHandCastAfterAnother { .. }, then_body, else_body,
+        } if then_body.as_slice() == [Operation::WinGame { recipient: RecipientRef::Controller }]
+            && else_body.as_slice() == [
+                Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Library, position: Some(LibraryPosition::FromTop(7)),
+                },
+                Operation::GainLife { amount: 7 },
+            ])
+}
+
+pub(super) fn is_grouped_player_mill(operation: &Operation) -> bool {
+    use crate::game::artifacts::library::MillPlayer;
+    matches!(operation, Operation::Library {
+        instruction: LibraryInstruction::Mill { player: MillPlayer::TargetGroup { .. }, .. },
+    })
+}
+
+pub(super) fn has_upkeep_monarch_target_group_mill(
+    ability: &AbilityDefinition,
+    then_body: &[Operation],
+    else_body: &[Operation],
+) -> bool {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::library::MillPlayer;
+    use crate::game::artifacts::trigger::PlayerRelation;
+    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+    use crate::game::scheduler::Step;
+    let mill = |count| Operation::Library {
+        instruction: LibraryInstruction::Mill { count, player: MillPlayer::TargetGroup { group: 0 } },
+    };
+    matches!(&ability.kind, AbilityKind::Triggered { event }
+        if matches!(event.subscriptions(), [Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Step { step: Step::Upkeep,
+                player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false },
+            cardinality: Cardinality::EachMember, intervening: None, limit: None, ..
+        }]))
+        && ability.costs.is_none() && !ability.has_mode_shape()
+        && ability.target_groups == [TargetGroup::new(
+            TargetGroupId(0), TargetRequirement::Player, TargetCount::AnyNumber { minimum: 0 },
+        )]
+        && then_body == [mill(10)] && else_body == [mill(2)]
+}
+
+pub(super) fn has_damage_then_other_cast_draw(
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    operation: &Operation,
+) -> bool {
+    use crate::game::artifacts::instruction_path::EffectCondition;
+    matches!(ability.kind, AbilityKind::Spell)
+        && !ability.has_mode_shape()
+        && ability.target_groups.is_empty()
+        && targets == [TargetRequirement::AnyTarget]
+        && matches!(operation, Operation::Conditional {
+            condition: EffectCondition::OtherSpellCastThisTurn, then_body, else_body,
+        } if else_body.is_empty() && then_body.as_slice() == [Operation::Draw { amount: 1 }])
+        && matches!(ability.instructions.as_slice(), [
+            Operation::Damage { target: 0, amount: 2 }, branch,
+        ] if branch == operation)
 }
 
 pub(super) fn has_damage_then_announced_scry(
@@ -229,6 +320,114 @@ fn discards_one_from_own_hand(ability: &AbilityDefinition) -> bool {
     })
 }
 
+pub(super) fn scheduled_sacrifice_alternative(ability: &AbilityDefinition) -> bool {
+    use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate, RecipientRef};
+    use crate::game::artifacts::instruction::OptionalPaymentCost;
+    use crate::game::artifacts::trigger::PlayerRelation;
+    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Timing};
+    use crate::game::scheduler::Step;
+    use crate::game::state::Zone;
+
+    let [Operation::OfferOptionalPayment {
+        payer, cost: OptionalPaymentCost::Sacrifice { predicate, amount },
+        mandatory:false, then_body, else_body,
+    }] = ability.instructions.as_slice() else { return false; };
+    let AbilityKind::Triggered { event } = &ability.kind else { return false; };
+    let [subscription] = event.subscriptions() else { return false; };
+    if subscription.source != SourceRoster::Battlefield || subscription.cardinality != Cardinality::EachMember
+        || subscription.limit.is_some() || subscription.intervening.is_some()
+        || ability.has_mode_shape() || !ability.target_groups.is_empty() || !then_body.is_empty()
+    {
+        return false;
+    }
+    let upkeep = matches!(&subscription.timing, Timing::Step {
+        step:Step::Upkeep, player:StepPlayer::Controller(PlayerRelation::Opponent), only_first_postcombat_main:false,
+    });
+    let end = matches!(&subscription.timing, Timing::Step {
+        step:Step::End, player:StepPlayer::Controller(PlayerRelation::Controller), only_first_postcombat_main:false,
+    });
+    (upkeep && ability.targets.is_empty() && *payer == RecipientRef::ContextPlayer && *amount == 1
+        && *predicate == (ObjectPredicate { zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+            controller:ControllerRelation::Any, ..Default::default() })
+        && else_body.as_slice() == [Operation::DamageTo { amount:2, recipient:RecipientRef::ContextPlayer }])
+        || (end && ability.targets == [TargetRequirement::OpponentPlayer] && *payer == RecipientRef::AnnouncedTarget { slot:0 }
+            && *amount == 2 && *predicate == (ObjectPredicate { zones:vec![Zone::Battlefield],
+                types_none:vec![CardType::Land], token:Some(false), ..Default::default() })
+            && else_body.as_slice() == [Operation::Draw { amount:2 }])
+}
+
+pub(super) fn scheduled_upkeep_life_return(ability: &AbilityDefinition, child: &Operation) -> bool {
+    use crate::game::artifacts::{ApnapAction, ApnapZone, ObjectPredicate, RecipientRef};
+    use crate::game::artifacts::instruction::OptionalPaymentCost;
+    use crate::game::state::Zone;
+    use crate::game::artifacts::trigger::PlayerRelation;
+    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Timing};
+    use crate::game::scheduler::Step;
+
+    ability.targets.is_empty() && ability.target_groups.is_empty() && !ability.has_mode_shape()
+        && matches!(&ability.kind, AbilityKind::Triggered { event } if matches!(event.subscriptions(),
+            [sub] if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                && sub.limit.is_none() && sub.intervening.is_none() && matches!(sub.timing, Timing::Step {
+                    step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Any),
+                    only_first_postcombat_main: false,
+                })))
+        && matches!(ability.instructions.as_slice(), [Operation::OfferOptionalPayment {
+            payer: RecipientRef::ContextPlayer, cost: OptionalPaymentCost::PayLife { amount: 2 },
+            mandatory: false, then_body, else_body,
+        }] if then_body.is_empty() && else_body.as_slice() == std::slice::from_ref(child))
+        && matches!(child, Operation::ChooseCardsApnap { selection }
+            if selection.action == ApnapAction::ReturnToHand
+                && selection.players == RecipientRef::ContextPlayer && selection.zone == ApnapZone::Battlefield
+                && selection.count == 1 && selection.count_expr.is_none() && !selection.hidden
+                && selection.minimum.is_none() && selection.alternative_discard.is_none()
+                && selection.predicate == (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }))
+}
+
+pub(super) fn exact_target_energy_reanimation(ability: &AbilityDefinition) -> bool {
+    use crate::game::artifacts::{CardType, ObjectPredicate};
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::instruction::OptionalPaymentCost;
+    use crate::game::state::{PlayerCounterName, Zone};
+
+    matches!(ability.kind, AbilityKind::Spell) && !ability.has_mode_shape()
+        && ability.costs.is_none() && ability.targets.is_empty()
+        && ability.target_groups.as_slice() == [TargetGroup::new(TargetGroupId(0), TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate { zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Artifact, CardType::Creature], ..Default::default() },
+            maximum_mana_value: None,
+        }, TargetCount::up_to(1))]
+        && matches!(ability.instructions.as_slice(), [
+            Operation::PlacePlayerCounters { recipient: RecipientRef::Controller, counter, amount: 2 },
+            Operation::OfferOptionalPayment { payer: RecipientRef::Controller, mandatory: false,
+                cost: OptionalPaymentCost::PayEnergyForTargetManaValue, then_body, else_body },
+        ] if *counter == PlayerCounterName::energy() && else_body.is_empty()
+            && matches!(then_body.as_slice(), [Operation::Reanimate { target: 0, entry_counter: None }]))
+}
+
+pub(super) fn life_gain_draw_payment(ability: &AbilityDefinition) -> bool {
+    use crate::game::artifacts::instruction::OptionalPaymentCost;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use crate::game::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
+    use crate::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    ability.targets.is_empty() && ability.target_groups.is_empty()
+        && ability.costs.is_none() && !ability.has_mode_shape()
+        && matches!(&ability.kind, AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Life { recipient: PlayerRelation::Controller, direction: LifeDirection::Gain },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            })
+        })
+        && matches!(ability.instructions.as_slice(), [Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller, cost: OptionalPaymentCost::PayLifeFromGain,
+            mandatory: false, then_body, else_body,
+        }] if then_body.as_slice() == [Operation::DrawAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+        }] && else_body.is_empty())
+}
+
 pub(super) fn validate_ordered_leaf(
     ability: &AbilityDefinition,
     targets: &[TargetRequirement],
@@ -237,6 +436,26 @@ pub(super) fn validate_ordered_leaf(
     has_siblings: bool,
     version: u16,
 ) -> Result<(), Error> {
+    if version >= 6 && depth == 1
+        && matches!(operation, Operation::DestroyForControllerTokens { .. } | Operation::ModifySelectionDynamic { .. })
+        && matches!(ability.instructions.as_slice(), [Operation::OptionalControlled { optional }]
+            if optional.has_optional_occurrence_result() && optional.body.as_slice() == std::slice::from_ref(operation))
+    {
+        return Ok(());
+    }
+    if let Operation::DamageBatch { batch } = operation
+        && version >= 6 && depth == 1 && targets.is_empty() && ability.target_groups.is_empty()
+        && matches!(&ability.kind, AbilityKind::Triggered { event } if matches!(event.subscriptions(), [sub]
+            if matches!(sub.timing, crate::game::events::Timing::Library {
+                action: crate::game::events::LibraryTiming::FirstSurveilPlayer, ..
+            })))
+        && matches!(ability.instructions.as_slice(), [Operation::Sequence { body }]
+            if matches!(body.as_slice(), [first, Operation::GainLife { amount: 1 }] if first == operation))
+        && batch.amount == crate::game::artifacts::quantity::AmountExpr::Fixed(1)
+        && batch.recipients == [RecipientRef::Opponents]
+    {
+        return Ok(());
+    }
     if let Operation::Library { instruction: LibraryInstruction::SearchAndPartition { partition } } = operation {
         use crate::game::artifacts::{RevealedSearchPartition, TriggerEvent};
         use crate::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
@@ -251,6 +470,57 @@ pub(super) fn validate_ordered_leaf(
             || ability.has_mode_shape() || depth != 0 || has_siblings
         {
             return Err(invalid_artifact("public search partition requires one opponent and its own resolving spell"));
+        }
+        return Ok(());
+    }
+    if version >= 6 && exact_target_energy_reanimation(ability)
+        && (matches!(operation, Operation::OfferOptionalPayment { .. }) && depth == 0
+            || matches!(operation, Operation::Reanimate { target: 0, entry_counter: None }) && depth == 1)
+    {
+        return Ok(());
+    }
+    if let Operation::OfferOptionalPayment {
+        payer, cost: crate::game::artifacts::instruction::OptionalPaymentCost::PayEnergyForTargetManaValue,
+        then_body, else_body, mandatory,
+    } = operation {
+        use crate::game::artifacts::{CardType, ObjectPredicate};
+        use crate::game::layers::Duration;
+        use crate::game::state::{PlayerCounterName, Zone};
+        let subject = matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.types_any.len() == 2 && predicate.types_any.contains(&CardType::Artifact)
+                && predicate.types_any.contains(&CardType::Creature) && *predicate == (ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: predicate.types_any.clone(), ..Default::default()
+                }));
+        if version < 6 || depth != 0 || !subject || !ability.target_groups.is_empty()
+            || !matches!(ability.kind, AbilityKind::Spell) || ability.has_mode_shape() || ability.costs.is_some()
+            || *payer != RecipientRef::Controller || *mandatory || !else_body.is_empty()
+            || !matches!(then_body.as_slice(), [Operation::GainControl {
+                target: 0, duration: Duration::ZoneObject, source_bound: false,
+            }])
+            || !matches!(ability.instructions.as_slice(), [Operation::PlacePlayerCounters {
+                    recipient: RecipientRef::Controller, counter, amount: 4,
+                }, offer] if *counter == PlayerCounterName::energy() && offer == operation)
+        {
+            return Err(invalid_artifact("target mana-value energy requires its exact gain and control sequence"));
+        }
+        return Ok(());
+    }
+    if let Operation::Library { instruction: LibraryInstruction::Clash { .. } } = operation {
+        use crate::game::artifacts::TriggerEvent;
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+        let source = match &ability.kind {
+            AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield } => true,
+            AbilityKind::Triggered { event } => matches!(event.subscriptions(), [sub]
+                if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                    && sub.limit.is_none() && sub.intervening.is_none()
+                    && matches!(sub.timing, Timing::Zone {
+                        transition: ZoneTiming::Enter, subject: SubjectRelation::Source, .. })),
+            _ => false,
+        };
+        if version < 6 || !source || !targets.is_empty() || !ability.target_groups.is_empty()
+            || ability.has_mode_shape() || ability.costs.is_some() || depth != 0 || has_siblings
+        {
+            return Err(invalid_artifact("clash requires the exact untargeted entry trigger"));
         }
         return Ok(());
     }
@@ -282,6 +552,34 @@ pub(super) fn validate_ordered_leaf(
             return Err(invalid_artifact("public top reveal requires its exact untargeted reward and draw"));
         }
         return instruction.clone().validate();
+    }
+    if let Operation::Library {
+        instruction: instruction @ LibraryInstruction::RevealedLegendaryWindowWithGraveyardTreasure { .. },
+    } = operation {
+        if version != 6 || !targets.is_empty() || !ability.target_groups.is_empty()
+            || ability.has_mode_shape() || depth != 0 || has_siblings
+            || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                    && activation.cost.loyalty_delta.is_some_and(|delta| delta < 0)
+                    && stack_activation(&ability.kind))
+        {
+            return Err(invalid_artifact("revealed legendary reward needs its exact loyalty activation"));
+        }
+        return instruction.clone().validate();
+    }
+    if matches!(operation, Operation::Library { instruction: LibraryInstruction::RevealCreatureOtherwiseMayBottom }) {
+        use crate::game::events::{Cardinality, SourceRoster, Timing};
+        if version != 6 || !targets.is_empty() || !ability.target_groups.is_empty()
+            || ability.has_mode_shape() || depth != 0 || has_siblings
+            || !matches!(&ability.kind, AbilityKind::Triggered { event }
+                if matches!(event.subscriptions(), [sub]
+                    if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                        && sub.intervening.is_none() && sub.limit.is_none()
+                        && sub.timing == Timing::opponent_casts_a_spell()))
+        {
+            return Err(invalid_artifact("public creature reveal requires its opponent cast trigger"));
+        }
+        return Ok(());
     }
     if matches!(operation, Operation::Library { instruction: LibraryInstruction::RevealLandTappedOtherwiseDraw }) {
         if version < 6 || !stack_activation(&ability.kind) || !targets.is_empty()
@@ -413,6 +711,19 @@ pub(super) fn validate_ordered_leaf(
         return Ok(());
     }
     if matches!(operation, Operation::Library { instruction: LibraryInstruction::Selection {
+        selection:crate::game::artifacts::LibrarySelection::TopLandTappedOrBottom,
+    }}) {
+        if version < 6 || depth != 0 || has_siblings || !targets.is_empty()
+            || !ability.target_groups.is_empty() || ability.has_mode_shape()
+            || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.access == ActivationAccess::BattlefieldController
+                    && activation.result == ActivationResult::Stack)
+        {
+            return Err(invalid_artifact("private land or bottom requires its battlefield activation"));
+        }
+        return Ok(());
+    }
+    if matches!(operation, Operation::Library { instruction: LibraryInstruction::Selection {
         selection: crate::game::artifacts::LibrarySelection::TopLandTappedOtherwiseHand,
     }}) {
         use crate::game::events::{SourceRoster, Timing, ZoneTiming};
@@ -453,6 +764,34 @@ pub(super) fn validate_ordered_leaf(
             return Err(invalid_artifact("mill and retrieve needs its exact all-player mill and own graveyard result"));
         }
         return instruction.clone().validate();
+    }
+    if matches!(operation, Operation::Library {
+        instruction: LibraryInstruction::EachPlayerRevealTopLoseManaValueToHand
+            | LibraryInstruction::MillEnchantedPlayerByTurnGraveyardArrivals
+            | LibraryInstruction::ExileTopGrantPlayAndModifySourcePower,
+    }) {
+        let required_step = if matches!(operation, Operation::Library {
+            instruction: LibraryInstruction::MillEnchantedPlayerByTurnGraveyardArrivals,
+        }) {
+            (crate::game::scheduler::Step::End, crate::game::events::StepPlayer::Controller(
+                crate::game::artifacts::trigger::PlayerRelation::Any))
+        } else {
+            (crate::game::scheduler::Step::Upkeep, crate::game::events::StepPlayer::Controller(
+                crate::game::artifacts::trigger::PlayerRelation::Controller))
+        };
+        use crate::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        if version < 6 || depth != 0 || has_siblings || !targets.is_empty()
+            || !ability.target_groups.is_empty() || ability.has_mode_shape() || ability.costs.is_some()
+            || !matches!(&ability.kind, AbilityKind::Triggered { event }
+                if matches!(event.subscriptions(), [Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step { step, player, only_first_postcombat_main: false },
+                    cardinality: Cardinality::EachMember, intervening: None, limit: None,
+                }] if (*step, *player) == required_step))
+        {
+            return Err(invalid_artifact("scheduled library effect lacks its exact untargeted step"));
+        }
+        return Ok(());
     }
     if matches!(operation, Operation::Library { instruction: LibraryInstruction::LookCreatureToHandOrDraw }) {
         if version < 6 || !targets.is_empty() || !ability.target_groups.is_empty() || ability.has_mode_shape()
@@ -609,6 +948,101 @@ pub(super) fn validate_ordered_leaf(
                     || version >= 6 && matches!(ability.kind, AbilityKind::OpeningHandReveal { .. })) =>
         {
             instruction.clone().validate()?;
+            if let LibraryInstruction::VariableSelection {
+                look_count, maximum, predicate_groups,
+                remainder_order: crate::game::artifacts::RemainderOrder::ControllerChosen, ..
+            } = instruction {
+                let source_ok = matches!(ability.kind, AbilityKind::Spell)
+                    || (crate::game::artifacts::library::exact_artifact_scaled_selection(
+                        look_count, *maximum, predicate_groups,
+                    ) && matches!(&ability.kind, AbilityKind::Activated { activation }
+                        if activation.access == ActivationAccess::BattlefieldController
+                            && activation.timing == ActivationTiming::Priority
+                            && activation.result == ActivationResult::Stack
+                            && activation.cost.tap_source));
+                if version != 6 || !source_ok || depth != 0 || has_siblings || ability.has_mode_shape()
+                    || !targets.is_empty() || !ability.target_groups.is_empty()
+                {
+                    return Err(invalid_artifact("ordered battlefield window requires one exact untargeted source body"));
+                }
+            }
+            if let LibraryInstruction::VariableSelection { selection_policy, .. } = instruction {
+                use crate::game::artifacts::VariableSelectionPolicy;
+                if *selection_policy == VariableSelectionPolicy::RandomMatching {
+                    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+                    if version != 6 || depth != 0 || has_siblings || ability.has_mode_shape()
+                        || !targets.is_empty() || !ability.target_groups.is_empty()
+                        || !matches!(&ability.kind, AbilityKind::Triggered { event }
+                            if matches!(event.subscriptions(), [sub] if sub.source == SourceRoster::Battlefield
+                                && sub.cardinality == Cardinality::EachMember && sub.intervening.is_none()
+                                && sub.limit.is_none() && matches!(sub.timing, Timing::Zone {
+                                    transition: ZoneTiming::PutIntoGraveyard, subject: SubjectRelation::Source,
+                                    ref predicate, token: None, mana_value_at_most: None, equipped: None,
+                                } if *predicate == (crate::game::artifacts::ObjectPredicate {
+                                    zones: vec![crate::game::state::Zone::Battlefield], ..Default::default()
+                                }))))
+                    {
+                        return Err(invalid_artifact("random creature window requires its exact battlefield departure trigger"));
+                    }
+                }
+                if let VariableSelectionPolicy::UpToSourceChosenCreatureType { keep_remainder_top } = selection_policy {
+                    use crate::game::artifacts::trigger::PlayerRelation;
+                    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Timing};
+                    use crate::game::scheduler::Step;
+                    let source_ok = if *keep_remainder_top {
+                        matches!(&ability.kind, AbilityKind::Triggered { event }
+                            if matches!(event.subscriptions(), [sub] if sub.source == SourceRoster::Battlefield
+                                && sub.cardinality == Cardinality::EachMember && sub.intervening.is_none()
+                                && sub.limit.is_none() && matches!(sub.timing, Timing::Step {
+                                    step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Controller),
+                                    only_first_postcombat_main: false,
+                                })))
+                    } else {
+                        matches!(&ability.kind, AbilityKind::Activated { activation }
+                            if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                                && stack_activation(&ability.kind))
+                    };
+                    if version != 6 || !source_ok || depth != 0 || has_siblings || ability.has_mode_shape()
+                        || !targets.is_empty() || !ability.target_groups.is_empty()
+                    {
+                        return Err(invalid_artifact("chosen creature window needs its exact upkeep or activation"));
+                    }
+                }
+                let exact_source = match selection_policy {
+                    VariableSelectionPolicy::UpToMatchingOrDoubleFaced =>
+                        matches!(ability.kind, AbilityKind::Triggered {
+                            event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+                        }) || matches!(&ability.kind, AbilityKind::Triggered {
+                            event: crate::game::artifacts::TriggerEvent::Subscription(sub),
+                        } if sub.source == crate::game::events::SourceRoster::Battlefield
+                            && sub.cardinality == crate::game::events::Cardinality::EachMember
+                            && sub.limit.is_none() && sub.intervening.is_none()
+                            && matches!(&sub.timing, crate::game::events::Timing::Zone {
+                                transition: crate::game::events::ZoneTiming::Enter,
+                                subject: crate::game::events::SubjectRelation::Source, ..
+                            })),
+                    VariableSelectionPolicy::UpToMatchingWithEntryCounters { .. } =>
+                        matches!(ability.kind, AbilityKind::Spell),
+                    _ => true,
+                };
+                if matches!(selection_policy, VariableSelectionPolicy::UpToMatchingOrDoubleFaced
+                    | VariableSelectionPolicy::UpToMatchingWithEntryCounters { .. })
+                    && (version != 6 || !exact_source || depth != 0 || has_siblings
+                        || ability.has_mode_shape() || !targets.is_empty() || !ability.target_groups.is_empty())
+                {
+                    return Err(invalid_artifact("fixed library window lacks its exact source ability"));
+                }
+            }
+            if matches!(instruction, LibraryInstruction::VariableSelection {
+                selection_policy: crate::game::artifacts::VariableSelectionPolicy::UpToMatchingControlledLands, ..
+            }) && (version != 6 || !matches!(&ability.kind,
+                AbilityKind::Activated { activation } if stack_activation(&ability.kind)
+                    && activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController)
+                || depth != 0 || has_siblings || ability.has_mode_shape()
+                || !targets.is_empty() || !ability.target_groups.is_empty())
+            {
+                return Err(invalid_artifact("controlled-land creature window requires one untargeted battlefield activation"));
+            }
             if matches!(instruction, LibraryInstruction::VariableSelection {
                 look_count: crate::game::artifacts::quantity::AmountExpr::Captured(
                     crate::game::artifacts::quantity::BoundAmountRef::CastManaSpentTotal),
@@ -854,6 +1288,30 @@ pub(super) fn validate_ordered_leaf(
                             return Err(invalid_artifact("unrestricted find requires its exact following random discard and shuffle"));
                         }
                     }
+                    LibrarySearchRule::PermanentSubtypeToGraveyardThenSourceCopies { subtype } => {
+                        use crate::game::artifacts::{ActivationAccess, ActivationResult};
+                        if version != 6 || depth != 0 || has_siblings || !targets.is_empty()
+                            || !ability.target_groups.is_empty() || ability.has_mode_shape()
+                            || !crate::game::effects::CREATURE_SUBTYPES.contains(&subtype.as_str())
+                            || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                                if activation.access == ActivationAccess::BattlefieldController
+                                    && activation.result == ActivationResult::Stack)
+                        {
+                            return Err(invalid_artifact("graveyard search copy requires one subtype and a battlefield activation"));
+                        }
+                    }
+                    LibrarySearchRule::LegendaryPermanentBelowSourcePower => {
+                        use crate::game::artifacts::{ActivationAccess, ActivationResult};
+                        if version != 6 || !targets.is_empty() || !ability.target_groups.is_empty()
+                            || ability.has_mode_shape() || ability.costs.is_some()
+                            || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                            || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                                if activation.access == ActivationAccess::BattlefieldController
+                                    && activation.result == ActivationResult::Stack)
+                        {
+                            return Err(invalid_artifact("legendary permanent search requires its activated source"));
+                        }
+                    }
                     LibrarySearchRule::ManaValueByControlledLands
                     | LibrarySearchRule::ColorSharedWithLegendaryCreature => {
                         if version < 6 || !targets.is_empty() || !matches!(ability.kind, AbilityKind::Spell) {
@@ -1053,6 +1511,20 @@ pub(super) fn validate_ordered_leaf(
             }
         }
         Operation::Conditional {
+            condition: crate::game::artifacts::instruction_path::EffectCondition::NamedHandCastAfterAnother { .. },
+            ..
+        } if version >= 6 && depth == 0 && is_named_hand_cast_win(ability, operation) => {}
+        Operation::MoveSourceToOwnerZone {
+            destination: crate::game::state::Zone::Library,
+            position: Some(crate::game::state::LibraryPosition::FromTop(7)),
+        } if version >= 6 && depth == 1 && ability.instructions.first()
+            .is_some_and(|root| is_named_hand_cast_win(ability, root)) => {}
+        Operation::Conditional {
+            condition: crate::game::artifacts::instruction_path::EffectCondition::OtherSpellCastThisTurn,
+            ..
+        } if version >= 6 && depth == 0
+            && has_damage_then_other_cast_draw(ability, targets, operation) => {}
+        Operation::Conditional {
             condition: crate::game::artifacts::instruction_path::EffectCondition::AnnouncedXAtLeast { .. },
             ..
         } if version >= 6 && depth == 0
@@ -1073,11 +1545,24 @@ pub(super) fn validate_ordered_leaf(
             instruction: crate::game::artifacts::HandSelection::RecruitDiscard { token }
         } if version >= 6 && depth == 1 && !token.is_empty()
             && targets.is_empty() && matches!(ability.kind, AbilityKind::Triggered { .. }) => {}
+        Operation::DrawAmount { amount: crate::game::artifacts::quantity::AmountExpr::Captured(
+            crate::game::artifacts::quantity::BoundAmountRef::CommittedEventAmount,
+        ) } if version >= 6 && depth == 1 && !has_siblings && life_gain_draw_payment(ability) => {}
         Operation::Draw { amount } if depth > 0 && *amount > 0 => {}
+        Operation::DrawFor { recipient: RecipientRef::AttackingPlayer, amount: 1 }
+            if version >= 6 && depth == 1 && !has_siblings
+                && crate::game::events::occurrences::attached_player_attack_reward(ability)
+                    == Some(crate::game::events::occurrences::AttachedPlayerAttackReward::OptionalDiscardDraw) => {}
+        Operation::DrawFor { recipient: RecipientRef::AttackingPlayer, .. } =>
+            return Err(invalid_artifact("attacking-player draw requires its discarded-card payment")),
         Operation::DrawFor { amount, .. } if version >= 6 && depth > 0 && *amount > 0 => {}
         Operation::DiscardDrawUpTo { .. } if version >= 6 && depth > 0 => {}
         Operation::GainLife { amount }
             if version >= 6 && depth > 0 && *amount > 0 && i32::try_from(*amount).is_ok() => {}
+        Operation::InvestigateSequential { clue_token, .. }
+            if version == 6 && depth == 1 && matches!(ability.instructions.as_slice(),
+                [Operation::OptionalControlled { optional }]
+                    if optional.optional_single_clue_candidate() == Some(clue_token.as_str())) => {}
         Operation::CreateToken {
             count, recipient, ..
         } if version >= 6
@@ -1108,6 +1593,13 @@ pub(super) fn validate_ordered_leaf(
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::ModifyTarget { .. } | Operation::ChooseCardsApnap { .. }
             if version >= 6 && depth == 1 && selected_kicker_result_branch(ability, targets, operation) => {}
+        Operation::ChooseCardsApnap { .. }
+            if version >= 6 && depth == 1 && !has_siblings
+                && scheduled_upkeep_life_return(ability, operation) => {}
+        Operation::ChooseCardsApnap { .. } | Operation::ChoosePublicObject {
+            choice: crate::game::artifacts::instruction::PublicObjectChoice::ControlledLandToHand,
+        } if version >= 6 && depth == 1 && !has_siblings
+            && super::super::public_object_choice::allows_land_return_branch(ability, targets, operation) => {}
         Operation::ModifyTarget { target: 0, condition: None, modifier }
             if version == 6 && depth == 1 && !has_siblings && stack_activation(&ability.kind)
                 && !ability.has_mode_shape() && ability.target_groups.is_empty()
@@ -1161,6 +1653,7 @@ pub(super) fn validate_ordered_leaf(
                 && targets.get(usize::from(*target))
                     .is_some_and(|requirement| is_permanent_target_requirement(requirement, version)) => {}
         Operation::ModifySourceCharacteristics {
+            protection_color: None,
             base_power: None, base_toughness: None, card_types: None, colors: Some(colors),
             subtypes: None, keywords, retain_types: false, retain_creature_subtypes: false,
             remove_all_abilities: false, persistent: false,
@@ -1177,6 +1670,7 @@ pub(super) fn validate_ordered_leaf(
                 && matches!(ability.instructions.as_slice(), [Operation::Sequence { body }]
                     if matches!(body.as_slice(), [
                         Operation::ModifySourceCharacteristics {
+                            protection_color: None,
                             base_power: None, base_toughness: None, card_types: None,
                             colors: Some(colors), subtypes: None, keywords,
                             retain_types: false, retain_creature_subtypes: false,
@@ -1186,6 +1680,9 @@ pub(super) fn validate_ordered_leaf(
                     ] if colors.len() == 1 && keywords.is_empty() && stat == operation)) => {}
         Operation::ModifyTargetSubtypes { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::AddTargetColorUntilEndOfTurn { color, target: 0 }
+            if version >= 6 && depth == 1 && stack_activation(&ability.kind)
+                && ability.instructions == [Operation::add_artifact_and_color(*color)] => {}
         Operation::ModifyTargetCharacteristics { target, .. }
             if version >= 6
                 && depth > 0
@@ -1203,6 +1700,19 @@ pub(super) fn validate_ordered_leaf(
             if version == 6 && depth == 0 && is_resolving_kind(&ability.kind)
                 && !ability.has_mode_shape()
                 && crate::game::effects::bounded_hand_cast::admits_parent(operation, ability) => {}
+        Operation::ProhibitSourceUntapDuringActorsNextUntap
+            if version >= 6 && depth == 1 && stack_activation(&ability.kind)
+                && matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                        && activation.cost.tap_source)
+                && matches!(targets, [TargetRequirement::Object { predicate }]
+                    if predicate.zones == [crate::game::state::Zone::Battlefield] && predicate.types_all == [crate::game::artifacts::CardType::Creature]
+                        && predicate.combat_state == Some(crate::game::artifacts::CombatStateFilter::AttackingOrBlocking))
+                && matches!(ability.instructions.as_slice(), [Operation::Sequence { body }]
+                    if matches!(body.as_slice(), [
+                        Operation::Damage { target: 0, amount: 1.. },
+                        Operation::ProhibitSourceUntapDuringActorsNextUntap,
+                    ])) => {}
         Operation::Detain { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::Suspect { .. }
@@ -1242,6 +1752,7 @@ pub(super) fn validate_ordered_leaf(
         | Operation::DestroyAllWithFollowup { .. }
         | Operation::MovePublicZoneSet { .. }
         | Operation::RemoveAllCounters { .. }
+        | Operation::RemoveAllOpponentPlayerCounters
         | Operation::RemoveAllSourceCounters { .. }
         | Operation::ClearSourceCountersThenUntap { .. }
         | Operation::MovePublicZoneSetWithFollowup { .. }
@@ -1356,6 +1867,10 @@ pub(super) fn validate_ordered_leaf(
         Operation::RemoveChosenCounters { target: 0, up_to_three: false }
             if version >= 6 && depth > 0 && targets.len() == 1
                 && is_resolving_kind(&ability.kind) => {}
+        Operation::AddCountersAndCreatureSubtype { .. } if version >= 6 && depth > 0 => {}
+        Operation::DamageAmount {
+            amount: crate::game::artifacts::quantity::AmountExpr::Captured(crate::game::artifacts::quantity::BoundAmountRef::ReflexiveSacrificedCreaturePower { .. }), ..
+        } if version >= 6 && depth > 0 => {}
         Operation::AddCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddSourceCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddEventObjectCounters { count, .. } if version >= 6 && depth > 0 && *count > 0 => {}
@@ -1408,13 +1923,14 @@ pub(super) fn validate_ordered_leaf(
                     RecipientRef::Controller => true,
                     RecipientRef::TargetController { slot } => usize::from(*slot) < targets.len(),
                     RecipientRef::ContextPlayer => targets.is_empty()
-                        && matches!(&ability.kind, AbilityKind::Triggered {
-                            event: crate::game::artifacts::TriggerEvent::Subscription(sub)
-                        } if matches!(sub.timing, crate::game::events::Timing::Draw {
-                            player: crate::game::artifacts::trigger::PlayerRelation::Opponent,
-                            ordinal: None,
-                        }) && sub.source == crate::game::events::SourceRoster::Battlefield
-                            && matches!(sub.intervening, Some(crate::game::events::InterveningCondition::BattlefieldCountAtLeast { minimum: 1, .. }))),
+                        && (scheduled_sacrifice_alternative(ability) && *amount == 2
+                            || matches!(&ability.kind, AbilityKind::Triggered {
+                                event: crate::game::artifacts::TriggerEvent::Subscription(sub)
+                            } if matches!(sub.timing, crate::game::events::Timing::Draw {
+                                player: crate::game::artifacts::trigger::PlayerRelation::Opponent,
+                                ordinal: None,
+                            }) && sub.source == crate::game::events::SourceRoster::Battlefield
+                                && matches!(sub.intervening, Some(crate::game::events::InterveningCondition::BattlefieldCountAtLeast { minimum: 1, .. })))),
                     _ => false,
                 }
                 && is_resolving_kind(&ability.kind) => {}
@@ -1470,6 +1986,11 @@ pub(super) fn validate_ordered_leaf(
                         && activation.result == ActivationResult::Stack
                         && !activation.cost.reserves_source())
                     || matches!(ability.kind, AbilityKind::Triggered { .. })) => {}
+        // The result operand validator checks the exact optional combat-hit parent.
+        Operation::SetTargetBasicLandType {
+            target: 0, basic: crate::game::artifacts::entry::BasicLandType::Plains,
+            duration: crate::game::layers::Duration::UntilSourceBattlefieldExit,
+        } if version >= 6 && depth == 1 => {}
         Operation::ChooseBasicLandType { targets: land_targets, .. }
             if version >= 6
                 && depth > 0
@@ -1523,7 +2044,8 @@ pub(super) fn validate_ordered_leaf(
                     | CreatureTypeChoiceEffect::Result {
                         kind: ChosenCreatureTypeResult::ControlledCreatureTreasure,
                         ..
-                    } => false,
+                    }
+                    | CreatureTypeChoiceEffect::TreasureForControlledCreatures { .. } => false,
                     CreatureTypeChoiceEffect::SetSubtypes { .. }
                     | CreatureTypeChoiceEffect::ModifyMatching { .. }
                     | CreatureTypeChoiceEffect::Destroy { .. }

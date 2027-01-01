@@ -24,6 +24,7 @@ pub enum DamageAuthority {
     UnpreventableTargetedSource,
     DeclaredAttack,
     DeclaredAttackPlayerOrPlaneswalker,
+    EquippedAttackerPower,
     TappedSourceController,
     FixedSetSource,
 }
@@ -55,6 +56,7 @@ pub enum LifeOperand {
 pub enum CanonicalEffect {
     AllocatedDamage(super::allocated_damage::AllocatedDamage),
     Damage(DamageOperand),
+    DamageEachPlayerHalfLife,
     DamageByPlayerCount {
         predicate: super::ObjectPredicate,
         multiplier: u32,
@@ -62,16 +64,19 @@ pub enum CanonicalEffect {
     },
     DamageOpponentsByArrivalCount,
     LoseLifeByPlayerCount { predicate: super::ObjectPredicate, multiplier: u32 },
+    TappedCreatureDamageEachOpponent { amount: u32 },
     AttackerDamageEachOpponent { amount: u32 },
     RepeatCombatDamageToOtherOpponents,
     DamageBlockCounterpart { amount: u32 },
     DamageEntryObject { amount: u32 },
     DamageCombatParticipant { amount: u32 },
     DamageSourceAttachment { amount: u32 },
+    DamageSourceAttachmentController { amount: u32, required_type: super::CardType },
     DamageToCommittedTarget { amount: u32 },
     DamageToDamagedCreatureController { amount: AmountExpr, include_ability_controller: bool },
     DamageToDefendingPlayer { amount: AmountExpr },
     DamagePlayerAndCreatures { target: u8, player_damage: u32, creature_damage: u32 },
+    AnnouncedXCreatureCohortDamage { cohort: super::instruction::CreatureDamageCohort },
     DestroySource,
     DestroyBlockingPair,
     DrawForAttackAvoidingController,
@@ -108,7 +113,8 @@ pub(crate) fn normalize_with_controller_damage_authority(
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::UnpreventableTargetedSource,
         }),
-        Operation::Damage { amount, target } => CanonicalEffect::Damage(DamageOperand {
+        Operation::Damage { amount, target }
+        | Operation::TargetedDamageWithExcessPowerAndTrample { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Fixed(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::TargetedSource,
@@ -123,6 +129,17 @@ pub(crate) fn normalize_with_controller_damage_authority(
             recipients: vec![RecipientRef::DeclaredAttack],
             source: DamageAuthority::DeclaredAttackPlayerOrPlaneswalker,
         }),
+        Operation::EquippedAttackerDealsPowerToAttackedPlayerOrPlaneswalker =>
+            CanonicalEffect::Damage(DamageOperand {
+                amount: Magnitude::Expression(super::quantity::AmountExpr::Captured(
+                    super::quantity::BoundAmountRef::EventObjectCharacteristic {
+                        characteristic: super::quantity::PaidObjectCharacteristic::Power,
+                        read: super::quantity::ObjectRead::CurrentOrDeparture,
+                    },
+                )),
+                recipients: vec![RecipientRef::DeclaredAttack],
+                source: DamageAuthority::EquippedAttackerPower,
+            }),
         Operation::DamageFromBlockedAttacker { target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Expression(super::quantity::AmountExpr::Captured(
                 super::quantity::BoundAmountRef::EventObjectCharacteristic {
@@ -148,9 +165,12 @@ pub(crate) fn normalize_with_controller_damage_authority(
         }),
         Operation::LoseLifeByPlayerCount { predicate, multiplier } =>
             CanonicalEffect::LoseLifeByPlayerCount { predicate, multiplier },
+        Operation::DamageEachPlayerHalfLife => CanonicalEffect::DamageEachPlayerHalfLife,
         Operation::DamageByPlayerCount { predicate, multiplier, opponents_only } =>
             CanonicalEffect::DamageByPlayerCount { predicate, multiplier, opponents_only },
         Operation::DamageOpponentsByArrivalCount => CanonicalEffect::DamageOpponentsByArrivalCount,
+        Operation::AnnouncedXCreatureCohortDamage { cohort } =>
+            CanonicalEffect::AnnouncedXCreatureCohortDamage { cohort },
         Operation::DamagePlayerAndCreatures { target, player_damage, creature_damage } => {
             if player_damage == 0 || creature_damage == 0 {
                 return Err(invalid("player and creature damage doses must be positive"));
@@ -159,6 +179,8 @@ pub(crate) fn normalize_with_controller_damage_authority(
         }
         Operation::DestroySource => CanonicalEffect::DestroySource,
         Operation::DestroyBlockingPair => CanonicalEffect::DestroyBlockingPair,
+        Operation::TappedCreatureDamageEachOpponent { amount } =>
+            CanonicalEffect::TappedCreatureDamageEachOpponent { amount },
         Operation::AttackerDamageEachOpponent { amount } => {
             if amount == 0 { return Err(invalid("attacker damage must be positive")); }
             CanonicalEffect::AttackerDamageEachOpponent { amount }
@@ -188,6 +210,10 @@ pub(crate) fn normalize_with_controller_damage_authority(
                 return Err(invalid("committed-recipient damage must be positive"));
             }
             CanonicalEffect::DamageToCommittedTarget { amount }
+        }
+        op @ Operation::DamageSourceAttachmentController { amount, required_type } => {
+            op.validate()?;
+            CanonicalEffect::DamageSourceAttachmentController { amount, required_type }
         }
         Operation::DamageSourceAttachment { amount } => {
             if amount == 0 {
@@ -319,6 +345,7 @@ pub(crate) fn normalize_with_controller_damage_authority(
         | Operation::ChooseCardsApnap { .. }
         | Operation::CommittedSacrifice { .. }
         | Operation::OfferOptionalManaPayment { .. }
+        | Operation::OfferFlexibleManaPayment { .. }
         | Operation::ReanimateTargets { .. }
         | Operation::ReturnLinkedExiled { .. }
         | Operation::Transform { .. }

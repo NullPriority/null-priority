@@ -413,6 +413,32 @@ pub(crate) fn resolving_matches_name(state: &State, stack: StackId, name: &str) 
             .is_some_and(|fact| fact.names.contains(name))
 }
 
+/// The committed cast is part of the history. Require a second same-name cast,
+/// and never treat a copied stack item or a different cast origin as the hand cast.
+pub(super) fn named_hand_cast_after_another(
+    state: &State, entry: &StackEntry, name: &str,
+) -> Result<bool, Error> {
+    if entry.is_copy || entry.object.kind != StackKind::Spell {
+        return Ok(false);
+    }
+    let Some(source) = entry.object.source else { return Err(invalid_state("named cast lacks its source")); };
+    let Some(cast) = entry.action_announcement.and_then(|event| events::event_at(state, event)) else {
+        return Err(invalid_state("named cast lacks its committed announcement"));
+    };
+    let EventKind::SpellCast { seat, source: announced, origin, ability, .. } = &cast.kind else {
+        return Err(invalid_state("named result needs the original cast event"));
+    };
+    if *seat != entry.object.controller || *announced != source || Some(ability) != entry.object.program.ability.as_ref() {
+        return Err(invalid_state("named result changed its original cast"));
+    }
+    if *origin != Zone::Hand {
+        return Ok(false);
+    }
+    let count = state.spell_name_ledger().and_then(|ledger| ledger.casts_of(*seat, name))
+        .ok_or_else(|| invalid_state("named cast lacks its lifetime history"))?;
+    Ok(count >= 2)
+}
+
 /// Returns `Some(true/false)` when cast-name history is active, or `None` when
 /// the ledger does not track cast history (fail-closed, never guesses `false`).
 #[allow(dead_code)]

@@ -302,6 +302,7 @@ pub(crate) fn classify_unsupported_stack_features(
                 CastMethod::AlternativeFixedMana => "alternative_fixed_mana",
                 CastMethod::WebSlinging => "web_slinging",
                 CastMethod::GraveyardDiscard => "graveyard_discard",
+                CastMethod::GraveyardPaid => "graveyard_paid",
                 CastMethod::JumpStart => "jump_start",
                 CastMethod::Aftermath => "aftermath",
                 CastMethod::Harmonize => "harmonize",

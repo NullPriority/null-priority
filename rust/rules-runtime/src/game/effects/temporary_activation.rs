@@ -37,6 +37,7 @@ fn grant_body<'a>(
     let parent = events::event_at(state, row.cause?)?;
     let EventKind::Scheduler(SchedulerEvent::StackAdded {
         stack: added,
+        controller,
         disclosure: Some(ref declaration),
         ..
     }) = parent.kind
@@ -52,7 +53,7 @@ fn grant_body<'a>(
         .iter()
         .find(|spell| Some(spell.id.as_str()) == declaration.program.ability.as_deref())?;
     let child = bound_bounce(spell)?;
-    let mut selected = parent
+    let selected = parent
         .cause
         .and_then(|id| events::event_at(state, id))
         .and_then(|event| {
@@ -85,69 +86,19 @@ fn grant_body<'a>(
             (copy.id < parent.id && *program == declaration.program && source == declaration.source)
                 .then_some(target)
         });
-    for event in events::events_after(state, parent.id)
-        .iter()
-        .take_while(|event| event.id < row.id)
-    {
-        match &event.kind {
-            EventKind::TargetsAnnounced {
-                stack: original,
-                targets,
-                ..
-            } if *original == stack && event.cause == Some(parent.id) && selected.is_none() => {
-                let [target] = targets.as_slice() else {
-                    return None;
-                };
-                selected = Some(*target);
-            }
-            EventKind::Scheduler(
-                SchedulerEvent::SpellTargetChanged {
-                    stack: changed,
-                    previous,
-                    replacement,
-                    ..
-                }
-                | SchedulerEvent::StackSingleTargetChanged {
-                    stack: changed,
-                    previous,
-                    replacement,
-                    ..
-                },
-            ) if *changed == stack => {
-                if selected != Some(*previous) {
-                    return None;
-                }
-                selected = Some(*replacement);
-            }
-            EventKind::Scheduler(SchedulerEvent::StackTargetsChanged {
-                stack: changed,
-                previous,
-                replacements,
-                ..
-            }) if *changed == stack => {
-                let [old] = previous.as_slice() else {
-                    return None;
-                };
-                let [new] = replacements.as_slice() else {
-                    return None;
-                };
-                if selected != Some(*old) || old == new {
-                    return None;
-                }
-                selected = Some(*new);
-            }
-            EventKind::Scheduler(
-                SchedulerEvent::StackResolved { stack: gone }
-                | SchedulerEvent::StackFizzled { stack: gone, .. }
-                | SchedulerEvent::StackCountered { stack: gone, .. }
-                | SchedulerEvent::StackRemovedByEffect { stack: gone, .. },
-            ) if *gone == stack => {
-                return None;
-            }
-            _ => {}
-        }
-    }
-    (selected == Some(Target::Object { object: recipient })).then_some(child)
+    let selected = selected.or_else(|| {
+        events::events_after(state, parent.id).iter().take_while(|event| event.id < row.id)
+            .find_map(|event| match &event.kind {
+                EventKind::TargetsAnnounced { stack: declared, actor, source, ability, targets, .. }
+                    if event.cause == Some(parent.id) && *declared == stack
+                        && *actor == controller && *source == declaration.source && *ability == spell.id =>
+                    match targets.as_slice() { [target] => Some(*target), _ => None },
+                _ => None,
+            })
+    })?;
+    crate::game::scheduler::placement::historical_spell_targets_match(
+        catalog, state, parent, row.id, &[selected], &[Target::Object { object: recipient }],
+    ).then_some(child)
 }
 
 pub(super) fn publish(

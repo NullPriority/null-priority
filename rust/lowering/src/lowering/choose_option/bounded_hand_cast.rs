@@ -2,7 +2,6 @@
 
 use serde_json::{Map, Value};
 
-#[cfg(test)]
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     BoundedHandCastLimit, BoundedHandCastOrigin, Operation,
@@ -66,6 +65,47 @@ fn extract_mana_value_limit(spec: &Map<String, Value>) -> LoweringResult<&Value>
     limit
         .get("maximum")
         .ok_or_else(|| err("bounded_hand_cast mana_value_limit missing maximum"))
+}
+
+pub(super) fn lower_attacking_instant_or_sorcery(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("hand cast requires its attack trigger"))?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty()
+        || !["casting.resolution.fixed_bounded_hand", "trigger.effect.fixed_event",
+            "trigger.event.normalized_self_attack", "trigger.placement.apnap"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || Value::Object(map.clone()) != json!({
+            "op":"choose_objects", "player":"$controller",
+            "free_hand_spell_attack":{"optional":true,"origin":"hand","schema_version":1,
+                "spell_types":["instant","sorcery"]},
+        })
+        || !matches!(crate::lowering::triggers::combat::lower_v6_attack_subscription(ctx.schema_version, ability)?,
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject: AttackSubject::Source },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }) }))
+    {
+        return Err(err("free instant or sorcery requires its exact source attack and private hand"));
+    }
+    Ok(Operation::BoundedHandCast {
+        origin: BoundedHandCastOrigin::ControllerHand,
+        limit: BoundedHandCastLimit::None,
+        types_any: vec![CardType::Instant, CardType::Sorcery],
+        exclude_land: true,
+        or_put_land_onto_battlefield: false,
+    })
 }
 
 pub(super) fn lower_bounded_hand_cast(

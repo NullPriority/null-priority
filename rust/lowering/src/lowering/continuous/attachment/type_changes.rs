@@ -280,6 +280,7 @@ pub(crate) fn lower_conditional_receiver_state_predicate(
     let mut out = ObjectStatePredicate {
         equipped: None,
         enchanted: None,
+        other_aura: false,
         goaded: None,
         entered_this_turn: None,
         modified: None,

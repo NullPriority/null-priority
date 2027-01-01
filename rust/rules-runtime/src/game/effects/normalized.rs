@@ -24,6 +24,38 @@ pub(super) fn prepare(
 ) -> Result<Option<canonical::PreparedCanonicalEffect>, Error> {
     let ability = super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("normalized instruction has no exact ability identity"))?;
+    if !entry.reflexive_body.is_empty() {
+        use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use crate::game::artifacts::{Operation, RecipientRef};
+        if catalog.schema_version() < 6 || path.root() != 0 || !path.children().is_empty()
+            || entry.object.kind != crate::game::scheduler::StackKind::TriggeredAbility
+        {
+            return Err(invalid_state("paid reflexive damage lost its resolution frame"));
+        }
+        let [parent] = ability.instructions.as_slice() else {
+            return Err(invalid_state("paid reflexive damage lost its parent"));
+        };
+        let child = parent.paid_creature_power_reflexive()
+            .ok_or_else(|| invalid_state("paid reflexive damage lacks its authored sacrifice"))?;
+        if entry.reflexive_body.as_slice() != std::slice::from_ref(child) {
+            return Err(invalid_state("paid reflexive damage differs from its authored body"));
+        }
+        let operation = super::reflexive_operation_at(entry, path)?;
+        let Operation::DamageAmount { target: 0, amount: amount @ AmountExpr::Captured(
+            BoundAmountRef::ReflexiveSacrificedCreaturePower { .. },
+        ) } = operation else {
+            return Err(invalid_state("paid reflexive damage lacks its creature power operand"));
+        };
+        let binding = super::batch::Binding::new(state, catalog, entry);
+        let amount = super::amounts::magnitude(state, catalog, entry, amount)?;
+        let targets = binding.bind_damage_targets(&[RecipientRef::AnnouncedTarget { slot: 0 }])?;
+        let proposals = if amount == 0 || targets.is_empty() {
+            Vec::new()
+        } else {
+            super::batch::uniform_damage_proposals(binding.source()?, targets, amount)
+        };
+        return Ok(Some(canonical::PreparedCanonicalEffect::Damage(proposals)));
+    }
     let current = super::current_instruction(catalog, entry)?
         .ok_or_else(|| invalid_state("normalized instruction has no exact selected body"))?;
     if path.root() != current.path.root() {
@@ -42,6 +74,22 @@ pub(super) fn prepare(
     // One legal target lets the spell resolve. Its other clause must still
     // skip a target that became illegal, even if that incarnation exists.
     use crate::game::artifacts::{Operation, target_plan::OrderedDrawTargetPlan};
+    if let Operation::DamageNonbasicDestroyTargetController { amount } = current.operation
+        && path.children().is_empty()
+    {
+        let mut proposals = Vec::new();
+        if let Some(facts) = super::zone_results::destroy_target_facts(state, catalog, entry)?
+            && !facts.basic && state.player(facts.controller)?.in_game
+        {
+            let source = bindings::source_facts(state, catalog, entry)?
+                .ok_or_else(|| invalid_state("nonbasic destruction damage lost its source"))?;
+            proposals.push(events::DamageProposal {
+                source, target: events::DamageTarget::Player(facts.controller),
+                amount: *amount, combat: false,
+            });
+        }
+        return Ok(Some(canonical::PreparedCanonicalEffect::Damage(proposals)));
+    }
     if path.children().is_empty()
         && OrderedDrawTargetPlan::for_body(current.body).is_some()
         && let Some(slot) = current.operation.target_slot()
@@ -88,6 +136,30 @@ pub(super) fn finish_damage_for_operation(
 ) -> Result<EffectProgress, Error> {
     use crate::game::artifacts::{Operation, recipient::DamageBatchFollowup};
 
+    if matches!(operation, Operation::OptionalWholeHandRedraw { .. }) {
+        let current = super::current_instruction(catalog, entry)?
+            .ok_or_else(|| invalid_state("Optional redraw lost its damage instruction"))?;
+        return super::discard_hands::optional::finish_damage(state, catalog, entry, &current.path, progress);
+    }
+    if let Operation::TargetedDamageWithExcessPowerAndTrample { target, .. } = operation {
+        let events::DamageProgress::Complete(draft) = progress else {
+            return finish_damage(state, catalog, entry, progress);
+        };
+        let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target)) else {
+            return Err(invalid_state("excess creature pump lost its announced creature"));
+        };
+        let excess = committed_excess_damage(state, catalog, entry, &draft, Some(*object))?;
+        let power = i32::try_from(excess).map_err(|_| invalid_state("excess damage exceeds the native power range"))?;
+        events::commit_damage_with_catalog_cause(state, catalog, draft, cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+        let mut recipients = crate::game::combat::creature_damage::live_battlefield_creatures(state, catalog, None)?;
+        recipients.retain(|object| state.object(*object).is_ok_and(|card| card.controller == entry.object.controller));
+        crate::game::layers::add_until_end_of_turn_set(state, catalog, &recipients,
+            crate::game::layers::Modifier { power, keywords: vec![crate::game::artifacts::Keyword::Trample],
+                ..Default::default() })?;
+        return Ok(completed(true));
+    }
+
     if let Operation::TargetedDamageWithExcessTreasure {
         target, token, announced_creature_only, ..
     } = operation {
@@ -113,6 +185,9 @@ pub(super) fn finish_damage_for_operation(
 
     let followup = match operation {
         Operation::DamageBatchWithFollowup { followup, .. } => *followup,
+        Operation::AnnouncedXCreatureCohortDamage {
+            cohort: crate::game::artifacts::instruction::CreatureDamageCohort::SharesColorWithLifeGain,
+        } => DamageBatchFollowup::GainLifeEqualToDealt,
         Operation::DamageEntrantWithDinosaurPower => DamageBatchFollowup::BoostSourceOnDinosaurDamage,
         Operation::TargetedDamageWithLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToDealt,
         Operation::TargetedDamageWithExcessLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToExcessDealt,
@@ -136,8 +211,12 @@ pub(super) fn execute(
             } else {
                 let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
                     .map_err(|error| effect_error(entry, error))?;
-                let operation = super::path::operation_at(catalog, entry, path)?;
-                Some(finish_damage_for_operation(state, catalog, entry, progress, operation)?)
+                if entry.reflexive_body.is_empty() {
+                    let operation = super::path::operation_at(catalog, entry, path)?;
+                    Some(finish_damage_for_operation(state, catalog, entry, progress, operation)?)
+                } else {
+                    Some(finish_damage(state, catalog, entry, progress)?)
+                }
             }
         }
         Some(Destruction(proposals)) => {
@@ -490,10 +569,13 @@ pub(crate) fn prepare_reanimate_targets(
         }
     }
     let zone_options = ZoneOptions {
+        attacking_hand_entry: None,
+        enchantment_return: None,
         declared_back_land: None,
         distinct_land_entry: None,
         throne_entry: None,
         fixed_entry_counter: None,
+        reanimated_form: None,
         enters_tapped,
         entry_counters,
         cause: cause(entry),

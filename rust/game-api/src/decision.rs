@@ -1493,6 +1493,7 @@ pub(crate) mod domains {
             "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
             "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
             "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
+            "graveyard_paid" => Ok(Some(CastMethod::GraveyardPaid)),
             "jump_start" => Ok(Some(CastMethod::JumpStart)),
             "aftermath" => Ok(Some(CastMethod::Aftermath)),
             "harmonize" => Ok(Some(CastMethod::Harmonize)),
@@ -1536,7 +1537,7 @@ pub(crate) mod domains {
                         "Web-slinging must be cast from hand",
                     ));
                 }
-                (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
+                (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::GraveyardPaid | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
                     if origin != "graveyard" =>
                 {
                     return Err(DomainValidationError::OutOfDomain(

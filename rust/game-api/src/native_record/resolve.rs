@@ -666,6 +666,7 @@ mod tests {
             amount: 1,
             actor: None,
             was_creature: None,
+            recipient_controller: None,
         };
         assert!(unsupported_resolution_event_reason(&lore)
             .unwrap()

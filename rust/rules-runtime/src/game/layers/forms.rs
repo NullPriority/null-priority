@@ -165,9 +165,15 @@ pub(super) fn is_creature_subtype(subtype: &str) -> bool {
         .is_ok()
 }
 
+pub(crate) fn is_enchantment_subtype(subtype: &str) -> bool {
+    matches!(subtype.trim().to_ascii_lowercase().as_str(),
+        "aura" | "saga" | "curse" | "shrine" | "rune" | "cartouche" | "case"
+            | "class" | "role" | "room" | "background")
+}
+
 /// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
 pub(crate) fn is_non_creature_subtype(subtype: &str) -> bool {
-    if is_land_subtype(subtype) {
+    if is_land_subtype(subtype) || is_enchantment_subtype(subtype) {
         return true;
     }
     let lower = subtype.trim().to_ascii_lowercase();
@@ -192,18 +198,6 @@ pub(crate) fn is_non_creature_subtype(subtype: &str) -> bool {
             | "spacecraft"
             | "incubator"
             | "shard"
-            // Enchantment subtypes (CR 205.3h)
-            | "aura"
-            | "saga"
-            | "curse"
-            | "shrine"
-            | "rune"
-            | "cartouche"
-            | "case"
-            | "class"
-            | "role"
-            | "room"
-            | "background"
             // Spell subtypes (CR 205.3k)
             | "arcane"
             | "lesson"
@@ -1094,6 +1088,8 @@ fn copiable_facts<'a>(
             }
             if exc.remove_legendary {
                 facts.legendary = false;
+            } else if exc.add_legendary {
+                facts.legendary = true;
             }
         }
     }
@@ -1211,7 +1207,7 @@ fn copiable_keywords(
     keywords
 }
 
-fn copy_duration_survived_cleanup(duration: Duration, applied_turn: u64, current_turn: u64) -> bool {
+pub(super) fn copy_duration_survived_cleanup(duration: Duration, applied_turn: u64, current_turn: u64) -> bool {
     ((duration.expires_on_turn_end() || duration.expires_on_combat_end())
         && applied_turn != current_turn)
         || ((duration.expires_on_end_of_next_turn()
@@ -1344,6 +1340,12 @@ fn early_facts_with_animation<'a>(
         && has_all_creature_types_cda_for_card(printed, card, true)
     {
         facts.all_creature_types = true;
+    }
+
+    if card.entered_as_enchantment_only() && !card.face_down {
+        facts.types = Cow::Borrowed(&[CardType::Enchantment]);
+        facts.subtypes.to_mut().retain(|subtype| is_enchantment_subtype(subtype));
+        facts.all_creature_types = false;
     }
 
     // Only the latest still-linked creature supplies these base stats
@@ -1802,7 +1804,11 @@ fn apply_timed_creature_type_edits(facts: &mut EarlyFacts<'_>, effect: &super::T
             .retain(|subtype| is_non_creature_subtype(subtype));
         facts.all_creature_types = false;
     }
-    if !effect.added_subtypes.is_empty() {
+    let reanimated_zombie = effect.duration == super::Duration::ZoneObject
+        && effect.add_color == Some(ManaColor::Black) && effect.added_subtypes == ["zombie"];
+    if !effect.added_subtypes.is_empty()
+        && (!reanimated_zombie || facts.has_type(CardType::Creature) || facts.has_type(CardType::Kindred))
+    {
         apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
     }
     if let Some(replacement) = effect.replaced_creature_type.as_ref()
@@ -1969,6 +1975,11 @@ impl CopyValues {
         }
         if exception.remove_legendary {
             self.apply_nonlegendary();
+        } else if exception.add_legendary {
+            let supertypes = self.supertypes.get_or_insert_with(Vec::new);
+            if !supertypes.iter().any(|value| value.eq_ignore_ascii_case("legendary")) {
+                supertypes.push("Legendary".into());
+            }
         }
         if exception.remove_mana_cost {
             self.mana_value = Some(0);
@@ -4574,6 +4585,7 @@ mod tests {
             power: Some(3),
             toughness: Some(4),
             remove_legendary: true,
+            add_legendary: false,
             remove_mana_cost: true,
         };
         values.apply_token_copy_exception(&exception).unwrap();

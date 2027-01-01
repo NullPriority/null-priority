@@ -17,6 +17,15 @@ pub(super) fn validate_header(
     instructions: &[Operation],
     target_groups: &[crate::game::artifacts::action_targets::TargetGroup],
 ) -> Result<(), Error> {
+    if let AbilityKind::Triggered { event } = &ability.kind
+        && event.subscriptions().iter().any(crate::game::events::Subscription::is_graveyard_self_return)
+        && (catalog.schema_version() < 6 || event.subscriptions().len() != 1
+            || ability.has_mode_shape() || ability.costs.is_some()
+            || !targets.is_empty() || !target_groups.is_empty()
+            || !matches!(instructions, [Operation::GainLife { amount }] if *amount > 0))
+    {
+        return Err(invalid_artifact("a graveyard self return requires a single controller life gain"));
+    }
     // A cohort representative carries evidence, not an effect subject.
     if let AbilityKind::Triggered { event } = &ability.kind
         && event.subscriptions().iter().any(|sub| matches!(&sub.timing,
@@ -202,7 +211,27 @@ pub(super) fn validate_header(
             }
         }
     }
-    use crate::game::artifacts::target_plan::{damage_then_tap_next_untap, independent_combat_prevention};
+    use crate::game::artifacts::target_plan::{
+        damage_then_tap_next_untap, has_tap_state_choice, independent_combat_prevention,
+        is_distinct_tap_state_pair,
+    };
+    if (targets.len() > 1
+        || target_groups.len() > 1
+        || target_groups.iter().any(|group| group.count.fixed_maximum() != Some(1))
+        || instructions.iter().filter(|operation| matches!(operation,
+            Operation::ChooseOption { target: Some(_), .. })).count() > 1)
+        && has_tap_state_choice(instructions)
+        && (catalog.schema_version() != 6
+            || !matches!(ability.kind, AbilityKind::Spell)
+            || ability.has_mode_shape()
+            || !targets.is_empty()
+            || target_groups != crate::game::artifacts::TargetGroup::distinct_permanent_pair()
+            || !is_distinct_tap_state_pair(instructions))
+    {
+        return Err(invalid_artifact(
+            "paired tap-state choices require two distinct permanent roles and ordered same-role outcomes",
+        ));
+    }
     let damage_tap = damage_then_tap_next_untap(instructions);
     let prevention = independent_combat_prevention(instructions);
     if damage_tap || prevention {
@@ -349,6 +378,9 @@ pub(super) fn validate_root(
     enclosing_choose_target: Option<usize>,
 ) -> Result<bool, Error> {
     use crate::game::artifacts::{CardType, TriggerEvent};
+    if let Operation::ChoosePublicObject { choice } = operation {
+        super::super::public_object_choice::admit(catalog, ability, targets, instructions, target_groups, *choice)?;
+    }
     if matches!(operation, Operation::ReanimateAfterMill) && !(catalog.schema_version() >= 6
         && matches!(ability.kind, AbilityKind::Spell) && targets.is_empty() && target_groups.is_empty()
         && matches!(instructions, [Operation::Library { instruction: LibraryInstruction::Mill {
@@ -576,6 +608,7 @@ pub(super) fn validate_root(
         || uses_life_target
         || matches!(operation, Operation::PlaceCounterGroups { .. } | Operation::PlaceScaledCountersOnThreeCreatures)
         || uses_draw_target_group
+        || matches!(operation, Operation::GainControlAnnouncedCreatures)
         || uses_selected_player_discard
         || uses_token_recipient_target
         || matches!(operation, Operation::CreateTokenCopyBatch { subjects }
@@ -607,6 +640,9 @@ pub(super) fn validate_root(
             | Operation::ReturnDistinctOpponentPermanentsToHand
             | Operation::TapAnnouncedPermanentsOfTargetPlayer
             | Operation::ExileSameGraveyardThenDrain
+            | Operation::ExileGraveyardGroupWithLife { .. }
+            | Operation::ExileGraveyardGroupForClue { .. }
+            | Operation::ExileGraveyardGroupForCopies { .. }
             | Operation::PhaseOutTargets {}
             | Operation::AirbendTargets { .. }
             | Operation::SetTargetGroupColorUntilEndOfTurn { .. }

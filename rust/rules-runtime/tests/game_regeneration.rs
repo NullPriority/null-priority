@@ -895,6 +895,48 @@ fn v6_attack_or_block_subtype_guard_checks_the_controller_at_trigger_time() {
 }
 
 #[test]
+fn v6_opponent_combat_prevention_applies_only_to_the_chosen_sources_after_restore() {
+    let spell_id = "72000000-0000-4000-8000-000000000077";
+    let attacker_id = "72000000-0000-4000-8000-000000000078";
+    let blocker_id = "72000000-0000-4000-8000-000000000079";
+    let mut spell = v6_creature_def(spell_id, "Opponent Combat Prevention", 0, 0, &[], vec![]);
+    spell["card_types"] = serde_json::json!(["instant"]);
+    spell["power"] = serde_json::Value::Null;
+    spell["toughness"] = serde_json::Value::Null;
+    spell["mana_cost"] = serde_json::json!({"generic":0,"colored":[0,0,0,0,0,0]});
+    spell["abilities"][0]["targets"] = serde_json::json!(["opponent_player"]);
+    spell["abilities"][0]["instructions"] = serde_json::json!([
+        {"op":"prevent_combat_damage_from_target_players_creatures"},
+    ]);
+    let catalog = build_v6_catalog(vec![
+        spell, v6_creature_def(attacker_id, "Unaffected Attacker", 2, 2, &[], vec![]),
+        v6_creature_def(blocker_id, "Affected Blocker", 2, 2, &[], vec![]),
+    ]);
+    let mut game = v6_game(Arc::clone(&catalog), &[
+        (spell_id, A, Zone::Hand, false), (attacker_id, A, Zone::Battlefield, false),
+        (blocker_id, B, Zone::Battlefield, false),
+    ]);
+    let attacker = reference(&game, A, "Unaffected Attacker");
+    let blocker = reference(&game, B, "Affected Blocker");
+    issue(&mut game, |action| matches!(action, Action::Cast { .. }),
+        &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+    pass(&mut game);
+    pass(&mut game);
+    let mut game = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+    advance(&mut game, Action::DeclareAttackers);
+    issue(&mut game, |action| *action == Action::DeclareAttackers,
+        &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+    advance(&mut game, Action::DeclareBlockers);
+    issue(&mut game, |action| *action == Action::DeclareBlockers, &[target(attacker)]);
+    pass(&mut game);
+    pass(&mut game);
+    let state = game.snapshot().restore(&catalog).unwrap();
+    assert_eq!(state.object(attacker).unwrap().marked_damage, 0);
+    assert!(state.object(blocker).is_err());
+    assert!(state.cards().any(|card| card.id == blocker.id && card.zone == Zone::Graveyard));
+}
+
+#[test]
 fn v6_blocked_attacker_choice_preserves_damage_and_same_turn_suppression() {
     use _np_rules_native::game::combat::CombatEvent;
     let attacker_id = "70000000-0000-4000-8000-000000000071";

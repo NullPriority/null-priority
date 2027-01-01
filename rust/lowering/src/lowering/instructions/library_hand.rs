@@ -15,11 +15,14 @@ pub(crate) mod search_search_library_emit;
 pub(crate) mod search_search_library_ext;
 pub(crate) mod search_shuffle_targeted;
 pub(crate) mod selection_hand_inspection;
+pub(super) mod draw_land_or_discard;
 pub(crate) mod selection_lib_impulsive;
 pub(crate) mod top_order_misc_tail;
 
 pub(crate) mod connive;
 pub(crate) mod discard;
+mod optional_whole_hand;
+pub(super) use optional_whole_hand::lower as lower_optional_whole_hand_redraw;
 mod death_combat_draw;
 pub(crate) mod draw;
 pub(crate) mod explore;
@@ -327,7 +330,13 @@ fn lower_surveil_base(
     if ctx.schema_version < 4 {
         return Err(err("surveil requires schema version 4+"));
     }
-    if !(crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+    let exile_time_surveil = ctx.schema_version >= 6 && targets.is_empty()
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability| {
+            crate::lowering::triggers::entry_and_zone::counters::exile_owner_time_surveil(ability)
+                && ability.effects[0].as_object() == Some(map)
+        });
+    if !(exile_time_surveil || crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
         || (targets.is_empty()
             && crate::lowering::triggers::targeting::controller_crime_effect(ctx, "battlefield", false)
             && serde_json::json!({"op":"surveil","count":2,"player":"$controller"}).as_object() == Some(map)))
@@ -389,6 +398,9 @@ pub(super) fn lower_mill(
         "kind":"required_owned_land_after_mill","schema_version":1
     })) {
         return mill::lower_enter_or_attack_land_return(ctx, map, targets);
+    }
+    if map.contains_key("enchanted_player_graveyard_mill_version") {
+        return mill::lower_enchanted_player_turn_graveyard_mill(ctx, map, targets);
     }
     if map.contains_key("upkeep_hand_count_mill") {
         use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
@@ -667,6 +679,15 @@ pub(super) fn lower_search(
         selection.validate().map_err(|_| err("invalid typed search"))?;
         return Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection } });
     }
+    if map.get("schema_version").and_then(as_u16) == Some(27)
+        && map.contains_key("optional")
+        && ctx.has_capability("library.search.dragon_graveyard_self_copy")
+    {
+        return lower_graveyard_search_copy(ctx, map, targets);
+    }
+    if map.contains_key("legendary_permanent_source_power_search") {
+        return search::lower_legendary_permanent_below_source_power(ctx, map, targets);
+    }
     if map.contains_key("targeted_search_round") {
         return search_shuffle_targeted::lower_target_player_top_search(ctx, map, targets);
     }
@@ -742,6 +763,36 @@ fn surface_search_ext_error(
         return partner_err;
     }
     existing_err
+}
+
+fn lower_graveyard_search_copy(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::LibrarySearchRule;
+    let ability = require_ability(ctx)?;
+    let expected = serde_json::json!({
+        "op":"search","schema_version":27,"searching_player":"$controller","zone":"library",
+        "count":{"minimum":1,"maximum":1},"destination":"graveyard","optional":false,
+        "reveal":false,"shuffle_after":true,
+        "selector":{"subtypes_any":["dragon"],
+            "types_any":["artifact","battle","creature","enchantment","land","planeswalker"]},
+    });
+    if ctx.schema_version != 6 || !targets.is_empty() || !is_event_zone(ctx, "activate", "battlefield")
+        || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || !["continuous.resolution.temporary_self_copy", "library.search.dragon_graveyard_self_copy",
+            "library.search.fixed_counted", "library.search.restriction.static",
+            "zone.change.destination_replacement"].iter().all(|cap| ctx.has_capability(cap))
+        || Some(map) != expected.as_object()
+    {
+        return Err(err("search and self-copy requires its exact battlefield activation"));
+    }
+    let selection = LibrarySearchRule::PermanentSubtypeToGraveyardThenSourceCopies {
+        subtype: "dragon".into(),
+    }.selection();
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection } })
 }
 
 fn lower_search_base(
@@ -1039,6 +1090,45 @@ pub(super) fn lower_fixed_library_selection(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("committed_graveyard_treasure") {
+        return lower_revealed_graveyard_treasure(ctx, map, targets, derivatives);
+    }
+    if map.contains_key("saddled_opponent_life_branch") {
+        use _np_rules_native::game::artifacts::RevealedTopLife;
+        use serde_json::json;
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+            || ctx.current_mode.is_some() || !is_event_zone(ctx, "creature.attacks", "battlefield")
+            || ability.effects.len() != 1 || !ability.modes.is_empty()
+            || !has_all_caps(ctx, &["library.reveal.top_mana_value_opponent_life", "library.select.fixed_controller",
+                "life.change.effect", "trigger.combat.source_attacks_while_saddled", "trigger.effect.fixed_event",
+                "trigger.event.normalized_self_attack", "trigger.placement.apnap"])
+            || ability.event_condition.as_ref() != Some(&json!({
+                "field":"card","op":"eq","value":"$source.ref"
+            }))
+            || Some(map) != json!({
+                "op":"fixed_library_selection","schema_version":13,"player":"$controller",
+                "life_loss":"revealed_top_mana_value","saddled_opponent_life_branch":1
+            }).as_object()
+        {
+            return Err(err("saddled reveal requires its exact untargeted source attack"));
+        }
+        return Ok(Operation::Library { instruction: LibraryInstruction::RevealTopToHandLife {
+            result: RevealedTopLife::SaddledOpponentsOtherwiseControllerLoses,
+        }});
+    }
+    if map.get("predicate_groups").and_then(Value::as_array).is_some_and(|groups| {
+        groups.iter().filter_map(Value::as_array).flatten().any(|predicate|
+            predicate.get("kind").and_then(Value::as_str) == Some("source_entry_designation_library_filter"))
+    }) {
+        return lower_source_chosen_type_window(ctx, map, targets);
+    }
+    if map.get("predicate_groups").and_then(Value::as_array).is_some_and(|groups| {
+        groups.iter().filter_map(Value::as_array)
+            .flatten().any(|predicate| predicate.get("double_faced_card").is_some())
+    }) {
+        return lower_land_or_double_faced_window(ctx, map, targets);
+    }
     if map.get("schema_version").and_then(as_u16) == Some(9)
         && str_field(map, "remainder_destination") == Some("hand")
     {
@@ -1107,7 +1197,7 @@ pub(super) fn lower_fixed_library_selection(
         }});
     }
     if str_field(map, "selected_destination") == Some("battlefield")
-        && map.get("schema_version").and_then(as_u16) == Some(3)
+        && matches!(map.get("schema_version").and_then(as_u16), Some(3 | 28 | 30 | 49))
     {
         return lower_fixed_battlefield_window(ctx, map, targets);
     }
@@ -1181,8 +1271,159 @@ fn lower_top_land_tapped_or_hand(
     })
 }
 
-/// A fixed prefix is a constant amount for the existing private window owner.
-/// Its random remainder path shuffles the unchosen cards, including on no hits.
+fn lower_revealed_graveyard_treasure(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let ability = require_ability(ctx)?;
+    require_exact_keys(map, &["op","player","look_count","minimum","maximum","predicate_groups",
+        "selection_policy","public_reveal","selected_reveal","remainder_destination",
+        "remainder_order","committed_graveyard_treasure"])?;
+    let look_count = as_positive_u16(&map["look_count"]).ok_or_else(|| err("invalid legendary look count"))?;
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+        || ctx.current_mode.is_some() || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || !is_event_zone(ctx, "activate", "battlefield")
+        || !has_all_caps(ctx, &["library.select.fixed_controller", "library.select.revealed_legendary_graveyard_treasure",
+            "mana.activated.fixed_output", "token.creation.fixed_definition", "zone.change.destination_replacement"])
+        || Some(map) != json!({
+            "op":"fixed_library_selection","player":"$controller","look_count":look_count,"minimum":0,"maximum":look_count,
+            "predicate_groups":[[{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                "owner":null,"subtypes_all":[],"supertypes_all":["legendary"],"tapped":null,"token":null,
+                "types_all":[],"types_any":[],"zones":["library"]}]],
+            "selection_policy":"up_to_matching","public_reveal":true,"selected_reveal":false,
+            "remainder_destination":"graveyard","remainder_order":"chosen","committed_graveyard_treasure":1,
+        }).as_object()
+    {
+        return Err(err("Treasure window requires one exact public legendary partition"));
+    }
+    let treasure_token = crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
+    Ok(Operation::Library { instruction: LibraryInstruction::RevealedLegendaryWindowWithGraveyardTreasure {
+        look_count, treasure_token,
+    }})
+}
+
+fn lower_source_chosen_type_window(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::{
+        LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
+    };
+    use serde_json::json;
+    require_exact_keys(map, &[
+        "op","player","schema_version","look_count","minimum","maximum","predicate_groups",
+        "selection_policy","remainder_destination","remainder_order","public_reveal","selected_reveal",
+    ])?;
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+        || ctx.current_mode.is_some() || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || !ctx.has_capability("library.select.fixed_controller")
+        || str_field(map, "op") != Some("fixed_library_selection")
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "selection_policy") != Some("up_to_matching")
+        || as_u16(&map["minimum"]) != Some(0) || as_u16(&map["maximum"]) != Some(1)
+        || map["public_reveal"].as_bool() != Some(false) || map["selected_reveal"].as_bool() != Some(true)
+    {
+        return Err(err("chosen creature type window requires its exact controller selection"));
+    }
+    let keep_remainder_top = as_u16(&map["schema_version"]) == Some(6);
+    let look = as_positive_u16(&map["look_count"]).ok_or_else(|| err("invalid chosen type look count"))?;
+    let kind = "source_entry_designation_library_filter";
+    let order = if keep_remainder_top
+        && look == 1
+        && is_event_zone(ctx, "step.begin", "battlefield")
+        && has_all_caps(ctx, &["library.top.source_chosen_creature_type","trigger.effect.fixed_event","trigger.placement.apnap"])
+        && ability.event_condition.as_ref() == Some(&json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"},
+        ]}))
+        && map["predicate_groups"] == json!([[{
+            "kind":kind,"schema_version":2,"designation":"creature_type","creatures_only":true
+        }]])
+        && str_field(map, "remainder_destination") == Some("keep_top")
+        && str_field(map, "remainder_order") == Some("chosen")
+    {
+        RemainderOrder::Chosen
+    } else if as_u16(&map["schema_version"]) == Some(5)
+        && is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("library.select.source_chosen_creature_type")
+        && map["predicate_groups"] == json!([[{
+            "kind":kind,"schema_version":1,"designation":"creature_type"
+        }]])
+        && str_field(map, "remainder_destination") == Some("library_bottom")
+        && str_field(map, "remainder_order") == Some("random")
+    {
+        RemainderOrder::Random
+    } else {
+        return Err(err("unsupported chosen creature type window or remainder"));
+    };
+    Ok(Operation::Library { instruction: LibraryInstruction::VariableSelection {
+        look_count: AmountExpr::Fixed(i32::from(look)), minimum: 0, maximum: LibrarySelectionMax::Fixed(1),
+        predicate_groups: vec![vec![ObjectPredicate {
+            zones: vec![Zone::Library], types_all: vec![CardType::Creature], ..Default::default()
+        }]],
+        selection_policy: VariableSelectionPolicy::UpToSourceChosenCreatureType { keep_remainder_top },
+        selected_destination: VariableSelectedDestination::Hand, entry_tapped: false,
+        public_reveal: false, selected_reveal: true, remainder_destination: LibraryRestDestination::Bottom,
+        remainder_order: order,
+    } })
+}
+
+fn lower_land_or_double_faced_window(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::{
+        LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
+    };
+    require_exact_keys(map, &[
+        "op", "player", "look_count", "minimum", "maximum", "predicate_groups",
+        "selection_policy", "public_reveal", "selected_reveal", "remainder_destination", "remainder_order",
+    ])?;
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.instruction_child_depth != 0 || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        || !["library.select.fixed_controller", "trigger.event.normalized_zone_change", "trigger.placement.apnap"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || str_field(map, "op") != Some("fixed_library_selection")
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "selection_policy") != Some("up_to_matching")
+        || str_field(map, "remainder_destination") != Some("library_bottom")
+        || str_field(map, "remainder_order") != Some("random")
+        || map["public_reveal"].as_bool() != Some(false) || map["selected_reveal"].as_bool() != Some(true)
+        || as_u16(&map["minimum"]) != Some(0) || as_u16(&map["maximum"]) != Some(1)
+    {
+        return Err(err("land or double-faced window requires its exact private self-entry role"));
+    }
+    let groups = map["predicate_groups"].as_array().ok_or_else(|| err("invalid top window predicates"))?;
+    let [group] = groups.as_slice() else { return Err(err("expected one top window group")); };
+    let Some([land, double_faced]) = group.as_array().map(Vec::as_slice) else {
+        return Err(err("expected land and double-faced alternatives"));
+    };
+    let land = lower_object_predicate_ext(
+        land, Some(&[Zone::Library]), None, None, ctx.schema_version, false, false, false,
+    )?;
+    if land != (ObjectPredicate { zones: vec![Zone::Library], types_any: vec![CardType::Land], ..Default::default() })
+        || *double_faced != serde_json::json!({"double_faced_card":true})
+    {
+        return Err(err("unsupported land or double-faced predicate"));
+    }
+    let look = as_positive_u16(&map["look_count"]).ok_or_else(|| err("invalid look count"))?;
+    Ok(Operation::Library { instruction: LibraryInstruction::VariableSelection {
+        look_count: AmountExpr::Fixed(i32::from(look)), minimum: 0, maximum: LibrarySelectionMax::Fixed(1),
+        predicate_groups: vec![vec![land]], selection_policy: VariableSelectionPolicy::UpToMatchingOrDoubleFaced,
+        selected_destination: VariableSelectedDestination::Hand, entry_tapped: false,
+        public_reveal: false, selected_reveal: true, remainder_destination: LibraryRestDestination::Bottom,
+        remainder_order: RemainderOrder::Random,
+    } })
+}
+
+/// A fixed prefix uses the private window owner for selection and bottom ordering.
 fn lower_fixed_battlefield_window(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1193,13 +1434,61 @@ fn lower_fixed_battlefield_window(
     use _np_rules_native::game::artifacts::{
         LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
     };
-    require_exact_keys(map, &[
+    let mut keys = vec![
         "op", "player", "schema_version", "look_count", "minimum", "maximum",
         "predicate_groups", "selection_policy", "selected_destination", "entry_tapped",
         "mana_value_limit", "public_reveal", "selected_reveal", "remainder_destination",
         "remainder_order",
-    ])?;
+    ];
+    let counts_on_entry = as_u16(&map["schema_version"]) == Some(49);
+    if counts_on_entry {
+        keys.push("entry_followup");
+    }
+    require_exact_keys(map, &keys)?;
     let ability = require_ability(ctx)?;
+    let entry_counts = if counts_on_entry {
+        if !is_event_zone(ctx, "resolve", "stack") || ctx.instruction_child_depth != 0
+            || ctx.current_mode.is_some() || ability.effects.len() != 1 || !ability.modes.is_empty()
+            || !map["mana_value_limit"].is_null()
+            || !["counter.producer.effect_entry", "library.select.battlefield_controller",
+                "library.select.fixed_controller", "zone.change.destination_replacement"]
+                .iter().all(|cap| ctx.has_capability(cap))
+        {
+            return Err(err("entry counters require one exact resolving library window"));
+        }
+        let rule = map["entry_followup"].as_object()
+            .ok_or_else(|| err("invalid library entry counter plan"))?;
+        require_exact_keys(rule, &["schema_version", "counters", "mana_value_max"])?;
+        if as_u16(&rule["schema_version"]) != Some(3) {
+            return Err(err("unsupported library entry counter plan version"));
+        }
+        Some((as_u16(&rule["mana_value_max"]).ok_or_else(|| err("invalid entry mana bound"))?,
+            as_positive_u16(&rule["counters"]).ok_or_else(|| err("invalid entry counter count"))?))
+    } else {
+        None
+    };
+    let random_matching = as_u16(&map["schema_version"]) == Some(28);
+    if random_matching && (!is_event_zone(ctx, "permanent.graveyard.self", "battlefield")
+        || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || ability.event_condition.as_ref().is_some_and(|value| !value.is_null())
+        || !map["mana_value_limit"].is_null()
+        || !has_all_caps(ctx, &["library.select.battlefield_controller", "library.select.fixed_controller",
+            "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap"]))
+    {
+        return Err(err("random creature window requires a controller battlefield departure trigger"));
+    }
+    let controlled_lands = as_u16(&map["schema_version"]) == Some(30);
+    if controlled_lands
+        && (!is_event_zone(ctx, "activate", "battlefield")
+            || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+            || ability.effects.len() != 1 || !ability.modes.is_empty()
+            || str_field(map, "mana_value_limit") != Some("controlled_land_count")
+            || !["library.select.battlefield_controller", "library.select.fixed_controller",
+                "library.select.creature_up_to_controlled_lands"].iter().all(|cap| ctx.has_capability(cap)))
+    {
+        return Err(err("controlled-land creature window requires its exact activation"));
+    }
     let creature_cast_land_window = ctx.current_mode.is_some()
         && (ability.event.as_str(), ability.active_zone.as_str()) == ("spell.cast", "battlefield")
         && ability.event_condition.as_ref() == Some(&serde_json::json!({"all":[
@@ -1219,7 +1508,7 @@ fn lower_fixed_battlefield_window(
             ("resolve", "stack")
                 | ("activate" | "permanent.enter.self" | "permanent.enter"
                     | "creature.attacks" | "step.begin", "battlefield"))
-            || creature_cast_land_window
+            || random_matching || creature_cast_land_window
             || (crate::lowering::triggers::targeting::controller_crime_effect(ctx, "battlefield", false)
                 && ctx.has_capability("library.select.battlefield_controller")
                 && ctx.has_capability("library.select.fixed_controller")
@@ -1231,26 +1520,45 @@ fn lower_fixed_battlefield_window(
                 && map["mana_value_limit"].is_null()))
         || str_field(map, "op") != Some("fixed_library_selection")
         || str_field(map, "player") != Some("$controller")
-        || as_u16(&map["minimum"]) != Some(0)
+        || as_u16(&map["minimum"]) != Some(u16::from(random_matching))
         || str_field(map, "remainder_destination") != Some("library_bottom")
-        || str_field(map, "remainder_order") != Some("random")
-        || map["selected_reveal"].as_bool() != Some(false)
+        || map["selected_reveal"].as_bool() != Some(controlled_lands)
     {
-        return Err(err("fixed battlefield window requires controller selection and random bottom"));
+        return Err(err("fixed battlefield window requires controller selection and library bottom"));
     }
+    let remainder_order = match str_field(map, "remainder_order") {
+        Some("random") => RemainderOrder::Random,
+        Some("chosen")
+            if ctx.current_mode.is_none()
+                && ctx.instruction_child_depth == 0
+                && is_event_zone(ctx, "resolve", "stack")
+                && ability.effects.len() == 1
+                && ["library.select.battlefield_controller", "library.select.fixed_controller"]
+                    .iter().all(|cap| ctx.has_capability(cap)) =>
+            RemainderOrder::ControllerChosen,
+        _ => return Err(err("fixed battlefield window has an unsupported bottom order")),
+    };
     let look = as_positive_u16(&map["look_count"]).ok_or_else(|| err("invalid look count"))?;
     let maximum = as_positive_u16(&map["maximum"])
         .filter(|n| *n <= look)
         .ok_or_else(|| err("invalid battlefield selection maximum"))?;
     let entry_tapped = map["entry_tapped"].as_bool().ok_or_else(|| err("invalid entry_tapped"))?;
     let public_reveal = map["public_reveal"].as_bool().ok_or_else(|| err("invalid public_reveal"))?;
-    let selection_policy = match str_field(map, "selection_policy") {
-        Some("up_to_matching") if !public_reveal => VariableSelectionPolicy::UpToMatching,
-        Some("all_matching") if public_reveal && maximum == look => VariableSelectionPolicy::AllMatching,
+    let selection_policy = match (str_field(map, "selection_policy"), entry_counts) {
+        (Some("random_matching"), None) if random_matching => VariableSelectionPolicy::RandomMatching,
+        _ if random_matching => return Err(err("random window requires its exact automatic selection")),
+        (Some("up_to_matching"), Some((mana_value_max, count))) =>
+            VariableSelectionPolicy::UpToMatchingWithEntryCounters { mana_value_max, count },
+        (_, Some(_)) => return Err(err("entry counter plan requires optional matching selection")),
+        (Some("up_to_matching"), None) if controlled_lands => VariableSelectionPolicy::UpToMatchingControlledLands,
+        (Some("up_to_matching"), None) if !public_reveal => VariableSelectionPolicy::UpToMatching,
+        (Some("all_matching"), None) if public_reveal && maximum == look && !controlled_lands =>
+            VariableSelectionPolicy::AllMatching,
         _ => return Err(err("unsupported battlefield window selection policy")),
     };
     let limit = match &map["mana_value_limit"] {
         Value::Null => None,
+        Value::String(measure) if controlled_lands && measure == "controlled_land_count" => None,
         Value::Object(limit) if exact_keys(limit, &["schema_version", "maximum"])
             && as_u16(&limit["schema_version"]) == Some(1) => {
                 let cap = as_u16(&limit["maximum"]).ok_or_else(|| err("invalid mana value limit"))?;
@@ -1292,16 +1600,16 @@ fn lower_fixed_battlefield_window(
     }
     let instruction = LibraryInstruction::VariableSelection {
         look_count: AmountExpr::Fixed(i32::from(look)),
-        minimum: 0,
+        minimum: u16::from(random_matching),
         maximum: LibrarySelectionMax::Fixed(maximum),
         predicate_groups: vec![predicates],
         selection_policy,
         selected_destination: VariableSelectedDestination::Battlefield,
         entry_tapped,
         public_reveal,
-        selected_reveal: false,
+        selected_reveal: controlled_lands,
         remainder_destination: LibraryRestDestination::Bottom,
-        remainder_order: RemainderOrder::Random,
+        remainder_order,
     };
     instruction.clone().validate().map_err(|_| err("invalid fixed battlefield window"))?;
     Ok(Operation::Library { instruction })
@@ -1570,6 +1878,9 @@ pub(super) fn lower_fixed_impulse_access(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("schema_version").and_then(as_u16) == Some(22) {
+        return selection::lower_upkeep_impulse_with_source_power(ctx, map, targets);
+    }
     if let Some(version @ (7 | 8 | 20)) = map.get("schema_version").and_then(as_u16) {
         use _np_rules_native::game::artifacts::CombatImpulse;
         let mut fields = vec!["op", "player", "count", "duration", "schema_version"];
@@ -1970,6 +2281,13 @@ pub(super) fn lower_reveal_land_or_hand(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let activation = is_event_zone(ctx, "activate", "battlefield");
+    if ctx.schema_version == 6 && targets.is_empty()
+        && ctx.current_ability.is_some_and(|ability|
+            crate::lowering::is_opponent_top_reveal(ability) && ability.effects[0].as_object() == Some(map))
+        && ctx.instruction_child_depth == 0 && ctx.current_mode.is_none()
+    {
+        return Ok(Operation::Library { instruction: LibraryInstruction::RevealCreatureOtherwiseMayBottom });
+    }
     if ctx.schema_version < 6
         || !(activation || is_event_zone(ctx, "permanent.enter.self", "battlefield"))
         || !targets.is_empty()
@@ -2026,6 +2344,9 @@ pub(super) fn lower_choose_cards_apnap(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(operation) = crate::lowering::choose_option::apnap::lower_scoped_sacrifice(ctx, map, targets)? {
+        return Ok(operation);
+    }
     if str_field(map, "players") == Some("$targets") {
         return crate::lowering::choose_option::selected_players::lower_max_permanent_mana_discard(ctx, map, targets);
     }
@@ -2851,6 +3172,21 @@ fn lower_choose_cards_apnap_base(
         let count_val = req_field(map, "count")?;
         if count_val.is_object() {
             match count_val.get("kind").and_then(Value::as_str) {
+                Some("cast_x_effect_amount") if ctx.schema_version >= 6 && ctx.instruction_child_depth == 0
+                    && ctx.current_mode.is_none() && targets.is_empty()
+                    && players == RecipientRef::AllPlayers
+                    && matches!((zone,action,hidden), (ApnapZone::Hand,ApnapAction::Discard,true)
+                        | (ApnapZone::Battlefield,ApnapAction::Sacrifice,false))
+                    && ctx.current_ability.is_some_and(|ability| ability.event == "resolve"
+                        && ability.active_zone == "stack" && ability.effects.len() == 4)
+                    && ["quantity_expression.declared_effect_amount","resolution.effect_program.announced_player_rounds",
+                        "choice.affected_player.fixed_discard","choice.affected_player.fixed_sacrifice"]
+                        .iter().all(|cap| ctx.has_capability(cap))
+                    && count_val == &serde_json::json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}) =>
+                    (1u16, Some(
+                        _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
+                            _np_rules_native::game::artifacts::quantity::BoundAmountRef::AnnouncedX
+                        )), None),
                 Some("half_quantity") => {
                     let expr =
                         crate::lowering::quantities::lower_amount(count_val, ctx.schema_version)?;
@@ -3081,7 +3417,31 @@ pub(super) fn lower_put_cards_from_hand(
     Ok(Operation::SelectFromHand { instruction })
 }
 
+pub(crate) fn lower_entry_clash(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> Option<Operation> {
+    use _np_rules_native::game::artifacts::ClashReward;
+    use serde_json::json;
+    (ctx.schema_version >= 6 && ability.event == "permanent.enter.self"
+        && ability.active_zone == "battlefield" && ability.target_schema.is_none()
+        && ability.event_condition.is_none() && ability.trigger_limit.is_none()
+        && ability.handlers.is_empty() && ability.modes.is_empty() && ability.cost_schema.is_none()
+        && ability.has_coverage("current_ability_fragment_required")
+        && ["counter.producer.fixed_effect", "trigger.effect.fixed_event",
+            "trigger.entry.opponent_clash_self_counter", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"].iter().all(|cap| ability.has_capability(cap))
+        && ability.effects.as_slice() == [
+            json!({"entry_clash":1,"if_win":"source_counter","op":"choose_cards_apnap","player":"$controller"}),
+            json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+                "counter":"+1/+1","amount":1}),
+        ]).then_some(Operation::Library {
+            instruction: LibraryInstruction::Clash { reward: ClashReward::SourcePlusOneCounter },
+        })
+}
+
 mod arrival_hand;
+pub(crate) mod persistent_hand_size;
 
 pub(super) fn lower_put_card_from_hand(
     ctx: &LoweringContext<'_>,
@@ -3478,6 +3838,35 @@ fn lower_put_card_from_hand_base(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clash_lowering_consumes_the_exact_entry_and_counter_pair() {
+        use super::*;
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use serde_json::json;
+        let (record, program) = (CardRecord::default(), CardProgram::default());
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = AbilityIR {
+            event: "permanent.enter.self".into(), active_zone: "battlefield".into(),
+            coverage: vec!["current_ability_fragment_required".into()],
+            capability_dependencies: ["counter.producer.fixed_effect", "trigger.effect.fixed_event",
+                "trigger.entry.opponent_clash_self_counter", "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap"].into_iter().map(str::to_string).collect(),
+            effects: vec![
+                json!({"entry_clash":1,"if_win":"source_counter","op":"choose_cards_apnap","player":"$controller"}),
+                json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+                    "counter":"+1/+1","amount":1}),
+            ],
+            ..Default::default()
+        };
+        assert!(matches!(lower_entry_clash(&ctx, &ability),
+            Some(Operation::Library { instruction: LibraryInstruction::Clash { .. } })));
+        ability.effects[1]["amount"] = json!(2);
+        assert!(lower_entry_clash(&ctx, &ability).is_none());
+        ability.effects[1]["amount"] = json!(1);
+        ability.target_schema = Some(json!({"categories":["player"],"zones":["player"],"count":1}));
+        assert!(lower_entry_clash(&ctx, &ability).is_none());
+    }
+
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
@@ -5357,6 +5746,46 @@ mod tests {
         assert!(lower("permanent.enter.self", &node).is_ok());
         node["selected_reveal"] = json!(false);
         assert!(lower("permanent.enter.self", &node).is_err());
+    }
+
+    #[test]
+    fn battlefield_window_admits_exact_private_controller_order() {
+        use _np_rules_native::game::artifacts::{LibrarySelectionMax, RemainderOrder};
+        use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        let mut node = json!({
+            "op":"fixed_library_selection","schema_version":3,"player":"$controller",
+            "look_count":6,"minimum":0,"maximum":2,"selection_policy":"up_to_matching",
+            "selected_destination":"battlefield","entry_tapped":false,
+            "public_reveal":false,"selected_reveal":false,
+            "remainder_destination":"library_bottom","remainder_order":"chosen",
+            "mana_value_limit":{"maximum":3,"schema_version":1},
+            "predicate_groups":[[{"zones":["library"],"types_all":[],"types_any":["creature"],
+                "controller":null,"owner":null,"colors_all":[],"colors_any":[],"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null}]]
+        });
+        let lower = |node: &Value, event, zone| {
+            let (record, mut program) = make_mill_ctx_data(event, zone);
+            program.abilities[0].capability_dependencies = vec![
+                "library.select.battlefield_controller".into(),
+                "library.select.fixed_controller".into(),
+            ];
+            program.abilities[0].effects = vec![node.clone()];
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap();
+            lower_fixed_library_selection(&ctx, node.as_object().unwrap(), &[], &mut vec![])
+        };
+        let Operation::Library { instruction: LibraryInstruction::VariableSelection {
+            look_count: AmountExpr::Fixed(6), maximum: LibrarySelectionMax::Fixed(2),
+            predicate_groups, remainder_order: RemainderOrder::ControllerChosen, ..
+        }} = lower(&node, "resolve", "stack").unwrap() else {
+            panic!("expected a closed controller-ordered window");
+        };
+        assert_eq!(predicate_groups[0][0].mana_value, Some(ManaValueFilter::AtMost(3)));
+        assert!(lower(&node, "permanent.enter.self", "battlefield").is_err());
+        node["public_reveal"] = json!(true);
+        assert!(lower(&node, "resolve", "stack").is_err());
     }
 
     #[test]

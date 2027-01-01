@@ -156,6 +156,77 @@ fn opening_hand_exile_redraw_preserves_the_mulligan_and_replays_exact_draws() {
 }
 
 #[test]
+fn private_top_land_play_preserves_visibility_and_does_not_authorize_top_spells() {
+    let mut source = card(ELVES,"Land permission source",CardType::Creature,ManaColor::Green);
+    source.abilities.push(fixture_ability(format!("{ELVES}:top"),
+        AbilityKind::StaticActionPermission { permission: StaticActionPermission::LookAndPlayOwnLibraryTopLands },
+        vec![], vec![]));
+    let mut instant = card(BOLT, "Payable instant", CardType::Instant, ManaColor::Green);
+    instant.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let definitions = vec![source, card(FOREST, "Forest", CardType::Land, ManaColor::Green), instant];
+    let mut game = v6_game(definitions.clone(),vec![
+        fixture_card(ELVES,A,Zone::Battlefield), fixture_card(FOREST,A,Zone::Library),
+    ]);
+    let top = stable_object(&game,FOREST);
+    assert!(game.observe(Viewer::Seat(A)).unwrap().visible_card(top).is_some());
+    assert!(game.observe(Viewer::Seat(B)).unwrap().visible_card(top).is_none());
+    assert!(game.observe(Viewer::Spectator).unwrap().visible_card(top).is_none());
+
+    let mut replay = Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    let play = |action:&Action| matches!(action, Action::PlayLand { source } if *source == top);
+    let chosen = command(&game,A,play,vec![]);
+    game.submit(&chosen).unwrap();
+    replay.submit(&chosen).unwrap();
+    assert_eq!(snapshot(&game),snapshot(&replay));
+    assert_eq!(game.state.card(top.id).unwrap().zone,Zone::Battlefield);
+
+    let spell_top = v6_game(definitions,vec![
+        fixture_card(ELVES,A,Zone::Battlefield), fixture_card(FOREST,A,Zone::Battlefield),
+        fixture_card(BOLT,A,Zone::Library),
+    ]);
+    let top = stable_object(&spell_top,BOLT);
+    assert!(spell_top.observe(Viewer::Seat(A)).unwrap().visible_card(top).is_some());
+    assert!(decision(&spell_top,A).offers.iter().all(|offer|
+        !matches!(offer.action, Action::Cast { source,.. } if source == top)));
+}
+
+#[test]
+fn mayhem_land_requires_a_current_discard_and_uses_an_ordinary_land_play() {
+    const MAYHEM: &str = "b2fc1d7b-924a-4833-8361-30952a8f6c97";
+    let mut land = card(MAYHEM,"Mayhem land",CardType::Land,ManaColor::Green);
+    land.abilities.push(fixture_ability(format!("{MAYHEM}:permission"),
+        AbilityKind::StaticActionPermission { permission: StaticActionPermission::MayhemOwnLand },
+        vec![], vec![]));
+    let mut spell = card(BOLT,"Discard spell",CardType::Instant,ManaColor::Green);
+    spell.abilities[0].instructions = vec![Operation::DiscardHands {
+        players: crate::game::artifacts::RecipientRef::AllPlayers, random_count: None,
+    }];
+    let definitions = vec![land,spell,card(FOREST,"Forest",CardType::Land,ManaColor::Green)];
+    let unrelated = v6_game(definitions.clone(),vec![fixture_card(MAYHEM,A,Zone::Graveyard)]);
+    let absent = stable_object(&unrelated,MAYHEM);
+    assert!(decision(&unrelated,A).offers.iter().all(|offer|
+        !matches!(offer.action, Action::PlayLand { source } if source == absent)));
+    let mut game = v6_game(definitions,vec![
+        fixture_card(MAYHEM,A,Zone::Hand),fixture_card(BOLT,A,Zone::Hand),
+        fixture_card(FOREST,A,Zone::Battlefield),
+    ]);
+    let cast = command(&game,A,|a|matches!(a, Action::Cast { .. }),vec![]);
+    game.submit(&cast).unwrap();
+    pass(&mut game,A);
+    pass(&mut game,B);
+    let discarded = stable_object(&game,MAYHEM);
+    assert_eq!(game.state.object(discarded).unwrap().zone,Zone::Graveyard);
+
+    let mut replay = Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    let order = command(&game,A,|a|matches!(a,Action::PlayLand { source } if *source==discarded),vec![]);
+    game.submit(&order).unwrap();
+    replay.submit(&order).unwrap();
+    assert_eq!(snapshot(&game),snapshot(&replay));
+    assert_eq!(game.state.card(discarded.id).unwrap().zone,Zone::Battlefield);
+    assert_eq!(game.state.player(A).unwrap().land_plays_remaining,0);
+}
+
+#[test]
 fn library_top_life_uses_an_active_provider_pays_exact_value_and_restores() {
     let mut citadel = card(
         CITADEL,
@@ -265,4 +336,54 @@ fn library_top_life_uses_an_active_provider_pays_exact_value_and_restores() {
             .iter()
             .any(|offer| matches!(offer.action, Action::PlayLand { .. }))
     );
+}
+
+#[test]
+fn own_graveyard_permanent_exile_grants_only_the_committed_card_normal_play() {
+    use crate::game::artifacts::{TriggerEvent, fixture_ability, fixture_catalog_v6};
+
+    const SOURCE: &str = "639e029c-1dc1-41cc-91ce-f22459f4c4a1";
+    let mut source = card(SOURCE, "Graveyard permission source", CardType::Creature, ManaColor::Green);
+    source.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+    let target = |types_any| TargetRequirement::OwnGraveyard {
+        predicate: ObjectPredicate { zones: vec![Zone::Graveyard], types_any, ..Default::default() },
+        maximum_mana_value: None,
+    };
+    source.abilities.push(fixture_ability(format!("{SOURCE}:trigger:enter"), AbilityKind::Triggered {
+        event: TriggerEvent::SelfEnteredBattlefield,
+    }, vec![target(vec![CardType::Artifact, CardType::Battle, CardType::Creature, CardType::Enchantment,
+        CardType::Land, CardType::Planeswalker])], vec![Operation::ExileOwnGraveyardPermanentForPlay]));
+    let mut wrong = source.clone();
+    wrong.abilities[1].targets = vec![target(vec![CardType::Land, CardType::Instant])];
+    assert!(fixture_catalog_v6(vec![wrong]).is_err());
+    let mut second = card(BOLT, "Wrong graveyard instant", CardType::Instant, ManaColor::Red);
+    second.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let mut game = v6_game(vec![source, second, card(PLAINS, "Plains", CardType::Land, ManaColor::White),
+        card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], vec![
+        fixture_card(SOURCE, A, Zone::Hand), fixture_card(PLAINS, A, Zone::Graveyard),
+        fixture_card(BOLT, A, Zone::Graveyard), fixture_card(MOUNTAIN, B, Zone::Graveyard),
+    ]);
+    let graveyard_land = stable_object(&game, PLAINS);
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+    game.submit(&cast).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let offer = decision(&game, A).offers.into_iter().find(|offer|
+        matches!(offer.action, Action::ChooseTriggerTargets { .. })).unwrap();
+    assert_eq!(offer.choices[0].options, vec![ChoiceValue::Target { target: Target::Object { object: graveyard_land } }]);
+    let select = command(&game, A, |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        vec![choice(&offer.choices[0].id, offer.choices[0].options.clone())]);
+    game.submit(&select).unwrap();
+    pass(&mut game, A);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(pass(&mut game, B).events, pass(&mut replay, B).events);
+    let exiled = stable_object(&game, PLAINS);
+    assert_ne!(exiled, graveyard_land);
+    assert!(game.state.play_permission(B, exiled).is_none());
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let play = command(&restored, A, |action| matches!(action, Action::PlayLand { .. }), vec![]);
+    restored.submit(&play).unwrap();
+    let permanent = stable_object(&restored, PLAINS);
+    assert_eq!(restored.state.object(permanent).unwrap().zone, Zone::Battlefield);
+    assert!(restored.state.play_permission(A, exiled).is_none());
 }

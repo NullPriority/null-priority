@@ -498,6 +498,9 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::OpponentGraveyardCountAtLeast { .. } => Err(unsupported(
             "conditions.public.opponent_graveyard_count_at_least",
         )),
+        PublicCondition::SourceCaseSolved => Err(unsupported(
+            "conditions.public.source_case_solved",
+        )),
         PublicCondition::ControllerCompletedDungeon => Err(unsupported(
             "conditions.public.controller_completed_dungeon",
         )),

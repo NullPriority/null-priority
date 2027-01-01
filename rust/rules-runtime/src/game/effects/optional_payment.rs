@@ -21,7 +21,7 @@ use super::{
     EffectProgress, bindings, cause, completed, effect_error, execute_v4_path, invalid_state,
     optional, path,
 };
-use crate::game::actions::PaymentQuote;
+use crate::game::actions::{PaymentQuote, QuoteDomainUpdate, QuotedSlotDomain};
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::instruction::{Operation, OptionalPaymentCost};
 use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
@@ -30,7 +30,7 @@ use crate::game::events::{
     self, CommittedTapCause, CounterDirection, DepartureCause, DepartureDemand, PaidCounterRemoval,
     PaidDepartureKind, ResolvedCounterLeg, ZoneProposal,
 };
-use crate::game::layers::{CharacteristicRead, MatchContext, matches as predicate_matches};
+use crate::game::layers::{self, CharacteristicRead, MatchContext, matches as predicate_matches};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::{ObjectRef, PlayerCounterName, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
@@ -315,7 +315,8 @@ impl OptionalPaymentRequest {
                     "Declining an optional payment cannot submit payment objects",
                 )?;
                 Ok(PaymentQuote {
-                    updates: Vec::new(),
+                    updates: slots.iter().filter(|slot| slot.id == OPTIONAL_PAYMENT_OBJECTS)
+                        .map(|slot| QuoteDomainUpdate { slot:slot.id.clone(), domain:QuotedSlotDomain::Inactive }).collect(),
                     next: Vec::new(),
                     can_finish: true,
                     price: None,
@@ -348,11 +349,19 @@ impl OptionalPaymentRequest {
                             &[OPTIONAL_PAYMENT_ANSWER, OPTIONAL_PAYMENT_OBJECTS],
                             "Unexpected choice slot in optional payment reply",
                         )?;
+                        let mut objects = slots.into_iter().find(|slot| slot.id == OPTIONAL_PAYMENT_OBJECTS)
+                            .ok_or_else(|| invalid_state("payable object cost has no decision slot"))?;
+                        objects.min = objects.max;
+                        let update = QuoteDomainUpdate {
+                            slot: objects.id.clone(), domain: QuotedSlotDomain::Constrained {
+                                min: objects.min, max: objects.max, options: objects.options.clone(),
+                            },
+                        };
                         let chosen = choice_values(prefix, OPTIONAL_PAYMENT_OBJECTS);
                         if chosen.len() == required {
                             read_distinct_objects(prefix, required, &candidates)?;
                             Ok(PaymentQuote {
-                                updates: Vec::new(),
+                                updates: vec![update],
                                 next: Vec::new(),
                                 can_finish: true,
                                 price: None,
@@ -363,11 +372,8 @@ impl OptionalPaymentRequest {
                             ))
                         } else {
                             Ok(PaymentQuote {
-                                updates: Vec::new(),
-                                next: slots
-                                    .into_iter()
-                                    .filter(|slot| slot.id == OPTIONAL_PAYMENT_OBJECTS)
-                                    .collect(),
+                                updates: vec![update],
+                                next: vec![objects],
                                 can_finish: false,
                                 price: None,
                             })
@@ -525,6 +531,21 @@ impl OptionalPaymentRequest {
                 None => events::emit(state, receipt),
             }?;
         }
+        if outcome == OptionalPaymentOutcome::Paid
+            && let Some(reflexive) = actual.paid_creature_power_reflexive()
+        {
+            let [ChoiceValue::CostObject { object }] =
+                choice_values(selection, OPTIONAL_PAYMENT_OBJECTS)
+            else { return Err(invalid_state("reflexive sacrifice lacks its selected object")); };
+            let receipt = events::departure(state, *object)
+                .ok_or_else(|| invalid_state("reflexive sacrifice lost its paid departure"))?;
+            let parent = entry.public_announcement.ok_or_else(|| invalid_state("reflexive payment needs its public parent"))?;
+            let departure = receipt.event;
+            let cause = events::emit_caused(state, parent, events::EventKind::Scheduler(
+                crate::game::scheduler::SchedulerEvent::ReflexiveCreatureSacrificed { actor, departure },
+            ))?;
+            return Ok(completed(super::enqueue_reflexive_after(state, catalog, entry, reflexive, Some(cause))?));
+        }
         let selected_body = match outcome {
             OptionalPaymentOutcome::Paid => then_body.as_slice(),
             OptionalPaymentOutcome::Declined => else_body.as_slice(),
@@ -583,7 +604,9 @@ fn build_slots(
                 .into_iter()
                 .map(|object| ChoiceValue::CostObject { object })
                 .collect(),
-            min: count,
+            // The effect owner requires the exact count on Pay and rejects
+            // submitted objects on Decline. The initial offer supports both.
+            min: if mandatory { count } else { 0 },
             max: count,
         });
     }
@@ -622,6 +645,31 @@ fn half_life_rounded_up(state: &State, payer: SeatId) -> Result<u32, Error> {
     Ok((life.max(0) as u32).div_ceil(2))
 }
 
+fn target_energy_amount(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<Option<u32>, Error> {
+    if entry.object.targets.is_empty() {
+        return Ok(None);
+    }
+    let Some(target) = bindings::legal_target_object(state, catalog, entry, 0)? else {
+        return Ok(None);
+    };
+    let facts = layers::current_characteristics(state, catalog, target)?
+        .ok_or_else(|| invalid_state("energy price target lacks characteristics"))?;
+    Ok(facts.mana_value)
+}
+
+fn triggering_life_gain(state: &State, entry: &StackEntry, payer: SeatId) -> Result<u32, Error> {
+    let events::TriggerContext::Life { event } = entry.trigger_context else {
+        return Err(invalid_state("life payment requires a committed gain"));
+    };
+    if payer != entry.object.controller || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+        return Err(invalid_state("life payment requires the original affected controller"));
+    }
+    match events::event_at(state, event).map(|row| &row.kind) {
+        Some(events::EventKind::LifeGained { seat, amount, .. }) if *seat == payer && *amount > 0 => Ok(*amount),
+        _ => Err(invalid_state("life payment changed its positive gain receipt")),
+    }
+}
+
 fn inspect_cost(
     state: &State,
     catalog: &Catalog,
@@ -642,6 +690,12 @@ fn inspect_cost(
             ).map_err(Error::from)?,
             object_requirement: None,
         }),
+        OptionalPaymentCost::PayLifeFromGain => Ok(CostAvailability {
+            payable: events::can_pay_life_with_catalog(
+                state, catalog, payer, triggering_life_gain(state, entry, payer)?,
+            ).map_err(Error::from)?,
+            object_requirement: None,
+        }),
         OptionalPaymentCost::PayLife { amount } => Ok(CostAvailability {
             payable: events::can_pay_life_with_catalog(state, catalog, payer, u32::from(*amount)).map_err(Error::from)?,
             object_requirement: None,
@@ -650,6 +704,13 @@ fn inspect_cost(
             payable: state.player_energy(payer).map_err(Error::from)? >= u32::from(*amount),
             object_requirement: None,
         }),
+        OptionalPaymentCost::PayEnergyForTargetManaValue => {
+            let available = state.player_energy(payer).map_err(Error::from)?;
+            Ok(CostAvailability {
+                payable: target_energy_amount(state, catalog, entry)?.is_some_and(|amount| amount <= available),
+                object_requirement: None,
+            })
+        }
         OptionalPaymentCost::SacrificeSource => Ok(CostAvailability {
             payable: live_controlled_source(state, entry, payer).is_some(),
             object_requirement: None,
@@ -832,11 +893,13 @@ fn commit_cost(
     chosen: Vec<ObjectRef>,
 ) -> Result<(), Error> {
     match cost {
-        OptionalPaymentCost::PayLife { .. } | OptionalPaymentCost::PayHalfCurrentLifeRoundedUp => {
-            let amount = if let OptionalPaymentCost::PayLife { amount } = cost {
-                u32::from(*amount)
-            } else {
-                half_life_rounded_up(state, payer)?
+        OptionalPaymentCost::PayLife { .. } | OptionalPaymentCost::PayHalfCurrentLifeRoundedUp
+            | OptionalPaymentCost::PayLifeFromGain =>
+        {
+            let amount = match cost {
+                OptionalPaymentCost::PayLife { amount } => u32::from(*amount),
+                OptionalPaymentCost::PayLifeFromGain => triggering_life_gain(state, entry, payer)?,
+                _ => half_life_rounded_up(state, payer)?,
             };
             let source = match entry.object.source {
                 Some(object) => events::damage_source_for_object(state, catalog, object)
@@ -858,6 +921,19 @@ fn commit_cost(
             state
                 .remove_player_counters(payer, &PlayerCounterName::energy(), u32::from(*amount))
                 .map_err(|error| effect_error(entry, error))?;
+            Ok(())
+        }
+        OptionalPaymentCost::PayEnergyForTargetManaValue => {
+            let amount = target_energy_amount(state, catalog, entry)?
+                .ok_or_else(|| invalid_selection("energy price lost its target"))?;
+            let available = state.player_energy(payer).map_err(Error::from)?;
+            if amount > available {
+                return Err(invalid_selection("insufficient energy for the target's mana value"));
+            }
+            if amount > 0 {
+                state.remove_player_counters(payer, &PlayerCounterName::energy(), amount)
+                    .map_err(|error| effect_error(entry, error))?;
+            }
             Ok(())
         }
         OptionalPaymentCost::SacrificeSource => {
@@ -998,6 +1074,9 @@ fn commit_zone_cost(
     cost_slot: CostSlotId,
 ) -> Result<(), Error> {
     let ability = cost_ability_id(entry);
+    let reflexive = operation == PaidDepartureKind::Sacrifice
+        && catalog.ability(&ability).is_some_and(|ability|
+            ability.instructions.iter().any(|op| op.paid_creature_power_reflexive().is_some()));
     let expected = chosen.len();
     let mut proposals = Vec::with_capacity(expected);
     for object in chosen {
@@ -1016,11 +1095,11 @@ fn commit_zone_cost(
                 cost_slot,
                 operation,
             },
-            DepartureDemand::default(),
+            DepartureDemand { effective: reflexive, ..Default::default() },
         ));
     }
-    let arrivals =
-        events::move_zones_for_cost(state, catalog, proposals).map_err(|error| effect_error(entry, error))?;
+    let arrivals = events::move_zones_for_cost(state, catalog, proposals)
+        .map_err(|error| effect_error(entry, error))?;
     if arrivals.len() != expected {
         return Err(invalid_state(
             "optional payment did not commit every chosen zone movement",

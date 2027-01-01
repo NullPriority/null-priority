@@ -43,6 +43,7 @@ enum LibraryForm<'a> {
     Scry {
         top: &'a ChoiceSlot,
         bottom: &'a ChoiceSlot,
+        reveal_only: bool,
     },
     Surveil {
         top: &'a ChoiceSlot,
@@ -68,6 +69,10 @@ enum LibraryForm<'a> {
     RevealUntilOrder {
         bottom: &'a ChoiceSlot,
     },
+    OrderedBattlefield {
+        cards: &'a ChoiceSlot,
+        bottom: &'a ChoiceSlot,
+    },
 }
 
 impl<'a> LibraryForm<'a> {
@@ -80,9 +85,10 @@ impl<'a> LibraryForm<'a> {
                 .ok_or_else(unscoped_candidate)
         };
         match kind {
-            LibraryInstruction::Scry { .. } => Ok(Self::Scry {
+            LibraryInstruction::Scry { .. } | LibraryInstruction::RevealCreatureOtherwiseMayBottom => Ok(Self::Scry {
                 top: slot("scry_top")?,
                 bottom: slot("scry_bottom")?,
+                reveal_only: matches!(kind, LibraryInstruction::RevealCreatureOtherwiseMayBottom),
             }),
             LibraryInstruction::Surveil { .. } => Ok(Self::Surveil {
                 top: slot("surveil_top")?,
@@ -143,7 +149,9 @@ impl<'a> LibraryForm<'a> {
             | LibraryInstruction::SurveilAmount { .. }
             | LibraryInstruction::Selection { .. }
             | LibraryInstruction::VariableSelection { .. }
+            | LibraryInstruction::RevealedLegendaryWindowWithGraveyardTreasure { .. }
             | LibraryInstruction::Parley { .. }
+            | LibraryInstruction::Clash { .. }
             | LibraryInstruction::SearchAndPartition { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::PlayAttackerTopWhileExiled
@@ -156,6 +164,9 @@ impl<'a> LibraryForm<'a> {
             | LibraryInstruction::RevealLandOrHand
             | LibraryInstruction::RevealTopDrawIfCreature
             | LibraryInstruction::LookAtEachLibraryTop
+            | LibraryInstruction::EachPlayerRevealTopLoseManaValueToHand
+            | LibraryInstruction::MillEnchantedPlayerByTurnGraveyardArrivals
+            | LibraryInstruction::ExileTopGrantPlayAndModifySourcePower
             | LibraryInstruction::LookCreatureToHandOrDraw
             | LibraryInstruction::RevealLandTappedOtherwiseDraw
             | LibraryInstruction::RevealCreatureOrGraveyard
@@ -176,7 +187,7 @@ impl<'a> LibraryForm<'a> {
 
 pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[ChoiceValue], Error> {
     Ok(match LibraryForm::for_offer(kind, offer)? {
-        LibraryForm::Scry { top, bottom } if top.options == bottom.options => &top.options,
+        LibraryForm::Scry { top, bottom, .. } if top.options == bottom.options => &top.options,
         LibraryForm::Surveil { top, graveyard } if top.options == graveyard.options => &top.options,
         LibraryForm::Explore { top, graveyard } if top.options == graveyard.options => &top.options,
         LibraryForm::Scry { .. } | LibraryForm::Surveil { .. } | LibraryForm::Explore { .. } => {
@@ -185,7 +196,8 @@ pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[Choice
         LibraryForm::Search { cards, .. }
         | LibraryForm::Selection { cards, .. }
         | LibraryForm::MillFollowup { cards, .. } => &cards.options,
-        LibraryForm::RevealUntilOrder { bottom } => &bottom.options,
+        LibraryForm::RevealUntilOrder { bottom }
+        | LibraryForm::OrderedBattlefield { bottom, .. } => &bottom.options,
     })
 }
 
@@ -209,15 +221,17 @@ impl<'a> LibraryChoice<'a> {
             .iter()
             .find(|slot| slot.id == "selection_cards")
             .ok_or_else(unscoped_candidate)?;
-        Ok(Some(Self {
-            decision,
-            previews: &advice.options,
-            form: LibraryForm::Selection {
-                cards,
-                ordered: advice.ordered,
-                operand: advice.operand.clone(),
-            },
-        }))
+        let form = if let Some(bottom) = offer.choices.iter().find(|slot| {
+            crate::game::scheduler::replies::is_library_remainder_order(&slot.id)
+        }) {
+            if cards.options.iter().any(|candidate| !bottom.options.contains(candidate)) {
+                return Err(unscoped_candidate());
+            }
+            LibraryForm::OrderedBattlefield { cards, bottom }
+        } else {
+            LibraryForm::Selection { cards, ordered: advice.ordered, operand: advice.operand.clone() }
+        };
+        Ok(Some(Self { decision, previews: &advice.options, form }))
     }
 
     pub(super) fn for_offer(
@@ -241,6 +255,7 @@ impl<'a> LibraryChoice<'a> {
             | LibraryForm::Explore { .. } => "semantic.choice",
             LibraryForm::Search { .. } => "semantic.search",
             LibraryForm::Selection { .. }
+            | LibraryForm::OrderedBattlefield { .. }
             | LibraryForm::MillFollowup { .. }
             | LibraryForm::RevealUntilOrder { .. } => "semantic.choice",
         }
@@ -251,14 +266,44 @@ impl<'a> LibraryChoice<'a> {
     }
 
     pub(super) fn project(&self, artwork_seat: &str) -> Result<(Value, Value), Error> {
+        if let Some(slot) = self.top_card_destination_slot() {
+            let [preview] = self.previews else { return Err(unscoped_candidate()); };
+            if slot.min != 1 || slot.max != 1 || !matches!(preview.issued,
+                ChoiceValue::Target { target: crate::game::wire::Target::Object { .. } })
+            {
+                return Err(unscoped_candidate());
+            }
+            let options = slot.options.iter().map(|choice| {
+                let ChoiceValue::Option { id } = choice else { return Err(unscoped_candidate()); };
+                let label = match id.as_str() {
+                    "battlefield_tapped" => "Put onto the battlefield tapped",
+                    "bottom" => "Put on the bottom",
+                    "keep" => "Leave on top",
+                    _ => return Err(unscoped_candidate()),
+                };
+                Ok(json!({"value":id,"label":label}))
+            }).collect::<Result<Vec<_>,Error>>()?;
+            return Ok((
+                json!({"v":1,"submit_label":"Confirm destination","fields":[{
+                    "name":slot.id,"control":"refs","label":"Destination","required":true,
+                    "minimum":1,"maximum":1,"options":options
+                }]}),
+                json!({"operation":"private_selection","selection_zone":"library",
+                    "selection_kind":"top_land_tapped_or_bottom",
+                    "preview_cards":[{"id":format!("{}1",self.alias_prefix()),"n":preview.title,
+                        "artwork_seat":artwork_seat,"cid":super::short_card_id(&preview.definition)}],
+                    "presentation":{"title":"Choose a destination for the inspected card"}}),
+            ));
+        }
         let (slot, alternate) = match &self.form {
-            LibraryForm::Scry { top, bottom } => (*top, Some(*bottom)),
+            LibraryForm::Scry { top, bottom, .. } => (*top, Some(*bottom)),
             LibraryForm::Surveil { top, graveyard }
             | LibraryForm::Explore { top, graveyard } => (*top, Some(*graveyard)),
             LibraryForm::Search { cards, .. }
             | LibraryForm::Selection { cards, .. }
             | LibraryForm::MillFollowup { cards, .. } => (*cards, None),
-            LibraryForm::RevealUntilOrder { bottom } => (*bottom, None),
+            LibraryForm::RevealUntilOrder { bottom }
+            | LibraryForm::OrderedBattlefield { bottom, .. } => (*bottom, None),
         };
         if slot.options.len() != self.previews.len()
             || !slot
@@ -282,7 +327,7 @@ impl<'a> LibraryChoice<'a> {
             );
         }
         let (field, context, label) = match &self.form {
-            LibraryForm::Scry { .. } => (
+            LibraryForm::Scry { reveal_only, .. } => (
                 json!({
                     "name": "cards", "control": "ordered_partition", "label": "Cards", "required": true,
                     "options": options, "partitions": {
@@ -290,7 +335,8 @@ impl<'a> LibraryChoice<'a> {
                         "bottom": {"label": "Bottom of library", "order": "bottom_to_top"},
                     },
                 }),
-                json!({"operation": "scry", "preview_cards": previews}),
+                json!({"operation": if *reveal_only { "revealed_keep_or_bottom" } else { "scry" },
+                    "preview_cards": previews}),
                 "Confirm order",
             ),
             LibraryForm::Surveil { .. } | LibraryForm::Explore { .. } => {
@@ -383,6 +429,23 @@ impl<'a> LibraryChoice<'a> {
                 }),
                 "Confirm order",
             )},
+            LibraryForm::OrderedBattlefield { cards, bottom } => {
+                let selectable: Vec<_> = self.previews.iter().zip(&options)
+                    .filter_map(|(preview, option)| cards.accepts(&preview.issued).then_some(option))
+                    .collect();
+                let graveyard = bottom.id == crate::game::scheduler::replies::LIBRARY_GRAVEYARD_ORDER;
+                return Ok((json!({"v": 1, "submit_label": "Confirm selection", "fields": [
+                    {"name": cards.id, "control": "refs", "label": if graveyard { "Put into your hand" } else { "Put onto the battlefield" },
+                        "required": cards.min > 0, "minimum": cards.min, "maximum": cards.max,
+                        "options": selectable},
+                    {"name": bottom.id, "control": "refs",
+                        "label": if graveyard { "Order the rest for your graveyard, bottom card first" }
+                            else { "Order the rest, bottom card first" },
+                        "required": bottom.min > 0, "minimum": bottom.min, "maximum": bottom.max,
+                        "ordered": true, "options": options},
+                ]}), json!({"operation": if graveyard { "revealed_graveyard_window" } else { "ordered_battlefield_window" },
+                    "preview_cards": previews})));
+            }
             LibraryForm::Selection {
                 cards,
                 ordered,
@@ -482,6 +545,12 @@ impl<'a> LibraryChoice<'a> {
                         else if *ordered { "Order cards for the bottom of your library, bottom card first" }
                         else { "Choose a card for the bottom of your library" },
                         Some(*count), None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutAttacking { .. }) => (
+                        "hand", "put_attacking_creature", "Choose a creature to enter tapped and attacking", Some(1), None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::ShuffleSelectedThenDraw) => (
+                        "hand", "shuffle_selected_then_draw", "Choose cards to shuffle into your library", None, None,
                     ),
                     PrivateOperand::Hand(HandSelection::BottomThenDraw { all, .. }) => (
                         "hand",
@@ -589,6 +658,9 @@ impl<'a> LibraryChoice<'a> {
                     PrivateOperand::Library(LibrarySelection::TopLandTapped) => (
                         "library", "top_land_tapped", "Put the land onto the battlefield tapped?", Some(1), None,
                     ),
+                    PrivateOperand::Library(LibrarySelection::TopLandTappedOrBottom) => (
+                        "library", "top_land_tapped_or_bottom", "Choose a destination for the inspected card", Some(1), None,
+                    ),
                     PrivateOperand::Library(LibrarySelection::TopLandTappedOtherwiseHand) => (
                         "library", "top_land_tapped_or_hand", "Put the land onto the battlefield tapped or into your hand",
                         Some(1), None,
@@ -618,6 +690,11 @@ impl<'a> LibraryChoice<'a> {
                         None,
                         None,
                     ),
+                    PrivateOperand::VariableSelection {
+                        selection_policy: crate::game::artifacts::VariableSelectionPolicy::UpToSourceChosenCreatureType {
+                            keep_remainder_top: true,
+                        }, ..
+                    } => ("library", "variable_selection", "Choose a creature to put into your hand", Some(1), None),
                     PrivateOperand::VariableSelection {
                         remainder_destination,
                         ..
@@ -713,12 +790,41 @@ impl<'a> LibraryChoice<'a> {
         ))
     }
 
+    fn top_card_destination_slot(&self) -> Option<&ChoiceSlot> {
+        use crate::game::artifacts::LibrarySelection;
+        match &self.form {
+            LibraryForm::Selection { cards, operand:PrivateOperand::Library(
+                LibrarySelection::TopLandTappedOrBottom
+            ), .. } => Some(cards),
+            _ => None,
+        }
+    }
+
     pub(super) fn selection(&self, raw: Map<String, Value>) -> Result<Selection, Error> {
+        if let Some(slot) = self.top_card_destination_slot() {
+            if raw.len() != 1 { return Err(invalid_selection()); }
+            let [value] = raw.get(&slot.id).and_then(Value::as_array).map(Vec::as_slice)
+                .ok_or_else(invalid_selection)? else { return Err(invalid_selection()); };
+            let id = value.as_str().ok_or_else(invalid_selection)?;
+            let choice = ChoiceValue::Option { id:id.into() };
+            if !slot.accepts(&choice) { return Err(invalid_selection()); }
+            return Ok(Selection { choices:vec![ChoiceInput { slot:slot.id.clone(),values:vec![choice] }] });
+        }
+        if let LibraryForm::OrderedBattlefield { cards, bottom } = &self.form {
+            if raw.keys().any(|key| key != &cards.id && key != &bottom.id) {
+                return Err(invalid_selection());
+            }
+            let empty = json!([]);
+            return Ok(Selection { choices: vec![
+                self.lane(cards, raw.get(&cards.id).or(Some(&empty)))?,
+                self.lane(bottom, raw.get(&bottom.id).or(Some(&empty)))?,
+            ] });
+        }
         if raw.len() != 1 {
             return Err(invalid_selection());
         }
         let choices = match &self.form {
-            LibraryForm::Scry { top, bottom } => {
+            LibraryForm::Scry { top, bottom, .. } => {
                 let partition = raw
                     .get("cards")
                     .and_then(Value::as_object)
@@ -755,6 +861,7 @@ impl<'a> LibraryChoice<'a> {
             LibraryForm::RevealUntilOrder { bottom } => {
                 vec![self.lane(bottom, raw.get(&bottom.id))?]
             }
+            LibraryForm::OrderedBattlefield { .. } => unreachable!("paired reply handled above"),
         };
         Ok(Selection { choices })
     }

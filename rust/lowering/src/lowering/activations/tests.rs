@@ -5351,6 +5351,32 @@ fn lowers_v6_tap_free_source_counter_removal_fixed_mana_activations() {
 }
 
 #[test]
+fn exhaust_waterbend_requires_the_typed_limit_and_large_price() {
+    let generic = 20;
+    let price = json!({"schema_version":1,"kind":"waterbend","generic":generic});
+    let limit = json!("exhaust_once");
+    let mut ability = catalog_ability(
+        ManaCost { generic, colored: [0;6] }, "Waterbend {20}",
+        ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:false, sorcery_speed:false },
+        &[("waterbend", price.clone()), ("activation_limit", limit.clone())],
+        &[("waterbend", price), ("activation_limit", limit)], vec![],
+        &["cost.waterbend.fixed", "activation.exhaust.once_per_object", "turn.extra.fixed_after_current"],
+        vec![json!({"op":"extra_turn","source":"$source","player":"$controller"})],
+        "battlefield",
+    );
+    let (record, program) = base_ctx("Creature", vec![ability.clone()]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx, &ability).unwrap().unwrap() else {
+        unreachable!();
+    };
+    assert_eq!(activation.requirements.waterbend, Some(20));
+    assert_eq!(activation.requirements.limit,
+        Some(_np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit::ExhaustOnce));
+    ability.cost_schema.as_mut().unwrap()["waterbend"]["generic"] = json!(19);
+    assert!(lower_activation(&ctx, &ability).is_err());
+}
+
+#[test]
 fn waterbend_requires_exact_fixed_price_and_capability() {
     for generic in 2..=6 {
         let price = json!({"schema_version":1,"kind":"waterbend","generic":generic});

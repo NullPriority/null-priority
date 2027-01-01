@@ -564,9 +564,8 @@ fn inputs(
         if *destination == Zone::Graveyard && state.has_finality_counter(*object) {
             *destination = Zone::Exile;
         } else if *destination != Zone::Exile
-            && state
-                .object(*object)
-                .is_ok_and(|card| card.permanent_statuses().unearthed)
+            && (state.object(*object).is_ok_and(|card| card.permanent_statuses().unearthed)
+                || crate::game::events::has_leave_to_exile(state, *object))
         {
             *destination = Zone::Exile;
         }
@@ -743,6 +742,10 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
     }
     // This pass only moves cards to the graveyard, exile (finality), or command
     // zone. Commit canonical departures against pre-pass characteristics.
+    let aura_deaths: BTreeMap<_, _> = plan.basis.graveyard.iter().copied()
+        .filter_map(|aura| crate::game::effects::death_returns::aura_sba_host_death(state, catalog, aura)
+            .map(|death| (aura, death)))
+        .collect();
     let (arrivals, damage_cleared_protected, shield_protected) = match plan.transition {
         Some(PassTransition::Zone(draft)) => (
             events::commit_zone_change(state, catalog, draft)?,
@@ -766,6 +769,15 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
         }
         None => (Vec::new(), BTreeSet::new(), Vec::new()),
     };
+    for arrival in &arrivals {
+        if arrival.destination == Zone::Graveyard
+            && let Some(&host_death) = aura_deaths.get(&arrival.previous)
+        {
+            events::emit_caused(state, arrival.event, events::EventKind::StateBased(
+                SbaEvent::UnattachedAuraDeath { aura: arrival.previous, host_death },
+            ))?;
+        }
+    }
     performed |=
         !arrivals.is_empty() || !damage_cleared_protected.is_empty() || !shield_protected.is_empty();
     let movers = arrivals

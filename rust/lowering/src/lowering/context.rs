@@ -398,6 +398,7 @@ pub fn keyword_from_name(name: &str) -> Option<Keyword> {
         "infect" => Some(Keyword::Infect),
         "intimidate" => Some(Keyword::Intimidate),
         "islandwalk" => Some(Keyword::Islandwalk),
+        "artifact_landwalk" => Some(Keyword::ArtifactLandwalk),
         "legendary_landwalk" => Some(Keyword::LegendaryLandwalk),
         "nonbasic_landwalk" => Some(Keyword::NonbasicLandwalk),
         "snow_landwalk" => Some(Keyword::SnowLandwalk),

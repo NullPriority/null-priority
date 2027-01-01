@@ -8,6 +8,9 @@ use std::fmt::{self, Display, Formatter};
 
 mod board_mana;
 mod combat_observers;
+pub(crate) mod chosen_type;
+pub use subscriptions::ChosenTypeEntryRecipient;
+pub(crate) mod committed_tokens;
 pub(crate) use combat_observers::{controlled_player_hit, controlled_trample_damage_total, received_combat_damage};
 pub(crate) use combat_observers::is_trample_damage_cohort;
 mod counters;
@@ -17,6 +20,7 @@ pub(crate) mod departures;
 pub mod death_observers;
 mod destruction_regeneration;
 mod draw_progress;
+mod first_draw_reveal;
 mod entry;
 mod entry_observers;
 pub(crate) use entry_observers::shares_public_name;
@@ -27,16 +31,21 @@ pub use event_context::{EventChanges, EventScope, event_changes, event_scope, ha
 pub(crate) mod haunt;
 mod history;
 mod library_disclosure;
-pub(crate) use library_disclosure::{discard_receipt, publish_airbend_arrival};
+pub(crate) use library_disclosure::{discard_receipt, own_graveyard_play_declaration, publish_airbend_arrival, publish_own_graveyard_permanent_play};
 mod library_results;
+pub(crate) mod investigations;
 mod life;
+pub(crate) use life::apply_simultaneous_life_gains;
 pub(crate) mod player_speed;
 pub(crate) mod initiative;
 mod life_replacement;
-pub(crate) use life_replacement::{expire_life_gain_prohibitions, prohibit_life_gain_this_turn};
+pub(crate) use life_replacement::{
+    expire_life_gain_prohibitions, lock_life_total_this_turn, prohibit_life_gain_this_turn,
+};
 mod mana_potential;
 pub(crate) use mana_potential::opponent_colorless_land_count;
 mod mana_production;
+pub(crate) use mana_production::mana_bundle_before;
 mod modifiers;
 pub(crate) mod occurrences;
 mod owner;
@@ -44,7 +53,7 @@ mod replacement_order;
 pub(crate) mod revealed_payment;
 pub(crate) mod scalar_mana;
 pub(crate) mod subscriptions;
-mod tap;
+pub(crate) mod tap;
 mod triggers;
 mod turn_occurrences;
 mod token_observers;
@@ -56,6 +65,7 @@ pub(crate) use zone::publish_distributed_token_entries;
 pub(crate) use counters::commit_counters_recording_types;
 pub(crate) use counters::prepare_player_counter_choices;
 pub(crate) use counters::prepare_selected_counter_payment;
+pub(crate) use counters::allows_permanent_counter_placement;
 pub use counters::{
     CounterAmountUpdate, CounterDirection, CounterPaymentCause, CounterReceipt, PaidCounterRemoval,
     PreparedCounters, ResolvedCounterLeg, commit_counters, commit_counters_with_catalog,
@@ -76,7 +86,7 @@ pub use departures::{
     CapturedDeparture, DepartureCause, DepartureDemand, DepartureHistory, DepartureReceipt,
     PaidDepartureKind, QuantityDemand, departure, paid_departure, paid_selected_departure,
 };
-pub(crate) use departures::{capture_elimination_departures, publish_elimination_departures};
+pub(crate) use departures::{capture_elimination_departures, is_current_turn_discard_arrival, publish_elimination_departures};
 pub(crate) use destruction_regeneration::validate_regeneration_targets;
 pub use destruction_regeneration::{
     DeathExileMark, DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
@@ -177,12 +187,14 @@ pub use subscriptions::{
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
     PaidEntryCopyReceipt, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
-pub(crate) use occurrences::{bound_enlist_donor, publish_enlisted};
+pub(crate) use occurrences::{bound_enlist_donor, publish_enlisted,
+    claim_optional_trigger_result, optional_trigger_result_available};
 pub(crate) use tap::commit_public_tap_state_snapshot;
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub(crate) use tap::pay_temporary_activation_tap;
 pub(crate) use tap::{attached_untap_prohibited, pay_power_cost_tap, pay_selected_tap, validate_selected_tap_payment};
-pub(crate) use triggers::created_token_group_firing;
+pub(crate) use triggers::{created_token_group_firing, granted_turn_loss_firing};
+pub(crate) use triggers::reanimation::{bound_departure, has_leave_to_exile, register_departure};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
     advance_delays, enqueue_reflexive_trigger, has_waiting_trigger_from, next_triggers,
@@ -212,6 +224,7 @@ pub(crate) fn mana_added_by_ability_this_turn(
 
 
 pub(crate) use zone::commit_bestowed_spell_to_stack;
+pub(crate) use zone::AttackingHandEntry;
 pub use zone::{
     ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
     ZoneChoiceKind,
@@ -225,6 +238,8 @@ pub use zone::{
 pub(crate) use zone::{
     commit_effect_sacrifices,
     enter_face_down, ResolvedZoneMoves, commit_permitted_zone_change, commit_stack_spell_zone,
+    commit_stack_spell_zone_with_attachment,
+    move_stack_spell_zone_positioned,
     validate_permitted_zone_arrival, commit_hand_special_exile, place_disguised_spell, resolve_disguised_spell,
 };
 
@@ -484,6 +499,8 @@ pub enum EventKind {
         actor: SeatId,
         source: super::state::StackId,
         ability: AbilityId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<super::artifacts::cost::ModeId>,
         cards: Vec<ObjectRef>,
     },
     PrintedManaSymbolPaid {
@@ -524,6 +541,16 @@ pub enum EventKind {
         controller: SeatId,
         benefits: Vec<crate::game::artifacts::instruction::CastBenefit>,
     },
+    OptionalHandRedrawDecision {
+        stack: crate::game::state::StackId,
+        path: crate::game::artifacts::instruction_path::InstructionPath,
+        seat: SeatId,
+        accepted: bool,
+    },
+    OptionalHandRedrawCommitted {
+        stack: crate::game::state::StackId,
+        path: crate::game::artifacts::instruction_path::InstructionPath,
+    },
     SpellCast {
         seat: SeatId,
         source: ObjectRef,
@@ -560,6 +587,15 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         details: Option<ZoneDetails>,
     },
+    UnlimitedHandSizeGranted { player: SeatId, timestamp: u64 },
+    DieRolled {
+        source: ObjectRef,
+        stack: crate::game::state::StackId,
+        roller: SeatId,
+        sides: u8,
+        result: u8,
+    },
+    Investigated { seat: SeatId },
     TokensCreated {
         creator: SeatId,
         turn_sequence: u64,
@@ -703,12 +739,15 @@ pub enum EventKind {
         attached: Vec<ObjectRef>,
     },
     CreatureKept { seat: SeatId, creature: ObjectRef },
+    /// A same-turn rule amendment with one exact battlefield incarnation exempted.
+    LoneBlockerChosen { defender: SeatId, except: Option<ObjectRef>, turn: u64 },
     PermanentKeptByType {
         seat: SeatId,
         chooser: SeatId,
         permanent: ObjectRef,
         role: crate::game::artifacts::private_selection::KeepPermanentRole,
     },
+    GoadDesignationCleared { permanent: ObjectRef },
     PermanentGoaded {
         permanent: ObjectRef,
         goader: SeatId,
@@ -752,6 +791,8 @@ pub enum EventKind {
         amount: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         payment: Option<CounterPaymentCause>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actor: Option<SeatId>,
     },
     CounterPlaced {
         subject: ObjectRef,
@@ -761,6 +802,8 @@ pub enum EventKind {
         actor: Option<SeatId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         was_creature: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient_controller: Option<SeatId>,
     },
     Damage {
         source: DamageSource,
@@ -780,6 +823,14 @@ pub enum EventKind {
     /// Public characteristic count sealed immediately before a player left the game.
     DepartedPlayerArtifactCount { seat: SeatId, count: u32 },
     /// Exact attachments to the damaged creature when the causal damage was committed.
+    EventObjectAttachmentObservers {
+        creature: ObjectRef,
+        providers: Vec<ObjectRef>,
+    },
+    DamageRecipientSoulbond {
+        recipient: ObjectRef,
+        partner: ObjectRef,
+    },
     DamageRecipientAttachments {
         creature: ObjectRef,
         providers: Vec<ObjectRef>,
@@ -966,6 +1017,19 @@ impl EventState {
             {
                 return Err(EventError::Invalid("journal is missing a causal event"));
             }
+            if let EventKind::StateBased(crate::game::sba::SbaEvent::UnattachedAuraDeath { aura, host_death }) = event.kind {
+                let valid = event.cause.is_some_and(|departure|
+                    host_death < departure && history::event_at_rows(&self.journal, departure).is_some_and(|row|
+                        matches!(row.kind, EventKind::ZoneChanged { from: Some(prior), origin: super::state::Zone::Battlefield,
+                            destination: super::state::Zone::Graveyard, .. } if prior == aura)))
+                    && history::event_at_rows(&self.journal, host_death).is_some_and(|row|
+                        matches!(row.kind, EventKind::ZoneChanged { from: Some(host), .. }
+                            if self.departures.at_event(host, host_death).is_some_and(|receipt|
+                                receipt.left_battlefield_to_graveyard() && receipt.had_attachment(aura))));
+                if !valid {
+                    return Err(EventError::Invalid("Aura state-based receipt does not match its two departures"));
+                }
+            }
             if let EventKind::PermanentTransformed { before, after, from_face, to_face } = &event.kind
                 && (before.reference != after.reference || before.controller != after.controller
                     || before.zone != Zone::Battlefield || after.zone != Zone::Battlefield
@@ -1002,6 +1066,14 @@ impl EventState {
                     }))
             {
                 return Err(EventError::Invalid("invalid face-down arrival receipt"));
+            }
+            if let EventKind::ZoneChanged { details: Some(details), destination, to, entry, .. } = &event.kind
+                && let Some(chosen) = &details.chosen_entry_type
+                && (self.event_time.is_none() || *destination != Zone::Battlefield
+                    || details.entered_face_down || !chosen_type::is_known(chosen)
+                    || !entry.as_ref().is_some_and(|facts| Some(facts.reference) == *to))
+            {
+                return Err(EventError::Invalid("invalid chosen creature-type arrival receipt"));
             }
             if let EventKind::ZoneChanged { details, .. } = &event.kind
                 && details.as_ref().and_then(|details| details.participants).is_some()
@@ -1064,7 +1136,7 @@ impl EventState {
             || self.event_time.is_some()
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
-                    | EventKind::CreatureKept { .. }
+                    | EventKind::CreatureKept { .. } | EventKind::LoneBlockerChosen { .. }
                     | EventKind::PermanentKeptByType { .. }
                     | EventKind::AttackerBecameBlocked { .. }
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
@@ -1078,6 +1150,8 @@ impl EventState {
                     | EventKind::StaticCastPaymentCommitted { .. }
                     | EventKind::ColoredLifeReductionPaid { .. }
                     | EventKind::PrintedManaSymbolPaid { .. }
+                    | EventKind::OptionalHandRedrawDecision { .. }
+                    | EventKind::OptionalHandRedrawCommitted { .. }
                     | EventKind::AbilityActivated { payer_cost: Some(_), .. }
                     | EventKind::AbilityActivated { waterbend: Some(_), .. }
                     | EventKind::AbilityActivated { loyalty_x: Some(_), .. }
@@ -1087,7 +1161,32 @@ impl EventState {
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
         }
+        let mut lone_blocker_casts = std::collections::BTreeSet::new();
+        let mut observed_turn = None;
         for event in &self.journal {
+            if let EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::TurnBegan { number, .. }) =
+                &event.kind
+            {
+                observed_turn = Some(*number);
+            }
+            if let EventKind::LoneBlockerChosen { defender, turn, .. } = event.kind {
+                let anchor = event.cause.filter(|cause| *cause < event.id)
+                    .ok_or(EventError::Invalid("Lone blocker lacks its resolving cast"))?;
+                let source = self.journal.iter().find(|row| row.id == anchor);
+                let exact = matches!(source.map(|row| &row.kind), Some(EventKind::Scheduler(
+                    crate::game::scheduler::SchedulerEvent::StackAdded {
+                        controller, disclosure: Some(disclosure), ..
+                    })) if *controller != defender && disclosure.program.ability.as_deref()
+                        .and_then(|id| catalog.ability(id)).is_some_and(|ability|
+                            matches!(ability.instructions.as_slice(), [crate::game::artifacts::Operation::ChoosePublicObject {
+                                choice: crate::game::artifacts::instruction::PublicObjectChoice::OpponentLoneBlocker,
+                            }])));
+                if !exact || observed_turn.is_some_and(|current| current != turn)
+                    || !lone_blocker_casts.insert(anchor)
+                {
+                    return Err(EventError::Invalid("Lone blocker changed its cast or turn"));
+                }
+            }
             if let EventKind::AbilityActivated { ability, equipment_attachment, .. } = &event.kind {
                 let needs_snapshot = catalog.ability(ability).is_some_and(|definition| matches!(
                     definition.instructions.as_slice(),
@@ -1198,6 +1297,8 @@ pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError>
     state.events.turn_occurrences.validate(state)?;
     if let Some(time) = &state.events.event_time {
         time.validate_journal(&state.events.journal, state.scheduler.step_occurrence)?;
+        event_context::validate_dealer_attachment_receipts(state)?;
+        event_context::validate_damage_soulbond_receipts(state)?;
         event_context::validate_zone_participants(state)?;
         draw_progress::validate_draw_history(state)?;
         damage::validate_damage_outcomes(state)?;
@@ -1337,6 +1438,34 @@ pub(crate) fn damage_received_in_turn_rows<'a>(
         .ok_or(EventError::Invalid("damage received total overflow")))
 }
 
+pub(super) fn enchantment_return_authorized(
+    state: &State,
+    catalog: &super::artifacts::Catalog,
+    discovery: Option<EventId>,
+    death: EventId,
+    graveyard: super::state::ObjectRef,
+) -> bool {
+    let Some(discovered) = discovery.and_then(|id| event_at(state, id)) else { return false };
+    let EventKind::TriggerDiscovered { occurrence } = &discovered.kind else { return false };
+    let TriggerContext::SubscribedZone { subject, event } = occurrence.context else { return false };
+    if event != death || occurrence.cause != death || discovered.cause != Some(death)
+        || occurrence.discovery != Some(discovered.id) || occurrence.source != Some(subject)
+    {
+        return false;
+    }
+    catalog.card(&occurrence.card).is_some_and(|card|
+        card.all_face_abilities().any(|ability| ability.id == occurrence.ability
+            && matches!(ability.instructions.as_slice(),
+                [crate::game::artifacts::instruction::Operation::ReanimateContextCardLki {
+                    controller: crate::game::artifacts::instruction::ReanimateReturnController::ContextOwner,
+                    tapped: false, return_as_enchantment: true, transformed_entry: false, entry_counter: None,
+                }])))
+        && departure(state, subject).is_some_and(|receipt|
+            receipt.event == death && receipt.arrival == graveyard && receipt.left_battlefield_to_graveyard()
+                && receipt.before.is_physical_card() && receipt.effective().is_some_and(|facts|
+                    facts.has_type(super::artifacts::CardType::Creature)))
+}
+
 pub fn journal(state: &State) -> &[Event] {
     &state.events.journal
 }
@@ -1359,6 +1488,14 @@ pub(crate) fn miracle_waiting_for(state: &State, catalog: &Catalog, source: Obje
 pub(crate) fn last_event_id(state: &State) -> Option<EventId> {
     let id = state.events.last_event();
     (id.0 != 0).then_some(id)
+}
+
+pub(crate) fn damage_dealer_attachment_observed(
+    state: &State, event: EventId, creature: ObjectRef, provider: ObjectRef,
+) -> bool {
+    events_after(state, event).iter().any(|row| matches!(&row.kind,
+        EventKind::EventObjectAttachmentObservers { creature: host, providers }
+            if row.cause == Some(event) && *host == creature && providers.contains(&provider)))
 }
 
 pub fn events_after(state: &State, cursor: EventId) -> &[Event] {
@@ -1411,6 +1548,13 @@ pub(crate) fn cascade_grant_source_at(
     state: &State, event: EventId, object: ObjectRef,
 ) -> Option<(Zone, SeatId)> {
     history::crime_object_at(state, event, object)
+}
+
+pub(crate) fn retarget_controller_witness(
+    state: &State, event: EventId, object: ObjectRef, controller: SeatId,
+) -> bool {
+    history::crime_object_at(state, event, object)
+        .is_some_and(|role| role == (Zone::Battlefield, controller))
 }
 
 pub fn emit_caused(

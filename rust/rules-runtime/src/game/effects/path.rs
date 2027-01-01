@@ -86,8 +86,11 @@ fn conditional_branch(
 ) -> Result<InstructionBranch, Error> {
     let matches = match condition {
         EffectCondition::PaidKicker => return paid_kicker_branch(catalog, entry),
+        EffectCondition::OtherSpellCastThisTurn => other_spell_cast_this_turn(state, entry)?,
+        EffectCondition::NamedHandCastAfterAnother { name } =>
+            super::spell_names::named_hand_cast_after_another(state, entry, name)?,
         EffectCondition::AnnouncedXAtLeast { minimum } =>
-            super::bindings::paid_announced_x(catalog, entry)? >= *minimum,
+            super::bindings::paid_announced_x(state, catalog, entry)? >= *minimum,
         EffectCondition::PriorZoneCardType {
             slot,
             origin,
@@ -400,6 +403,36 @@ fn spell_cast_announcement<'a>(
     Some((event, origin, seat))
 }
 
+fn other_spell_cast_this_turn(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+    if entry.object.kind != StackKind::Spell {
+        return Err(invalid_state("other-spell condition requires a spell frame"));
+    }
+    let own_cast = if entry.is_copy {
+        None
+    } else {
+        let (cast, _, _) = spell_cast_announcement(state, entry)
+            .ok_or_else(|| invalid_state("other-spell condition lacks its cast announcement"))?;
+        Some(cast.id)
+    };
+    let turn = crate::game::scheduler::turn(state).number;
+    for event in events::journal(state).iter().rev() {
+        if matches!(event.kind, EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::TurnBegan { .. })) {
+            break;
+        }
+        if Some(event.id) == own_cast
+            || !matches!(event.kind, EventKind::SpellCast { seat, .. } if seat == entry.object.controller)
+        {
+            continue;
+        }
+        let time = events::event_time(state, event.id)
+            .ok_or_else(|| invalid_state("other-spell cast lacks recorded event time"))?;
+        if time.turn_sequence == turn {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn cast_during_own_main_phase(state: &State, entry: &StackEntry) -> Result<bool, Error> {
     let Some((event, _origin, seat)) = spell_cast_announcement(state, entry) else {
         return Ok(false);
@@ -588,6 +621,7 @@ fn declared_cast_cost(
                 "alternative_fixed_mana" => CastMethod::AlternativeFixedMana,
                 "web_slinging" => CastMethod::WebSlinging,
                 "graveyard_discard" => CastMethod::GraveyardDiscard,
+                "graveyard_paid" => CastMethod::GraveyardPaid,
                 "jump_start" => CastMethod::JumpStart,
                 "aftermath" => CastMethod::Aftermath,
                 "harmonize" => CastMethod::Harmonize,
@@ -1246,6 +1280,7 @@ mod tests {
                 costs: Some(CostSpec {
                     bargain: Some(BargainCostSpec {
                         instance_id: "front:bargain:1".into(),
+                        generic_reduction: 0,
                     }),
                     ..CostSpec::default()
                 }),

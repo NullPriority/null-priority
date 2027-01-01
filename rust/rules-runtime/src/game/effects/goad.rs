@@ -134,6 +134,57 @@ pub(crate) fn execute_goad_many(
 /// prefer to attack if able. Returns an empty `Vec` if the permanent is not
 /// goaded or if every live defender is one of its goaders (in which case the
 /// creature still must attack *some* player/planeswalker/battle if able).
+pub(super) fn controlled_creatures(
+    state: &State, catalog: &Catalog, controller: SeatId,
+) -> Result<Vec<ObjectRef>, Error> {
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut creatures = Vec::new();
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        if read.current(card.reference())?.is_some_and(|facts|
+            facts.controller == controller && facts.has_type(crate::game::artifacts::CardType::Creature))
+        {
+            creatures.push(card.reference());
+        }
+    }
+    Ok(creatures)
+}
+
+pub(super) fn count_goaded_creatures(
+    state: &State, catalog: &Catalog, controller: SeatId,
+) -> Result<u32, Error> {
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut count = 0u32;
+    for object in controlled_creatures(state, catalog, controller)? {
+        let card = state.object(object).map_err(super::invalid_state)?;
+        if state.is_goaded(object)
+            || !State::attached_goaders_with_read(&read, card)?.is_empty()
+        {
+            count = count.checked_add(1).ok_or_else(|| super::invalid_state("goaded count overflow"))?;
+        }
+    }
+    Ok(count)
+}
+
+pub(super) fn clear_controlled_creature_goads(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<bool, Error> {
+    let mut changed = false;
+    for permanent in controlled_creatures(state, catalog, entry.object.controller)? {
+        if state.is_goaded(permanent) {
+            state.clear_goad_designations(permanent).map_err(super::invalid_state)?;
+            let event = crate::game::events::EventKind::GoadDesignationCleared { permanent };
+            let result = if let Some(cause) = super::cause(entry) {
+                crate::game::events::emit_caused(state, cause, event)
+            } else {
+                crate::game::events::emit(state, event)
+            };
+            result.map_err(|error| super::effect_error(entry, error))?;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
 pub(crate) fn preferred_goad_defenders(
     state: &State,
     permanent: ObjectRef,

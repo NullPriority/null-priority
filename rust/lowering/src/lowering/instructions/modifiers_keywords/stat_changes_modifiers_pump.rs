@@ -551,6 +551,7 @@ const UNSUPPORTED_SOURCE_MOD_FIELDS: &[(&str, &str)] = &[
 /// `Operation::ModifySource` when only keywords/stats are present).
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SourceCharacteristicOverride {
+    protection_color: Option<ManaColor>,
     base_power: Option<i32>,
     base_toughness: Option<i32>,
     card_types: Option<Vec<CardType>>,
@@ -565,7 +566,7 @@ struct SourceCharacteristicOverride {
 
 impl SourceCharacteristicOverride {
     fn is_keywords_only(&self) -> bool {
-        self.base_power.is_none()
+        self.protection_color.is_none() && self.base_power.is_none()
             && self.base_toughness.is_none()
             && self.card_types.is_none()
             && self.colors.is_none()
@@ -615,6 +616,7 @@ impl SourceCharacteristicOverride {
             }
         }
         Ok(Operation::ModifySourceCharacteristics {
+            protection_color: self.protection_color,
             base_power: self.base_power,
             base_toughness: self.base_toughness,
             card_types: self.card_types,
@@ -629,6 +631,9 @@ impl SourceCharacteristicOverride {
     }
 
     fn into_modify_target_characteristics(self, target: u8, derived_base: Option<AmountExpr>) -> LoweringResult<Operation> {
+        if self.protection_color.is_some() {
+            return Err(err("protected source animation cannot stand in for a target modifier"));
+        }
         let mut seen = BTreeSet::new();
         for kw in &self.keywords {
             if !seen.insert(*kw) {
@@ -1219,6 +1224,7 @@ fn parse_source_characteristic_override(
     let retain_types = parse_optional_bool_flag(obj, "retain_types")?;
     let retain_creature_subtypes = parse_optional_bool_flag(obj, "retain_creature_subtypes")?;
     Ok(SourceCharacteristicOverride {
+        protection_color: None,
         base_power,
         base_toughness,
         card_types,
@@ -1284,14 +1290,15 @@ fn parse_source_characteristic_settings_v17(
             )));
         }
     }
-    if char_obj
-        .get("protection_color")
-        .is_some_and(|v| !v.is_null())
-    {
-        return Err(err(
-            "source modifier `characteristics.protection_color` requires a combined protection+characteristics modifier primitive",
-        ));
-    }
+    let protection_color = char_obj.get("protection_color").filter(|value| !value.is_null())
+        .map(|value| {
+            if !ctx.has_capability("protection.typed.debt") {
+                return Err(err("source modifier protection_color needs the authored protection capability"));
+            }
+            value.as_str().and_then(crate::lowering::context::mana_color_from_symbol)
+                .filter(|color| *color != ManaColor::Colorless)
+                .ok_or_else(|| err("source modifier protection_color needs one printed color"))
+        }).transpose()?;
     let settings = char_obj
         .get("settings")
         .and_then(Value::as_object)
@@ -1350,7 +1357,13 @@ fn parse_source_characteristic_settings_v17(
             "source modifier `characteristics.settings` requires at least one Layer 4/7b override",
         ));
     }
+    if protection_color.is_some()
+        && (base_power.is_none() || card_types.as_deref() != Some(&[CardType::Creature]))
+    {
+        return Err(err("protection requires its exact persistent source creature form"));
+    }
     Ok(Some(SourceCharacteristicOverride {
+        protection_color,
         base_power,
         base_toughness,
         card_types,
@@ -1377,6 +1390,7 @@ fn parse_flat_source_characteristic_override(
     let subtypes = parse_optional_subtypes(map, "set_subtypes")?;
     let keywords = optional_modifier_keywords(map, schema_version)?;
     Ok(SourceCharacteristicOverride {
+        protection_color: None,
         base_power,
         base_toughness,
         card_types,
@@ -1991,6 +2005,7 @@ fn lower_target_animation(
         characteristic: PaidObjectCharacteristic::ManaValue,
     });
     let mut change = SourceCharacteristicOverride {
+        protection_color: None,
         base_power: None,
         base_toughness: None,
         card_types: Some(vec![CardType::Creature]),
@@ -2417,9 +2432,36 @@ fn lower_announced_x_creature_base(
         return Err(err("announced X base setting requires its exact untargeted creature cohort"));
     }
     Ok(Operation::SetControlledCreatureBaseToX {
-        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), all_creature_types: false,
     })
 }
+
+fn lower_announced_x_creature_kinds(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let bad = || err("creature subtype and base setting needs one paid X activation");
+    let ability = ctx.current_ability.ok_or_else(bad)?;
+    let node = json!({"op":"apply_source_characteristics_until_end_of_turn",
+        "paid_controller_creature_types_and_base":true,"schema_version":27});
+    if ctx.schema_version < 6 || !targets.is_empty() || ability.target_schema.is_some()
+        || !ability.modes.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || node.as_object() != Some(map)
+        || ability.effects != [node]
+        || ability.cost_schema.as_ref().and_then(|cost| cost["text"].as_str()) != Some("{X}")
+        || !crate::lowering::context::is_event_zone(ctx, "activate", "battlefield")
+        || !ctx.has_capability("activation.mana_cost.announced_x")
+        || !ctx.has_capability("continuous.resolution.announced_x_controller_creature_types_and_base")
+    {
+        return Err(bad());
+    }
+    Ok(Operation::SetControlledCreatureBaseToX {
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), all_creature_types: true,
+    })
+}
+
+#[path = "source_land_animation.rs"]
+pub(in crate::lowering) mod source_land_animation;
 
 pub(crate) fn lower_source_or_target_modifier_w7(
     ctx: &LoweringContext<'_>,
@@ -2427,6 +2469,9 @@ pub(crate) fn lower_source_or_target_modifier_w7(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("paid_controller_creature_types_and_base") {
+        return lower_announced_x_creature_kinds(ctx, map, targets);
+    }
     if ctx.schema_version < 6 {
         return Err(err(
             "w7 source/target modifier handler requires schema version 6+",
@@ -2452,6 +2497,13 @@ pub(crate) fn lower_source_or_target_modifier_w7(
             .and_then(Value::as_str) == Some("cast_x_effect_amount")
     {
         return lower_announced_x_creature_base(ctx, map, targets);
+    }
+
+    if str_field(map, "card") == Some("$source.zone_object")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(16)
+        && map.get("characteristics").is_some_and(|s| s.get("quantity").is_some())
+    {
+        return source_land_animation::lower(ctx, map, targets);
     }
 
     if map.contains_key("target_artifact_animation")
@@ -3592,6 +3644,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(1),
                 base_toughness: Some(2),
                 card_types: Some(vec![CardType::Artifact, CardType::Creature]),
@@ -3633,6 +3686,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(5),
                 base_toughness: Some(5),
                 card_types: Some(vec![CardType::Creature]),
@@ -5866,6 +5920,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(3),
                 base_toughness: Some(3),
                 card_types: Some(vec![CardType::Creature]),
@@ -5910,6 +5965,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(5),
                 base_toughness: Some(5),
                 card_types: Some(vec![CardType::Creature]),
@@ -5954,6 +6010,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(3),
                 base_toughness: Some(3),
                 card_types: Some(vec![CardType::Artifact, CardType::Creature]),
@@ -5998,6 +6055,7 @@ mod tests {
         assert_eq!(
             op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(7),
                 base_toughness: Some(7),
                 card_types: Some(vec![CardType::Creature]),

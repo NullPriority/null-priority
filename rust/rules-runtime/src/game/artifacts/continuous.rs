@@ -435,6 +435,7 @@ pub enum GrantedAbility {
     Keyword(Keyword),
     AssignCombatDamageAsUnblocked,
     Flash,
+    HexproofFrom { quality: HexproofQuality },
     Toxic { value: u32 },
     WardGeneric { mana_cost: u32 },
     WardLife { life: u32 },
@@ -442,6 +443,7 @@ pub enum GrantedAbility {
     WardCollectEvidence { minimum: u16 },
     WardDiscardOrGeneric { generic: u16 },
     WardDiscardOne,
+    WardDiscardRandom,
     WardSacrifice { scope: WardSacrificeScope },
     TreasureManaTap,
     ColorlessLandManaTap,
@@ -461,6 +463,7 @@ pub enum GrantedAbility {
         body: Option<Box<super::AbilityDefinition>>,
     },
     CrewWithToughness,
+    SagaReadAhead,
     /// "This creature crews Vehicles [and saddles Mounts] as though its power were N greater"
     /// (CR 702.122 / CR 702.171).
     CrewPowerBonus {
@@ -493,7 +496,7 @@ impl GrantedAbility {
     pub(crate) fn is_ward(&self) -> bool {
         matches!(self, Self::WardGeneric { .. } | Self::WardLife { .. }
             | Self::WardCollectEvidence { .. } | Self::WardDiscardOrGeneric { .. }
-            | Self::WardDiscardOne | Self::WardSacrificePermanent | Self::WardSacrifice { .. })
+            | Self::WardDiscardOne | Self::WardDiscardRandom | Self::WardSacrificePermanent | Self::WardSacrifice { .. })
     }
 
     pub fn requires_v6(&self) -> bool {
@@ -503,10 +506,11 @@ impl GrantedAbility {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent
-                | Self::WardDiscardOne | Self::WardSacrifice { .. } | Self::AssignCombatDamageAsUnblocked | Self::TreasureManaTap | Self::ColorlessLandManaTap => Ok(()),
+                | Self::WardDiscardOne | Self::WardDiscardRandom | Self::WardSacrifice { .. } | Self::AssignCombatDamageAsUnblocked | Self::TreasureManaTap | Self::ColorlessLandManaTap => Ok(()),
+            Self::HexproofFrom { quality } => quality.validate(),
             Self::Toxic { value } if *value > 0 => Ok(()),
             Self::Toxic { .. } => Err(invalid("toxic grant value must be positive")),
-            Self::CrewWithToughness => Ok(()),
+            Self::CrewWithToughness | Self::SagaReadAhead => Ok(()),
             Self::CrewPowerBonus { amount, .. } if *amount > 0 => Ok(()),
             Self::CrewPowerBonus { .. } => {
                 Err(invalid("crew power bonus grant amount must be positive"))
@@ -1198,6 +1202,32 @@ pub struct QualifiedContinuousModifier {
 }
 
 impl QualifiedContinuousModifier {
+    pub fn read_ahead_saga_predicate() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            subtypes_any: vec!["saga".into()], ..Default::default()
+        }
+    }
+
+    pub(crate) fn is_case_solved_creature_anthem(&self) -> bool {
+        let mut remaining = self.clone();
+        remaining.condition = None;
+        self.condition == Some(PublicCondition::SourceCaseSolved)
+            && !remaining.has_qualifier()
+            && matches!(&self.base.recipients, RecipientBinding::Battlefield { predicate }
+                if *predicate == ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    controller: super::ControllerRelation::ContextController,
+                    ..Default::default()
+                })
+            && (self.base.modifier.power != 0 || self.base.modifier.toughness != 0)
+            && self.base.modifier == Modifier {
+                power: self.base.modifier.power, toughness: self.base.modifier.toughness,
+                ..Modifier::default()
+            }
+    }
+
     pub(crate) fn cross_zone_addition(&self) -> Option<CrossZoneTypeAddition> {
         match self.form_changes.as_slice() {
             [AttachedFormChange::CrossZoneType { addition }] => Some(*addition),
@@ -1339,8 +1369,10 @@ impl QualifiedContinuousModifier {
     /// at least one sibling carries a qualifier or `schema_version >= 6` (for
     /// multi-member plain continuous groups such as Scion of Draco).
     pub fn validate_group(modifiers: &[Self], schema_version: u16) -> Result<(), Error> {
-        if modifiers.iter().any(|m| m.protection.contains(&ProtectionQuality::SourceEntryColor)) {
-            return Err(invalid("entry color requires an independent protection grant"));
+        if modifiers.iter().any(|m| m.protection.iter().any(|quality|
+            matches!(quality, ProtectionQuality::SourceEntryColor | ProtectionQuality::SourceEntryPlayer)))
+        {
+            return Err(invalid("entry designation requires an independent protection grant"));
         }
         let allow_unqualified = modifiers.len() >= 2
             && (schema_version >= 6 || modifiers.iter().any(Self::has_qualifier));
@@ -1428,6 +1460,19 @@ impl QualifiedContinuousModifier {
             return Err(invalid(
                 "exclude_recipient_from_quantity requires a quantity modifier",
             ));
+        }
+        if self.granted_abilities.contains(&GrantedAbility::SagaReadAhead) {
+            let mut rest = self.clone();
+            rest.granted_abilities.clear();
+            if schema_version != 6 || rest.has_qualifier() || self.exclude_recipient_from_quantity
+                || !self.base.modifier.is_empty() || self.granted_abilities != [GrantedAbility::SagaReadAhead]
+                || self.base.recipients != (RecipientBinding::Battlefield {
+                    predicate: Self::read_ahead_saga_predicate(),
+                })
+            {
+                return Err(invalid("read ahead grant requires its exact controlled Saga cohort"));
+            }
+            return self.base.validate_inner(false, true, false, false, true);
         }
         if self.granted_abilities.contains(&GrantedAbility::CrewWithToughness)
             && (!matches!(&self.base.recipients, RecipientBinding::SourceObject { predicate }
@@ -1717,7 +1762,7 @@ impl QualifiedContinuousModifier {
                     | GrantedAbility::WardLife { .. }
                     | GrantedAbility::WardCollectEvidence { .. }
                     | GrantedAbility::WardDiscardOrGeneric { .. }
-                    | GrantedAbility::WardDiscardOne
+                    | GrantedAbility::WardDiscardOne | GrantedAbility::WardDiscardRandom
                 | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
             ) && self.granted_abilities[..index].contains(item)
@@ -1726,7 +1771,13 @@ impl QualifiedContinuousModifier {
             }
         }
         if let Some(condition) = &self.condition {
-            condition.validate()?;
+            if condition == &PublicCondition::SourceCaseSolved {
+                if schema_version != 6 || !self.is_case_solved_creature_anthem() {
+                    return Err(invalid("solved Case condition requires its exact controlled creature anthem"));
+                }
+            } else {
+                condition.validate()?;
+            }
         }
         if let Some(quantity) = &self.quantity {
             quantity.validate()?;
@@ -1745,12 +1796,23 @@ impl QualifiedContinuousModifier {
             }
             recipient_quantity.validate()?;
         }
-        if let [exception] = self.protection.as_slice()
+        if self.protection.as_slice() == [ProtectionQuality::SourceEntryPlayer] {
+            let mut other = self.clone();
+            other.protection.clear();
+            if schema_version < 6 || other.has_qualifier() || !other.base.modifier.is_empty()
+                || !matches!(&self.base.recipients, RecipientBinding::SourceObject { predicate }
+                    if *predicate == exact_battlefield_creature_predicate())
+            {
+                return Err(invalid("chosen player protection requires its own creature"));
+            }
+        } else if let [exception] = self.protection.as_slice()
             && exception.is_attachment_exception()
         {
             let mut other = self.clone();
             other.protection.clear();
-            if !matches!(exception, ProtectionQuality::AttachedSourceChosenColor) {
+            if !matches!(exception, ProtectionQuality::AttachedSourceChosenColor
+                | ProtectionQuality::AttachedSourceChosenColorRetainExisting)
+            {
                 // The fixed protection grant may also give a P/T bonus.
                 other.base.modifier.power = 0;
                 other.base.modifier.toughness = 0;

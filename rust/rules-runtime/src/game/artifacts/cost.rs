@@ -534,6 +534,12 @@ impl PaidEntryCopyCostSpec {
 #[serde(deny_unknown_fields)]
 pub struct BargainCostSpec {
     pub instance_id: String,
+    #[serde(default, skip_serializing_if = "no_bargain_reduction")]
+    pub generic_reduction: u16,
+}
+
+fn no_bargain_reduction(amount: &u16) -> bool {
+    *amount == 0
 }
 
 impl BargainCostSpec {
@@ -850,9 +856,9 @@ impl SpecialManaSymbol {
     pub fn validate(self) -> Result<(), Error> {
         let valid = match self {
             Self::Hybrid { left, right } => left != right,
-            Self::Twobrid { generic, color } => generic > 0 && color != ManaColor::Colorless,
+            Self::Twobrid { generic, color } => generic == 2 && color != ManaColor::Colorless,
             Self::Phyrexian { color, life_cost } => {
-                color != ManaColor::Colorless && life_cost > 0 && life_cost <= i32::MAX as u32
+                color != ManaColor::Colorless && life_cost == 2
             }
             Self::HybridPhyrexian {
                 left,
@@ -862,8 +868,7 @@ impl SpecialManaSymbol {
                 left != right
                     && left != ManaColor::Colorless
                     && right != ManaColor::Colorless
-                    && life_cost > 0
-                    && life_cost <= i32::MAX as u32
+                    && life_cost == 2
             }
             Self::Snow { amount } => amount > 0,
         };
@@ -960,6 +965,17 @@ impl ExtendedManaCost {
         self.symbols
             .iter()
             .any(|sym| matches!(sym, SpecialManaSymbol::Snow { .. }))
+    }
+
+    /// Both colored branches contribute to a card's identity, independent of payment.
+    pub(crate) fn colors_within_identity(&self, identity: &[ManaColor]) -> bool {
+        let contains = |color| color == ManaColor::Colorless || identity.contains(&color);
+        self.symbols.iter().copied().all(|symbol| match symbol {
+            SpecialManaSymbol::Hybrid { left, right }
+            | SpecialManaSymbol::HybridPhyrexian { left, right, .. } => contains(left) && contains(right),
+            SpecialManaSymbol::Twobrid { color, .. } | SpecialManaSymbol::Phyrexian { color, .. } => contains(color),
+            SpecialManaSymbol::Snow { .. } => true,
+        })
     }
 
     pub fn checked_mana_value(&self) -> Result<u32, Error> {
@@ -2357,12 +2373,19 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
     ))
 }
 
-/// The declared payment branch of a supported single printed mana symbol.
+/// The declared payment branch for the printed special mana symbols.
+/// The single-symbol alternatives retain their historical wire.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PrintedSymbolPayment {
     Mana { color: super::ManaColor },
     Life,
+    Aggregate {
+        generic: u16,
+        colored: [u16; 6],
+        snow: u16,
+        life: u32,
+    },
 }
 
 /// Choice data bound by the authoritative action declaration. X and optional
@@ -2559,13 +2582,15 @@ impl CostDeclaration {
                 .eq(authored.iter().copied())
         };
         let mut physical_sources = BTreeSet::new();
+        // Resolving printed-price offers may bind the separate Awaken program.
+        // The native child receipt verifies the method against its exact parent and quote.
         if self.resolution_parent.is_some_and(|id| id.0 == 0
-            || !matches!(self.cast_method, CastMethod::WithoutManaCost | CastMethod::Printed)
+            || !matches!(self.cast_method, CastMethod::WithoutManaCost | CastMethod::Printed | CastMethod::Awaken)
             || self.play_permission.is_some())
             || (self.cast_method == CastMethod::WithoutManaCost
                 && self.play_permission.is_none()
                 && self.resolution_parent.is_none())
-            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape | CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize | CastMethod::Offering | CastMethod::Sneak)
+            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape | CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::GraveyardPaid | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize | CastMethod::Offering | CastMethod::Sneak)
                 && self.play_permission.is_some())
             || (!self.cast_method.permits_announced_mana_x() && self.announced_x.is_some_and(|x| x != 0))
             || self.announced_y.is_some() && self.announced_x.is_none()
@@ -4762,6 +4787,7 @@ mod tests {
         let bargain_spec = CostSpec {
             bargain: Some(BargainCostSpec {
                 instance_id: "front:bargain:1".into(),
+                generic_reduction: 0,
             }),
             ..CostSpec::default()
         };
@@ -4777,6 +4803,7 @@ mod tests {
         let empty_bargain = CostSpec {
             bargain: Some(BargainCostSpec {
                 instance_id: String::new(),
+                generic_reduction: 0,
             }),
             ..CostSpec::default()
         };
@@ -4804,6 +4831,7 @@ mod tests {
             }],
             bargain: Some(BargainCostSpec {
                 instance_id: "front:bargain:1".into(),
+                generic_reduction: 0,
             }),
             ..CostSpec::default()
         };

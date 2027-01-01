@@ -2,12 +2,14 @@
 
 use std::collections::BTreeMap;
 
+pub(super) mod units;
+
 use super::{
     EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state, optional,
     pending_effect,
 };
 use crate::game::actions::{self, ResolutionManaRequest, ResolutionPaymentAnswer};
-use crate::game::artifacts::{Catalog, CounterKind, ManaCost, Operation, RecipientRef};
+use crate::game::artifacts::{Catalog, CounterKind, ManaColor, ManaCost, Operation, RecipientRef};
 use crate::game::artifacts::instruction::OptionalPaymentCost;
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::wire::ChoiceSlot;
@@ -134,6 +136,41 @@ pub(super) fn begin(
     ))
 }
 
+fn hybrid_request(
+    state: &State, entry: &StackEntry, object: ObjectRef, colors: [ManaColor; 2],
+) -> Result<ResolutionManaRequest, Error> {
+    let age = state.counter_kind_count(object, CounterKind::Age)?;
+    let generic = u16::try_from(age).map_err(|_| invalid_state("Hybrid upkeep age exceeds mana scale"))?;
+    let mut request = optional::prepare_optional_mana(
+        entry, entry.object.controller, &ManaCost { generic, colored: [0; 6] }, None,
+    )?;
+    request.hybrid_colors = Some(colors);
+    Ok(request)
+}
+
+pub(super) fn begin_hybrid(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, colors: [ManaColor; 2],
+) -> Result<EffectProgress, Error> {
+    let Some(object) = upkeep_source(state, entry)? else { return Ok(completed(false)); };
+    super::place_counters(state, catalog, entry, object, CounterKind::Age, 1)?;
+    if state.counter_kind_count(object, CounterKind::Age)? == 0 {
+        return Ok(completed(true));
+    }
+    let request = hybrid_request(state, entry, object, colors)?;
+    Ok(pending_effect(entry, PendingInstruction::CumulativeUpkeep { request }))
+}
+
+pub(super) fn validate_hybrid(
+    state: &State, entry: &StackEntry, request: &ResolutionManaRequest, colors: [ManaColor; 2],
+) -> Result<(), Error> {
+    let object = upkeep_source(state, entry)?
+        .ok_or_else(|| invalid_state("Hybrid upkeep lost its exact source"))?;
+    if request.price.generic == 0 || *request != hybrid_request(state, entry, object, colors)? {
+        return Err(invalid_state("Hybrid upkeep differs from the source's payable age or colors"));
+    }
+    Ok(())
+}
+
 pub(super) fn validate(
     state: &State,
     _catalog: &Catalog,
@@ -173,9 +210,11 @@ pub(super) fn resume(
             "Cumulative upkeep reply does not match the active frame or controller",
         ));
     }
-    let object = source(state, entry)?.ok_or_else(|| {
-        invalid_state("Cumulative upkeep source left during its held response")
-    })?;
+    let object = if request.hybrid_colors.is_some() {
+        upkeep_source(state, entry)?
+    } else {
+        source(state, entry)?
+    }.ok_or_else(|| invalid_state("Cumulative upkeep source left during its held response"))?;
     match actions::commit_resolution_mana(state, catalog, &request, selection)? {
         ResolutionPaymentAnswer::Paid(spent) => {
             events::publish_resolution_mana_paid(
@@ -189,6 +228,10 @@ pub(super) fn resume(
             .map_err(|error| effect_error(entry, error))?;
         }
         ResolutionPaymentAnswer::Declined => {
+            if state.object(object)?.controller != request.payer {
+                // The controller of the trigger cannot sacrifice a permanent they no longer control.
+                return Ok(completed(true));
+            }
             let move_source = ZoneProposal::for_object(state, object, Zone::Graveyard, None)
                 .map_err(|error| effect_error(entry, error))?;
             if move_source.origin != Zone::Battlefield {
@@ -691,7 +734,7 @@ mod tests {
         else { panic!("expected upkeep object request"); };
         let slots = request.slots(&state, &catalog, &entry).unwrap();
         let objects = slots.iter().find(|slot| slot.id == OPTIONAL_PAYMENT_OBJECTS).unwrap();
-        assert_eq!(objects.min, 2);
+        assert_eq!(objects.min, 0); // Decline takes no objects. Paying requires both.
         assert_eq!(objects.max, 2);
         assert_eq!(objects.options.len(), 2);
 

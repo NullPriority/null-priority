@@ -42,6 +42,92 @@ impl OptionalManaOutcome {
     }
 }
 
+pub(super) fn result_limit(ability: &crate::game::artifacts::AbilityDefinition) -> Option<&events::Subscription> {
+    use crate::game::artifacts::AbilityKind;
+    let AbilityKind::Triggered { event } = &ability.kind else { return None };
+    event.subscriptions().iter().find(|sub| sub.limit == Some(events::UsageLimit::OncePerTurnOptionalResult))
+}
+
+pub(super) fn valid_event_result(
+    ability: &crate::game::artifacts::AbilityDefinition,
+    subscription: &events::Subscription,
+) -> bool {
+    use crate::game::artifacts::{AbilityKind, CardType, ControllerRelation, CounterKind, ObjectPredicate, TriggerEvent};
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use crate::game::artifacts::trigger::{LifeDirection, PlayerRelation};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing};
+    use crate::game::state::Zone;
+
+    if !matches!(&ability.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(one) }
+        if one == subscription)
+        || ability.has_mode_shape() || ability.costs.is_some() || !ability.targets.is_empty()
+        || !ability.target_groups.is_empty() || subscription.source != SourceRoster::Battlefield
+        || subscription.cardinality != Cardinality::EachMember || subscription.intervening.is_some()
+    {
+        return false;
+    }
+    let [Operation::OptionalControlled { optional }] = ability.instructions.as_slice() else { return false };
+    if optional.actor != RecipientRef::Controller {
+        return false;
+    }
+    let amount = AmountExpr::Captured(BoundAmountRef::CommittedEventAmount);
+    let any = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+    let creature = ObjectPredicate { types_any: vec![CardType::Creature], ..any.clone() };
+    let controlled_creature = ObjectPredicate {
+        controller: ControllerRelation::ContextController, ..creature.clone()
+    };
+    match (&subscription.timing, optional.body.as_slice()) {
+        (Timing::CounterPlaced { subject, predicate, counter, per_counter: false, threshold: None,
+            actor_controller: true }, [Operation::DrawAmount { amount: count }]) =>
+            counter.as_deref() == Some("+1/+1") && *count == amount
+                && ((*subject == SubjectRelation::Source && *predicate == any)
+                    || (*subject == SubjectRelation::Any && *predicate == controlled_creature)),
+        (Timing::CounterPlaced { subject: SubjectRelation::Any, predicate, counter, per_counter: false,
+            threshold: None, actor_controller: true },
+            [Operation::GainLifeAmount { amount: count, recipient: RecipientRef::Controller }]) =>
+            counter.as_deref() == Some("+1/+1") && *count == amount && *predicate == creature,
+        (Timing::Life { recipient: PlayerRelation::Controller, direction: LifeDirection::Gain },
+            [Operation::PlaceCountersOnSetAmount { predicate, kind: CounterKind::PlusOnePlusOne,
+                amount: count }]) => *count == amount && *predicate == (ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature], ..any
+                }),
+        _ => false,
+    }
+}
+
+fn active_result_limit<'a>(
+    catalog: &'a Catalog,
+    entry: &StackEntry,
+) -> Result<Option<(crate::game::state::ObjectRef, &'a str)>, Error> {
+    let ability = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id));
+    let Some(ability) = ability.filter(|ability| result_limit(ability).is_some()) else {
+        return Ok(None);
+    };
+    let source = entry.object.source.ok_or_else(|| invalid_state("limited optional result has no source"))?;
+    if entry.trigger_occurrence.is_none() || entry.object.kind != crate::game::scheduler::StackKind::TriggeredAbility {
+        return Err(invalid_state("limited optional result lacks a trigger receipt"));
+    }
+    Ok(Some((source, &ability.id)))
+}
+
+pub(super) fn result_available(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<bool, Error> {
+    let Some((source, ability)) = active_result_limit(catalog, entry)? else { return Ok(true) };
+    Ok(events::optional_trigger_result_available(state, source, ability))
+}
+
+pub(super) fn commit_result(state: &mut State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+    let Some((source, ability)) = active_result_limit(catalog, entry)? else { return Ok(()) };
+    if crate::game::scheduler::stack(state).last() != Some(entry) {
+        return Err(invalid_state("limited optional result lost its resolving stack entry"));
+    }
+    if !events::claim_optional_trigger_result(state, source, ability)
+        .map_err(|error| effect_error(entry, error))? {
+        return Err(invalid_state("limited optional result was already chosen"));
+    }
+    Ok(())
+}
+
 fn is_nonzero_cost(price: &ManaCost) -> bool {
     price.generic != 0 || price.colored != [0; 6]
 }
@@ -134,6 +220,8 @@ pub(crate) fn prepare_optional_mana(
         payer,
         price: price.clone(),
         hybrid_wb: false,
+        hybrid_colors: None,
+        life_cost: 0,
         target_spell,
     })
 }
@@ -156,6 +244,8 @@ pub(crate) fn validate_optional_mana(
         || &request.price != expected_price
         || request.target_spell != expected_target
         || request.hybrid_wb
+        || request.hybrid_colors.is_some()
+        || request.life_cost != 0
     {
         return Err(invalid_state(error_detail));
     }
@@ -176,6 +266,8 @@ pub(crate) fn prepare_optional_hybrid_wb_mana(
         payer,
         price: price.clone(),
         hybrid_wb: true,
+        hybrid_colors: None,
+        life_cost: 0,
         target_spell: None,
     })
 }
@@ -197,6 +289,8 @@ pub(crate) fn validate_optional_hybrid_wb_mana(
         || &request.price != expected_price
         || request.target_spell.is_some()
         || !request.hybrid_wb
+        || request.hybrid_colors.is_some()
+        || request.life_cost != 0
     {
         return Err(invalid_state(error_detail));
     }
@@ -243,6 +337,25 @@ pub(crate) struct OptionalManaRequest {
 }
 
 impl OptionalManaRequest {
+    pub(crate) fn prepare_flexible(
+        entry: &StackEntry, path: InstructionPath, cost: crate::game::artifacts::instruction::FlexibleManaPrice,
+    ) -> Result<Self, Error> {
+        use crate::game::artifacts::instruction::FlexibleManaPrice;
+        cost.validate()?;
+        if path.root() != optional_choice_anchor(entry)?.1 || !path.children().is_empty() {
+            return Err(invalid_state("Flexible mana payment lost its exact root instruction"));
+        }
+        let (price, colors, life) = match cost {
+            FlexibleManaPrice::Hybrid { colors, count } =>
+                (ManaCost { generic: count, colored: [0; 6] }, Some(colors), 0),
+            FlexibleManaPrice::ManaAndLife { mana, life } => (mana, None, life),
+        };
+        let mut request = prepare_optional_mana(entry, entry.object.controller, &price, None)?;
+        request.hybrid_colors = colors;
+        request.life_cost = life;
+        Ok(Self { request, path })
+    }
+
     /// Prepare a suspendable prompt for `Operation::OfferOptionalManaPayment`.
     /// Returns `Ok(None)` if the bound payer is no longer in the game or its target departed.
     /// Fails closed on zero prices, both empty `then_body` and `else_body`, invalid operands,
@@ -362,6 +475,12 @@ impl OptionalManaRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
+        if let Operation::OfferFlexibleManaPayment { cost, .. } = path::operation_at(catalog, entry, &self.path)? {
+            if *self != Self::prepare_flexible(entry, self.path.clone(), *cost)? {
+                return Err(invalid_state("Flexible mana payment changed its authored cost or payer"));
+            }
+            return Ok(());
+        }
         if path::operation_at(catalog, entry, &self.path)?.is_retarget_payment()
             && retarget_declined(state, entry)?
         {
@@ -464,6 +583,22 @@ impl OptionalManaRequest {
         selection: &Selection,
     ) -> Result<EffectProgress, Error> {
         let actual = path::operation_at(catalog, entry, &self.path)?;
+        if let Operation::OfferFlexibleManaPayment { .. } = actual {
+            self.validate_operation(state, catalog, entry)?;
+            if let ResolutionPaymentAnswer::Paid(spent) =
+                actions::commit_resolution_mana(state, catalog, &self.request, selection)?
+            {
+                if self.request.life_cost != 0 {
+                    events::pay_life_with_event(state, catalog, self.request.payer, self.request.life_cost, None, cause(entry))?
+                        .ok_or_else(|| invalid_state("Flexible mana payment lacks its actual life debit"))?;
+                }
+                publish_optional_mana_paid(state, catalog, entry, self.request.payer, &RecipientRef::Controller, spent)?;
+                let child = path::enter_branch(actual, &self.path, InstructionBranch::Then)?
+                    .ok_or_else(|| invalid_state("Flexible mana payment lost its paid result"))?;
+                return execute_v4_path(state, catalog, entry, child);
+            }
+            return Ok(completed(false));
+        }
         let Operation::OfferOptionalManaPayment {
             payer,
             price,

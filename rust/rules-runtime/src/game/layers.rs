@@ -6,7 +6,7 @@ mod enchanted_equipment;
 mod facts;
 pub(crate) use facts::casting_characteristics_for_method;
 mod forms;
-pub(crate) use forms::is_non_creature_subtype;
+pub(crate) use forms::{is_enchantment_subtype, is_non_creature_subtype};
 mod hand_limit;
 mod influence;
 mod keyword_order;
@@ -73,6 +73,7 @@ pub use facts::{
 };
 pub(crate) use facts::{
     casting_characteristics_for_face, CharacteristicRead, activation_available, active_granted_abilities, active_granted_triggers, active_source_abilities, active_ward_abilities,
+    player_has_protection_from_opponents,
     match_outcome_prohibited,
     granted_as_unblocked,
     owned_creature_flash,
@@ -81,20 +82,23 @@ pub(crate) use facts::{
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
     apply_citizen_bonus_until_end_of_turn,
-    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, add_while_source_tapped,
+    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, add_while_source_tapped, add_while_source_tapped_set,
     expire_tapped_source_modifiers, set_stack_spell_color, stack_spell_color,
     add_permanent_color_until_end_of_turn,
-    is_current_resolving_spell, carry_stack_spell_color,
-    component_ability_active, has_granted_enchant_creature, keywords_unique,
+    is_current_resolving_spell, carry_stack_spell_color, install_reanimated_form,
+    carry_suspend_haste, install_suspend_creature_haste,
+    component_ability_active, has_granted_enchant_creature, keywords_unique, suppress_source_damage_rule,
     station_ability_active,
 };
 pub(crate) use modifiers::{
-    set_basic_land_type_for_duration, expire_on_recipient_controller_untap,
+    expire_bound_land_source, set_basic_land_type_for_duration, set_basic_land_type_while_bound,
+    expire_on_recipient_controller_untap,
     add_until_controller_next_turn, add_modifier_through_next_turn, add_creature_subtype_set_until_end_of_turn,
     set_controller_creature_bases_to_hand_size,
     expire_dungeon_turn_changes, has_dungeon_turn_change,
     grant_throne_hexproof,
 };
+pub(crate) use modifiers::set_source_characteristics_with_protection;
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
@@ -124,7 +128,8 @@ pub use quantities::{
 };
 pub(crate) use quantities::public_effect_condition_holds;
 pub(crate) use quantities::{
-    current_creature_counts, current_turn_events, players_attacked_by_source, reduce_extended,
+    current_creature_counts, current_turn_events, distinct_attackers_this_turn,
+    players_attacked_by_source, reduce_extended,
     unique_player_maximum,
 };
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};

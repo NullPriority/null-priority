@@ -402,6 +402,92 @@ fn lower_card_enter_graveyard_subscription(
     Ok(Some(sub))
 }
 
+pub(crate) fn lower_graveyard_self_return(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+    use super::super::common::{all_exact, build_subscription, condition_opt, conjuncts, eligible_shell};
+    use serde_json::json;
+
+    let clauses = conjuncts(condition_opt(ability));
+    let expected = [
+        json!({"field":"card", "op":"eq", "value":"$source.ref"}),
+        json!({"field":"owner", "op":"eq", "value":"$source.owner"}),
+        json!({"field":"from", "op":"eq", "value":"graveyard"}),
+        json!({"field":"to", "op":"eq", "value":"hand"}),
+    ];
+    if schema_version < 6
+        || ability.event != "card.leave_graveyard"
+        || !eligible_shell(ability, &["graveyard"], true, false, false, false, false, true)
+        || !ability.modes.is_empty()
+        || !["life.change.effect", "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || !all_exact(&clauses, &expected)
+        || !matches!(ability.effects.as_slice(), [effect] if effect["op"] == "life"
+            && effect["player"] == "$controller"
+            && effect.as_object().is_some_and(|map| map.len() == 3)
+            && effect["delta"].as_i64().is_some_and(|delta| (1..=i64::from(i32::MAX)).contains(&delta)))
+    {
+        return Ok(None);
+    }
+    build_subscription(
+        SourceRoster::Graveyard,
+        Timing::LeaveGraveyard {
+            owner: PlayerRelation::Controller,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                is_source: true,
+                ..ObjectPredicate::default()
+            },
+            active_player_only: false,
+            destination: Some(Zone::Hand),
+        },
+        false,
+        None,
+        None,
+    )
+    .map(Some)
+}
+
+#[cfg(test)]
+mod graveyard_self_return_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn exact_self_return_requires_owner_hand_and_controller_gain() {
+        let mut ability = AbilityIR {
+            event: "card.leave_graveyard".into(),
+            active_zone: "graveyard".into(),
+            event_condition: Some(json!({"all":[
+                {"field":"card", "op":"eq", "value":"$source.ref"},
+                {"field":"owner", "op":"eq", "value":"$source.owner"},
+                {"field":"from", "op":"eq", "value":"graveyard"},
+                {"field":"to", "op":"eq", "value":"hand"}
+            ]})),
+            effects: vec![json!({"delta":2, "op":"life", "player":"$controller"})],
+            coverage: vec!["current_ability_fragment_required".into()],
+            capability_dependencies: ["life.change.effect", "trigger.effect.fixed_event",
+                "trigger.event.normalized_zone_change", "trigger.placement.apnap"]
+                .map(str::to_owned).to_vec(),
+            ..AbilityIR::default()
+        };
+        assert!(matches!(
+            lower_graveyard_self_return(6, &ability).unwrap(),
+            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            }) if sub.is_graveyard_self_return()
+        ));
+        assert!(lower_graveyard_self_return(5, &ability).unwrap().is_none());
+        ability.event_condition.as_mut().unwrap()["all"][3]["value"] = json!("exile");
+        assert!(lower_graveyard_self_return(6, &ability).unwrap().is_none());
+        ability.event_condition.as_mut().unwrap()["all"][3]["value"] = json!("hand");
+        ability.event_condition.as_mut().unwrap()["all"][1]["value"] = json!("$source.controller");
+        assert!(lower_graveyard_self_return(6, &ability).unwrap().is_none());
+    }
+}
+
 fn lower_leave_graveyard_lookback_subscription(
     source: SourceRoster,
     condition: &Value,
@@ -702,6 +788,11 @@ pub(crate) fn lower_permanent_enter(
     let Some(condition) = condition_opt(ability) else {
         return Ok(None);
     };
+    if ability.has_capability("trigger.event.chosen_creature_type")
+        && let Some(event) = super::chosen_type::lower(ability, source, condition)?
+    {
+        return Ok(Some(PermanentEnterOutcome::Ready(event)));
+    }
 
     // Multi-event envelope: `{"event_subscriptions": [{"event": ..., "condition": ...}, ...]}`.
     if let Some(subs) = extract_event_subscriptions(condition) {

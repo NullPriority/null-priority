@@ -176,14 +176,21 @@ pub fn prepare_aura_entry(
                 })
             }
             AuraEntry::EffectPlayer(player) => {
-                Ok(if live_player(state, player) {
+                Ok(if live_player(state, player) && (player == controller
+                    || !crate::game::layers::player_has_protection_from_opponents(&read, player)?)
+                {
                     prepared(AttachmentTarget::Player(player), AuraPlacement::Effect)
                 } else {
                     no_aura_entry(origin)
                 })
             }
             AuraEntry::Unspecified => {
-                let player_candidates: Vec<_> = state.live_seats().collect();
+                let mut player_candidates = Vec::new();
+                for player in state.live_seats() {
+                    if player == controller || !crate::game::layers::player_has_protection_from_opponents(&read, player)? {
+                        player_candidates.push(player);
+                    }
+                }
                 Ok(if player_candidates.is_empty() {
                     no_aura_entry(origin)
                 } else {
@@ -512,7 +519,9 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         let Some(player) = state.player(seat).ok().filter(|player| player.in_game) else {
             return Ok(false);
         };
-        return Ok(has_subtype(facts, "aura")
+        return Ok((source.controller == seat
+                || !crate::game::layers::player_has_protection_from_opponents(characteristics, seat)?)
+            && has_subtype(facts, "aura")
             && aura_can_attach(facts)?
             && player.attachments().contains(&facts.reference)
             && aura_enchant(characteristics.catalog(), source)
@@ -530,7 +539,7 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         Some(ProtectionSource::from_facts(facts)),
     )? {
         let Some(other) = characteristics.protection_for_existing_attachment(
-            link.recipient, link.source,
+            link.recipient, link.source, has_subtype(facts, "aura") || has_subtype(facts, "equipment"),
         )? else {
             return Ok(false);
         };

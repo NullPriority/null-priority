@@ -10,12 +10,33 @@ use serde::{Deserialize, Serialize};
 
 const SLOT: &str = "adjust_counter_kinds";
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Rule {
+    #[default]
+    Each,
+    One,
+    OptionalTime,
+}
+impl Rule {
+    pub(super) fn for_operation(operation: &crate::game::artifacts::Operation) -> Self {
+        match operation {
+            crate::game::artifacts::Operation::AdjustOneTargetCounter { time_only_optional: true } => Self::OptionalTime,
+            crate::game::artifacts::Operation::AdjustOneTargetCounter { time_only_optional: false } => Self::One,
+            _ => Self::Each,
+        }
+    }
+    fn is_each(&self) -> bool { *self == Self::Each }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CounterKindChoice {
     pub(super) actor: SeatId,
     target: ObjectRef,
     kinds: Vec<CounterKind>,
+    #[serde(default, skip_serializing_if = "Rule::is_each")]
+    rule: Rule,
 }
 
 fn option(kind: CounterKind, add: bool) -> ChoiceValue {
@@ -30,6 +51,7 @@ impl CounterKindChoice {
         state: &State,
         catalog: &Catalog,
         entry: &StackEntry,
+        rule: Rule,
     ) -> Result<Option<Self>, Error> {
         if !entry.targets_checked {
             return Err(invalid_state(
@@ -43,7 +65,7 @@ impl CounterKindChoice {
         let kinds = card
             .counters
             .iter()
-            .filter(|(_, count)| **count > 0)
+            .filter(|(name, count)| **count > 0 && (rule != Rule::OptionalTime || name.as_str() == "time"))
             .map(|(name, _)| {
                 CounterKind::for_name(name)
                     .ok_or_else(|| invalid_state("target has an unrepresented counter kind"))
@@ -55,7 +77,7 @@ impl CounterKindChoice {
         Ok(Some(Self {
             actor: entry.object.controller,
             target,
-            kinds,
+            kinds, rule,
         }))
     }
 
@@ -64,8 +86,9 @@ impl CounterKindChoice {
         state: &State,
         catalog: &Catalog,
         entry: &StackEntry,
+        rule: Rule,
     ) -> Result<(), Error> {
-        if Self::read(state, catalog, entry)?.as_ref() != Some(self) {
+        if Self::read(state, catalog, entry,rule)?.as_ref() != Some(self) {
             return Err(invalid_state(
                 "counter kind choice differs from its current target",
             ));
@@ -83,8 +106,8 @@ impl CounterKindChoice {
             .collect();
         Ok(ChoiceSlot {
             id: SLOT.into(),
-            min: count,
-            max: count,
+            min: match self.rule { Rule::Each => count, Rule::One => 1, Rule::OptionalTime => 0 },
+            max: if self.rule == Rule::Each { count } else { 1 },
             options,
         })
     }
@@ -97,11 +120,12 @@ impl CounterKindChoice {
         actor: SeatId,
         selection: &Selection,
     ) -> Result<EffectProgress, Error> {
-        self.validate(state, catalog, entry)?;
+        self.validate(state, catalog, entry,self.rule)?;
         let invalid = || {
             Error::new(
                 ErrorCode::InvalidSelection,
-                "choose one adjustment for each counter kind",
+                if self.rule == Rule::Each { "choose one adjustment for each counter kind" }
+                else { "choose an offered single-counter adjustment" },
             )
         };
         if actor != self.actor {
@@ -110,9 +134,26 @@ impl CounterKindChoice {
                 "counter kind choice belongs to the controller",
             ));
         }
+        if self.rule == Rule::OptionalTime && selection.choices.is_empty() {
+            return Ok(completed(false));
+        }
         let [slot] = selection.choices.as_slice() else {
             return Err(invalid());
         };
+        if self.rule != Rule::Each {
+            if slot.slot != SLOT { return Err(invalid()); }
+            let [chosen] = slot.values.as_slice() else {
+                if self.rule == Rule::OptionalTime && slot.values.is_empty() { return Ok(completed(false)); }
+                return Err(invalid());
+            };
+            let (kind,add) = self.kinds.iter().copied().find_map(|kind|
+                [true,false].into_iter().find(|&add| option(kind,add)==*chosen).map(|add|(kind,add)))
+                .ok_or_else(invalid)?;
+            return Ok(completed(super::commit_counter_legs(state,catalog,entry,vec![ResolvedCounterLeg {
+                object:self.target,counter:kind,amount:1,
+                direction:if add {CounterDirection::Place} else {CounterDirection::Remove},cause:cause(entry),
+            }])?));
+        }
         if slot.slot != SLOT || slot.values.len() != self.kinds.len() {
             return Err(invalid());
         }

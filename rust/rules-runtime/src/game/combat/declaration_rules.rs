@@ -259,6 +259,8 @@ pub enum DeclarationRestriction {
     RequiresAnotherAttacker,
     RequiresAnotherBlocker,
     AttackEachCombatIfAble,
+    /// A static effect goads this creature without any player goading it.
+    GoadedWithoutGoader,
     BlockEachCombatIfAble,
     MustBeBlockedIfAble,
     MustBeBlockedByAllIfAble,
@@ -369,6 +371,7 @@ impl DeclarationRestriction {
             | Self::RequiresAnotherAttacker
             | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
+            | Self::GoadedWithoutGoader
             | Self::BlockEachCombatIfAble
             | Self::MustBeBlockedIfAble
             | Self::MustBeBlockedByAllIfAble
@@ -461,6 +464,7 @@ impl DeclarationRestriction {
             | Self::RequiresAnotherAttacker
             | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
+            | Self::GoadedWithoutGoader
             | Self::BlockEachCombatIfAble
             | Self::MustBeBlockedIfAble
             | Self::MustBeBlockedByAllIfAble
@@ -1020,6 +1024,7 @@ pub(super) fn requires_another_blocker(creature: &CharacteristicFacts) -> bool {
 
 #[derive(Default)]
 pub(super) struct DefenderLandQualities {
+    artifact: bool,
     legendary: bool,
     nonbasic: bool,
     desert: bool,
@@ -1030,6 +1035,7 @@ pub(super) struct DefenderLandQualities {
 
 impl DefenderLandQualities {
     fn observe(&mut self, land: &CharacteristicFacts) {
+        self.artifact |= land.has_type(CardType::Land) && land.has_type(CardType::Artifact);
         self.legendary |= land.legendary;
         self.nonbasic |= !land.basic;
         let subtype = |expected: &str| land.subtypes.iter().any(|ty| ty.eq_ignore_ascii_case(expected));
@@ -1041,6 +1047,7 @@ impl DefenderLandQualities {
 
     fn prevented_block(&self, attacker: &CharacteristicFacts) -> Option<BlockRejection> {
         [
+            (Keyword::ArtifactLandwalk, self.artifact, "Artifact land"),
             (Keyword::LegendaryLandwalk, self.legendary, "Legendary land"),
             (Keyword::NonbasicLandwalk, self.nonbasic, "Nonbasic land"),
             (Keyword::Desertwalk, self.desert, "Desert"),
@@ -1053,7 +1060,7 @@ impl DefenderLandQualities {
     }
 }
 
-/// Read current subtype and supertype facts from lands the defending player actually controls.
+/// Read current type, subtype and supertype facts from lands the defending player actually controls.
 pub(super) fn defender_land_facts(
     read: &CharacteristicRead<'_>,
     defender: SeatId,
@@ -1345,6 +1352,7 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::RequiresAnotherAttacker
             | DeclarationRestriction::RequiresAnotherBlocker
             | DeclarationRestriction::AttackEachCombatIfAble
+            | DeclarationRestriction::GoadedWithoutGoader
             | DeclarationRestriction::BlockEachCombatIfAble
             | DeclarationRestriction::MustBeBlockedIfAble
             | DeclarationRestriction::MustBeBlockedByAllIfAble
@@ -1613,6 +1621,34 @@ mod tests {
             assert_eq!(check(&ignores, qualities), None);
         }
     }
+
+    #[test]
+    fn artifact_landwalk_checks_the_same_controlled_permanent_for_both_types() {
+        let attacker = test_creature(1, 0, 2, vec![], vec![CardType::Creature],
+            vec![Keyword::ArtifactLandwalk], vec![]);
+        let mut blocker = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let land = test_creature(3, 1, 0, vec![], vec![CardType::Land], vec![], vec![]);
+        let artifact = test_creature(4, 1, 0, vec![], vec![CardType::Artifact], vec![], vec![]);
+        let mut artifact_land = land.clone();
+        artifact_land.types.push(CardType::Artifact);
+        let check = |blocker: &CharacteristicFacts, qualities| evaluate_block_pair_with_lands(
+            &BlockPairInput { attacker: &attacker, blocker, attacker_abilities: &[],
+                defender_land_subtypes: &BTreeSet::new() },
+            &qualities,
+        ).unwrap();
+
+        let mut qualities = DefenderLandQualities::default();
+        qualities.observe(&land);
+        assert_eq!(check(&blocker, DefenderLandQualities { ..qualities }), None);
+        qualities.observe(&artifact);
+        assert_eq!(check(&blocker, DefenderLandQualities { ..qualities }), None);
+        qualities.observe(&artifact_land);
+        assert_eq!(check(&blocker, DefenderLandQualities { ..qualities }),
+            Some(BlockRejection::Landwalk("Artifact land".into())));
+        blocker.declaration_rules.push(DeclarationRestriction::IgnoreLandwalk);
+        assert_eq!(check(&blocker, qualities), None);
+    }
+
 
     #[test]
     fn legendary_landwalk_checks_supertype_and_only_general_evasion_override() {

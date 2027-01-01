@@ -6,6 +6,21 @@ use crate::game::artifacts::{
 };
 use crate::game::{events, state::Zone, wire::Error};
 
+pub(super) fn attached_player_attack_reward(
+    catalog: &Catalog,
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+    instructions: &[Operation],
+) -> bool {
+    use crate::game::artifacts::attachment::PlayerEnchant;
+    catalog.schema_version() >= 6 && targets.is_empty() && target_groups.is_empty()
+        && instructions == ability.instructions
+        && catalog.face_for_ability(&ability.id).and_then(|face| face.aura_enchant)
+            .is_some_and(|enchant| enchant.player == Some(PlayerEnchant::Any))
+        && events::occurrences::attached_player_attack_reward(ability).is_some()
+}
+
 pub(super) fn draw_after_attacking_creature_death(
     catalog: &Catalog,
     ability: &AbilityDefinition,

@@ -99,6 +99,17 @@ pub enum DiesSubjectFilter {
     SelfIncarnation,
 }
 
+/// Self or another flying creature the observer controls, using death-time characteristics.
+pub fn self_or_controlled_flying() -> DiesObserverFilter {
+    DiesObserverFilter {
+        subject: DiesSubjectFilter::SelfOrMatching,
+        require_creature: true,
+        controller: DiesControllerRelation::SourceController,
+        keywords_any: vec!["flying".into()],
+        ..Default::default()
+    }
+}
+
 /// Relationship between the dying creature's owner and the observer.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

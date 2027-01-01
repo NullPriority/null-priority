@@ -1,6 +1,12 @@
 //! Bind authored zone-result operands without another zone mutation path.
 
+mod graveyard_exile_results;
 mod mixed_exile;
+
+pub(super) use graveyard_exile_results::{
+    admits_graveyard_exile_copies, clue_after_graveyard_exile, is_graveyard_clue_trigger,
+    life_after_graveyard_exile, selected_graveyard_exiles,
+};
 
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::instruction_path::{
@@ -76,12 +82,44 @@ pub(super) fn departure_demands(
             return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
         }
     }
+    if entry.object.kind == crate::game::scheduler::StackKind::Spell && !entry.is_copy
+        && let [child] = path.children()
+        && child.branch == InstructionBranch::Else && child.slot == 0
+        && path.root() == 0
+        && let Some(ability) = super::resolution_ability(catalog, entry)?
+        && ability.instructions.first().is_some_and(|op| super::admission::is_named_hand_cast_win(ability, op))
+    {
+        let source = entry.object.source.ok_or_else(|| invalid_state("named fallback has no stack source"))?;
+        return Ok(BTreeMap::from([(source, DepartureDemand::default())]));
+    }
     if !path.children().is_empty() {
+        if matches!(super::path::operation_at(catalog, entry, path),
+            Ok(Operation::ExileGraveyardGroupWithLife {
+                outcome: crate::game::artifacts::instruction::GraveyardExileLife::GainTwoIfCreatureOtherwiseBoostSource,
+            }))
+        {
+            let [Target::Object { object }] = entry.object.targets.as_slice() else {
+                return Err(invalid_state("optional graveyard exile lost its exact target"));
+            };
+            return Ok(BTreeMap::from([(*object, DepartureDemand {
+                effective: true, ..Default::default()
+            })]));
+        }
         return Ok(BTreeMap::new());
     }
     let Some(current) = super::current_instruction(catalog, entry)? else {
         return Ok(BTreeMap::new());
     };
+    if matches!(current.operation, Operation::ExileGraveyardGroupWithLife { .. }
+        | Operation::ExileGraveyardGroupForClue { .. }
+        | Operation::ExileGraveyardGroupForCopies { .. }) {
+        return entry.object.targets.iter().map(|target| {
+            let Target::Object { object } = target else {
+                return Err(invalid_state("graveyard exile life clause lost its declared object"));
+            };
+            Ok((*object, DepartureDemand { effective: true, ..Default::default() }))
+        }).collect();
+    }
     if entry.object.kind == crate::game::scheduler::StackKind::Spell && !entry.is_copy
         && current.body.get(path.root()..).is_some_and(super::has_terminal_source_move)
     {
@@ -97,6 +135,13 @@ pub(super) fn departure_demands(
         return Ok(BTreeMap::from([(*object, DepartureDemand { effective: true, ..Default::default() })]));
     }
     let tail = current.body.get(path.root()..).unwrap_or_default();
+    if matches!(tail, [Operation::DestructionBatch { .. },
+        Operation::GainLifeFromDestroyTargetSubtype { .. } | Operation::DamageNonbasicDestroyTargetController { .. }]) {
+        let Some(Target::Object { object }) = entry.object.targets.first() else {
+            return Err(invalid_state("subtype life result lost its original destruction target"));
+        };
+        return Ok(BTreeMap::from([(*object, DepartureDemand { effective: true, ..Default::default() })]));
+    }
     let Some((target, quantities)) = departure_demands_for_body(tail)
     else {
         return Ok(BTreeMap::new());
@@ -489,6 +534,31 @@ fn exile_library_cohort(
         .into_iter().filter(|arrival| arrival.destination == Zone::Exile).collect())
 }
 
+pub(super) fn exile_top_grant_play_and_modify_source_power(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let Some(top) = state.top_of_library(entry.object.controller) else {
+        return Ok(false);
+    };
+    let mana_value = crate::game::layers::current_characteristics(state, catalog, top)?
+        .and_then(|facts| facts.mana_value).unwrap_or(0);
+    let arrivals = exile_top_and_permit(
+        state, catalog, entry, 1, false, crate::game::artifacts::library::ImpulseDuration::ThisTurn,
+    )?;
+    if arrivals.is_empty() {
+        return Ok(false);
+    }
+    if let Some(source) = super::bindings::live_battlefield_source(state, entry) && mana_value > 0 {
+        let power = i32::try_from(mana_value)
+            .map_err(|_| invalid_state("exiled library mana value exceeds the power range"))?;
+        crate::game::layers::add_until_end_of_turn(state, catalog, source,
+            crate::game::layers::Modifier { power, ..Default::default() })?;
+    }
+    Ok(true)
+}
+
 pub(super) fn exile_top_and_permit(
     state: &mut State,
     catalog: &Catalog,
@@ -844,7 +914,7 @@ pub(super) fn public_moves(
             (objects, destination, controller)
         }
         PublicZoneSelection::OwnGraveyardCreaturesAndPlaneswalkersByAnnouncedX => {
-            let maximum = super::bindings::paid_announced_x(catalog, entry)?;
+            let maximum = super::bindings::paid_announced_x(state, catalog, entry)?;
             return public_moves(state, catalog, entry, &PublicZoneSelection::Filtered {
                 origin: Zone::Graveyard, destination: Zone::Battlefield,
                 axis: PublicZoneRelationAxis::Owner, scope: PublicZoneSeatScope::Actor,
@@ -920,6 +990,28 @@ pub(super) fn public_moves(
                 },
             )?;
             (objects, Zone::Hand, None)
+        }
+        PublicZoneSelection::AnnouncedPlayerGraveyardsToExile => {
+            let mut seats = std::collections::BTreeSet::new();
+            for &target in super::bindings::bound_target_group(entry, 0)? {
+                let Target::Player { seat } = target else {
+                    return Err(invalid_state("announced graveyard group lost a player target"));
+                };
+                if crate::game::actions::target_is_legal(state,catalog,super::bindings::target_context(entry),
+                    &crate::game::artifacts::TargetRequirement::Player,&target)?
+                {
+                    seats.insert(seat);
+                }
+            }
+            let mut objects = Vec::new();
+            for seat in crate::game::scheduler::apnap_order(state) {
+                if !seats.contains(&seat) { continue; }
+                for id in state.objects_in(seat,Zone::Graveyard) {
+                    let card = state.card(*id).ok_or_else(|| invalid_state("announced graveyard member disappeared"))?;
+                    objects.push(card.reference());
+                }
+            }
+            (objects,Zone::Exile,None)
         }
         PublicZoneSelection::OpponentsGraveyardsToExile => {
             let objects = crate::game::scheduler::apnap_order(state)
@@ -1271,6 +1363,47 @@ pub(super) fn public_moves(
         .collect()
 }
 
+/// Read the surviving target or the effective facts from this spell's exact departure.
+pub(super) fn destroy_target_facts(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Option<crate::game::layers::CharacteristicFacts>, Error> {
+    let [Target::Object { object }] = entry.object.targets.as_slice() else {
+        return Err(invalid_state("destruction result lost its original target"));
+    };
+    if state.object(*object).is_ok_and(|card| card.zone == Zone::Battlefield) {
+        return current_characteristics(state, catalog, *object);
+    }
+    let receipt = events::departure(state, *object).filter(|receipt| {
+        receipt.before.object == *object && receipt.before.origin == Zone::Battlefield
+            && receipt.cause == events::DepartureCause::Move
+            && super::cause(entry).is_some_and(|cause|
+                events::event_at(state, receipt.event).is_some_and(|row| row.cause == Some(cause)))
+    });
+    Ok(receipt.and_then(events::DepartureReceipt::effective).cloned())
+}
+
+pub(super) fn life_from_destroy_target_subtype(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, subtype: &str,
+) -> Result<super::EffectProgress, Error> {
+    if !state.player(entry.object.controller)?.in_game {
+        return Ok(super::completed(false));
+    }
+    let amount = destroy_target_facts(state, catalog, entry)?.filter(|facts| facts.all_creature_types
+        || facts.subtypes.iter().any(|name| name.eq_ignore_ascii_case(subtype)))
+        .and_then(|facts| facts.toughness).and_then(|toughness| u32::try_from(toughness).ok())
+        .unwrap_or(0);
+    if amount == 0 {
+        return Ok(super::completed(false));
+    }
+    let source = super::bindings::source_facts(state, catalog, entry)?;
+    events::apply_life_batch(state, catalog, events::LifeBatch {
+        losses: Vec::new(),
+        gain: events::LifeGainPlan::Fixed { seat: entry.object.controller, amount },
+        source, cause: super::cause(entry),
+    }).map_err(|error| effect_error(entry, error))?;
+    Ok(super::completed(true))
+}
+
 /// Resolve one fixed drain after the first qualifying committed exile arrival.
 pub(super) fn drain_after_creature_exile(
     state: &mut State,
@@ -1304,20 +1437,22 @@ pub(super) fn drain_after_creature_exile(
     Ok(super::completed(true))
 }
 
-/// Bind each target to the player who controlled it at announcement.
-pub(super) fn retained_controller_moves(
+/// Bind each target to its announced battlefield controller or graveyard owner.
+pub(super) fn retained_player_moves(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     group: &crate::game::artifacts::action_targets::TargetGroup,
     destination: Zone,
 ) -> Result<Vec<ZoneProposal>, Error> {
-    let declarations = super::bindings::declared_target_groups(entry)?;
+    let declarations = super::bindings::effective_target_groups(state, entry)?;
     let [declared] = declarations else {
         return Err(invalid_state("per-opponent movement requires one declared group"));
     };
     let targets = crate::game::actions::bound_group(declarations, &entry.object.targets, group.id)?;
-    let all_players = *group == crate::game::artifacts::action_targets::TargetGroup::nonsaga_nonlands_per_controller();
+    use crate::game::artifacts::action_targets::TargetGroup;
+    let all_players = *group == TargetGroup::nonsaga_nonlands_per_controller();
+    let graveyard = *group == TargetGroup::opposing_graveyard_creatures_per_owner();
     if targets.len() != declared.controllers.len()
         || !group.validates_controllers(&declared.controllers)
         || (!all_players && declared.controllers.contains(&entry.object.controller))
@@ -1332,10 +1467,14 @@ pub(super) fn retained_controller_moves(
             continue;
         }
         let object = super::object_operand(Some(*target))?;
-        if !state.object(object).is_ok_and(|card| card.controller == *controller) {
+        if !state.object(object).is_ok_and(|card| {
+            if graveyard { card.owner == *controller && card.physical.is_some() }
+            else { card.controller == *controller }
+        }) {
             continue;
         }
-        proposals.push(zone_proposal_for(state, entry, object, destination, None)?);
+        proposals.push(zone_proposal_for(state, entry, object, destination,
+            graveyard.then_some(entry.object.controller))?);
     }
     Ok(proposals)
 }

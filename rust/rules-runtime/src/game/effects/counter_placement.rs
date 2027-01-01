@@ -161,6 +161,38 @@ pub(super) fn execute_target_player_counters_on_set(
     commit_counter_set(state, catalog, entry, recipients, kind, count)
 }
 
+pub(super) fn execute_controller_power_above_base_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::{CardType, ControllerRelation};
+    use crate::game::layers::CharacteristicRead;
+
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        controller: ControllerRelation::ContextController,
+        ..Default::default()
+    };
+    let recipients = predicates::select_battlefield(state, catalog, &predicate, match_context(entry))?;
+    let read = CharacteristicRead::new(state, catalog);
+    let mut legs = Vec::new();
+    for object in recipients {
+        let amount = read.power_above_base(object)?;
+        if amount > 0 {
+            legs.push(ResolvedCounterLeg {
+                object,
+                counter: CounterKind::PlusOnePlusOne,
+                direction: CounterDirection::Place,
+                amount,
+                cause: cause(entry),
+            });
+        }
+    }
+    Ok(completed(super::commit_counter_legs(state, catalog, entry, legs)?))
+}
+
 pub(super) fn execute_creature_counter_rule(
     state: &mut State, catalog: &Catalog, entry: &StackEntry,
     op: &crate::game::artifacts::Operation,
@@ -288,6 +320,35 @@ fn commit_counter_set_receipts(
             .map_err(|error| effect_error(entry, error))?;
     events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))
+}
+
+/// Each clause consumes the actual result of the preceding counter operation.
+pub(super) fn add_double_plus_counters_and_gain_life(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: u8,
+) -> Result<EffectProgress, Error> {
+    let Some(object) = super::bindings::legal_target_object(state, catalog, entry, usize::from(target))?
+    else {
+        return Ok(completed(false));
+    };
+    let kind = CounterKind::PlusOnePlusOne;
+    let added = commit_counter_set_receipts(state, catalog, entry, vec![object], kind, 1)?;
+    let count = state.counter_kind_count(object, kind).map_err(invalid_state)?;
+    let doubled = commit_counter_set_receipts(state, catalog, entry, vec![object], kind, count)?;
+    let amount = state.counter_kind_count(object, kind).map_err(invalid_state)?;
+    if amount == 0 {
+        return Ok(completed(!added.is_empty() || !doubled.is_empty()));
+    }
+    let source = super::bindings::source_facts(state, catalog, entry)?;
+    events::apply_life_batch(state, catalog, events::LifeBatch {
+        losses: Vec::new(),
+        gain: events::LifeGainPlan::Fixed { seat: entry.object.controller, amount },
+        source,
+        cause: cause(entry),
+    }).map_err(|error| effect_error(entry, error))?;
+    Ok(completed(true))
 }
 
 /// Recheck the exact committed counter placement when the bonus draw suspended.
@@ -585,6 +646,31 @@ pub(super) fn apply_creature_clause(
         return commit_counter_set(state, catalog, entry, members.into_iter().map(|(_, object)| object).collect(),
             CounterKind::PlusOnePlusOne, amount);
     }
+    match action {
+        CreatureClauseAction::ModifyFixedStats { power, toughness } => {
+            let mut changed = false;
+            let modifier = Modifier { power, toughness, ..Default::default() };
+            for (_, object) in members {
+                changed |= super::modifiers::modify_target(state, catalog, entry, object, &modifier, None)?;
+            }
+            return Ok(completed(changed));
+        }
+        CreatureClauseAction::CantBlockUntilEndOfTurn | CreatureClauseAction::CantBeBlockedUntilEndOfTurn => {
+            use crate::game::combat::declaration_rules::DeclarationRestriction;
+            let restriction = if action == CreatureClauseAction::CantBlockUntilEndOfTurn {
+                DeclarationRestriction::CantBlock
+            } else {
+                DeclarationRestriction::CantBeBlocked
+            };
+            for (_, object) in members {
+                crate::game::layers::add_declaration_restriction_until_end_of_turn(
+                    state, catalog, object, restriction.clone(),
+                )?;
+            }
+            return Ok(completed(true));
+        }
+        _ => {}
+    }
     let [(slot, object)] = members.as_slice() else {
         return Err(invalid_state("creature clause needs exactly one live recipient"));
     };
@@ -600,18 +686,37 @@ pub(super) fn apply_creature_clause(
         CreatureClauseAction::Untap => events::commit_ordinary_tap(
             state, catalog, *object, false, events::CommittedTapCause::Effect,
         ).map_err(|error| effect_error(entry, error))?.is_some(),
-        CreatureClauseAction::ModifyFixedStats { power, toughness } => super::modifiers::modify_target(
-            state, catalog, entry, *object, &Modifier { power, toughness, ..Default::default() }, None,
-        )?,
         CreatureClauseAction::HasteUntilEndOfTurn => super::modifiers::modify_target(
             state, catalog, entry, *object, &Modifier {
                 granted_abilities: vec![], power: 0, toughness: 0,
                 keywords: vec![Keyword::Haste], remove_keywords: vec![], protection: vec![],
             }, None,
         )?,
-        CreatureClauseAction::PlacePlusOneCounters { .. } => unreachable!(),
+        CreatureClauseAction::PlacePlusOneCounters { .. } | CreatureClauseAction::ModifyFixedStats { .. }
+        | CreatureClauseAction::CantBlockUntilEndOfTurn | CreatureClauseAction::CantBeBlockedUntilEndOfTurn => unreachable!(),
     };
     Ok(completed(changed))
+}
+
+/// Remove every public counter kind from the resolving player's opponents in one transaction.
+pub(super) fn clear_opponent_player_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let seats = batch::Binding::new(state, catalog, entry)
+        .bind_players(&RecipientRef::Opponents, "counter sweep requires opponents")?;
+    let mut transitions = Vec::new();
+    for seat in seats {
+        for (counter, before) in state.all_player_counters(seat)
+            .map_err(|error| effect_error(entry, error))?
+        {
+            transitions.push(PlayerCounterTransition { seat, counter, before, after: 0 });
+        }
+    }
+    state.commit_player_counter_transitions(&transitions)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(!transitions.is_empty())
 }
 
 /// Execute `Operation::PlacePlayerCounters { recipient, counter, amount }`.

@@ -321,12 +321,22 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} completed {}.", player(*owner), visit.room.dungeon.display_name()), 2,
         ),
         EventKind::Scheduler(kind) => match kind {
+            SchedulerEvent::DrawOfferAnswered { seat, accepted, .. } => (
+                "choice.draw_offer", actor(*seat),
+                format!("{} {} the offer.", player(*seat), if *accepted { "accepted" } else { "declined" }),
+                1,
+            ),
+            SchedulerEvent::CreatureSubtypeChosen { actor: chooser, subtype, .. } => (
+                "permanent.creature_type_chosen", actor(*chooser),
+                format!("{} chose {}.", player(*chooser), subtype), 2,
+            ),
             SchedulerEvent::PriorityControlEdited { .. }
             | SchedulerEvent::PriorityOpportunity { .. }
             | SchedulerEvent::PriorityYieldAccepted { .. }
             | SchedulerEvent::LandEntryAccepted { .. }
 
             | SchedulerEvent::EnergyChoicePaid { .. }
+            | SchedulerEvent::ReflexiveCreatureSacrificed { .. }
             | SchedulerEvent::CastLifeReply { .. }
             | SchedulerEvent::PublicCardChosen { .. }
             | SchedulerEvent::PermanentSpared { .. }
@@ -344,9 +354,16 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::ResolutionCastCommitted { .. }
             | SchedulerEvent::RunestoneLandPlayed { .. }
             | SchedulerEvent::RunestoneClosed { .. }
+            | SchedulerEvent::TopLibraryCastOpened { .. }
+            | SchedulerEvent::TopLibraryCastClosed { .. }
+            | SchedulerEvent::TopLibraryOpponentChosen { .. }
+            | SchedulerEvent::TopLibraryCardExcluded { .. }
             | SchedulerEvent::StackNoteAuthored { .. }
             | SchedulerEvent::TriggerDeclared { .. }
             | SchedulerEvent::AwakenCopyDeclared { .. }
+            | SchedulerEvent::StackExileCopyDeclared { .. }
+            | SchedulerEvent::OriginalSpellChoices { .. }
+            | SchedulerEvent::CopiedSpellChoices { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
             | SchedulerEvent::WardObserved { .. }
             | SchedulerEvent::WardAnswered { .. }
@@ -361,6 +378,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::CascadeFinished { .. }
             | SchedulerEvent::DiscoverDeclined { .. }
             | SchedulerEvent::CreatedTokenGroupCleanup { .. }
+            | SchedulerEvent::DrawOfferStage { .. }
+            | SchedulerEvent::ReanimationDepartureRegistered { .. }
+            | SchedulerEvent::PublicDrawCountSealed { .. }
             | SchedulerEvent::TurnAgendaInitialized { .. }
             | SchedulerEvent::ExtraTurnDeparted { .. }
             | SchedulerEvent::TurnEntryBegan { .. } => return None,
@@ -442,6 +462,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             SchedulerEvent::TurnOrderReversed { .. } => {
                 ("turn.reverse", None, "The turn order reversed.".into(), 1)
             }
+            SchedulerEvent::ManaRecolored { seat, .. } => (
+                "mana.recolored", actor(*seat), format!("{} kept unspent mana in a new color.", player(*seat)), 1,
+            ),
             SchedulerEvent::TurnBegan { active, number } => (
                 "turn.begin",
                 actor(*active),
@@ -724,6 +747,13 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} undid a mana activation.", player(*seat)),
             0,
         ),
+        EventKind::OptionalHandRedrawDecision { seat, accepted, .. } => (
+            "hand.redraw_decision", actor(*seat),
+            if *accepted { format!("{} chose to redraw their hand.", player(*seat)) }
+                else { format!("{} declined the hand redraw.", player(*seat)) },
+            1,
+        ),
+        EventKind::OptionalHandRedrawCommitted { .. } => return None,
         EventKind::SpellManaPaid { .. } | EventKind::StaticCastPaymentCommitted { .. }
         | EventKind::ColoredLifeReductionPaid { .. } | EventKind::PrintedManaSymbolPaid { .. } => return None,
         EventKind::ResolutionManaPaid { payer, spent, .. } => (
@@ -779,6 +809,18 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             "life.pay",
             actor(*seat),
             format!("{} paid {amount} life.", player(*seat)),
+            1,
+        ),
+        EventKind::UnlimitedHandSizeGranted { player: seat, .. } => (
+            "hand.limit.removed",
+            actor(*seat),
+            format!("{} has no maximum hand size.", player(*seat)),
+            1,
+        ),
+        EventKind::DieRolled { roller, sides, result, .. } => (
+            "die.roll",
+            actor(*roller),
+            format!("{} rolled {result} on a d{sides}.", player(*roller)),
             1,
         ),
         EventKind::TokensCreated {
@@ -1027,6 +1069,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 0,
             )
         }
+        EventKind::StateBased(SbaEvent::UnattachedAuraDeath { .. }) => (
+            "state_based.unattached_aura_death",
+            None,
+            "An unattached Aura went to the graveyard.".into(),
+            0,
+        ),
         EventKind::StateBased(SbaEvent::Detached { .. }) => (
             "state_based.detached",
             None,
@@ -1065,6 +1113,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::TemporaryGrantCopyDeclared { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::LibraryAction { .. }
+        | EventKind::Investigated { .. }
+        | EventKind::GoadDesignationCleared { .. }
+        | EventKind::LoneBlockerChosen { .. }
         | EventKind::UpkeepAnchored { .. }
         | EventKind::CastCreatureRevealPaid { .. }
         | EventKind::LibraryTopRevealed { .. }
@@ -1074,6 +1125,8 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
+        | EventKind::EventObjectAttachmentObservers { .. }
+        | EventKind::DamageRecipientSoulbond { .. }
         | EventKind::DamageRecipientAttachments { .. }
         | EventKind::DepartedPlayerArtifactCount { .. }
         | EventKind::CounterPlaced { .. }
@@ -1328,6 +1381,7 @@ mod tests {
                     creature: true,
                     departed: false,
                     revealed_land: true,
+                    revealed_nonland: false,
                     graveyard: false,
                     counter_placed: false,
                 },

@@ -63,15 +63,31 @@ impl State {
         self.prepared_inset(catalog, actor, source)?;
         let card = self.object(source).ok()?;
         // A temporary copy of a different permanent can suppress the inset.
-        if self.copied_token_form(source).is_some()
-            || self
-                .continuous_effects
-                .iter()
-                .any(|effect| effect.overrides_copiable_values_on(source))
-        {
+        if self.preparation_inset_is_overridden(source) {
             return None;
         }
         catalog.card(&card.definition)?.paid_prepared_inset()
+    }
+
+    fn preparation_inset_is_overridden(&self, object: ObjectRef) -> bool {
+        self.copied_token_form(object).is_some()
+            || self.continuous_effects.iter().any(|effect| effect.overrides_copiable_values_on(object))
+    }
+
+    /// Every legal creature can be targeted. Only one with an active prepare
+    /// inset can actually acquire the designation.
+    pub(crate) fn prepare_target_if_eligible(
+        &mut self,
+        catalog: &Catalog,
+        object: ObjectRef,
+    ) -> Result<bool, StateError> {
+        if !self.object(object).is_ok_and(|card| {
+            !card.face_down && !card.phased_out && self.printed_prepared_inset(catalog, card).is_some()
+        }) || self.preparation_inset_is_overridden(object)
+        {
+            return Ok(false);
+        }
+        self.commit_prepared(catalog, object)
     }
 
     pub(crate) fn spend_prepared(&mut self, original: ObjectRef) -> Result<(), StateError> {

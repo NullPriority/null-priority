@@ -356,14 +356,34 @@ pub(crate) fn lower_zone_change_sacrifice_price_guard(
 }
 
 pub(crate) fn lower_upkeep_destroy_least_power_self_sac_guard(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err(
-        "unsupported effect instruction opcode `upkeep_destroy_least_power_self_sac`: no native least-power creature selection Operation",
-    ))
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::instruction::PublicObjectChoice;
+    let node = json!({"op":"upkeep_destroy_least_power_self_sac","upkeep_destroy_least_power_self_sac_version":1,
+        "upkeep_destroy_least_power_self_sac":{"controller":"$controller","regeneration_prohibited":true,
+            "tie_breaker":"controller_choice","untargeted":true}});
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || node.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability|
+            ability.event == "step.begin" && ability.active_zone == "battlefield"
+                && ability.target_schema.is_none() && ability.effects.as_slice() == std::slice::from_ref(&node)
+                && ability.event_condition.as_ref() == Some(&json!({"all":[
+                    {"field":"step","op":"eq","value":"upkeep"},
+                    {"field":"player","op":"eq","value":"$source.controller"}
+                ]})))
+        || !["permanent.destroy.effect","permanent.destroy.fixed_set",
+            "permanent.destroy.regeneration_prohibition","trigger.effect.fixed_event",
+            "trigger.placement.apnap","zone.change.destination_replacement"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("least-power destruction requires the exact untargeted controller upkeep"));
+    }
+    Ok(Operation::ChoosePublicObject { choice: PublicObjectChoice::LeastPowerDestroy })
 }
 
 pub(crate) fn lower_apnap_keep_three_then_sacrifice_guard(
@@ -601,4 +621,63 @@ mod tests {
         );
     }
 
+}
+
+/// Affected player makes one optional sacrifice offer; decline resolves the authored fallback.
+pub(crate) fn lower_affected_sacrifice_alternative(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, RecipientRef};
+    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+    use _np_rules_native::game::state::Zone;
+    let rejected = || err("scheduled sacrifice alternative needs its exact payer, branch, and price");
+    let ability = ctx.current_ability.ok_or_else(rejected)?;
+    let upkeep = serde_json::json!({"all":[
+        {"field":"step","op":"eq","value":"upkeep"},
+        {"field":"player","op":"ne","value":"$source.controller"}
+    ]});
+    let end = serde_json::json!({"all":[
+        {"field":"player","op":"eq","value":"$source.controller"},
+        {"field":"step","op":"eq","value":"end_step"}
+    ]});
+    let (version, price_version, payer, payer_ref, token, types, excluded, wire_fallback, fallback) =
+        if targets.is_empty() && ability.event_condition.as_ref() == Some(&upkeep) {
+            (1, 2, "$context.player", RecipientRef::ContextPlayer, None,
+                vec![CardType::Creature], vec![],
+                json!({"amount":2,"op":"damage","source":"$source","target":"$context.player"}),
+                Operation::DamageTo { amount:2, recipient:RecipientRef::ContextPlayer })
+        } else if targets == [TargetRequirement::OpponentPlayer] && ability.event_condition.as_ref() == Some(&end) {
+            (2, 12, "$target.0", RecipientRef::AnnouncedTarget { slot:0 }, Some(false),
+                vec![], vec![CardType::Land],
+                json!({"count":2,"op":"draw","player":"$controller","private":true}),
+                Operation::Draw { amount:2 })
+        } else {
+            return Err(rejected());
+        };
+    let expected = json!({"op":"offer_optional_mana_payment","player":payer,"schema_version":2,
+        "affected_player_sacrifice_alternative":version,"effects":[],"declined_effects":[wire_fallback],
+        "payment":{"amount":version,"kind":"sacrifice","requirements":null,"schema_version":price_version,
+            "predicate":{"colors_all":[],"colors_any":[],"controller":payer,"exclude_ref":null,
+                "excluded_types":if version == 1 { vec![] } else { vec!["land"] },
+                "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+                "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":token,
+                "types_all":if version == 1 { vec!["creature"] } else { vec![] },
+                "types_any":[],"zones":["battlefield"]}}});
+    if ctx.schema_version != 6 || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ctx.current_instruction_index != Some(0) || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || expected.as_object() != Some(map) || ability.effects.as_slice() != std::slice::from_ref(&expected)
+        || !["choice.affected_player.fixed_sacrifice","effect.choice.affected_player_sacrifice_alternative",
+            "effect.choice.optional_fixed_mana_payment","trigger.effect.fixed_event","trigger.placement.apnap",
+            "zone.change.destination_replacement"].into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(rejected());
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer:payer_ref, cost:OptionalPaymentCost::Sacrifice { amount:version,
+            predicate:ObjectPredicate { zones:vec![Zone::Battlefield], types_all:types,
+                types_none:excluded, token, ..Default::default() },
+        },
+        mandatory:false, then_body:vec![], else_body:vec![fallback],
+    })
 }

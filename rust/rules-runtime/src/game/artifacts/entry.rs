@@ -342,6 +342,8 @@ pub enum ExternalEntryCounterAmount {
     SourcePlusOneCounters,
     ControllerCreatureDeathsThisTurn,
     ControlledSubtypeAlreadyPresent,
+    SourceChosenCreatureType,
+    FixedOneCreature,
 }
 
 /// Scope filter for replacements that exile objects instead of putting them in a graveyard.
@@ -615,6 +617,7 @@ pub enum EntryRule {
     },
     /// CR 101.2. A live battlefield restriction limits successful draws to one each turn.
     DrawLimit { opponents_only: bool },
+    RevealFirstDraw,
     DrawReplacement {
         rule: DrawReplacementRule,
     },
@@ -717,7 +720,7 @@ impl EntryRule {
             Self::ModifiesEntryCounters { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
-            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } => EntryAxis::CounterModifier,
+            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } | Self::RevealFirstDraw => EntryAxis::CounterModifier,
         }
     }
 
@@ -768,7 +771,7 @@ impl EntryRule {
             | Self::GraveyardExileReplacement { .. }
             | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. }
-            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } => true,
+            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } | Self::RevealFirstDraw => true,
             Self::Tapped
             | Self::PlusOneCounters { .. }
             | Self::TappedUnlessLifePaid { .. }
@@ -1416,10 +1419,19 @@ impl EntryRule {
                 Ok(())
             }
             Self::ExternalEntryCounters {
+                amount_source,
                 required_subtype,
                 excluded_subtype,
-                ..
+                add_mutant,
+                nontoken_only,
             } => {
+                if matches!(amount_source, ExternalEntryCounterAmount::SourceChosenCreatureType
+                    | ExternalEntryCounterAmount::FixedOneCreature)
+                    && (required_subtype.is_some() || excluded_subtype.is_some() || *add_mutant
+                        || *nontoken_only != (*amount_source == ExternalEntryCounterAmount::FixedOneCreature))
+                {
+                    return Err(invalid_artifact("invalid scoped creature entry counter operand"));
+                }
                 let is_normalized_opt = |opt: &Option<String>| {
                     opt.as_deref()
                         .is_none_or(|s| !s.is_empty() && s.trim() == s && s.to_lowercase() == s)
@@ -1444,7 +1456,7 @@ impl EntryRule {
             | Self::NoncastCreatureEntryExile { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared => Ok(()),
-            Self::DrawLimit { .. } => Ok(()),
+            Self::DrawLimit { .. } | Self::RevealFirstDraw => Ok(()),
             Self::DrawReplacement { rule } => rule.validate(),
             Self::ReadAhead { chapters } => {
                 if chapters.is_empty()

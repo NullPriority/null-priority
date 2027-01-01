@@ -342,17 +342,19 @@ impl<'a> CastWindow<'a> {
         if let Some(cost) = quote.ability.costs.as_ref() {
             let fixed_alternate = fixed_alternate::quote_payment(self.printed, quote);
             if fixed_alternate.is_none()
-                && spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?.is_some()
+                && spell_cost_blocker_for_method(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some(), quote.path.method)?.is_some()
             {
                 return Ok(None);
             }
             if object_payment::sacrifice_or_mana(cost).is_none() {
-                let Some(mut additional) = object_payment::offer_slots_with_fixed_alternate(
-                    frame,
-                    *actor,
-                    source,
-                    cost,
-                    fixed_alternate,
+                let life_origin = if quote.path.method == CastMethod::GraveyardPaid {
+                    object_payment::LifeCostOrigin::PaidGraveyard
+                } else {
+                    fixed_alternate.map_or(object_payment::LifeCostOrigin::Battlefield,
+                        object_payment::LifeCostOrigin::FixedAlternate)
+                };
+                let Some(mut additional) = object_payment::offer_slots_with_life_origin(
+                    frame, *actor, source, cost, life_origin,
                 )?
                 else {
                     return Ok(None);
@@ -436,20 +438,27 @@ impl<'a> CastWindow<'a> {
             Some(cost) => object_payment::offer_kicker_object(frame, *actor, source, cost)?,
             None => None,
         };
-        let Some(mut prices) = declaration::offer(
-            state,
-            &quote,
-            player,
-            catalog,
-            funding,
-            addon_ceiling,
-            modifier_generic_capacity,
-            entwine_legal,
-            kicker_object.is_none() || kicker_slot.is_some(),
-        )?
-        else {
-            return Ok(());
-        };
+        let price_options = |quote: &cast_costs::CastQuote<'_>| declaration::offer(
+            state, quote, player, catalog, funding, addon_ceiling, modifier_generic_capacity,
+            entwine_legal, kicker_object.is_none() || kicker_slot.is_some(),
+        );
+        let mut prices = price_options(&quote)?;
+        if quote.ability.costs.as_ref().and_then(|cost| cost.bargain.as_ref())
+            .is_some_and(|cost| cost.generic_reduction != 0)
+            && choices.iter().any(|slot| slot.id == declaration::BARGAIN_SLOT)
+        {
+            if let Some(discounted) = price_options(&quote.clone().with_bargain_reduction(true))? {
+                if let Some(base) = &mut prices {
+                    declaration::merge_payment_slots(&mut base.payment, discounted.payment);
+                } else {
+                    prices = Some(discounted);
+                }
+            } else {
+                choices.retain(|slot| slot.id != declaration::BARGAIN_SLOT);
+            }
+        }
+        super::convoke::augment_offer(state, catalog, player, &quote, funding, &modifier_slots, &mut prices)?;
+        let Some(mut prices) = prices else { return Ok(()); };
         if let Some(mut slot) = kicker_slot
             && prices
                 .declaration
@@ -612,7 +621,8 @@ impl<'a> CastWindow<'a> {
             .costs
             .as_ref()
             .and_then(|spec| spec.gift)
-            .is_some_and(|gift| gift.kind == crate::game::artifacts::cost::GiftKind::Octopus)
+            .is_some_and(|gift| matches!(gift.kind,
+                crate::game::artifacts::cost::GiftKind::Octopus | crate::game::artifacts::cost::GiftKind::Fish))
         {
             let options = gift_options(*actor, state.live_seats());
             if !options.is_empty() {

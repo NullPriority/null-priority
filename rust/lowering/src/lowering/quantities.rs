@@ -1499,6 +1499,23 @@ pub(super) fn lower_stat_reduction(
     let version = exact_u32(&map["schema_version"], "aggregate.schema_version")?;
     let characteristic = exact_str(&map["characteristic"], "aggregate.characteristic")?;
     let relation = exact_str(&map["controller_relation"], "aggregate.controller_relation")?;
+    if (version, relation, reduction_name, characteristic)
+        == (7, "source_controller", "maximum", "power_or_toughness") && schema_version >= 6
+    {
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature], ..Default::default()
+        };
+        let predicate = lower_quantity_predicate(&map["query"], Some(ControllerRelation::ContextController),
+            Some(false), schema_version, false)?;
+        if predicate != expected {
+            return Err(unsupported());
+        }
+        return Ok(QueryQuantity { domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate { exclude_source: true, ..predicate },
+            reduction: QueryReduction::MaximumPowerOrToughness,
+        });
+    }
     let controller = match (version, relation, reduction_name, characteristic) {
         (1, "source_controller", "maximum" | "minimum" | "sum", _) => {
             ControllerRelation::ContextController
@@ -4537,7 +4554,20 @@ mod tests {
             assert!(other.predicate.exclude_source);
         }
         aggregate["characteristic"] = json!("power_or_toughness");
-        assert!(lower_stat_reduction(&aggregate, "maximum", 6).is_err());
+        let either = lower_stat_reduction(&aggregate, "maximum", 6).unwrap();
+        assert_eq!(either.domain, QueryDomain::Battlefield);
+        assert_eq!(either.reduction, QueryReduction::MaximumPowerOrToughness);
+        assert_eq!(either.predicate, ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, exclude_source: true,
+            ..ObjectPredicate::default()
+        });
+        let mut wrong = aggregate.clone();
+        wrong["query"]["zones"] = json!(["graveyard"]);
+        assert!(lower_stat_reduction(&wrong, "maximum", 6).is_err());
+        wrong = aggregate.clone();
+        wrong["schema_version"] = json!(5);
+        assert!(lower_stat_reduction(&wrong, "maximum", 6).is_err());
         aggregate["characteristic"] = json!("power");
         aggregate["controller_relation"] = json!("source_opponents");
         assert!(lower_stat_reduction(&aggregate, "maximum", 6).is_err());

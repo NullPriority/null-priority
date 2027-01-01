@@ -84,6 +84,157 @@ pub(crate) fn lower_rounded_third_choice(
     Ok(Operation::ChooseCardsApnap { selection: selected.ok_or_else(invalid)? })
 }
 
+pub(crate) fn lower_scoped_sacrifice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use crate::lowering::context::exact_keys;
+    use serde_json::json;
+
+    let keep = map.contains_key("keep_up_to_two_then_sacrifice");
+    let life = map.contains_key("controller_sacrifice_toughness_life");
+    let leaders = map.get("players").and_then(|players| players.get("kind")).and_then(Value::as_str) == Some("land_count_maximizers");
+    let soot = map.contains_key("upkeep_source_counter_sacrifice");
+    if !(keep || life || leaders || soot) {
+        return Ok(None);
+    }
+    let invalid = || err("sacrifice choice requires the exact step or self-attack occurrence");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let mut keys = vec!["op", "actor", "players", "count", "predicate", "prompt", "then", "zone"];
+    let (event, condition, players, card_type, minimum, count, action, caps) = if soot {
+        keys.push("upkeep_source_counter_sacrifice");
+        if map.get("upkeep_source_counter_sacrifice") != Some(&json!(1)) || map.get("players") != Some(&json!(["$context.player"]))
+            || map.get("count") != Some(&json!({"binding_id":null,"characteristic":null,"coefficient":1,
+                "counter_name":"soot","history_fact":null,"kind":"scalar_effect_amount",
+                "origin":"source_characteristic","schema_version":2}))
+        {
+            return Err(invalid());
+        }
+        ("step.begin", json!({"all":[{"field":"step","op":"eq","value":"upkeep"}]}),
+            RecipientRef::ContextPlayer, None, None, 1, ApnapAction::SacrificeForSourceCounters,
+            ["choice.affected_player.upkeep_source_counters", "trigger.event.scheduled_player_result"])
+    } else if keep {
+        keys.push("keep_up_to_two_then_sacrifice");
+        if map.get("keep_up_to_two_then_sacrifice") != Some(&json!(1)) || map.get("players") != Some(&json!(["$context.player"])) {
+            return Err(invalid());
+        }
+        ("step.begin", json!({"all":[{"field":"step","op":"eq","value":"end_step"},
+            {"field":"player","op":"ne","value":"$source.controller"}]}),
+            RecipientRef::ContextPlayer, Some(CardType::Creature), Some(0), 2, ApnapAction::KeepUpToThenSacrifice,
+            ["choice.affected_player.keep_up_to_two_then_sacrifice", "trigger.event.scheduled_player_result"])
+    } else if life {
+        keys.push("controller_sacrifice_toughness_life");
+        if map.get("controller_sacrifice_toughness_life") != Some(&json!({"schema_version":1}))
+            || map.get("players") != Some(&json!(["$controller"]))
+        {
+            return Err(invalid());
+        }
+        ("step.begin", json!({"all":[{"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}]}),
+            RecipientRef::Controller, Some(CardType::Creature), None, 1,
+            ApnapAction::SacrificeForLife { target_gains: false, opponent_only: false },
+            ["life.change.effect", "quantity_expression.public_characteristic_aggregate"])
+    } else {
+        if map["players"] != json!({"kind":"land_count_maximizers","schema_version":1}) {
+            return Err(invalid());
+        }
+        ("creature.attacks", json!({"field":"card","op":"eq","value":"$source.ref"}),
+            RecipientRef::AllPlayers, Some(CardType::Land), None, 2, ApnapAction::SacrificeLandLeaders,
+            ["trigger.effect.fixed_event", "trigger.event.normalized_self_attack"])
+    };
+    if ctx.schema_version < 6 || !targets.is_empty() || !ability.modes.is_empty()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || ability.active_zone != "battlefield" || ability.event != event
+        || ability.event_condition.as_ref() != Some(&condition)
+        || !exact_keys(map, &keys) || str_field(map, "op") != Some("choose_cards_apnap")
+        || str_field(map, "actor") != Some("$controller") || str_field(map, "then") != Some("sacrifice")
+        || str_field(map, "zone") != Some("battlefield") || (!soot && as_positive_u16(&map["count"]) != Some(count))
+        || str_field(map, "prompt").is_none_or(|prompt| prompt.trim().is_empty())
+        || !["choice.affected_player.fixed_sacrifice", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "zone.change.destination_replacement"]
+            .into_iter().chain(caps).all(|cap| ctx.has_capability(cap))
+    {
+        return Err(invalid());
+    }
+    let predicate = lower_object_predicate_ext(&map["predicate"], Some(&[Zone::Battlefield]),
+        None, None, ctx.schema_version, false, false, false)?;
+    if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], types_all: card_type.into_iter().collect(),
+        ..Default::default() })
+    {
+        return Err(invalid());
+    }
+    let selection = ApnapSelection {
+        players, zone: ApnapZone::Battlefield, predicate, count,
+        count_expr: soot.then(ApnapSelection::soot_counter_quantity),
+        alternative_discard: None, minimum, hidden: false, action,
+    };
+    selection.validate().map_err(|_| invalid())?;
+    Ok(Some(Operation::ChooseCardsApnap { selection }))
+}
+
+pub(crate) fn lower_scheduled_upkeep_life_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::context::exact_keys;
+    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+    use serde_json::json;
+
+    let invalid = || err("life payment requires the precise affected upkeep player and declined permanent return");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || !ability.modes.is_empty()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some() || ability.trigger_limit.is_some()
+        || ctx.has_instruction_children() || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.event_condition != Some(json!({"all":[{"field":"step","op":"eq","value":"upkeep"}]}))
+        || !["casting.additional_cost.fixed_life_payment", "choice.controller.fixed_return_owner_hand",
+            "effect.choice.optional_fixed_mana_payment", "effect.choice.upkeep_player_fixed_life_return",
+            "trigger.effect.fixed_event", "trigger.event.scheduled_player_result", "trigger.placement.apnap"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+        || !exact_keys(map, &["op","player","payment","effects","declined_effects","schema_version",
+            "scheduled_upkeep_life_return"])
+        || str_field(map, "op") != Some("offer_optional_mana_payment")
+        || map["player"] != json!("$context.player") || map["effects"] != json!([])
+        || map["schema_version"] != json!(2) || map["scheduled_upkeep_life_return"] != json!(1)
+        || map["payment"] != json!({"amount":2,"kind":"life","predicate":null,"requirements":null,"schema_version":2})
+    {
+        return Err(invalid());
+    }
+    let [declined] = map["declined_effects"].as_array().map(Vec::as_slice).ok_or_else(invalid)? else {
+        return Err(invalid());
+    };
+    let child = declined.as_object().ok_or_else(invalid)?;
+    if !exact_keys(child, &["op","actor","players","count","predicate","prompt","then","zone"])
+        || str_field(child, "op") != Some("choose_cards_apnap") || child["actor"] != json!("$controller")
+        || child["players"] != json!(["$context.player"]) || child["count"] != json!(1)
+        || child["zone"] != json!("battlefield") || child["then"] != json!("return_owner_hand")
+        || str_field(child, "prompt").is_none_or(|prompt| prompt.trim().is_empty())
+    {
+        return Err(invalid());
+    }
+    let predicate = lower_object_predicate_ext(&child["predicate"], Some(&[Zone::Battlefield]),
+        None, None, ctx.schema_version, false, false, false)?;
+    if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }) {
+        return Err(invalid());
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::ContextPlayer, cost: OptionalPaymentCost::PayLife { amount: 2 },
+        mandatory: false, then_body: vec![], else_body: vec![Operation::ChooseCardsApnap {
+            selection: ApnapSelection {
+                players: RecipientRef::ContextPlayer, action: ApnapAction::ReturnToHand,
+                zone: ApnapZone::Battlefield, predicate, count: 1, count_expr: None,
+                minimum: None, alternative_discard: None, hidden: false,
+            },
+        }],
+    })
+}
+
 pub(crate) fn as_positive_u16(value: &Value) -> Option<u16> {
     let raw = value.as_u64()?;
     let n = u16::try_from(raw).ok()?;

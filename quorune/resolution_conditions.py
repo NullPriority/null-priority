@@ -107,7 +107,8 @@ def life_threshold_source_transform_result_is_closed(condition, effects, mechani
     """This derived result refers only to the original permanent incarnation."""
     from .continuous_conditions import FixedPublicStateFact
 
-    if (condition.fact is not FixedPublicStateFact.CONTROLLER_LIFE_ABOVE_STARTING
+    if (not isinstance(condition, FixedPublicStateConditionSpec)
+            or condition.fact is not FixedPublicStateFact.CONTROLLER_LIFE_ABOVE_STARTING
             or condition.amount != 10
             or tuple(mechanics) != ("fixed-activated-source-transform", "cr-701-transform")
             or len(effects) != 1):

@@ -630,8 +630,10 @@ fn waterbend_candidates(
     let mut candidates = Vec::new();
     for card in frame.state().battlefield() {
         let object = card.reference();
-        if card.controller != actor || card.phased_out || card.face_down || card.tapped
-            || !card.known_to.contains(&actor) || (reserve_source && object == source)
+        // Eligibility uses the public battlefield characteristics of the
+        // permanent, including a face-down creature's public form.
+        if card.phased_out || card.tapped || (reserve_source && object == source)
+            || (card.face_down && frame.state().face_down_form(object).is_none())
         {
             continue;
         }
@@ -1310,10 +1312,28 @@ fn storage_split(
                 bundle[color.index()] = *value;
                 remaining -= *value;
             }
-            _ => return Err(reject("Storage split exceeds the live counter count or lacks a color")),
+            _ => return Err(reject("Mana allocation exceeds the live amount or lacks a color")),
         }
     }
     Ok((bundle, remaining))
+}
+
+/// The sum is either removable storage counters or an exact live output.
+fn mana_allocation<'a>(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    spec: &'a ActivationSpec,
+) -> Result<Option<(&'a [ManaColor], u32, bool)>, Error> {
+    if let Some((amount, colors)) = spec.live_allocation() {
+        let count = crate::game::events::scalar_mana::live_allocation_amount(state, catalog, actor, source, amount)?;
+        return Ok(Some((colors, count, true)));
+    }
+    if let Some(colors) = spec.allocated_storage_colors() {
+        return Ok(Some((colors, state.counter_kind_count(source, CounterKind::Storage)?, false)));
+    }
+    Ok(None)
 }
 
 fn available_mana_modes(
@@ -2063,13 +2083,15 @@ pub(crate) fn validate_paid_activation_price(
                 .costs
                 .as_ref()
                 .is_some_and(crate::game::artifacts::cost::CostSpec::has_announced_x_life);
-            let is_flashback_spell = entry.object.kind == StackKind::Spell
-                && paid.declaration.cast_method
-                    == crate::game::artifacts::cast_permissions::CastMethod::Flashback;
+            // The cast-method validator checks the printed amount, event and origin.
+            let has_permission_life = entry.object.kind == StackKind::Spell
+                && matches!(paid.declaration.cast_method,
+                    crate::game::artifacts::cast_permissions::CastMethod::Flashback
+                    | crate::game::artifacts::cast_permissions::CastMethod::GraveyardPaid);
             let has_paid_life_kicker = entry.object.kind == StackKind::Spell
                 && matches!(ability.kind, AbilityKind::Spell) && paid.declaration.kicker_paid
                 && ability.costs.as_ref().is_some_and(|cost| cost.kicker_life.is_some());
-            if !has_announced_x_life && !is_flashback_spell && !has_paid_life_kicker {
+            if !has_announced_x_life && !has_permission_life && !has_paid_life_kicker {
                 return Err(invalid());
             }
             let base_required = paid
@@ -2081,7 +2103,7 @@ pub(crate) fn validate_paid_activation_price(
             if event_id.0 == 0 || choice.option.0 != 0 {
                 return Err(invalid());
             }
-            if !is_flashback_spell && base_required == 0 {
+            if !has_permission_life && base_required == 0 {
                 return Err(invalid());
             }
             if paid.payer != entry.object.controller {
@@ -2112,11 +2134,11 @@ pub(crate) fn validate_paid_activation_price(
             }
             let matches_total = if (has_announced_x_life || has_paid_life_kicker) && observed == base_required {
                 base_required > 0
-            } else if is_flashback_spell {
+            } else if has_permission_life {
                 // `validate_paid_activation_price` has no `Catalog` parameter, so
                 // it cannot read `CastPermission::Flashback.life_payment` directly.
                 // Allow a strictly positive excess above `base_required` here;
-                // `validate_cast_method_receipt` -> `validate_flashback_life_payment_event`
+                // `validate_cast_method_receipt` -> `validate_flashback_life_payment_event` or the paid graveyard branch
                 // enforces schema v6+ and exact equality against
                 // `flashback_life + ability_fixed_life + ability_x_life`.
                 observed > base_required
@@ -2416,9 +2438,12 @@ pub(super) fn quote_stack_payment(
         _ => None,
     };
     let mut split_updates = Vec::new();
-    if let Some(colors) = spec.allocated_storage_colors() {
-        let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
+    if let Some((colors, count, exact)) = mana_allocation(state, catalog, player.id, card.reference(), spec)? {
         let (bundle, remaining) = storage_split(colors, count, prefix, complete)?;
+        let submitted = colors.iter().filter(|color| !choice_values(prefix, storage_slot(**color)).is_empty()).count();
+        if exact && submitted == colors.len() && remaining != 0 {
+            return Err(reject("Mana allocation must use the entire live amount"));
+        }
         for &color in colors {
             let slot = storage_range(color, remaining + bundle[color.index()]);
             if let Some(next) = required.iter_mut().find(|next| next.id == slot.id) {
@@ -2510,9 +2535,8 @@ pub(super) fn offer_choices(
                 return Ok(None);
             }
             let mut choices = Vec::new();
-            if let Some(colors) = spec.allocated_storage_colors() {
-                let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
-                choices.extend(colors.iter().copied().map(|color|storage_range(color,count)));
+            if let Some((colors, count, _)) = mana_allocation(state, catalog, player.id, card.reference(), spec)? {
+                choices.extend(colors.iter().copied().map(|color| storage_range(color, count)));
             } else if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output) {
                 if !matches!(
                     output.bound_color_domain(),
@@ -2859,9 +2883,11 @@ fn activate_mana(
     }
     let paid_sacrifice_mana =
         crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output);
-    let preselected_mode = if let Some(colors) = spec.allocated_storage_colors() {
-        let count = state.counter_kind_count(source, CounterKind::Storage)?;
-        let (bundle, _) = storage_split(colors, count, selection, true)?;
+    let preselected_mode = if let Some((colors, count, exact)) = mana_allocation(state, catalog, actor, source, spec)? {
+        let (bundle, remaining) = storage_split(colors, count, selection, true)?;
+        if exact && remaining != 0 {
+            return Err(reject("Mana allocation must use the entire live amount"));
+        }
         Some((ManaModeId::Bundle(bundle), bundle))
     } else if paid_sacrifice_mana {
         None
@@ -3035,7 +3061,9 @@ fn activate_mana(
     let source_departed = paid_objects
         .iter()
         .any(|paid| paid.object == source && !paid.tap_paid);
-    if !source_departed {
+    if !source_departed && !matches!(spec.live_allocation(), Some((
+        crate::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, _
+    ))) {
         record_activation_usage(state, catalog.schema_version(), source, &ability.id, spec, false)?;
     }
     Ok(match event {

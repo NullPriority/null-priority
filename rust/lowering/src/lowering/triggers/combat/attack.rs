@@ -1578,6 +1578,7 @@ fn lower_attack_batch_query(raw: &Value, schema_version: u16) -> LoweringResult<
         let mut state = predicate.state_predicate.unwrap_or(ObjectStatePredicate {
             equipped: None,
             enchanted: None,
+            other_aura: false,
             goaded: None,
             entered_this_turn: None,
             modified: None,

@@ -87,6 +87,40 @@ pub fn apply_life_gain(
     Ok(())
 }
 
+/// Resolve each gain against the same life state, then publish actual results.
+pub(crate) fn apply_simultaneous_life_gains(
+    state: &mut State, catalog: &Catalog, seats: &[SeatId], amount: u32,
+    source: Option<DamageSource>, cause: Option<EventId>,
+) -> Result<(), EventError> {
+    require_optional_cause(state, cause, "life gain group lacks its resolving cause")?;
+    let mut changes = BTreeMap::new();
+    let mut actual = Vec::with_capacity(seats.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for &seat in seats {
+        if !seen.insert(seat) {
+            return Err(EventError::Invalid("life gain group repeats a seat"));
+        }
+        require_live_seat(state, seat, "life gain recipient has departed")?;
+        let result = super::life_replacement::resolve_life_gain(state, catalog, seat, amount)?;
+        if result.loss > 0 {
+            check_individual_loss_delta(result.loss, source, cause)?;
+        }
+        stage_life_delta(state, &mut changes, seat, i64::from(result.gain) - i64::from(result.loss),
+            "life gain recipient has departed")?;
+        actual.push((seat, result));
+    }
+    commit_life_deltas(state, changes, "life gain group overflow")?;
+    for (seat, result) in actual {
+        if result.gain > 0 {
+            publish_gain(state, catalog, seat, result.gain, source, cause)?;
+        }
+        if result.loss > 0 {
+            publish_loss_inner(state, catalog, seat, result.loss, source, cause)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn publish_gain(
     state: &mut State,
     catalog: &Catalog,

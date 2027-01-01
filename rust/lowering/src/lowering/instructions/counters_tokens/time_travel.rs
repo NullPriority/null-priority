@@ -22,6 +22,31 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str]) -> LoweringRe
     Ok(())
 }
 
+pub(crate) fn lower_single_counter_adjustment(
+    ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement], _:&mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+    let ability = ctx.current_ability.ok_or_else(||err("counter adjustment requires its source"))?;
+    let (time_only_optional,event,zone,kind,scope) = match targets {
+        [TargetRequirement::PermanentOrSuspended { battlefield:Branch::AnyPermanent }] =>
+            (false,"resolve","stack",Value::Null,"any"),
+        [TargetRequirement::PermanentOrSuspended { battlefield:Branch::ControlledPermanentOrOwnedSuspended }] =>
+            (true,"activate","battlefield",Value::String("time".into()),"controlled_or_owned"),
+        _ => return Err(err("counter adjustment requires its exact permanent or suspended card")),
+    };
+    let expected = serde_json::json!({"counter_kind":kind,"op":"adjust_time_counter_choice",
+        "optional":time_only_optional,"schema_version":1,"source":"$source","target":"$target.0","target_scope":scope});
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || ability.event != event || ability.active_zone != zone || !ability.modes.is_empty()
+        || expected.as_object() != Some(map) || ability.effects.as_slice() != [expected]
+        || !["counter.placement.quantity_replacement","counter.producer.fixed_effect",
+            "counter.removal.fixed_effect","target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("single counter adjustment differs from its exact source and target"));
+    }
+    Ok(Operation::AdjustOneTargetCounter { time_only_optional })
+}
+
 pub(crate) fn has_announced_time_counter_modes(ability: &crate::lowering::input::AbilityIR) -> bool {
     use serde_json::json;
     let branch = |direction, predicate| json!({

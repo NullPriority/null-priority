@@ -30,6 +30,50 @@ use crate::lowering::quantities::{
     lower_amount_with_bindings, lower_modifier_keywords, lower_paired_stat_aggregate,
 };
 
+pub(crate) fn lower_attackers_with_food_entry_bonus(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, CombatStateFilter, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    use _np_rules_native::game::layers::Modifier;
+    use serde_json::json;
+    let invalid = || err("attacker bonus requires its exact self attack, public Food entry and ordered modifiers");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    require_exact_keys(map, &["op", "attack_food_stats_version", "food_followup", "power", "toughness", "predicate"])?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty() || ability.trigger_limit.as_ref().is_some_and(|limit| !limit.is_null())
+        || ability.event_condition != Some(json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || !["condition.history.artifact_subtype_entry", "condition.history.public_movement",
+            "continuous.resolution.attacking_stats_food_entry",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn", "permanent.tap_state.fixed_set"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || !matches!(ability.effects.as_slice(), [one] if one.as_object() == Some(map))
+        || map["attack_food_stats_version"].as_u64() != Some(1)
+        || map["power"].as_i64() != Some(1) || map["toughness"].as_i64() != Some(1)
+        || map["food_followup"] != json!({"power":2,"toughness":2,"untap":true,
+            "entry_query":{"artifact_subtype":"food","event":"artifact_subtype_entered",
+                "excluded_types":[],"reduction":"count","relation":"controller",
+                "schema_version":12,"types_all":[],"types_any":[]}})
+    {
+        return Err(invalid());
+    }
+    let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+        &map["predicate"], Some(&[Zone::Battlefield]), None, None, ctx.schema_version, false, false, false,
+    )?;
+    if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        combat_state: Some(CombatStateFilter::Attacking), ..Default::default() })
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::ModifyAttackersWithArtifactEntryBonus {
+        subtype:"food".into(),
+        base: Modifier { power:1,toughness:1,..Default::default() },
+        bonus: Modifier { power:2,toughness:2,..Default::default() },
+    })
+}
+
 pub(crate) fn lower_defending_creature_stats(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -238,6 +282,30 @@ fn optional_modifier_keywords(
 
 /// Reject dynamic `power`/`toughness` operands on `Operation::ModifySource` / `Operation::ModifyTarget`
 /// with a precise gap message naming the operand `kind`/`origin`.
+pub(crate) fn is_turned_face_up_creature_growth(ability: &crate::lowering::input::AbilityIR) -> bool {
+    use serde_json::json;
+    ability.event == "permanent.turned_face_up" && ability.active_zone == "battlefield"
+        && ability.target_schema.is_none() && ability.modes.is_empty()
+        && ability.event_condition.as_ref() == Some(&json!({
+            "field":"controller","op":"eq","value":"$source.controller"
+        }))
+        && ability.effects == [json!({
+            "card":"$context.card","op":"modify_stats_until_end_of_turn",
+            "power":2,"toughness":2,"turned_face_up_creature_pump":1,
+            "target_condition":{"has_any_counter":false,"queries_any":[{
+                "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                "tapped":null,"token":null,"types_all":["creature"],"types_any":[],
+                "zones":["battlefield"]
+            }]}
+        })]
+        && ["continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.temporary_target_interactions","trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action","trigger.placement.apnap"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+}
+
 /// Lower closed V6+ `modify_stats_until_end_of_turn` targeting the source Aura/Equipment's
 /// attached permanent into [`Operation::ModifySourceAttachment`].
 ///
@@ -920,6 +988,7 @@ mod tests {
         assert_eq!(
             base_pt_op,
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power: Some(5),
                 base_toughness: Some(3),
                 card_types: None,
@@ -1633,4 +1702,46 @@ mod tests {
         .is_err());
     }
 
+}
+
+
+pub(super) fn lower_other_attacking_creatures_source_power(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{
+        CardType, ObjectPredicate, quantity::{AmountExpr, EffectiveStat, ObjectRead},
+        object_predicate::CombatStateFilter,
+    };
+
+    let node = serde_json::json!({
+        "op":"modify_all_matching_permanents_until_end_of_turn","other_attackers_source_power_version":1
+    });
+    let condition = serde_json::json!({"field":"card","op":"eq","value":"$source.ref"});
+    let root = serde_json::json!({"op":"offer_optional_effect","player":"$controller","effects":[node]});
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || !ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || !crate::lowering::context::is_event_zone(ctx, "creature.attacks", "battlefield")
+        || ability.target_schema.is_some() || ability.event_condition.as_ref() != Some(&condition)
+        || ability.effects.as_slice() != [root.clone()]
+        || root["effects"][0].as_object() != Some(map)
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "effect.choice.optional_fixed", "quantity_expression.scalar_effect_amount",
+            "trigger.effect.fixed_event", "trigger.event.normalized_self_attack",
+        ])
+    {
+        return Err(err("other-attacker modifier requires its exact optional self-attack context"));
+    }
+    Ok(Operation::ModifySelectionDynamic {
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            combat_state: Some(CombatStateFilter::Attacking), exclude_source: true,
+            ..Default::default()
+        },
+        amount: AmountExpr::SourceStat {
+            characteristic: EffectiveStat::Power, read: ObjectRead::CurrentOrDeparture,
+        },
+        keywords: Vec::new(),
+    })
 }

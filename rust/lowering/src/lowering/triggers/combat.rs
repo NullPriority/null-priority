@@ -10,7 +10,7 @@ pub(crate) mod attack;
 mod entry_or_attack;
 pub(crate) mod attached_attack_counters;
 pub(crate) mod participant_damage;
-mod attack_or_target;
+pub(crate) mod attack_or_target;
 pub(crate) mod declared_attack_draw;
 pub(crate) mod becomes_blocked;
 pub(crate) mod blocks;
@@ -111,13 +111,97 @@ fn lower_source_renowned_intervening(
     Some(InterveningCondition::SourceRenowned)
 }
 
-pub(super) fn lower_v6_attack_subscription(
+pub(crate) fn is_attached_attack_opponent_modifier(schema_version: u16, ability: &AbilityIR) -> bool {
+    schema_version >= 6
+        && ability.event == "creature.attacks" && ability.active_zone == "battlefield"
+        && ability.modes.is_empty() && non_null_opt(&ability.target_schema).is_none()
+        && non_null_opt(&ability.trigger_limit).is_none()
+        && !ability.has_coverage(COVERAGE_BATCH) && !ability.has_coverage(COVERAGE_INTERVENING)
+        && ["attachment.reference.current_or_lki", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.effect.fixed_event", "trigger.event.normalized_public_action", "trigger.placement.apnap"]
+            .iter().all(|cap| ability.has_capability(cap))
+        && condition_opt(ability) == Some(&json!({
+            "field":"source_attachment_target_ref", "op":"eq", "value":"$context.card",
+        }))
+        && ability.effects.as_slice() == [json!({
+            "op":"modify_all_matching_permanents_until_end_of_turn",
+            "other_attackers_opponent_bonus_version":1,
+        })]
+}
+
+pub(crate) fn is_first_most_life_attack_combat(schema_version: u16, ability: &AbilityIR) -> bool {
+    schema_version >= 6 && ability.event == "creature.attacks" && ability.active_zone == "battlefield"
+        && ability.modes.is_empty() && non_null_opt(&ability.target_schema).is_none()
+        && non_null_opt(&ability.trigger_limit).is_none() && !ability.has_coverage(COVERAGE_BATCH)
+        && ["condition.history.fixed_public_query", "turn.phase.extra_combat_after_current",
+            "turn.phase.extra_combat_after_first_most_life_attack", "permanent.tap_state.fixed_set"]
+            .iter().all(|cap| ability.has_capability(cap))
+        && condition_opt(ability) == Some(&json!({"all":[
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"first_source_declared_attack_this_turn","op":"eq","value":true},
+            {"field":"source_currently_attacks_player_with_most_life","op":"truthy","value":true},
+        ]}))
+        && ability.effects.as_slice() == [json!({"op":"set_public_tap_state","tapped":false,
+            "extra_combat_after_untap":{"schema_version":6,"attacking_creatures_after_most_life_attack":true},
+        })]
+}
+
+pub(crate) fn is_equipped_attacker_power_damage(schema_version: u16, ability: &AbilityIR) -> bool {
+    schema_version >= 6 && ability.event == "creature.attacks" && ability.active_zone == "battlefield"
+        && ability.modes.is_empty() && non_null_opt(&ability.target_schema).is_none()
+        && non_null_opt(&ability.trigger_limit).is_none()
+        && !ability.has_coverage(COVERAGE_BATCH) && !ability.has_coverage(COVERAGE_INTERVENING)
+        && ["attachment.reference.current_or_lki", "damage.amount.positive",
+            "damage.result.equipped_attacker_power_to_defender", "damage.source.event_object_current_or_lki",
+            "damage.source.stack_current_or_lki", "trigger.effect.fixed_event", "trigger.event.normalized_public_action"]
+            .iter().all(|cap| ability.has_capability(cap))
+        && condition_opt(ability) == Some(&json!({
+            "field":"source_attachment_target_ref", "op":"eq", "value":"$context.card",
+        }))
+        && ability.effects.as_slice() == [json!({"op":"damage", "source":"$context.card",
+            "target":"$context.defender", "equipped_attack_power_damage":1,
+            "attacker":{"kind":"source_attachment","relation":"equipped_object",
+                "required_card_type":"creature","schema_version":1}
+        })]
+}
+
+fn source_attack_free_hand_spell(schema_version: u16, ability: &AbilityIR) -> bool {
+    schema_version == 6 && ability.event == "creature.attacks" && ability.active_zone == "battlefield"
+        && condition_opt(ability) == Some(&source_object_clause())
+        && !ability.requires_arbiter && ability.trust_level == "trusted"
+        && ability.modes.is_empty() && ability.handlers.is_empty()
+        && ability.target_schema.is_none() && ability.cost_schema.is_none()
+        && ability.trigger_limit.is_none() && ability.destination.is_none()
+        && ability.capability_dependencies == ["casting.resolution.fixed_bounded_hand",
+            "trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+            "trigger.event.normalized_self_attack", "trigger.placement.apnap"]
+        && ability.effects == [json!({
+            "op":"choose_objects", "player":"$controller",
+            "free_hand_spell_attack":{"optional":true,"origin":"hand","schema_version":1,
+                "spell_types":["instant","sorcery"]}
+        })]
+}
+
+pub(crate) fn lower_v6_attack_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if attached_attack_counters::matches_attack(schema_version, ability) {
+    if is_first_most_life_attack_combat(schema_version, ability) {
+        return build_subscription(SourceRoster::Battlefield, Timing::Attack {
+            subject: AttackSubject::SourceFirstAttackAtMostLife,
+        }, false, None, None).map(Some);
+    }
+    if attached_attack_counters::matches_attack(schema_version, ability)
+        || is_attached_attack_opponent_modifier(schema_version, ability)
+        || is_equipped_attacker_power_damage(schema_version, ability)
+    {
         return build_subscription(SourceRoster::Battlefield, Timing::Attack {
             subject: AttackSubject::SealedAttachedCreature,
+        }, false, None, None).map(Some);
+    }
+    if source_attack_free_hand_spell(schema_version, ability) {
+        return build_subscription(SourceRoster::Battlefield, Timing::Attack {
+            subject: AttackSubject::Source,
         }, false, None, None).map(Some);
     }
     if let Some(event) = declared_attack_draw::lower_declaration_draw(schema_version, ability)? {

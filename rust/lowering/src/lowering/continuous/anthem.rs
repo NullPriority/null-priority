@@ -42,6 +42,90 @@ use super::query::{
 use super::attachment::lower_attached_grants;
 use super::declarations::extract_declaration_restriction_fragments;
 
+pub(super) fn lower_subtype_goad_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    ctx.require_version(6, "subtype goad anthem")?;
+    let map = require_handler(handler, "continuous.anthem.subtype-goad.v1", 1, EVENT_EVALUATE,
+        &["schema_version", "handler_id", "event", "subtype", "power", "toughness"])?;
+    require_capabilities(ability, &[
+        "combat.goad.fixed_instruction",
+        "continuous.characteristics.fixed_public_state",
+        "continuous.power_toughness.fixed_anthem",
+    ])?;
+    let subtype = exact_str(&map["subtype"], "goad anthem subtype")?;
+    if subtype.is_empty() || subtype.trim() != subtype || subtype != subtype.to_lowercase()
+        || subtype.chars().any(char::is_control)
+    {
+        return Err(LoweringError::native("subtype goad anthem requires a canonical subtype"));
+    }
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield {
+            predicate: ObjectPredicate {
+                subtypes_any: vec![subtype.into()],
+                ..bare_creature_predicate()
+            },
+        },
+        _np_rules_native::game::layers::Modifier {
+            power: exact_i32(&map["power"], "goad anthem power")?,
+            toughness: exact_i32(&map["toughness"], "goad anthem toughness")?,
+            ..empty_modifier()
+        },
+        ContinuousQualifiers {
+            declaration_rules: vec![DeclarationRestriction::GoadedWithoutGoader],
+            ..Default::default()
+        },
+    )
+}
+
+pub(super) const HANDLER_DRAWN_THIS_TURN: &str = "p2.b2.05.knowledge-is-power-anthem.v1";
+
+pub(super) fn lower_drawn_this_turn_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::quantity::{TurnMetric, ZoneScope};
+
+    ctx.require_version(6, "cards-drawn anthem")?;
+    require_handler(
+        handler, HANDLER_DRAWN_THIS_TURN, 1, EVENT_EVALUATE,
+        &["handler_id", "schema_version", "event"],
+    )?;
+    require_capabilities(ability, &[
+        "continuous.anthem.cards_drawn_this_turn", "continuous.power_toughness.fixed_anthem",
+        "zone.draw.library_to_hand",
+    ])?;
+    if ability.template_id() != Some("p2-b2-05-knowledge-is-power-draw-anthem-v1") {
+        return Err(LoweringError::native("cards-drawn anthem lacks its source template"));
+    }
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield {
+            predicate: ObjectPredicate {
+                controller: ControllerRelation::ContextController,
+                ..bare_creature_predicate()
+            },
+        },
+        empty_modifier(),
+        ContinuousQualifiers {
+            quantity: Some(QuantityModifier {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::CardsDrawn { scope: ZoneScope::Controller }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                power_per: 1, toughness_per: 1,
+            }),
+            ..Default::default()
+        },
+    )
+}
+
 pub(super) fn lower_anthem_v1(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,

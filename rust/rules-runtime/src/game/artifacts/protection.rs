@@ -221,6 +221,7 @@ pub struct ProtectionSubject<'a> {
     pub snow: bool,
     pub world: bool,
     pub is_player: bool,
+    pub controller: Option<crate::game::state::SeatId>,
 }
 
 impl<'a> ProtectionSubject<'a> {
@@ -240,6 +241,7 @@ impl<'a> ProtectionSubject<'a> {
             snow: false,
             world: false,
             is_player: false,
+            controller: None,
         }
     }
 
@@ -266,6 +268,7 @@ impl<'a> ProtectionSubject<'a> {
             snow,
             world,
             is_player: false,
+            controller: None,
         }
     }
 
@@ -281,6 +284,7 @@ impl<'a> ProtectionSubject<'a> {
             snow: false,
             world: false,
             is_player: true,
+            controller: None,
         }
     }
 
@@ -341,6 +345,12 @@ pub enum ProtectionQuality {
     Color(ManaColor),
     /// Dynamic input only, resolved to Color by the granting Aura's layer.
     AttachedSourceChosenColor,
+    /// Also retains older Auras and Equipment controlled by the granting Aura's controller.
+    AttachedSourceChosenColorRetainExisting,
+    /// Dynamic template for a creature's same-incarnation entry designation.
+    SourceEntryPlayer,
+    /// Materialized player quality. These are rules facts, never authored player IDs.
+    FromPlayer(crate::game::state::SeatId),
     /// Fixed qualities with an exception for the granting Aura's own edge.
     AttachedSourceFixedColor(ManaColor),
     AttachedSourceEnchantment,
@@ -358,12 +368,15 @@ struct RawProtectionQuality {
     filter: Option<ManaValueFilter>,
     #[serde(default)]
     predicate: Option<ProtectionPredicate>,
+    #[serde(default)]
+    player: Option<crate::game::state::SeatId>,
 }
 
 impl Serialize for ProtectionQuality {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let len = match self {
-            Self::Color(_) | Self::AttachedSourceFixedColor(_) | Self::ManaValue(_) | Self::Predicate(_) => 2,
+            Self::Color(_) | Self::AttachedSourceFixedColor(_) | Self::ManaValue(_)
+            | Self::Predicate(_) | Self::FromPlayer(_) => 2,
             _ => 1,
         };
         let mut map = serializer.serialize_map(Some(len))?;
@@ -380,9 +393,12 @@ impl Serialize for ProtectionQuality {
             Self::Land => "land",
             Self::Planeswalker => "planeswalker",
             Self::Player => "player",
+            Self::SourceEntryPlayer => "source_entry_player",
+            Self::FromPlayer(_) => "from_player",
             Self::Everything => "everything",
             Self::Color(_) => "color",
             Self::AttachedSourceChosenColor => "attached_source_chosen_color",
+            Self::AttachedSourceChosenColorRetainExisting => "attached_source_chosen_color_retain_existing",
             Self::AttachedSourceFixedColor(_) => "attached_source_fixed_color",
             Self::AttachedSourceEnchantment => "attached_source_enchantment",
             Self::ManaValue(_) => "mana_value",
@@ -393,6 +409,7 @@ impl Serialize for ProtectionQuality {
             Self::Color(color) | Self::AttachedSourceFixedColor(color) => map.serialize_entry("color", color)?,
             Self::ManaValue(filter) => map.serialize_entry("filter", filter)?,
             Self::Predicate(predicate) => map.serialize_entry("predicate", predicate)?,
+            Self::FromPlayer(player) => map.serialize_entry("player", player)?,
             _ => {}
         }
         map.end()
@@ -402,6 +419,16 @@ impl Serialize for ProtectionQuality {
 impl<'de> Deserialize<'de> for ProtectionQuality {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = RawProtectionQuality::deserialize(deserializer)?;
+        if raw.kind == "from_player" {
+            return match (raw.player, raw.color, raw.filter, raw.predicate) {
+                (Some(player), None, None, None) => Ok(Self::FromPlayer(player)),
+                _ => Err(serde::de::Error::custom("typed player protection requires one player seat")),
+            };
+        }
+        if raw.player.is_some() {
+            return Err(serde::de::Error::custom("unexpected player seat for protection quality"));
+        }
+
         let unit = |quality: Self| -> Result<Self, D::Error> {
             if raw.color.is_some() || raw.filter.is_some() || raw.predicate.is_some() {
                 return Err(serde::de::Error::custom(
@@ -423,8 +450,11 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             "land" => unit(Self::Land),
             "planeswalker" => unit(Self::Planeswalker),
             "player" => unit(Self::Player),
+            "source_entry_player" => unit(Self::SourceEntryPlayer),
             "everything" => unit(Self::Everything),
             "attached_source_chosen_color" => unit(Self::AttachedSourceChosenColor),
+            "attached_source_chosen_color_retain_existing" =>
+                unit(Self::AttachedSourceChosenColorRetainExisting),
             "attached_source_enchantment" => unit(Self::AttachedSourceEnchantment),
             "color" | "attached_source_fixed_color" => {
                 if raw.filter.is_some() || raw.predicate.is_some() {
@@ -481,6 +511,7 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
                     "player",
                     "everything",
                     "attached_source_chosen_color",
+                    "attached_source_chosen_color_retain_existing",
                     "color",
                     "mana_value",
                     "predicate",
@@ -492,18 +523,18 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
 
 impl ProtectionQuality {
     pub(crate) fn is_attachment_exception(&self) -> bool {
-        matches!(self, Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
-            | Self::AttachedSourceEnchantment)
+        matches!(self, Self::AttachedSourceChosenColor | Self::AttachedSourceChosenColorRetainExisting
+            | Self::AttachedSourceFixedColor(_) | Self::AttachedSourceEnchantment)
     }
 
     pub fn validate(&self) -> Result<(), Error> {
-        if *self == Self::SourceEntryColor {
+        if matches!(self, Self::SourceEntryColor | Self::SourceEntryPlayer | Self::FromPlayer(_)) {
             return Err(Error::new(ErrorCode::InvalidArtifact,
-                "entry-color protection must be resolved on its own source"));
+                "entry designation protection must be resolved on its own source"));
         }
         match self {
-            Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
-            | Self::AttachedSourceEnchantment => Err(Error::new(
+            Self::AttachedSourceChosenColor | Self::AttachedSourceChosenColorRetainExisting
+            | Self::AttachedSourceFixedColor(_) | Self::AttachedSourceEnchantment => Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "protection exception requires its own attached Aura",
             )),
@@ -522,7 +553,8 @@ impl ProtectionQuality {
 
     pub fn matches_subject(&self, subject: ProtectionSubject<'_>) -> bool {
         match self {
-            Self::SourceEntryColor => false,
+            Self::SourceEntryColor | Self::SourceEntryPlayer => false,
+            Self::FromPlayer(player) => subject.controller == Some(*player),
             Self::Creature => subject.has_type(CardType::Creature),
             Self::Artifact => subject.has_type(CardType::Artifact),
             Self::Instant => subject.has_type(CardType::Instant),
@@ -534,8 +566,8 @@ impl ProtectionQuality {
             Self::Monocolored => subject.color_count() == 1,
             Self::AllColors => subject.color_count() >= 1,
             Self::Color(color) => subject.has_color(*color),
-            Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
-            | Self::AttachedSourceEnchantment => false,
+            Self::AttachedSourceChosenColor | Self::AttachedSourceChosenColorRetainExisting
+            | Self::AttachedSourceFixedColor(_) | Self::AttachedSourceEnchantment => false,
             Self::Player => subject.is_player,
             Self::Everything => true,
             Self::ManaValue(filter) => {
@@ -599,6 +631,9 @@ pub fn eval_protection(
     for quality in relevant {
         let matched = match quality {
             ProtectionQuality::Predicate(predicate) => predicate.eval_subject(subject)?,
+            ProtectionQuality::FromPlayer(_) if subject.controller.is_none() =>
+                return Err(Error::new(ErrorCode::UnsupportedCapability,
+                    "Protection from a player requires the source controller")),
             _ => quality.matches_subject(subject),
         };
         if matched {

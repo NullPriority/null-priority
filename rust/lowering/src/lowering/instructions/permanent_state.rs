@@ -7,6 +7,7 @@ pub(crate) mod phasing_exile_phase;
 pub(crate) mod regeneration;
 pub(crate) mod suspect_misc_tail;
 pub(crate) mod tap;
+pub(crate) mod group_restrictions;
 pub(crate) mod untap_copy_clone_phase;
 
 pub(crate) mod detain;
@@ -1699,4 +1700,27 @@ mod tests {
         }));
         assert!(lower_untap(&ctx_v6, &unknown_sv, &[], &mut derivs).is_err());
     }
+}
+
+
+pub(super) fn lower_extra_blocker_shrink(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let bad = || err("extra blocker shrink requires one exact self-becomes-blocked trigger");
+    let ability = ctx.current_ability.ok_or_else(bad)?;
+    let exact = json!({"op":"modify_pt_per_blocker_beyond_first_eot","blocked_shrink_beyond_first_version":1,
+        "blocked_shrink_beyond_first":{"duration":"until_end_of_turn","power_delta":-2,"toughness_delta":-1}});
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || !targets.is_empty() || ability.target_schema.is_some()
+        || ability.event != "creature.becomes_blocked" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty() || exact.as_object() != Some(map) || ability.effects != [exact]
+        || ability.event_condition.as_ref() != Some(&json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || !["continuous.resolution.fixed_characteristics_until_end_of_turn","trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event","trigger.placement.apnap"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(bad());
+    }
+    Ok(Operation::ModifySourcePerExtraBlocker { amount: 0, shrink: Some([-2, -1]) })
 }

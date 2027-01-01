@@ -573,13 +573,29 @@ pub fn observe(
             | super::effects::PrivateOperand::VariableSelection { .. } =>
                 SelectionPreviewDomain::Zone(Zone::Library),
         };
+        let inspected_top;
+        let preview_options = if matches!(prompt.operand, super::effects::PrivateOperand::Library(
+            crate::game::artifacts::LibrarySelection::TopLandTappedOrBottom,
+        )) {
+            // This decision issues destinations. Its only card preview comes
+            // from the actor's authorized look, never from a destination value.
+            let [object] = prompt.observed.as_slice() else {
+                return Err(library::unscoped_candidate());
+            };
+            inspected_top = [ChoiceValue::Target { target: Target::Object { object: *object } }];
+            &inspected_top[..]
+        } else {
+            offer.choices.iter()
+                .find(|slot| super::scheduler::replies::is_library_remainder_order(&slot.id))
+                .map_or(slot.options.as_slice(), |order| order.options.as_slice())
+        };
         let options = selection_previews(
             catalog,
             state,
             prompt.owner,
             domain,
             &prompt.observed,
-            &slot.options,
+            preview_options,
         )?;
         observation.private_selection_advice = Some(PrivateSelectionAdvice {
             offer: id,
@@ -1186,6 +1202,7 @@ fn static_visibility_permissions(
                     && matches!(
                         permission,
                         StaticActionPermission::LibraryTopVisibility { .. }
+                            | StaticActionPermission::LookAndPlayOwnLibraryTopLands
                             | StaticActionPermission::PublicHandVisibility { .. }
                     )
                 {

@@ -26,8 +26,10 @@ pub struct MatchContext {
 #[derive(Clone, Debug, Default)]
 pub struct ExtendedObjectFilters<'a> {
     pub zones: &'a [Zone],
+    pub literal_name: Option<&'a str>,
     pub controller: ControllerRelation,
     pub owner: SeatRelation,
+    pub controlled_by_nonowner: bool,
     pub excluded_controllers: &'a [SeatRelation],
     pub types_all: &'a [CardType],
     pub types_any: &'a [CardType],
@@ -63,6 +65,7 @@ pub struct ExtendedObjectFilters<'a> {
     pub has_any_counter: Option<bool>,
     pub equipped: Option<bool>,
     pub enchanted: Option<bool>,
+    pub other_aura: bool,
     pub modified: Option<bool>,
     pub goaded: Option<bool>,
     pub entered_this_turn: Option<bool>,
@@ -79,8 +82,10 @@ impl<'a> ExtendedObjectFilters<'a> {
         let state_pred = query.state_predicate.as_ref();
         Self {
             zones: &query.zones,
+            literal_name: query.literal_name.as_deref(),
             controller: query.controller,
             owner: query.owner.unwrap_or(SeatRelation::Any),
+            controlled_by_nonowner: query.controlled_by_nonowner,
             excluded_controllers: &query.excluded_controllers,
             types_all: &query.types_all,
             types_any: &query.types_any,
@@ -118,6 +123,7 @@ impl<'a> ExtendedObjectFilters<'a> {
             has_any_counter: state_pred.and_then(|s| s.has_any_counter),
             equipped: state_pred.and_then(|s| s.equipped),
             enchanted: state_pred.and_then(|s| s.enchanted),
+            other_aura: state_pred.is_some_and(|s| s.other_aura),
             modified: state_pred.and_then(|s| s.modified),
             goaded: state_pred.and_then(|s| s.goaded),
             entered_this_turn: state_pred.and_then(|s| s.entered_this_turn),
@@ -159,6 +165,10 @@ impl<'a> ExtendedObjectFilters<'a> {
             .any(|branch| Self::from_object_predicate(branch).needs_source_power())
     }
 
+    fn needs_other_aura(&self) -> bool {
+        self.other_aura || self.any_of.iter().any(|branch| Self::from_object_predicate(branch).needs_other_aura())
+    }
+
     pub fn needs_attachment_facts(&self) -> bool {
         self.equipped.is_some()
             || self.enchanted.is_some()
@@ -194,6 +204,9 @@ impl<'a> ExtendedObjectFilters<'a> {
         context: MatchContext,
         source_owner: Option<SeatId>,
     ) -> bool {
+        if self.literal_name.is_some_and(|name| facts.name != name) {
+            return false;
+        }
         if self.is_source && context.source != Some(facts.reference) {
             return false;
         }
@@ -226,6 +239,9 @@ impl<'a> ExtendedObjectFilters<'a> {
                 matches_seat_relation(self.owner, owner, context, source_owner) == Some(true)
             })
         {
+            return false;
+        }
+        if self.controlled_by_nonowner && !facts.owner.is_some_and(|owner| owner != facts.controller) {
             return false;
         }
         if self.excluded_controllers.iter().any(|&relation| {
@@ -299,6 +315,7 @@ impl<'a> ExtendedObjectFilters<'a> {
             || self
                 .enchanted
                 .is_some_and(|req| Some(req) != facts.enchanted)
+            || (self.other_aura && !facts.other_aura)
             || self.modified.is_some_and(|req| Some(req) != facts.modified)
             || self.goaded.is_some_and(|req| Some(req) != facts.goaded)
             || self
@@ -436,6 +453,7 @@ pub(super) struct CombatFacts {
 /// Common projection for complete snapshots and an earlier typed layer boundary.
 pub(super) struct PredicateFacts<'a> {
     reference: ObjectRef,
+    name: &'a str,
     zone: Zone,
     controller: SeatId,
     owner: Option<SeatId>,
@@ -454,6 +472,7 @@ pub(super) struct PredicateFacts<'a> {
     suspended: Option<bool>,
     equipped: Option<bool>,
     enchanted: Option<bool>,
+    other_aura: bool,
     modified: Option<bool>,
     goaded: Option<bool>,
     entered_this_turn: Option<bool>,
@@ -471,6 +490,7 @@ impl<'a> PredicateFacts<'a> {
     pub(super) fn before_modifiers(card: &'a Card, early: &'a EarlyFacts<'_>) -> Self {
         Self {
             reference: card.reference(),
+            name: early.name(),
             zone: card.zone,
             controller: card.controller,
             owner: Some(card.owner),
@@ -490,6 +510,7 @@ impl<'a> PredicateFacts<'a> {
             suspended: None,
             equipped: None,
             enchanted: None,
+            other_aura: false,
             modified: None,
             goaded: Some(!card.goad_designations().is_empty()),
             entered_this_turn: None,
@@ -549,6 +570,7 @@ impl<'a> PredicateFacts<'a> {
     fn from_characteristics(facts: &'a CharacteristicFacts) -> Self {
         Self {
             reference: facts.reference,
+            name: &facts.name,
             zone: facts.zone,
             controller: facts.controller,
             owner: None,
@@ -568,6 +590,7 @@ impl<'a> PredicateFacts<'a> {
             suspended: None,
             equipped: None,
             enchanted: None,
+            other_aura: false,
             modified: None,
             goaded: None,
             entered_this_turn: None,
@@ -601,7 +624,9 @@ impl<'a> PredicateFacts<'a> {
         subject.phased_out = Some(card.phased_out);
         subject.face_down = Some(card.face_down);
         subject.suspended = Some(state.has_live_suspended(card.owner, card.reference()));
-        subject.goaded = Some(!card.goad_designations().is_empty());
+        subject.goaded = Some(!card.goad_designations().is_empty() || facts.declaration_rules.contains(
+            &crate::game::combat::declaration_rules::DeclarationRestriction::GoadedWithoutGoader,
+        ));
         subject.entered_this_turn =
             Some(card.zone == Zone::Battlefield && turn > 0 && card.entered_on == turn);
         subject.counters = Some(&card.counters);
@@ -682,9 +707,45 @@ impl<'a> PredicateFacts<'a> {
             .matches_stable_with_source_owner(self, context, None)
     }
 
+    pub(super) fn matches_static_recipient(
+        &self, query: &ObjectPredicate, context: MatchContext, source_owner: Option<SeatId>,
+    ) -> bool {
+        ExtendedObjectFilters::from_object_predicate(query).matches_after_completed(
+            self, self.power, self.toughness, self.keywords, context, source_owner, None,
+        )
+    }
+
     pub(super) fn matches(&self, query: &ObjectPredicate, context: MatchContext) -> bool {
         ExtendedObjectFilters::from_object_predicate(query).matches(self, context)
     }
+}
+
+/// Use effective types and exact reciprocal links, excluding the Aura being evaluated.
+pub(crate) fn has_other_aura(
+    state: &State,
+    catalog: &Catalog,
+    host: &Card,
+    source: Option<ObjectRef>,
+) -> Result<bool, Error> {
+    if host.zone != Zone::Battlefield || host.phased_out || source.is_none() {
+        return Ok(false);
+    }
+    for &candidate in &host.attachments {
+        if Some(candidate) == source {
+            continue;
+        }
+        let Some(link) = crate::game::attachments::current_object_attachment(state, candidate)? else {
+            continue;
+        };
+        if link.recipient != host.reference() {
+            continue;
+        }
+        let aura = early_facts(state, catalog, state.object(candidate)?)?;
+        if aura.has_type(CardType::Enchantment) && aura.has_subtype("aura") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Determine whether a permanent has live Equipment / Aura attachments, and whether
@@ -992,7 +1053,9 @@ pub fn matches_source_facts(
     context: MatchContext,
 ) -> bool {
     query.zones.is_empty()
+        && query.literal_name.is_none()
         && query.owner.is_none()
+        && !query.controlled_by_nonowner
         && query.excluded_controllers.is_empty()
         && query.types_all.is_empty()
         && query.types_any.is_empty()
@@ -1074,13 +1137,8 @@ pub fn matches_with_state(
     query: &ObjectPredicate,
     context: MatchContext,
 ) -> bool {
-    if let Some(name) = query.literal_name.as_deref()
-        && facts.name != name
-    {
-        return false;
-    }
     let filter = ExtendedObjectFilters::from_object_predicate(query);
-    let subject = PredicateFacts::from_characteristics_with_state(
+    let mut subject = PredicateFacts::from_characteristics_with_state(
         state,
         catalog,
         card,
@@ -1089,6 +1147,9 @@ pub fn matches_with_state(
         filter.needs_combat_facts(),
         context.source,
     );
+    if filter.needs_other_aura() {
+        subject.other_aura = has_other_aura(state, catalog, card, context.source).unwrap_or(false);
+    }
     filter.matches(&subject, context)
 }
 
@@ -1124,6 +1185,7 @@ pub fn select_battlefield_extended(
     let need_attachments = alternatives
         .iter()
         .any(ExtendedObjectFilters::needs_attachment_facts);
+    let need_other_aura = alternatives.iter().any(ExtendedObjectFilters::needs_other_aura);
     let need_combat = alternatives
         .iter()
         .any(ExtendedObjectFilters::needs_combat_facts);
@@ -1157,7 +1219,7 @@ pub fn select_battlefield_extended(
         .filter(|card| include_phased || !card.phased_out)
     {
         let early = early_facts(state, catalog, card)?;
-        let facts = PredicateFacts::before_modifiers_with_state(
+        let mut facts = PredicateFacts::before_modifiers_with_state(
             state,
             catalog,
             card,
@@ -1166,6 +1228,9 @@ pub fn select_battlefield_extended(
             need_combat,
             context.source,
         );
+        if need_other_aura {
+            facts.other_aura = has_other_aura(state, catalog, card, context.source)?;
+        }
         if alternatives.iter().any(|query| {
             !query.needs_completed_facts()
                 && query.matches_stable_with_source_owner(&facts, context, source_owner)
@@ -1376,6 +1441,8 @@ mod tests {
         let colors = [ManaColor::Blue, ManaColor::Green, ManaColor::Colorless];
         let keywords = [Keyword::Flying, Keyword::Vigilance];
         let facts = PredicateFacts {
+            name: "Predicate fixture",
+            other_aura: false,
             modified: None,
             reference,
             zone: Zone::Battlefield,
@@ -1459,6 +1526,12 @@ mod tests {
             ..ExtendedObjectFilters::default()
         };
         assert!(filter.matches(&facts, context));
+        let named = ExtendedObjectFilters { literal_name: Some("Predicate fixture"), ..filter.clone() };
+        let other = ExtendedObjectFilters { literal_name: Some("Other fixture"), ..filter.clone() };
+        assert!(named.matches(&facts, context));
+        assert!(!other.matches(&facts, context));
+        let unsealed_name = ObjectPredicate { literal_name: named.literal_name.map(str::to_owned), ..Default::default() };
+        assert!(!matches_source_facts(Some(facts.reference), facts.controller, facts.colors, &unsealed_name, context));
         assert_eq!(facts.distinct_color_count(), 2);
 
         let excluded_self = ExtendedObjectFilters {
@@ -2206,6 +2279,8 @@ mod tests {
         };
         let types = [CardType::Creature];
         let make_facts = |tapped: bool, combat: Option<CombatFacts>| PredicateFacts {
+            name: "Predicate fixture",
+            other_aura: false,
             modified: None,
             reference,
             zone: Zone::Battlefield,
@@ -2981,6 +3056,8 @@ mod tests {
             incarnation: 1,
         };
         let base_facts = PredicateFacts {
+            name: "Predicate fixture",
+            other_aura: false,
             reference,
             zone: Zone::Battlefield,
             controller: SEAT,

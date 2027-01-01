@@ -587,7 +587,7 @@ pub fn lower_printed_keyword_handlers(
                         require_capabilities(ability, &[CAP_WARD_NONMANA])?;
                     }
                     (HANDLER_PRINTED_WARD_NONMANA, GrantedAbility::WardLife { .. } | GrantedAbility::WardDiscardOne
-                        | GrantedAbility::WardCollectEvidence { .. }) => {
+                        | GrantedAbility::WardDiscardRandom | GrantedAbility::WardCollectEvidence { .. }) => {
                         require_capabilities(ability, &[CAP_WARD_NONMANA])?;
                     }
                     (HANDLER_PRINTED_WARD_SACRIFICE, GrantedAbility::WardSacrificePermanent | GrantedAbility::WardSacrifice { .. }) => {
@@ -725,6 +725,91 @@ pub fn lower_printed_keyword_handlers(
     .map(Some)
 }
 
+
+/// A pinned printed-keyword list may have retained its simple sibling but omitted
+/// Toxic's numeric fragment. Recover the trait only from the complete source line.
+pub(in crate::lowering) fn lower_printed_toxic_sibling(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    compiled_siblings: &[Keyword],
+) -> LoweringResult<Option<AbilityKind>> {
+    if ctx.schema_version != 6 || !ctx.is_current_face(ability)
+        || ability.template_id() != Some(TEMPLATE_PRINTED_KEYWORDS)
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ctx.program.oracle_source_hash.is_empty()
+        || ability.provenance["source_oracle_hash"].as_str() != Some(ctx.program.oracle_source_hash.as_str())
+        || ability.key != format!("{}:{}", ctx.record.oracle_id, ability.ability_id)
+    {
+        return Ok(None);
+    }
+    let Some(face) = ability.resolved_face_id() else { return Ok(None); };
+    let Some(text) = crate::lowering::heading_face_oracle_text(ctx.record, face, face) else {
+        return Ok(None);
+    };
+    let Some(line) = ability.source_line().and_then(|line| line.checked_sub(1))
+        .and_then(|line| text.lines().nth(line as usize))
+    else { return Ok(None); };
+    if !crate::lowering::keyword_dispatch::exact_span(ability, text, line.chars().count()) {
+        return Ok(None);
+    }
+    let Some(value) = printed_toxic_sibling(line, compiled_siblings) else { return Ok(None); };
+    let (types, _) = source_face_types(ctx)?;
+    if !types.iter().any(|kind| kind == "creature") {
+        return Ok(None);
+    }
+    build_envelope(
+        ctx, source_object_recipient(), empty_modifier(),
+        ContinuousQualifiers {
+            granted_abilities: vec![GrantedAbility::Toxic { value }],
+            ..ContinuousQualifiers::default()
+        },
+    ).map(Some)
+}
+
+fn printed_toxic_sibling(line: &str, compiled_siblings: &[Keyword]) -> Option<u32> {
+    let (list, reminder) = line.split_once(" (").map_or((line, None), |(body, reminder)| {
+        (body, Some(reminder))
+    });
+    if compiled_siblings.is_empty()
+        || reminder.is_some_and(|text| !text.starts_with("Players dealt combat damage by this creature also get ")
+            || !text.ends_with(" poison counter.)") && !text.ends_with(" poison counters.)"))
+    {
+        return None;
+    }
+    let mut value = None;
+    let mut printed_siblings = Vec::new();
+    for part in list.split(", ") {
+        if let Some(raw) = part.strip_prefix("Toxic ").or_else(|| part.strip_prefix("toxic ")) {
+            let number: u32 = raw.parse().ok()?;
+            if number == 0 || number.to_string() != raw || value.replace(number).is_some() {
+                return None;
+            }
+        } else {
+            let sibling = keyword_from_name(part)?;
+            if printed_siblings.contains(&sibling) || !compiled_siblings.contains(&sibling) {
+                return None;
+            }
+            printed_siblings.push(sibling);
+        }
+    }
+    (printed_siblings.len() == compiled_siblings.len()).then_some(value).flatten()
+}
+
+#[test]
+fn printed_toxic_sibling_requires_numeric_own_trait_and_complete_keyword_list() {
+    assert_eq!(printed_toxic_sibling("Trample, toxic 1", &[Keyword::Trample]), Some(1));
+    assert_eq!(printed_toxic_sibling(
+        "Menace, toxic 1 (Players dealt combat damage by this creature also get a poison counter.)",
+        &[Keyword::Menace],
+    ), Some(1));
+    for line in ["Trample, toxic", "Trample, toxic 0", "Trample, toxic 01",
+        "Trample, toxic 1, toxic 2", "Trample, toxic 1, flying",
+        "Trample, creatures you control have toxic 1",
+        "Trample, toxic 1 (another permanent gets a poison counter.)"
+    ] {
+        assert_eq!(printed_toxic_sibling(line, &[Keyword::Trample]), None);
+    }
+}
 
 fn linked_opponent_metric(
     quantity: &Value,
@@ -1258,6 +1343,39 @@ pub fn lower_power_toughness_definition(
 /// `printed-keyword-list-v1` on a V6 `continuous` battlefield ability.
 ///
 /// Each returned entry is `(suffix, kind, targets, instructions)`.
+fn lower_attacking_count_bushido(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<(String, AbilityKind, Vec<TargetRequirement>, Vec<Operation>)> {
+    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead};
+    require_capabilities(ability, &[CAP_BUSHIDO])?;
+    if !ability.has_coverage("runtime_static_handler")
+        || !source_face_types(ctx)?.0.iter().any(|kind| kind == "creature")
+        || ability.handlers != [serde_json::json!({
+            "event": EVENT_CONTINUOUS, "handler_id": HANDLER_PRINTED_BUSHIDO, "schema_version": 1,
+            "fragment": {"kind": "combat_keyword_trigger", "value": {
+                "kind": "bushido_attacking_creature_count", "schema_version": 1, "amount": 1,
+            }},
+        })]
+    {
+        return Err(LoweringError::native("dynamic bushido needs its exact attacking-creature count"));
+    }
+    let amount = AmountExpr::PublicQuery {
+        quantity: QueryQuantity { domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate { combat_state: Some(CombatStateFilter::Attacking),
+                ..bare_creature_predicate() },
+        },
+        read: ObjectRead::Current,
+    };
+    let event = TriggerEvent::Subscription(Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Block { subject: BlockSubject::SourceBlocksOrBecomesBlocked },
+        cardinality: Cardinality::EachMember, limit: None, intervening: None,
+    });
+    Ok(("bushido".into(), AbilityKind::Triggered { event }, vec![],
+        vec![Operation::ModifySourceDynamic { power: amount.clone(), toughness: amount, keywords: vec![] }]))
+}
+
 pub fn lower_printed_combat_keyword_triggers(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1284,6 +1402,9 @@ pub fn lower_printed_combat_keyword_triggers(
         return Ok(None);
     }
     require_static_shell(ability, EVENT_CONTINUOUS)?;
+    if ability.template_id() == Some("attacking-creature-count-bushido-v1") {
+        return lower_attacking_count_bushido(ctx, ability).map(|program| Some(vec![program]));
+    }
     if ability.template_id() != Some(TEMPLATE_PRINTED_KEYWORDS) {
         return Err(LoweringError::native(
             "printed combat keyword trigger requires printed-keyword-list-v1 template",
@@ -1454,7 +1575,7 @@ pub fn lower_printed_combat_keyword_triggers(
                     intervening: None,
                 }),
                 Vec::new(),
-                vec![Operation::ModifySourcePerExtraBlocker { amount: raw_amount }],
+                vec![Operation::ModifySourcePerExtraBlocker { amount: raw_amount, shrink: None }],
             ),
             (HANDLER_PRINTED_TRAINING, "training") => {
                 if raw_amount != 1 {
@@ -1555,6 +1676,49 @@ fn station_stat_source(ctx: &LoweringContext<'_>, child: &AbilityIR) -> bool {
 }
 
 /// Lower `ability.static.query-characteristic-modifier.v1` on its exact characteristic receiver.
+fn lower_self_creature_and_aura_counts(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    let fail = || LoweringError::native("self creature and Aura bonus requires two exact controlled counts");
+    let (types, _) = source_face_types(ctx)?;
+    let [first, second] = ability.handlers.as_slice() else { return Err(fail()); };
+    if ctx.schema_version < 6 || !types.iter().any(|kind| kind == "creature")
+        || !types.iter().any(|kind| kind == "enchantment")
+    {
+        return Err(fail());
+    }
+    let read = |handler: &Value| -> LoweringResult<_> {
+        let mut component = ability.clone();
+        component.handlers = vec![handler.clone()];
+        let Some(AbilityKind::QualifiedContinuous { modifier }) =
+            lower_self_query_characteristic_modifier(ctx, &component)? else { return Err(fail()); };
+        Ok(modifier)
+    };
+    let first = read(first)?;
+    let second = read(second)?;
+    for (modifier, kind, aura) in [(&first, CardType::Creature, false), (&second, CardType::Enchantment, true)] {
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![kind], subtypes_all: if aura { vec!["aura".into()] } else { vec![] },
+            ..ObjectPredicate::default()
+        };
+        let recipient = RecipientBinding::SourceObject { predicate: bare_creature_predicate() };
+        if modifier.base.recipients != recipient || !modifier.base.modifier.is_empty()
+            || modifier.condition.is_some()
+            || modifier.exclude_recipient_from_quantity
+            || modifier.quantity.as_ref() != Some(&QuantityModifier {
+                quantity: QueryQuantity { domain: QueryDomain::Battlefield,
+                    predicate: expected, reduction: QueryReduction::Count },
+                power_per: 1, toughness_per: 1,
+            })
+        {
+            return Err(fail());
+        }
+    }
+    Ok(AbilityKind::QualifiedContinuousGroup { modifiers: vec![first, second] })
+}
+
 pub fn lower_self_query_characteristic_modifier(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1571,6 +1735,9 @@ pub fn lower_self_query_characteristic_modifier(
     }
     require_static_shell(ability, EVENT_CONTINUOUS)?;
     if ability.handlers.len() != 1 {
+        if ability.template_id() == Some("continuous-self-creature-and-aura-counts-v1") {
+            return lower_self_creature_and_aura_counts(ctx, ability).map(Some);
+        }
         return Err(LoweringError::native(
             "self query characteristic modifier requires a single handler",
         ));

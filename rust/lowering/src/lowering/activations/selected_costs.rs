@@ -1087,6 +1087,57 @@ fn lower_compact_artifact_return(
     Ok((expected_compact_choice(choice), ObjectCost::Selected { term }))
 }
 
+fn discard_one_compact() -> Value {
+    json!({
+        "k":"discard_one","n":1,"z":"hand",
+        "q":{
+            "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+            "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+            "known_to_actor":true,"owner":"$actor","subtypes_all":[],"supertypes_all":[],
+            "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["hand"]
+        }
+    })
+}
+
+/// Some pinned activation catalogs encode an ordinary discard with no predicate.
+/// The independent cost schema can express the same owned-hand access explicitly.
+fn compact_discard_one_alias(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    choice: &Map<String, Value>,
+) -> bool {
+    let canonical = json!({
+        "another":false,"card_type":null,"count":1,"kind":"discard","zone":"hand"
+    });
+    if ctx.schema_version != 6
+        || !ability.has_capability(SELECTED_ZONE_CHANGE_CAPABILITY)
+        || canonical.as_object() != Some(choice)
+        || ability.cost_schema.as_ref().and_then(|schema| schema.get("choices"))
+            != Some(&json!([discard_one_compact()]))
+    {
+        return false;
+    }
+    let Some(catalog_line) = raw.get("oracle_line").and_then(Value::as_str) else { return false };
+    let Some(printed_price) = catalog_line.strip_prefix("Max speed — ")
+        .and_then(|text| text.split_once(": ").map(|(price, _)| price)) else { return false };
+    let Some((prefix, "Discard a card")) = printed_price.rsplit_once(", ") else { return false };
+    let Some(mana_text) = prefix.strip_suffix(", {T}") else { return false };
+    let Ok((printed_mana, complex)) = parse_printed_mana_cost(Some(mana_text)) else { return false };
+    let Some(mana) = raw.get("mana") else { return false };
+    let Some(index) = raw.get("line_index").and_then(Value::as_u64)
+        .and_then(|index| u32::try_from(index).ok()) else { return false };
+    raw.get("cost_text").and_then(Value::as_str) == Some(printed_price)
+        && raw.get("tap_source") == Some(&Value::Bool(true))
+        && ability.cost_schema.as_ref().and_then(|schema| schema.get("text"))
+            .and_then(Value::as_str) == Some(printed_price)
+        && complex.is_empty()
+        && checked_mana_vector(mana, true, "selected discard mana").is_ok_and(|mana| mana == printed_mana)
+        && crate::lowering::max_speed::bind_activation(ctx, ability, catalog_line, index, printed_price)
+            .is_ok_and(|bound| bound)
+}
+
+
 pub(super) fn selected_object_payment(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1128,6 +1179,10 @@ pub(super) fn selected_object_payment(
             // The compact capture encodes the battlefield branch in z and both
             // access branches in k. The typed cost still has both branches.
             expected_compact_choice(choice)
+        } else if list.len() == 1
+            && compact_discard_one_alias(ctx, ability, raw, choice)
+        {
+            discard_one_compact()
         } else {
             compact
         };
@@ -1213,6 +1268,49 @@ mod tests {
             ..AbilityIR::default()
         }
     }
+
+    #[test]
+    fn max_speed_discard_catalog_alias_retains_the_exact_owned_hand_price() {
+        use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+        let line = "Max speed — {3}, {T}, Discard a card: Draw a card.";
+        let price = "{3}, {T}, Discard a card";
+        let record = CardRecord { oracle_id:"fixture".into(), oracle_text:line.into(), ..Default::default() };
+        let raw = json!({
+            "builtin_semantic_key":"fixture:ability:front:ab1",
+            "choices":[{"another":false,"card_type":null,"count":1,"kind":"discard","zone":"hand"}],
+            "cost_text":price, "oracle_line":line, "line_index":0, "tap_source":true,
+            "mana":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,"GENERIC":3}
+        });
+        let mut ability = AbilityIR {
+            key:"fixture:ability:front:ab1".into(), ability_id:"ability:front:ab1".into(),
+            face_id:Some("front".into()), event:"activate".into(), active_zone:"battlefield".into(),
+            trust_level:"trusted".into(), capability_dependencies:vec![SELECTED_ZONE_CHANGE_CAPABILITY.into()],
+            provenance:json!({"source_span":{"line":1,"start":0,"end":line.chars().count()}}),
+            handlers:vec![json!({"handler_id":"activation.catalog.pinned.v1","event":"activate","schema_version":1,"ability":raw})],
+            cost_schema:Some(json!({"choices":[discard_one_compact()],"text":price})),
+            ..Default::default()
+        };
+        let program = CardProgram {
+            faces:vec![FaceIR { face_id:"front".into(), ..Default::default() }],
+            abilities:vec![ability.clone()], ..Default::default()
+        };
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let raw = raw.as_object().unwrap();
+        let spec = selected_object_payment(&ctx, &ability, raw).unwrap().unwrap();
+        assert!(matches!(spec.objects.as_slice(),
+            [ObjectCost::Selected { term:SelectedCost {
+                operation:SelectedOperation::Discard, access:PayerAccess::OwnHand,
+                count:1, source_relation:SourceRelation::Eligible, predicate:None,
+            }}]));
+
+        ability.cost_schema.as_mut().unwrap()["choices"][0]["q"]["owner"] = json!("$opponent");
+        assert!(selected_object_payment(&ctx, &ability, raw).is_err());
+        ability.cost_schema.as_mut().unwrap()["choices"][0] = discard_one_compact();
+        let mut wrong_line = raw.clone();
+        wrong_line.insert("line_index".into(), json!(1));
+        assert!(selected_object_payment(&ctx, &ability, &wrong_line).is_err());
+    }
+
 
     #[test]
     fn source_price_requires_matching_cost_capability_and_tap() {

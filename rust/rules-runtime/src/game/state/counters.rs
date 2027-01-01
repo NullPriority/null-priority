@@ -378,6 +378,7 @@ impl State {
             | Keyword::Infect
             | Keyword::Intimidate
             | Keyword::Islandwalk
+            | Keyword::ArtifactLandwalk
             | Keyword::LegendaryLandwalk
             | Keyword::Desertwalk
             | Keyword::NonbasicLandwalk

@@ -36,6 +36,212 @@ fn cipher_spell() -> CardDefinition {
     spell
 }
 
+fn paired_tap_choice(target: u8) -> Operation {
+    Operation::ChooseOption {
+        player: crate::game::artifacts::RecipientRef::Controller,
+        target: Some(target),
+        options: vec![
+            vec![Operation::TapTarget { target }],
+            vec![Operation::UntapTarget { target }],
+            vec![],
+        ],
+    }
+}
+
+#[test]
+fn paired_permanent_tap_choices_reject_inexact_roles_and_skip_each_illegal_target() {
+    use crate::game::actions::grouped_targets;
+    use crate::game::artifacts::action_targets::{TargetGroup, TargetGroupId};
+    use crate::game::artifacts::{Keyword, fixture_catalog_v6};
+    use crate::game::layers::Modifier;
+
+    const SHIELD: &str = "a2c40387-3b52-4173-909c-ccb56369571b";
+    let mut paired = cipher_spell();
+    paired.abilities.truncate(1);
+    paired.mana_cost = Some(fixed_cost(0));
+    paired.abilities[0].targets.clear();
+    paired.abilities[0].target_groups = TargetGroup::distinct_permanent_pair().into();
+    paired.abilities[0].instructions = vec![paired_tap_choice(0), paired_tap_choice(1)];
+    let mut repeated = paired.clone();
+    repeated.abilities[0].instructions[1] = paired_tap_choice(0);
+    assert!(fixture_catalog_v6(vec![repeated]).is_err());
+    let mut crossed = paired.clone();
+    let Operation::ChooseOption { options, .. } = &mut crossed.abilities[0].instructions[0] else {
+        unreachable!("the paired fixture requires a tap-state choice");
+    };
+    options[1] = vec![Operation::UntapTarget { target: 1 }];
+    assert!(fixture_catalog_v6(vec![crossed]).is_err());
+    let mut duplicate_roles = paired.clone();
+    for group in &mut duplicate_roles.abilities[0].target_groups {
+        group.globally_distinct = false;
+    }
+    assert!(fixture_catalog_v6(vec![duplicate_roles]).is_err());
+
+    let mut shield = v6_card(SHIELD, "Protect one permanent", CardType::Instant,
+        ManaColor::Green, Some(fixed_cost(0)));
+    shield.abilities[0].targets = vec![TargetRequirement::Creature];
+    shield.abilities[0].instructions = vec![Operation::ModifyTarget {
+        target: 0,
+        modifier: Modifier { keywords: vec![Keyword::Hexproof], ..Default::default() },
+        condition: None,
+    }];
+    for protected_role in [0, 1] {
+        let tapped = |definition| FixtureCard { tapped: true, ..fixture_card(definition, B, Zone::Battlefield) };
+        let mut game = v6_game(vec![
+            paired.clone(),
+            shield.clone(),
+            card(ELVES, "First permanent", CardType::Creature, ManaColor::Green),
+            card(ISAMARU, "Second permanent", CardType::Creature, ManaColor::White),
+        ], vec![
+            fixture_card(CIPHER, A, Zone::Hand),
+            fixture_card(SHIELD, B, Zone::Hand),
+            tapped(ELVES),
+            tapped(ISAMARU),
+        ]);
+        let objects = [stable_object(&game, ELVES), stable_object(&game, ISAMARU)];
+        let first_spell = stable_object(&game, CIPHER);
+        let cast = command(&game, A, |action|
+            matches!(action, Action::Cast { source, .. } if *source == first_spell),
+            [0, 1].into_iter().zip(objects).map(|(index, object)| {
+                choice(&grouped_targets::target_slot(TargetGroupId(index)),
+                    vec![ChoiceValue::Target { target: Target::Object { object } }])
+            }).collect());
+        game.submit(&cast).unwrap();
+        pass(&mut game, A);
+        let protect = stable_object(&game, SHIELD);
+        let respond = command(&game, B, |action|
+            matches!(action, Action::Cast { source, .. } if *source == protect),
+            vec![target(Target::Object { object: objects[protected_role] })]);
+        game.submit(&respond).unwrap();
+        pass(&mut game, B);
+        pass(&mut game, A);
+        pass(&mut game, A);
+        pass(&mut game, B);
+
+        let untap = command(&game, A, |action| *action == Action::Choose,
+            vec![choice("choose_option", vec![ChoiceValue::Option { id: "1".into() }])]);
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        assert_eq!(game.submit(&untap).unwrap().events, restored.submit(&untap).unwrap().events);
+        assert_eq!(game.snapshot(), restored.snapshot());
+        assert!(stack(&game.state).is_empty());
+        assert!(game.state.object(objects[protected_role]).unwrap().tapped);
+        assert!(!game.state.object(objects[1 - protected_role]).unwrap().tapped);
+    }
+}
+
+#[test]
+fn grouped_permanent_tap_choices_keep_order_distinct_targets_and_cipher() {
+    use crate::game::actions::grouped_targets;
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::RecipientRef;
+
+    for encode in [false, true] {
+        let mut spell = cipher_spell();
+        spell.mana_cost = Some(fixed_cost(0));
+        spell.abilities[0].targets.clear();
+        spell.abilities[0].target_groups = [0, 1].into_iter().map(|id| TargetGroup {
+            globally_distinct: true,
+            ..TargetGroup::new(TargetGroupId(id), TargetRequirement::Object {
+                predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+            }, TargetCount::Fixed(1))
+        }).collect();
+        spell.abilities[0].instructions = [0, 1].into_iter().map(|target| Operation::ChooseOption {
+            player: RecipientRef::Controller,
+            target: Some(target),
+            options: vec![vec![Operation::TapTarget { target }],
+                          vec![Operation::UntapTarget { target }], vec![]],
+        }).collect();
+        if encode {
+            spell.abilities[0].instructions.push(Operation::EncodeCipher);
+        } else {
+            spell.abilities.truncate(1);
+        }
+        let mut game = v6_game(vec![
+            spell,
+            card(ELVES, "First permanent", CardType::Creature, ManaColor::Green),
+            card(ISAMARU, "Second permanent", CardType::Creature, ManaColor::White),
+            card(BOLT, "Possible blocker", CardType::Creature, ManaColor::Red),
+        ], vec![
+            fixture_card(CIPHER, A, Zone::Hand),
+            fixture_card(ELVES, A, Zone::Battlefield),
+            fixture_card(ISAMARU, B, Zone::Battlefield),
+            fixture_card(BOLT, B, Zone::Battlefield),
+        ]);
+        let first = stable_object(&game, ELVES);
+        let second = stable_object(&game, ISAMARU);
+        let spell = stable_object(&game, CIPHER);
+        let select = |id, object| choice(&grouped_targets::target_slot(TargetGroupId(id)),
+            vec![ChoiceValue::Target { target: Target::Object { object } }]);
+        let cast = |other| command(&game, A,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            vec![select(0, first), select(1, other)]);
+        let duplicate = cast(first);
+        let valid = cast(second);
+        let before = snapshot(&game);
+        assert!(game.submit(&duplicate).is_err());
+        assert_eq!(snapshot(&game), before);
+        game.submit(&valid).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+
+        let reply = |game: &Game, id: &str| command(game, A, |action| *action == Action::Choose,
+            vec![choice("choose_option", vec![ChoiceValue::Option { id: id.into() }])]);
+        let decline_first = reply(&game, "2");
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        assert_eq!(game.submit(&decline_first).unwrap().events,
+                   restored.submit(&decline_first).unwrap().events);
+        let tap_second = reply(&game, "0");
+        assert_eq!(game.submit(&tap_second).unwrap().events,
+                   restored.submit(&tap_second).unwrap().events);
+        assert_eq!(snapshot(&game), snapshot(&restored));
+        assert!(!game.state.object(first).unwrap().tapped);
+        assert!(game.state.object(second).unwrap().tapped);
+        if encode {
+            let encode = command(&game, A, |action| *action == Action::Choose,
+                vec![choice("encode_cipher", vec![ChoiceValue::Target {
+                    target: Target::Object { object: first },
+                }])]);
+            assert_eq!(game.submit(&encode).unwrap().events, restored.submit(&encode).unwrap().events);
+            let encoded = stable_object(&game, CIPHER);
+            assert_eq!(game.state.public_encoded_host(encoded), Some(first));
+            assert_eq!(snapshot(&game), snapshot(&restored));
+            advance_to(&mut game, Action::DeclareAttackers, A);
+            let attack = command(&game, A, |action| *action == Action::DeclareAttackers,
+                vec![choice(&declaration_slot_id(first), vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }])]);
+            game.submit(&attack).unwrap();
+            advance_to(&mut game, Action::DeclareBlockers, B);
+            let no_blocks = command(&game, B, |action| *action == Action::DeclareBlockers, vec![]);
+            game.submit(&no_blocks).unwrap();
+            for _ in 0..8 {
+                if stack(&game.state).iter().any(|entry| matches!(
+                    entry.trigger_context, events::TriggerContext::Cipher { .. }
+                )) {
+                    break;
+                }
+                let actor = game.decision_owner().unwrap();
+                pass(&mut game, actor);
+            }
+            assert!(stack(&game.state).iter().any(|entry| matches!(
+                entry.trigger_context, events::TriggerContext::Cipher { .. }
+            )));
+            pass(&mut game, A);
+            pass(&mut game, B);
+            let copy = command(&game, A,
+                |action| matches!(action, Action::Cast { source, .. } if *source == encoded),
+                vec![select(0, second), select(1, first)]);
+            restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+            assert_eq!(game.submit(&copy).unwrap().events, restored.submit(&copy).unwrap().events);
+            assert_eq!(stack(&game.state).last().unwrap().object.targets,
+                vec![Target::Object { object: second }, Target::Object { object: first }]);
+        } else {
+            assert_eq!(game.state.card(spell.id).unwrap().zone, Zone::Graveyard);
+        }
+        assert_eq!(snapshot(&game), snapshot(&restored));
+    }
+}
+
 fn advance_to(game: &mut Game, action: Action, seat: SeatId) {
     for _ in 0..36 {
         let actor = game.decision_owner().unwrap();

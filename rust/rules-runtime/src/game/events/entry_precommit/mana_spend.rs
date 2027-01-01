@@ -133,8 +133,8 @@ pub(super) fn paid_entry_mana(
             || portion
                 .amounts
                 .iter()
-                .zip(bundle)
-                .any(|(spent, produced)| spent > produced)
+                .zip(crate::game::events::mana_bundle_before(state, production, Some(cast_event), *bundle))
+                .any(|(spent, produced)| *spent > produced)
         {
             return Err(EventError::Invalid(
                 "entry mana lacks its original production",

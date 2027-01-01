@@ -104,6 +104,149 @@ fn disguise_game_with_cast_reducer(id: &str, printed_type: CardType, turn_price:
 }
 
 #[test]
+fn face_up_growth_pumps_the_turned_creature_but_ignores_a_revealed_land() {
+    use crate::game::artifacts::{ControllerRelation, TriggerEvent};
+    for (kind, expected) in [(CardType::Creature, Some(4)), (CardType::Land, None)] {
+        let mut flipper = v6_card(BLOOM_KIN, "Face-up witness", kind, ManaColor::Green,
+            (kind == CardType::Creature).then(|| fixed_cost(0)));
+        if kind == CardType::Land {
+            flipper.basic = false;
+            flipper.subtypes.clear();
+        }
+        flipper.abilities.push(fixture_ability(format!("{BLOOM_KIN}:disguise"), AbilityKind::CastPermission {
+            permission: CastPermission::Disguise { mana: fixed_cost(1), extended_mana: None },
+        }, vec![], vec![]));
+        let mut observer = v6_card(STONE, "Face-up observer", CardType::Enchantment, ManaColor::Green,
+            Some(fixed_cost(0)));
+        observer.abilities.push(fixture_ability(format!("{STONE}:growth"), AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::TurnedFaceUp {
+                    subject: SubjectRelation::Any, actor: PlayerRelation::Any,
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController, types_all: vec![CardType::Creature],
+                        ..Default::default() },
+                },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }),
+        }, vec![], vec![Operation::ModifyTurnedFaceUpCreature { power: 2, toughness: 2 }]));
+        let mut fixtures = vec![fixture_card(BLOOM_KIN, A, Zone::Hand), fixture_card(STONE, A, Zone::Battlefield)];
+        fixtures.extend((0..4).map(|_| fixture_card(FOREST, A, Zone::Battlefield)));
+        let mut game = v6_game(vec![
+            flipper, observer, card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        ], fixtures);
+        let forests: Vec<_> = game.state.battlefield().filter(|card| card.definition == FOREST)
+            .map(|card| card.reference()).collect();
+        let fund = |game: &mut Game, forest| {
+            let mana = command(game, A, |action| matches!(action,
+                Action::Activate { source, .. } if *source == forest), vec![]);
+            game.submit(&mana).unwrap();
+        };
+        for &forest in &forests[..3] {
+            fund(&mut game, forest);
+        }
+        let concealed = command(&game, A, |action| matches!(action,
+            Action::Cast { ability, .. } if ability == crate::game::actions::disguise::PROGRAM), vec![]);
+        game.submit(&concealed).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        fund(&mut game, forests[3]);
+        let source = stable_object(&game, BLOOM_KIN);
+        let turn = command(&game, A, |action| *action == (Action::TurnFaceUp { source }), vec![]);
+        game.submit(&turn).unwrap();
+        assert_eq!(stack(&game.state).len(), usize::from(expected.is_some()));
+        let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        if expected.is_some() {
+            pass(&mut game, A);
+            pass(&mut replay, A);
+            assert_eq!(pass(&mut game, B).events, pass(&mut replay, B).events);
+        }
+        let facts = current_characteristics(&game.state, &game.catalog, source).unwrap().unwrap();
+        assert_eq!((facts.power, facts.toughness), (expected, expected));
+        assert_eq!(snapshot(&game), snapshot(&replay));
+    }
+}
+
+#[test]
+fn face_up_ability_sweep_spares_spells_and_the_controllers_own_ability_after_restore() {
+    use crate::game::artifacts::TriggerEvent;
+
+    let mut flipper = v6_card(BLOOM_KIN, "Face-up witness", CardType::Creature, ManaColor::Green,
+        Some(fixed_cost(0)));
+    flipper.abilities.extend([
+        fixture_ability(format!("{BLOOM_KIN}:disguise"), AbilityKind::CastPermission {
+            permission: CastPermission::Disguise { mana: fixed_cost(1), extended_mana: None },
+        }, vec![], vec![]),
+        fixture_ability(format!("{BLOOM_KIN}:face_up"), AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::TurnedFaceUp {
+                    subject: SubjectRelation::Source, actor: PlayerRelation::Any,
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }),
+        }, vec![], vec![Operation::CounterOpponentsStackAbilities]),
+    ]);
+    let mut provider = v6_card(STONE, "Stack witness", CardType::Artifact, ManaColor::Colorless,
+        Some(fixed_cost(0)));
+    let mut price = ActivationSpec::from_v1(ManaColor::Green);
+    price.cost.tap_source = false;
+    price.result = ActivationResult::Stack;
+    let ability = format!("{STONE}:stack");
+    provider.abilities.push(fixture_ability(ability.clone(),
+        AbilityKind::Activated { activation: price }, vec![], vec![Operation::GainLife { amount: 1 }]));
+    let mut spell = v6_card(BOLT, "Spell control", CardType::Instant, ManaColor::Red, Some(fixed_cost(0)));
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let mut fixtures = vec![fixture_card(BLOOM_KIN, A, Zone::Hand),
+        fixture_card(STONE, A, Zone::Battlefield), fixture_card(STONE, B, Zone::Battlefield),
+        fixture_card(BOLT, B, Zone::Hand)];
+    fixtures.extend((0..4).map(|_| fixture_card(FOREST, A, Zone::Battlefield)));
+    let mut game = v6_game(vec![
+        flipper, provider, spell, card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+    ], fixtures);
+    let forests: Vec<_> = game.state.battlefield().filter(|card| card.definition == FOREST)
+        .map(|card| card.reference()).collect();
+    let fund = |game: &mut Game, forest| {
+        let mana = command(game, A, |action| matches!(action,
+            Action::Activate { source, .. } if *source == forest), vec![]);
+        game.submit(&mana).unwrap();
+    };
+    for &forest in &forests[..3] {
+        fund(&mut game, forest);
+    }
+    let concealed = command(&game, A, |action| matches!(action,
+        Action::Cast { ability, .. } if ability == crate::game::actions::disguise::PROGRAM), vec![]);
+    game.submit(&concealed).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let source = stable_object(&game, BLOOM_KIN);
+    fund(&mut game, forests[3]);
+    pass(&mut game, A);
+
+    let spell = command(&game, B, |action| matches!(action, Action::Cast { .. }), vec![]);
+    game.submit(&spell).unwrap();
+    let activate = |game: &mut Game, seat| {
+        let selected = command(game, seat, |action| matches!(action,
+            Action::Activate { ability: id, .. } if *id == ability), vec![]);
+        game.submit(&selected).unwrap();
+        stack(&game.state).last().unwrap().id
+    };
+    let opposing = activate(&mut game, B);
+    pass(&mut game, B);
+    let own = activate(&mut game, A);
+    let turn = command(&game, A, |action| *action == (Action::TurnFaceUp { source }), vec![]);
+    game.submit(&turn).unwrap();
+    pass(&mut game, A);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(pass(&mut game, B).events, pass(&mut replay, B).events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    assert!(stack(&game.state).iter().all(|entry| entry.id != opposing));
+    assert!(stack(&game.state).iter().any(|entry| entry.id == own));
+    assert!(stack(&game.state).iter().any(|entry| entry.object.kind == crate::game::scheduler::StackKind::Spell));
+}
+
+#[test]
 fn first_concealed_creature_discount_consumes_only_committed_cast_and_survives_restore() {
     let mut game = disguise_game_with_cast_reducer(BLOOM_KIN, CardType::Creature,
         ManaCost { generic: 1, colored: [0; 6] }, true);

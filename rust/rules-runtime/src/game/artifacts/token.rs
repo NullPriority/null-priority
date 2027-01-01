@@ -49,6 +49,8 @@ pub enum PredefinedTokenKind {
     ChoiceMana,
     /// Two-color sacrificial mana with an immediate life result.
     SacrificeChoiceManaLife,
+    /// A fixed quantity chosen entirely from one color.
+    FixedSingleColorMana,
     /// Restricted mana-producing artifact token (`Powerstone`).
     RestrictedMana,
     /// Stack-resolving non-mana ability token (`Food`, `Clue`, `Map`, `Shard`, `Blood`, `Lander`, `Junk`, `Mutagen`).
@@ -301,9 +303,7 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         generic: 0,
         tap_source: true,
         min_version: 6,
-        kind: PredefinedTokenKind::Blocked {
-            reason: "Lotus token requires subtype-less predefined token validation and ManaOutput variant for three mana of any one color",
-        },
+        kind: PredefinedTokenKind::FixedSingleColorMana,
         error: "Lotus token lacks subtype-less header and three-of-one-color mana output support",
     },
     PredefinedTokenSpec {
@@ -561,7 +561,7 @@ impl TokenDefinition {
             && !self.colors.contains(&ManaColor::Colorless)
             && unique(&self.colors)
             && unique(&self.keywords)
-            && (exact_equipment_token(version, &self.id, &self.card_types, &self.subtypes,
+            && (exact_equipment_token(version, &self.id, self.legendary, &self.card_types, &self.subtypes,
                 &self.colors, &self.keywords, self.power, self.toughness, &self.abilities)
                 || (self.card_types == [CardType::Creature]
                 || version >= 5 && self.card_types == [CardType::Artifact, CardType::Creature]
@@ -626,6 +626,7 @@ fn exact_artifact_departure(id:&str, abilities:&[AbilityDefinition]) -> bool {
 fn exact_equipment_token(
     version: u16,
     id: &str,
+    legendary: bool,
     types: &[CardType],
     subtypes: &[String],
     colors: &[ManaColor],
@@ -634,7 +635,12 @@ fn exact_equipment_token(
     toughness: Option<i32>,
     abilities: &[AbilityDefinition],
 ) -> bool {
-    let [attached, equip] = abilities else { return false };
+    let (attached, equip, attack) = match abilities {
+        [attached, equip] if colors.is_empty() => (attached, equip, None),
+        [attached, equip, attack] if legendary && colors == [ManaColor::White]
+            && exact_equipment_attack_child(id, attack) => (attached, equip, Some(attack)),
+        _ => return false,
+    };
     let AbilityKind::Continuous { modifier } = &attached.kind else { return false };
     let AbilityKind::Activated { activation } = &equip.kind else { return false };
     let super::continuous::RecipientBinding::AttachedObject { predicate } = &modifier.recipients
@@ -642,7 +648,6 @@ fn exact_equipment_token(
     version >= 6
         && types == [CardType::Artifact]
         && subtypes == ["equipment"]
-        && colors.is_empty()
         && keywords.is_empty()
         && power.is_none()
         && toughness.is_none()
@@ -667,6 +672,24 @@ fn exact_equipment_token(
         && !activation.cost.requires_v6()
         && activation.cost.mana.colored == [0; 6]
         && matches!(activation.cost.mana.generic, 1 | 2)
+        && (attack.is_none() || (modifier.modifier.power == 2 && modifier.modifier.toughness == 0
+            && modifier.modifier.keywords.is_empty() && activation.cost.mana.generic == 2))
+}
+
+pub(super) fn exact_equipment_attack_child(id: &str, attack: &AbilityDefinition) -> bool {
+    use super::{ObjectPredicate, Operation, TargetRequirement, TriggerEvent, object_predicate::ControllerSeatBinding};
+    use crate::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+    attack.id == format!("{id}:attack:2")
+        && matches!(attack.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            timing: Timing::Attack { subject: AttackSubject::SealedAttachedCreature },
+        }) })
+        && attack.targets == [TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            controller_seat: Some(ControllerSeatBinding::DefendingPlayer), ..Default::default()
+        }}]
+        && attack.instructions == [Operation::TapTarget { target: 0 }]
+        && attack.target_groups.is_empty() && !attack.has_mode_shape() && attack.costs.is_none()
 }
 
 fn is_valid_compound_creature_token_types(card_types: &[CardType]) -> bool {
@@ -748,7 +771,7 @@ fn exact_role(
     use super::continuous::{AttachedFormChange, GrantedAbility, RecipientBinding};
     let ability = match (name, abilities) {
         ("Wicked", [modifier, trigger]) if exact_wicked_trigger(id, trigger) => modifier,
-        ("Monster" | "Royal" | "Cursed", [modifier]) => modifier,
+        ("Monster" | "Royal" | "Cursed" | "Virtuous", [modifier]) => modifier,
         _ => return false,
     };
     if version < 6 || card_types != [CardType::Enchantment]
@@ -777,6 +800,17 @@ fn exact_role(
             }
             &modifier.base
         }
+        (AbilityKind::QualifiedContinuous { modifier }, "Virtuous")
+            if modifier.validate(version).is_ok()
+                && modifier.quantity == Some(virtuous_role_quantity())
+                && modifier.base.modifier.keywords.is_empty() => {
+            let mut remainder = modifier.clone();
+            remainder.quantity = None;
+            if remainder.has_qualifier() || remainder.exclude_recipient_from_quantity {
+                return false;
+            }
+            &modifier.base
+        }
         (AbilityKind::QualifiedContinuous { modifier }, "Royal")
             if modifier.validate(version).is_ok()
                 && modifier.granted_abilities == [GrantedAbility::WardGeneric { mana_cost: 1 }]
@@ -790,13 +824,31 @@ fn exact_role(
         }
         _ => return false,
     };
-    let delta = if name == "Cursed" { 0 } else { 1 };
+    let delta = if matches!(name, "Cursed" | "Virtuous") { 0 } else { 1 };
     base.modifier.power == delta && base.modifier.toughness == delta
         && base.modifier.granted_abilities.is_empty()
         && base.modifier.remove_keywords.is_empty()
         && base.modifier.protection.is_empty()
         && matches!(&base.recipients, RecipientBinding::AttachedObject { predicate }
             if *predicate == super::attachment::creature_predicate(ControllerRelation::Any, false))
+}
+
+pub(crate) fn virtuous_role_quantity() -> super::quantity::QuantityModifier {
+    use super::quantity::{QuantityModifier, QueryDomain, QueryQuantity, QueryReduction};
+    QuantityModifier {
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: super::ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Enchantment],
+                ..Default::default()
+            },
+            reduction: QueryReduction::Count,
+        },
+        power_per: 1,
+        toughness_per: 1,
+    }
 }
 
 fn exact_wicked_trigger(id: &str, trigger: &AbilityDefinition) -> bool {
@@ -863,6 +915,12 @@ pub fn blood_discard_cost() -> CostSpec {
     }
 }
 
+pub fn exact_three_of_one_color() -> ActivationResult {
+    ActivationResult::Mana(ManaOutput::MultipleOfOneColor {
+        amount: 3, domain: super::activation::ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+    })
+}
+
 fn exact_predefined_ability_token(
     id: &str,
     card_types: &[CardType],
@@ -875,7 +933,14 @@ fn exact_predefined_ability_token(
         [] => "",
         _ => return false,
     };
-    let Some(spec) = predefined_ability_token_by_subtype(subtype) else {
+    let Some(spec) = (if subtype.is_empty() && matches!(abilities, [ability]
+        if matches!(&ability.kind, AbilityKind::Activated { activation }
+            if matches!(activation.result, ActivationResult::Mana(ManaOutput::MultipleOfOneColor { .. }))))
+    {
+        PREDEFINED_TOKENS.iter().find(|spec| spec.kind == PredefinedTokenKind::FixedSingleColorMana)
+    } else {
+        predefined_ability_token_by_subtype(subtype)
+    }) else {
         return false;
     };
     if let Some(version) = min_version_check {
@@ -918,6 +983,12 @@ fn exact_predefined_ability_token(
         return false;
     }
 
+    if spec.kind == PredefinedTokenKind::FixedSingleColorMana {
+        return ability.targets.is_empty() && ability.target_groups.is_empty()
+            && !ability.has_mode_shape() && ability.instructions.is_empty()
+            && activation.result == exact_three_of_one_color()
+            && !activation.cost.requires_v6() && activation.validate_for_version(None, 6).is_ok();
+    }
     if sacrifice_mana_life {
         return ability.targets.is_empty() && ability.target_groups.is_empty()
             && !ability.has_mode_shape() && ability.instructions.is_empty()
@@ -1121,7 +1192,7 @@ pub(crate) fn is_valid_token_card_for_pack(card: &CardDefinition, version: u16) 
     {
         return true;
     }
-    exact_equipment_token(version, &card.id, &card.card_types, &card.subtypes,
+    exact_equipment_token(version, &card.id, card.legendary, &card.card_types, &card.subtypes,
         &card.colors, &card.keywords, card.power, card.toughness, &card.abilities)
         || version >= 5 && is_exact_ability_token_for_pack(card, version)
 }
@@ -1326,7 +1397,6 @@ mod tests {
         for profile in [
             "two_transform_incubator_v1",
             "two_tap_sac_draw_card_v1",
-            "tap_sac_three_of_one_color_v1",
         ] {
             let spec = predefined_token_by_profile(profile).unwrap();
             assert!(matches!(spec.kind, PredefinedTokenKind::Blocked { reason } if !reason.is_empty()));

@@ -50,10 +50,12 @@ pub struct ProgramMetadata {
     /// Derived independently from the physical front's printed cost before
     /// receipt emission. Never infer X multiplicity from the lowered spell.
     pub printed_front_x: Option<(String, artifacts::ManaCost, u16)>,
+    printed_special_prices: Vec<super::printed_mana::PrintedSpecialPrice>,
     printed_siege: Option<siege::PrintedSiege>,
     multikicker_price: Option<(String, u32, artifacts::ManaCost)>,
     keyword_cast_price: Option<(String, u32, projection::KeywordCastPrice, artifacts::CostSpec)>,
     authored_spell_price: Option<(String, u32, artifacts::CostSpec)>,
+    bargain_reduction: Option<(String, u32, u16)>,
     nonlegendary_partner: Option<(String, u32, String)>,
     pub compiler_version: Option<String>,
     pub schema_version: Option<u16>,
@@ -750,10 +752,12 @@ fn extract_program_metadata(program: &Value) -> ProgramMetadata {
     ProgramMetadata {
         compiler_version: non_empty_string_field(Some(program), "compiler_version"),
         printed_front_x: None,
+        printed_special_prices: vec![],
         printed_siege: None,
         multikicker_price: None,
         keyword_cast_price: None,
         authored_spell_price: None,
+        bargain_reduction: None,
         nonlegendary_partner: None,
         token_trigger: None,
         derivative_abilities: Vec::new(),
@@ -956,7 +960,8 @@ fn derivative_creator_sources(
     ctx: &super::context::LoweringContext<'_>,
     token: &TokenDefinition,
 ) -> Option<Vec<DerivativeAbilitySource>> {
-    use DerivativeAbilityKind::{EquipmentEquip, EquipmentStatic, SacrificeMana, Triggered};
+    use DerivativeAbilityKind::{EquipmentAttack, EquipmentEquip, EquipmentEquipAfterAttack,
+        EquipmentStatic, SacrificeMana, Triggered};
     if token.subtypes == ["aura", "role"] {
         return role_derivative_sources(input, card, ctx, token);
     }
@@ -1008,22 +1013,28 @@ fn derivative_creator_sources(
         authored
     };
     let fragments = creation.pointer("/characteristics/ability_fragments")?.as_array()?;
-    let roles: &[DerivativeAbilityKind] = match fragments.as_slice() {
-        [fragment] if fragment["kind"] == "granted_triggered" => &[Triggered],
-        [fragment] if fragment["kind"] == "granted_activated" => &[SacrificeMana],
+    let bindings: Vec<(DerivativeAbilityKind, &Value)> = match fragments.as_slice() {
+        [fragment] if fragment["kind"] == "granted_triggered" => vec![(Triggered, fragment)],
+        [fragment] if fragment["kind"] == "granted_activated" => vec![(SacrificeMana, fragment)],
         [component, equip] if component["kind"] == "static_component"
-            && equip["kind"] == "granted_activated" => &[EquipmentStatic, EquipmentEquip],
+            && equip["kind"] == "granted_activated" => vec![(EquipmentStatic, component), (EquipmentEquip, equip)],
+        [component, attack, duplicate, equip] if component["kind"] == "static_component"
+            && attack["kind"] == "granted_triggered" && duplicate["kind"] == "static_component"
+            && duplicate["value"]["semantic_key"] == attack["value"]["semantic_key"]
+            && equip["kind"] == "granted_activated" =>
+                vec![(EquipmentStatic, component), (EquipmentAttack, attack), (EquipmentEquipAfterAttack, equip)],
         _ => return None,
     };
     if parent.effects.len() != creator.instructions.len()
         || creation["op"] != "create_token" || creation["controller"] != "$controller"
-        || !roles.iter().all(|role| role.creator_root(creator, &token.id) == Some(root))
+        || !bindings.iter().all(|(role, _)| role.creator_root(creator, &token.id) == Some(root))
     {
         return None;
     }
     let parent_span = &parent.provenance["source_span"];
     let mut sources = Vec::new();
-    for (&child, fragment) in roles.iter().zip(fragments) {
+    let sacrifice_mana = matches!(bindings.as_slice(), [(SacrificeMana, _)]);
+    for (child, fragment) in bindings {
         let value = &fragment["value"];
         let key = value["semantic_key"].as_str()?;
         let mut siblings = input.program.abilities.iter().filter(|ab| ab.key == key);
@@ -1031,9 +1042,9 @@ fn derivative_creator_sources(
         let line = sibling.source_line()?;
         let span = &sibling.provenance["source_span"];
         let expected_event = match child {
-            Triggered => value["event"].as_str()?,
+            Triggered | EquipmentAttack => value["event"].as_str()?,
             EquipmentStatic => "characteristics.evaluate",
-            EquipmentEquip | SacrificeMana => "activate",
+            EquipmentEquip | EquipmentEquipAfterAttack | SacrificeMana => "activate",
             DerivativeAbilityKind::RoleModifier | DerivativeAbilityKind::RoleDeparture => return None,
         };
         if siblings.next().is_some()
@@ -1081,7 +1092,7 @@ fn derivative_creator_sources(
         &creator_ctx.for_instruction(root), authored, &creator.targets, &creator.target_groups,
         &mut derivatives,
     ).ok()?;
-    if roles == [SacrificeMana] {
+    if sacrifice_mana {
         for (index, (raw, native)) in parent.effects.iter().zip(&creator.instructions).enumerate() {
             if index == root { continue; }
             let mut auxiliaries = Vec::new();
@@ -1109,7 +1120,7 @@ fn printed_front_x(input: &ProjectionInput, version: u16) -> Option<(String, art
         return None;
     }
     let (ordinary, symbols) = super::input::parse_printed_mana_cost(Some(printed)).ok()?;
-    let units = super::costs::permanent_printed_x_units(version, &symbols).ok()?;
+    let units = super::printed_mana::face_x_units(version, &symbols).ok()?;
     (units > 0).then(|| (input.record.oracle_id.clone(), ordinary, units))
 }
 
@@ -1207,14 +1218,33 @@ fn project_one_full(
     metadata: ProgramMetadata,
     options: &ProjectionOptions,
 ) -> ProjectedPackCard {
-    let projection: CardProjection =
+    let mut projection: CardProjection =
         lower_card_record(&input.record, &input.program, options.schema_version);
     let mut metadata = metadata;
     metadata.printed_front_x = printed_front_x(input, options.schema_version);
+    if projection.card.is_some() {
+        match super::printed_mana::verified_physical_special_prices(
+            &input.record, &input.program, options.schema_version,
+        ) {
+            Ok(prices) => metadata.printed_special_prices = prices,
+            Err(error) => {
+                projection.card = None;
+                projection.derivatives.clear();
+                projection.status = CardStatus::BlockedNative;
+                projection.card_issue = Some(error.message);
+            }
+        }
+    }
     metadata.printed_siege = siege::printed_source(input, options.schema_version);
     metadata.multikicker_price = verified_multikicker_price(input, options.schema_version);
     metadata.keyword_cast_price = verified_keyword_cast_price(input, options.schema_version);
     metadata.authored_spell_price = verified_authored_spell_price(input, options.schema_version);
+    metadata.bargain_reduction = (|| {
+        let (front, source, line) = front_static_source(input, "linked-declared-cost-generic-reduction-v1", options.schema_version)?;
+        let context = super::LoweringContext::new(&input.record, &input.program, options.schema_version).with_face(front);
+        let (_, amount) = super::costs::bargain_generic_reduction(&context, source).ok()?;
+        Some((source.key.clone(), line, amount))
+    })();
     metadata.nonlegendary_partner = verified_partner_source(input, options.schema_version);
     metadata.token_trigger = token_trigger_source(input, &projection, options.schema_version);
     metadata.derivative_abilities = derivative_ability_sources(input, &projection, options.schema_version);
@@ -1947,9 +1977,11 @@ fn checked_static_composition(finding: &AbilityFinding) -> Option<projection::St
 }
 
 fn printed_combat_keyword(finding: &AbilityFinding) -> Option<projection::PrintedCombatKeyword> {
-    use projection::PrintedCombatKeyword::{Bushido, Dethrone, Melee, Mentor, Training};
+    use projection::PrintedCombatKeyword::{Bushido, Dethrone, DynamicBushido, Melee, Mentor, Training};
     let [tag] = finding.qualified_keyword_tags.as_slice() else { return None; };
     let (keyword, handler, capability, operation) = match tag.as_str() {
+        "bushido" if finding.template_id.as_deref() == Some("attacking-creature-count-bushido-v1") =>
+            (DynamicBushido, "ability.trigger.bushido.v1", "combat.trigger.bushido", "modify_source_dynamic"),
         "bushido" => (Bushido, "ability.trigger.bushido.v1", "combat.trigger.bushido", "modify_source"),
         "dethrone" => (Dethrone, "ability.trigger.dethrone.v1", "counter.producer.dethrone", "add_source_counters"),
         "melee" => (Melee, "ability.trigger.melee.v1", "combat.trigger.melee", "modify_source_per_distinct_defending_player"),
@@ -1957,7 +1989,7 @@ fn printed_combat_keyword(finding: &AbilityFinding) -> Option<projection::Printe
         "training" => (Training, "ability.trigger.training.v1", "counter.producer.training", "add_source_counters"),
         _ => return None,
     };
-    (finding.template_id.as_deref() == Some("printed-keyword-list-v1")
+    ((keyword == DynamicBushido || finding.template_id.as_deref() == Some("printed-keyword-list-v1"))
         && finding.native_kind.as_deref() == Some("triggered")
         && finding.event == "continuous" && finding.active_zone == "battlefield"
         && finding.handler_ids == [handler] && finding.capabilities == [capability]
@@ -2082,7 +2114,53 @@ fn build_card_slots_for_projection(
     let mut emitted_keywords = BTreeSet::new();
     let goad_findings = attached_goad_slots(card, findings, schema_version)?;
     let findings = goad_findings.as_ref();
-    let mut slots = Vec::with_capacity(findings.len());
+    let mut slots = Vec::with_capacity(findings.len() + metadata.printed_special_prices.len());
+    let mut printed_special_spells = BTreeSet::new();
+    for price in &metadata.printed_special_prices {
+        let (mana, abilities) = if price.face_id == primary_face {
+            (card.mana_cost, card.abilities.as_slice())
+        } else if let Some(face) = secondary.filter(|face| face.face_id == price.face_id) {
+            (face.mana_cost, face.abilities.as_slice())
+        } else {
+            return Err(format!("{}: printed mana names a foreign face", card.id));
+        };
+        let mut ordinary_spells = abilities.iter().filter(|ability| ability.kind == artifacts::AbilityKind::Spell);
+        let spell = ordinary_spells.next().ok_or_else(|| format!("{}: printed mana has no ordinary spell", card.id))?;
+        if ordinary_spells.next().is_some() || mana != Some(price.ordinary)
+            || !spell.costs.as_ref().is_some_and(|native| native.x_units == price.x_units
+                && native.extended_mana.as_ref() == Some(&price.extended))
+            || !printed_special_spells.insert(spell.id.as_str())
+        {
+            return Err(format!("{}: executable face price differs from the printed mana", card.id));
+        }
+        let wire = serde_json::to_value(spell).map_err(|error| error.to_string())?;
+        let spell_wire_sha256 = projection::canonical_json_sha256(&wire, "")
+            .map_err(|error| error.to_string())?;
+        slots.push(ProjectionSourceSlot {
+            key: format!("{}:printed-mana:{}", card.id, price.face_id),
+            face_id: price.face_id.clone(),
+            source_line: None,
+            representation: ProjectionSlotRepresentation::PrintedSpecialMana {
+                spell: spell.id.clone(),
+                ordinary: price.ordinary,
+                x_units: price.x_units,
+                extended: price.extended.clone(),
+                spell_wire_sha256,
+            },
+        });
+    }
+    let declared_price = |spell: &artifacts::AbilityDefinition| {
+        let mut cost = spell.costs.clone();
+        if printed_special_spells.contains(spell.id.as_str())
+            && let Some(price) = &mut cost
+        {
+            price.extended_mana = None;
+            if *price == artifacts::CostSpec::default() {
+                return None;
+            }
+        }
+        cost
+    };
     let mut printed_x_claimed = false;
 
     for finding in findings {
@@ -2161,6 +2239,30 @@ fn build_card_slots_for_projection(
             projection::canonical_json_sha256(&raw, "").map_err(|error| error.to_string())
         };
         if schema_version == 6 && face_id == "front"
+            && let Some((key, line, amount)) = &metadata.bargain_reduction
+            && finding.key == *key && finding.line == Some(*line)
+            && finding.ability_id == format!("static:front:n{line}")
+            && finding.event == "cast.cost.modify" && finding.active_zone == "all"
+            && finding.template_id.as_deref() == Some("linked-declared-cost-generic-reduction-v1")
+            && finding.native_kind.is_none() && finding.native_ops.is_empty()
+            && finding.keywords.is_empty() && finding.qualified_keyword_tags.is_empty()
+            && finding.effect_ops.is_empty()
+            && finding.handler_ids == ["modification.cast-cost.declared-instance.v1"]
+            && finding.capabilities == ["casting.additional_cost.bargain",
+                "casting.additional_cost.declared_instance", "casting.cost.self_public_reduction"]
+            && let Some(spell) = ability_by_id.get(implicit_spell_id.as_str())
+            && spell.costs.as_ref().and_then(|price| price.bargain.as_ref())
+                .is_some_and(|price| price.generic_reduction == *amount)
+        {
+            slots.push(ProjectionSourceSlot {
+                key: key.clone(), face_id: face_id.into(), source_line: Some(*line),
+                representation: ProjectionSlotRepresentation::BargainPriceReduction {
+                    spell_wire_sha256: digest(spell)?,
+                },
+            });
+            continue;
+        }
+        if schema_version == 6 && face_id == "front"
             && let Some((key, line, price)) = &metadata.authored_spell_price
             && finding.key == *key && finding.line == Some(*line)
             && finding.event == "cast.cost" && finding.active_zone == "all"
@@ -2183,8 +2285,39 @@ fn build_card_slots_for_projection(
                 finding.native_kind.is_none()
             }
             && let Some(spell) = ability_by_id.get(implicit_spell_id.as_str())
-            && spell.costs.as_ref() == Some(price)
+            && declared_price(spell).as_ref() == Some(price)
         {
+            if price.kicker.is_some() {
+                let mut result = card.abilities.iter().filter(|ability|
+                    projection::is_kicked_targeted_entry_result(ability));
+                if let Some(result_ability) = result.next()
+                    && (result.next().is_some()
+                        || !findings.iter().any(|source| {
+                            let Some(result_line) = source.line else { return false; };
+                            source.key == result_ability.id && result_line > *line
+                                && source.ability_id == format!("trigger:front:n{result_line}")
+                                && source.face_id.as_deref() == Some(face_id)
+                                && source.active_zone == "battlefield"
+                                && source.event == "permanent.enter.self"
+                                && source.template_id.as_deref() == Some("fixed-kicked-entry-trigger-v1")
+                                && source.native_kind.as_deref() == Some("triggered")
+                                && source.handler_ids.is_empty()
+                                && source.capabilities.iter().any(|cap|
+                                    cap == "trigger.entry.fixed_kicked_result")
+                                && match result_ability.instructions.as_slice() {
+                                    [artifacts::Operation::SetTargetBasicLandType { .. }] =>
+                                        source.effect_ops == ["apply_source_characteristics_until_end_of_turn"]
+                                            && source.native_ops == ["set_target_basic_land_type"],
+                                    [artifacts::Operation::ReanimateWithFollowup { .. }] =>
+                                        source.effect_ops == ["reanimate"]
+                                            && source.native_ops == ["reanimate_with_followup"],
+                                    _ => false,
+                                }
+                        }))
+                {
+                    return Err(format!("{}: targeted kicked entry lacks its audited result source", card.id));
+                }
+            }
             slots.push(ProjectionSourceSlot {
                 key: key.clone(), face_id: face_id.to_owned(), source_line: finding.line,
                 representation: ProjectionSlotRepresentation::AuthoredSpellPrice {
@@ -2230,7 +2363,7 @@ fn build_card_slots_for_projection(
                 KeywordCastPrice::Squad => ("casting.additional.paid-entry-copy.v1",
                     &["casting.additional.paid_entry_copy", "casting.additional.squad_fixed_mana"]),
             };
-            if spell.costs.as_ref() != Some(price) || finding.handler_ids != [handler]
+            if declared_price(spell).as_ref() != Some(price) || finding.handler_ids != [handler]
                 || finding.capabilities.iter().map(String::as_str).ne(caps.iter().copied())
             {
                 return Err(invalid());
@@ -2474,7 +2607,8 @@ fn build_card_slots_for_projection(
             && finding.native_kind.as_deref() == Some(match proof.child {
                 DerivativeAbilityKind::Triggered => "triggered",
                 DerivativeAbilityKind::SacrificeMana => "token_granted_activated",
-                DerivativeAbilityKind::EquipmentStatic | DerivativeAbilityKind::EquipmentEquip =>
+                DerivativeAbilityKind::EquipmentStatic | DerivativeAbilityKind::EquipmentEquip
+                    | DerivativeAbilityKind::EquipmentAttack | DerivativeAbilityKind::EquipmentEquipAfterAttack =>
                     "equipment_token_child",
                 DerivativeAbilityKind::RoleModifier | DerivativeAbilityKind::RoleDeparture =>
                     "role_token_modifier",
@@ -3009,8 +3143,14 @@ fn build_card_slots_for_projection(
             {
                 return Err(fail());
             }
-            let linked_return = ability_by_id.get(parent_key).is_some_and(|parent|
-                matches!(parent.instructions.as_slice(), [
+            let linked_return = ability_by_id.get(parent_key).is_some_and(|parent| {
+                let body = parent.instructions.as_slice();
+                let body = if matches!(body, [artifacts::Operation::CreatePromisedToken { .. }, ..])
+                    && parent.costs.as_ref().and_then(|cost| cost.gift)
+                        .is_some_and(|gift| gift.kind == artifacts::cost::GiftKind::Fish)
+                    && source.capabilities.iter().any(|cap| cap == "casting.additional_cost.gift_fish_counter_return")
+                { &body[1..] } else { body };
+                matches!(body, [
                     artifacts::Operation::LinkedExileSetup { subject: artifacts::instruction::LinkedExileSubject::DelayedBlinkSet { .. }, .. },
                     artifacts::Operation::ScheduleDelayedTrigger {
                         timing: artifacts::instruction::DelayedScheduleTiming::LinkedReturnNextEndStep
@@ -3018,9 +3158,18 @@ fn build_card_slots_for_projection(
                         ability_id, bind_source: true, object_binding: None,
                     }
                 ] if *ability_id == child.id)
-                && matches!(child.instructions.as_slice(), [artifacts::Operation::ReturnDelayedLinkedCohort { .. }]))
-                && source.capabilities.iter().any(|capability| capability == "zone.linked_exile_return.fixed");
+                && matches!(child.instructions.as_slice(), [artifacts::Operation::ReturnDelayedLinkedCohort { .. }])
+            }) && source.capabilities.iter().any(|capability| capability == "zone.linked_exile_return.fixed");
             let (zone, kind, expected_source) = match (source.event.as_str(), index, source.effect_ops.as_slice()) {
+                ("resolve", "0", [op]) if op == "extra_turn"
+                    && ["game.loss.effect","turn.extra.fixed_after_current","trigger.placement.apnap"]
+                        .iter().all(|capability| source.capabilities.iter().any(|authored| authored == *capability))
+                    && ability_by_id.get(parent_key).is_some_and(|parent|
+                        matches!(parent.instructions.as_slice(), [
+                            artifacts::Operation::ExtraTurnWithEndStepLoss { ability_id },
+                        ] if ability_id == &child.id)
+                            && child.instructions == [artifacts::Operation::LoseControllerAtGrantedEndStep]) =>
+                    ("stack", "spell", "spell:front".to_owned()),
                 ("resolve", "1", [exile, returned]) if linked_return
                     && exile == "linked_exile_return" && returned == exile =>
                     ("stack", "spell", "spell:front".to_owned()),
@@ -3059,6 +3208,15 @@ fn build_card_slots_for_projection(
                     ("stack", "spell", "spell:front".to_owned()),
                 ("resolve", "1", [_, schedule]) if schedule == "delayed_trigger" =>
                     ("stack", "spell", "spell:front".to_owned()),
+                ("activate", "0", [schedule]) if schedule == "delayed_trigger"
+                    && source.template_id.as_deref() == Some("fixed-next-cast-spell-copy-v1")
+                    && source.handler_ids == ["activation.catalog.pinned.v1"]
+                    && source.capabilities == ["activation.source_counter_removal.fixed",
+                        "trigger.delayed.next_cast_spell_copy", "trigger.placement.apnap"]
+                    && source.native_ops == ["schedule_delayed_trigger", "copy_stack_item"]
+                    && ability_by_id.get(parent_key).is_some_and(|parent|
+                        artifacts::cast_watch::charge_next_cast_copy_pair(parent, child)) =>
+                    ("battlefield", "activated", format!("ability:ab{line}")),
                 ("activate", "0", [schedule]) if schedule == "schedule_fixed_object_action" =>
                     ("battlefield", "activated", format!("ability:ab{line}")),
                 ("permanent.graveyard.self", "0", [schedule]) if schedule == "schedule_fixed_object_action" =>
@@ -3500,6 +3658,194 @@ mod tests {
         }
     }
 
+    #[test]
+    fn captured_fixed_kicker_land_spell_issues_both_cast_results() {
+        let raw = include_str!("project/kicked_self_cast_land_search.json");
+        let (input, metadata) = decode_capture_value_with_metadata(
+            serde_json::from_str(raw).unwrap(),
+            std::path::Path::new("kicked_self_cast_land_search.json"), 1,
+        ).unwrap();
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        let projected = project_one_full(&input, metadata, &options);
+        assert_eq!(projected.row.status, CardStatus::Lowered,
+            "{:?} {:?}", projected.row.card_issue, projected.row.strict_issues);
+        let card = projected.card.as_ref().unwrap();
+        assert!(card.abilities.iter().any(|ability| matches!(ability.kind,
+            AbilityKind::Triggered { event: artifacts::TriggerEvent::SelfSpellCast })
+            && matches!(ability.instructions.as_slice(), [Operation::Library { .. }])));
+        assert!(card.abilities.iter().any(|ability| matches!(ability.kind,
+            AbilityKind::Triggered { event: artifacts::TriggerEvent::SelfKickedSpellCast })
+            && ability.instructions == [Operation::Exile { target: 0 }]));
+        let (bytes, _) = emit_verified_pack(vec![projected], &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+
+        let mut changed = input;
+        let cast = changed.program.abilities.iter_mut().find(|ability| {
+            crate::lowering::triggers::self_kicked_cast_land_exile(ability)
+        }).unwrap();
+        cast.target_schema.as_mut().unwrap()["types_any"] = json!(["creature"]);
+        assert!(lower_card_record(&changed.record, &changed.program, 6).card.is_none());
+    }
+
+    #[test]
+    fn captured_bargain_prices_issue_only_when_the_declaration_and_reduction_agree() {
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        let captures = include_str!("project/bargain_price_cases.jsonl");
+        let mut entries = Vec::new();
+        for (index, line) in captures.lines().enumerate() {
+            let (input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(line).unwrap(),
+                std::path::Path::new("bargain_price_cases.jsonl"), index + 1,
+            ).unwrap();
+            let entry = project_one_full(&input, metadata, &options);
+            assert_eq!(entry.row.status, CardStatus::Lowered,
+                "{}: {:?} {:?}", entry.row.name, entry.row.card_issue, entry.row.strict_issues);
+            let mut forged = input.clone();
+            let reduction = forged.program.abilities.iter_mut().find(|ability|
+                ability.template_id() == Some("linked-declared-cost-generic-reduction-v1")).unwrap();
+            reduction.handlers[0]["reduction"]["condition"]["instance_id"] = json!("front:bargain:2");
+            assert!(lower_card_record(&forged.record, &forged.program, 6).card.is_none());
+            entries.push(entry);
+        }
+        assert_eq!(entries.len(), 3);
+        let (bytes, _) = emit_verified_pack(entries, &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+    }
+
+    #[test]
+    fn captured_cast_results_issue_with_exact_operand_and_reject_mutations() {
+        let options = ProjectionOptions { schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1 };
+        let captures = include_str!("project/committed_cast_result_cases.jsonl");
+        let mut entries = Vec::new();
+        for (index, line) in captures.lines().enumerate() {
+            let (mut input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(line).unwrap(),
+                std::path::Path::new("committed_cast_result_cases.jsonl"), index + 1,
+            ).unwrap();
+            let proof = project_one_full(&input, metadata, &options);
+            assert_eq!(proof.row.status, CardStatus::Lowered,
+                "{}: {:?} {:?}", proof.row.name, proof.row.card_issue, proof.row.strict_issues);
+            entries.push(proof);
+            let ability = &mut input.program.abilities[0];
+            let effect = &mut ability.effects[0];
+            match effect["op"].as_str().unwrap() {
+                "apply_if_public_condition" => effect["named_cast_win"]["name"] = json!("Unrelated name"),
+                "p2_b5_58_sahagin_trigger" => effect["player"] = json!("$opponent"),
+                "p2_b6_38_tiller_of_flesh" => effect["amount"] = json!(3),
+                _ => unreachable!(),
+            }
+            assert!(lower_card_record(&input.record, &input.program, 6).card.is_none());
+        }
+        assert_eq!(entries.len(), 3);
+        let (bytes, _) = emit_verified_pack(entries, &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+    }
+
+    #[test]
+    fn captured_convoke_grants_preserve_the_exact_printed_face_and_origin() {
+        let options = ProjectionOptions { schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1 };
+        let captures = include_str!("project/static_colored_convoke.jsonl");
+        let mut entries = Vec::new();
+        for (index, line) in captures.lines().enumerate() {
+            let (input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(line).unwrap(),
+                std::path::Path::new("static_colored_convoke.jsonl"), index + 1,
+            ).unwrap();
+            let entry = project_one_full(&input, metadata, &options);
+            assert_eq!(entry.row.status, CardStatus::Lowered, "{}: {:?} {:?}",
+                entry.row.name, entry.row.card_issue, entry.row.strict_issues);
+            entries.push(entry);
+            let mut mutated = input;
+            let grant = mutated.program.abilities.iter_mut()
+                .find(|ability| ability.event == "cast.payment.grant").unwrap();
+            grant.handlers[0]["grant"]["predicate"]["types_all"] = json!(["land"]);
+            assert!(lower_card_record(&mutated.record, &mutated.program, 6).card.is_none());
+        }
+        assert_eq!(entries.len(), 3);
+        let (bytes, _) = emit_verified_pack(entries, &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+    }
+
+    #[test]
+    fn captured_protection_animation_issues_with_all_characteristics() {
+        let raw = include_str!("project/persistent_source_protection.json");
+        let (input, metadata) = decode_capture_value_with_metadata(
+            serde_json::from_str(raw).unwrap(),
+            std::path::Path::new("persistent_source_protection.json"), 1,
+        ).unwrap();
+        let options = ProjectionOptions { schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1 };
+        let entry = project_one_full(&input, metadata, &options);
+        assert_eq!(entry.row.status, CardStatus::Lowered, "{:?} {:?}", entry.row.card_issue, entry.row.strict_issues);
+        let card = entry.card.as_ref().unwrap();
+        assert!(card.abilities.iter().any(|ability| matches!(ability.instructions.as_slice(),
+            [Operation::ModifySourceCharacteristics { persistent: true, protection_color: Some(ManaColor::Red), .. }])));
+        let (bytes, _) = emit_verified_pack(vec![entry], &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+
+        let mut mutated = input;
+        mutated.program.abilities[0].effects[0]["characteristics"]["protection_color"] = json!("C");
+        assert!(lower_card_record(&mutated.record, &mutated.program, 6).card.is_none());
+    }
+
+    #[test]
+    fn captured_grant_repairs_issue_complete_packs_and_reject_changed_authority() {
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        let cases = include_str!("project/verified_grants_cast_results.jsonl");
+        let mut entries = Vec::new();
+        for (index, line) in cases.lines().enumerate() {
+            let (input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(line).unwrap(),
+                std::path::Path::new("verified_grants_cast_results.jsonl"), index + 1,
+            ).unwrap();
+            let projected = project_one_full(&input, metadata, &options);
+            assert_eq!(projected.row.status, CardStatus::Lowered,
+                "{}: {:?} {:?}", projected.row.name, projected.row.card_issue, projected.row.strict_issues);
+            let card_name = projected.row.name.clone();
+            let (bytes, _) = emit_verified_pack(vec![projected.clone()], &sample_config())
+                .unwrap_or_else(|error| panic!("{card_name}: {error}"));
+            Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+            entries.push(projected);
+
+            let mut wrong = input;
+            let parser = &mut wrong.program.abilities;
+            let template = match index {
+                0 => "fixed-typed-effect-public-attack-trigger-v1",
+                2 => "fixed-typed-effect-source-attacks-trigger-v1",
+                3 => "fixed-typed-effect-direct-player-attack-v1",
+                4 => "p2-b6-38-tiller-of-flesh-v1",
+                5 => "attacking-creature-count-bushido-v1",
+                6 => "fixed-public-cast-lifecycle-v1",
+                _ => "",
+            };
+            let source = if index == 1 {
+                parser.iter_mut().find(|ability| ability.has_capability("library.discover.controller"))
+            } else {
+                parser.iter_mut().find(|ability| ability.template_id() == Some(template))
+            }.unwrap();
+            match index {
+                0 => source.event_condition.as_mut().unwrap()["value"] = json!("$source.ref"),
+                1 => source.effects[0]["effects"][0]["amount"]["characteristic"] = json!("power"),
+                2 => source.event_condition.as_mut().unwrap()["value"] = json!("$context.defender"),
+                3 => source.effects[0]["set"]["query"]["subtypes_any"] = json!(["forest"]),
+                4 => source.effects[0]["amount"] = json!(3),
+                5 => source.handlers[0]["fragment"]["value"]["amount"] = json!(2),
+                6 => source.handlers[0]["lifecycle"]["mana_cost"] = json!({"GENERIC":1}),
+                _ => unreachable!(),
+            }
+            assert!(lower_card_record(&wrong.record, &wrong.program, 6).card.is_none(),
+                "{card_name} authorized a changed operand");
+        }
+        assert_eq!(entries.len(), 7);
+        let (bytes, _) = emit_verified_pack(entries, &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+    }
+
     fn sample_config() -> PackEmitConfig {
         PackEmitConfig {
             schema_version: 6,
@@ -3515,10 +3861,12 @@ mod tests {
         ProgramMetadata {
             compiler_version: Some("oracle-ir-v1301".to_owned()),
             printed_front_x: None,
+            printed_special_prices: vec![],
             printed_siege: None,
             multikicker_price: None,
             keyword_cast_price: None,
             authored_spell_price: None,
+        bargain_reduction: None,
             nonlegendary_partner: None,
             token_trigger: None,
             derivative_abilities: Vec::new(),
@@ -5342,6 +5690,7 @@ mod tests {
             source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
             limit: None, intervening: None,
             timing: Timing::CounterRemoved {
+                owner_only: false,
                 subject: SubjectRelation::Source,
                 predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
                 counter: Some("defense".into()), last_only: true, exile_source: false,
@@ -6077,6 +6426,136 @@ mod tests {
                 if *source == tokens[0] && *seat == actor && *bundle == [0, 0, 0, 0, 0, 1])));
         assert_eq!(game.trusted_state().battlefield()
             .filter(|permanent| permanent.definition == token_id).count(), 2);
+    }
+
+    #[test]
+    fn pinned_top_library_land_and_mayhem_bind_their_strict_source_slots() {
+        use _np_rules_native::game::effects::static_permissions::StaticActionPermission;
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        for (raw, block, row, permission) in [
+            (include_str!("project/fixtures/radha_top_lands_capture.json"), "block-00043.jsonl", 437,
+                StaticActionPermission::LookAndPlayOwnLibraryTopLands),
+            (include_str!("project/fixtures/oscorp_mayhem_land_capture.json"), "block-00073.jsonl", 205,
+                StaticActionPermission::MayhemOwnLand),
+        ] {
+            let (input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(raw).unwrap(), Path::new(block), row,
+            ).unwrap();
+            let projected = project_one_full(&input, metadata, &options);
+            assert_eq!(projected.row.status, CardStatus::Lowered, "{:?}", projected.row);
+            let card = projected.card.as_ref().unwrap();
+            assert!(card.abilities.iter().any(|ability|
+                ability.kind == AbilityKind::StaticActionPermission { permission }));
+            build_card_slots_for_projection(card, &projected.row.findings, &projected.metadata, 6).unwrap();
+
+            if permission == StaticActionPermission::LookAndPlayOwnLibraryTopLands {
+                let mut altered = input.clone();
+                let source = altered.program.abilities.iter_mut()
+                    .find(|ability| ability.event == "action.permission").unwrap();
+                source.handlers.iter_mut().find(|handler|
+                    handler["handler_id"] == "permission.action.library-top-visibility.v1")
+                    .unwrap()["visibility"] = json!("public");
+                assert_eq!(lower_card_record(&altered.record,&altered.program,6).status,
+                    CardStatus::BlockedNative);
+            }
+
+            let mut config = sample_config();
+            config.provenance.capability_registry_fingerprint =
+                projected.metadata.capability_registry_fingerprint.clone();
+            let (bytes, receipt) = emit_verified_pack(vec![projected], &config).unwrap();
+            assert_eq!(receipt.cards_included, 1);
+            assert!(Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).is_ok());
+        }
+    }
+
+    #[test]
+    fn pinned_charge_activation_issues_only_its_exact_delayed_copy() {
+        // Pinned Commander capture block-00058.jsonl, row 232.
+        let (input, captured_metadata) = decode_capture_value_with_metadata(
+            serde_json::from_str(include_str!("project/fixtures/rimefire_torque_capture.json")).unwrap(),
+            Path::new("block-00058.jsonl"), 232,
+        ).unwrap();
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        let projected = project_one_full(&input, captured_metadata, &options);
+        assert_eq!(projected.row.status, CardStatus::Lowered, "{:?}", projected.row);
+        let mut config = sample_config();
+        config.provenance.capability_registry_fingerprint =
+            projected.metadata.capability_registry_fingerprint.clone();
+        let (bytes, receipt) = emit_verified_pack(vec![projected.clone()], &config).unwrap();
+        assert_eq!(receipt.cards_included, 1);
+        let catalog = Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+        let source_id = format!("{}:ability:ab3", input.record.oracle_id);
+        let child_id = format!("{source_id}:delayed:0");
+        assert!(artifacts::cast_watch::charge_next_cast_copy_pair(
+            catalog.ability(&source_id).unwrap(), catalog.ability(&child_id).unwrap(),
+        ));
+
+        let mut wrong_line = projected.clone();
+        wrong_line.row.findings.iter_mut().find(|row| row.key == source_id).unwrap().line = Some(2);
+        assert!(emit_verified_pack(vec![wrong_line], &config).is_err());
+
+        let mut wrong_price = projected.clone();
+        let parent = wrong_price.card.as_mut().unwrap().abilities.iter_mut()
+            .find(|ability| ability.id == source_id).unwrap();
+        let AbilityKind::Activated { activation } = &mut parent.kind else { panic!("missing activated parent"); };
+        activation.requirements.source_counter.as_mut().unwrap().amount = 2;
+        assert!(emit_verified_pack(vec![wrong_price], &config).is_err());
+
+        let mut wrong_child = projected.clone();
+        let child = wrong_child.card.as_mut().unwrap().abilities.iter_mut()
+            .find(|ability| ability.id == child_id).unwrap();
+        child.instructions.push(child.instructions[0].clone());
+        assert!(emit_verified_pack(vec![wrong_child], &config).is_err());
+    }
+
+    #[test]
+    fn pinned_targeted_kicked_arrivals_bind_price_to_their_exact_result() {
+        let options = ProjectionOptions {
+            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
+        };
+        for (raw, shard, row, trigger_line) in [
+            (include_str!("project/fixtures/tide_shaper_capture.json"), "block-00062.jsonl", 58, 2),
+            (include_str!("project/fixtures/balduvian_atrocity_capture.json"), "block-00004.jsonl", 75, 3),
+        ] {
+            let (input, metadata) = decode_capture_value_with_metadata(
+                serde_json::from_str(raw).unwrap(), Path::new(shard), row,
+            ).unwrap();
+            let projected = project_one_full(&input, metadata, &options);
+            assert_eq!(projected.row.status, CardStatus::Lowered, "{:?}", projected.row);
+            let mut config = sample_config();
+            config.provenance.capability_registry_fingerprint =
+                projected.metadata.capability_registry_fingerprint.clone();
+            let (bytes, receipt) = emit_verified_pack(vec![projected.clone()], &config).unwrap();
+            assert_eq!(receipt.cards_included, 1);
+            let catalog = Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+            let result_id = format!("{}:trigger:front:n{trigger_line}", input.record.oracle_id);
+            assert!(projection::is_kicked_targeted_entry_result(catalog.ability(&result_id).unwrap()));
+            let price = catalog.ability(&format!("{}:spell:front", input.record.oracle_id))
+                .unwrap().costs.as_ref().unwrap();
+            assert_eq!(Some(price), projected.metadata.authored_spell_price.as_ref().map(|proof| &proof.2));
+
+            let mut wrong_line = projected.clone();
+            wrong_line.row.findings.iter_mut().find(|row| row.key == result_id).unwrap().line = Some(1);
+            assert!(emit_verified_pack(vec![wrong_line], &config).is_err());
+
+            // Neighboring runtime-legal target shapes still cannot support this exact receipt.
+            let mut wrong_target = projected.clone();
+            let result = wrong_target.card.as_mut().unwrap().abilities.iter_mut()
+                .find(|ability| ability.id == result_id).unwrap();
+            match &mut result.targets[0] {
+                artifacts::TargetRequirement::OwnGraveyard { maximum_mana_value, .. } =>
+                    *maximum_mana_value = Some(4),
+                artifacts::TargetRequirement::Object { predicate } =>
+                    predicate.controller = artifacts::ControllerRelation::ContextController,
+                _ => panic!("unexpected kicked trigger target"),
+            }
+            assert!(!projection::is_kicked_targeted_entry_result(result));
+            assert!(emit_verified_pack(vec![wrong_target], &config).is_err());
+        }
     }
 
     #[test]
@@ -6889,6 +7368,65 @@ mod tests {
         assert!(build_card_slots_for_projection(&card, &rows, &metadata, 6).is_ok());
         card.abilities[0].costs.as_mut().unwrap().paid_entry_copy.as_mut().unwrap().keyword = PaidEntryCopyKeyword::Squad;
         assert!(build_card_slots_for_projection(&card, &rows, &metadata, 6).is_err());
+    }
+
+    #[test]
+    fn synthesized_special_mana_price_reopens_with_exact_printed_receipt() {
+        use artifacts::cost::SpecialManaSymbol;
+        use super::super::input::FaceIR;
+        let id = "00000000-0000-0000-0000-000000000095";
+        let input = ProjectionInput {
+            record: CardRecord {
+                oracle_id: id.into(), name: "Printed Hybrid Bear".into(), layout: "normal".into(),
+                type_line: "Creature — Bear".into(), mana_cost: Some("{1}{B/G}{B/G}".into()),
+                colors: vec!["B".into(), "G".into()], color_identity: vec!["B".into(), "G".into()],
+                power: Some("2".into()), toughness: Some("2".into()), commander_legal: true,
+                ..Default::default()
+            },
+            program: CardProgram {
+                oracle_id: id.into(), trust_level: "trusted".into(), fingerprint: HEX64_A.into(),
+                oracle_source_hash: HEX64_B.into(), rulings_source_hash: HEX64_C.into(),
+                faces: vec![FaceIR {
+                    face_id: "front".into(), name: "Printed Hybrid Bear".into(),
+                    type_line: "Creature — Bear".into(), ..Default::default()
+                }],
+                ..Default::default()
+            },
+        };
+        let projected = lower_card_record(&input.record, &input.program, 6);
+        let card = projected.card.expect("checked synthesized permanent");
+        let spell = card.spell_ability().unwrap();
+        let price = spell.costs.as_ref().unwrap();
+        let hybrid = SpecialManaSymbol::Hybrid { left: ManaColor::Black, right: ManaColor::Green };
+        assert_eq!(price.extended_mana.as_ref().unwrap().symbols, [hybrid, hybrid]);
+        assert_eq!(card.mana_cost.unwrap().generic, 1);
+        assert_eq!(price.x_units, 0);
+        let mut packed = make_entry(card.clone(), projected.findings, vec![]);
+        packed.metadata.printed_special_prices =
+            super::super::printed_mana::verified_physical_special_prices(&input.record, &input.program, 6).unwrap();
+        let (bytes, _) = emit_verified_pack(vec![packed.clone()], &sample_config()).unwrap();
+        Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
+        let mut wire: Value = serde_json::from_slice(&bytes).unwrap();
+        let slots = wire["source_slots"]["cards"][0]["slots"].as_array_mut().unwrap();
+        let index = slots.iter().position(|slot| slot["representation"]["kind"] == "printed_special_mana").unwrap();
+        slots[index]["representation"]["x_units"] = json!(1);
+        let checksum = projection::canonical_json_sha256(&wire["source_slots"], "receipt_sha256").unwrap();
+        wire["source_slots"]["receipt_sha256"] = json!(checksum);
+        wire["fingerprint"] = json!(projection::canonical_json_sha256(&wire, "fingerprint").unwrap());
+        let rejected = Catalog::from_json_for(&serde_json::to_vec(&wire).unwrap(), CapabilityProfile::CommanderReview)
+            .err().expect("a rehashed changed price must still be denied");
+        assert!(rejected.to_string().contains("printed mana differs"), "{rejected}");
+
+        let mut dropped = card.clone();
+        dropped.abilities[0].costs = None;
+        assert!(build_card_slots_for_projection(&dropped, &packed.row.findings, &packed.metadata, 6).is_err());
+        assert!(build_card_slots_for_projection(&card, &[], &sample_metadata(), 6).is_err());
+        let mut corrupted = packed.metadata;
+        corrupted.printed_special_prices[0].extended.symbols.pop();
+        assert!(build_card_slots_for_projection(&card, &[], &corrupted, 6).is_err());
+        let mut changed_face = input.program;
+        changed_face.faces[0].mana_cost = Some("{1}{B/G}".into());
+        assert!(lower_card_record(&input.record, &changed_face, 6).card.is_none());
     }
 
     #[test]

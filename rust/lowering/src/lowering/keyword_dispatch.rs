@@ -2,9 +2,12 @@ mod airbend;
 mod captions;
 mod executable_witnesses;
 mod execution_labels;
+mod executable_results;
+mod ripple;
 mod token_results;
 
 pub(super) use token_results::permanent_token_gift;
+pub(super) use executable_witnesses::vacant_reverse_attachment_transform;
 
 use super::{AbilityIR, heading_face_oracle_text, resolved_heading_face_id};
 use super::{CardProgram, CardRecord};
@@ -48,6 +51,12 @@ pub(super) fn reconcile(
     let bound = |ability: &AbilityDefinition| {
         bound_source(record, program, face_id, text, ability.id.as_str())
     };
+    if expected.contains("ripple")
+        && abilities.iter().filter(|ability| bound(ability).is_some_and(|(source, line)|
+            ripple::printed_ripple_four(record, ability, source, line))).count() == 1
+    {
+        actual.insert("ripple".into());
+    }
     for ability in abilities {
         let Some((source, line)) = bound(ability) else {
             continue;
@@ -65,10 +74,15 @@ pub(super) fn reconcile(
         {
             actual.insert("vanishing".to_owned());
         }
-        if expected.contains("double") && doubles_named_counters(ability, source, line) {
+        if expected.contains("double")
+            && (doubles_named_counters(ability, source, line)
+                || super::instructions::counters_tokens::counter_growth::closes_double(record, program, source, ability))
+        {
             actual.insert("double".to_owned());
         }
-        let role_line = if super::tokens::roles::has_optional_wicked_role(source) {
+        let role_line = if super::tokens::roles::has_optional_wicked_role(source)
+            || super::tokens::roles::has_control_then_wicked_role(source)
+        {
             source
                 .source_line()
                 .and_then(|line| text.lines().nth(line as usize))
@@ -76,8 +90,9 @@ pub(super) fn reconcile(
             Some(line)
         };
         if expected.contains("role token")
-            && role_line
+            && (role_line
                 .is_some_and(|line| creates_bound_role(record, ability, source, line, derivatives))
+                || creates_bound_modal_role(record, ability, source, derivatives))
         {
             actual.insert("role token".to_owned());
         }
@@ -98,7 +113,16 @@ pub(super) fn reconcile(
         {
             reconcile_trigger_captions(text, line, ability, source, expected, actual);
             captions::reconcile(text, line, ability, source, expected, actual);
+            captions::reconcile_untapped_legendary_ward(record, text, line, ability, source, expected, actual);
             executable_witnesses::reconcile(text, line, ability, source, expected, actual);
+            if expected.contains("clash")
+                && executable_witnesses::entry_clash(record, program, text, line, ability, source)
+            {
+                actual.insert("clash".into());
+            }
+            executable_results::reconcile(text, line, ability, source, expected, actual);
+            token_results::reconcile_replacement_map(text, line, ability, source, expected, actual);
+            token_results::reconcile_granted_food(record, text, line, ability, source, derivatives, expected, actual);
             execution_labels::reconcile(text, line, ability, source, abilities, expected, actual);
             token_results::reconcile_saga_token(record, text, line, ability, source, derivatives, expected, actual);
             if expected.contains("escalate") && executable_witnesses::tap_escalate(text, ability, source) {
@@ -449,7 +473,7 @@ fn closes_counted_hold_vanishing<'a>(
                 event: TriggerEvent::Subscription(Subscription {
                     source: SourceRoster::Battlefield,
                     timing: Timing::CounterRemoved { subject: SubjectRelation::Source, predicate,
-                        counter: Some(counter), last_only: true, exile_source: false },
+                        counter: Some(counter), last_only: true, exile_source: false, owner_only: false },
                     cardinality: Cardinality::EachMember, limit: None, intervening: None,
                 }),
             } if counter == "time" && predicate == &ObjectPredicate {
@@ -719,7 +743,7 @@ fn recover_price_matches(ability: &AbilityDefinition, source: &AbilityIR, line: 
     }
 }
 
-fn exact_span(source: &AbilityIR, text: &str, length: usize) -> bool {
+pub(in crate::lowering) fn exact_span(source: &AbilityIR, text: &str, length: usize) -> bool {
     let Some(line) = source.source_line().and_then(|n| n.checked_sub(1)) else {
         return false;
     };
@@ -858,6 +882,34 @@ fn doubles_named_counters(ability: &AbilityDefinition, source: &AbilityIR, line:
             );
         });
         valid.is_ok() && witnessed
+    })
+}
+
+fn creates_bound_modal_role(
+    record: &CardRecord,
+    ability: &AbilityDefinition,
+    source: &AbilityIR,
+    derivatives: &[TokenDefinition],
+) -> bool {
+    use _np_rules_native::game::artifacts::projection::DerivativeAbilityKind;
+    use crate::lowering::tokens::{parse_create_role_token_spec, roles::role_creation};
+
+    if !ability.has_mode_shape() || !source.has_capability("token.creation.predefined_role") {
+        return false;
+    }
+    derivatives.iter().any(|token| {
+        if token.parent_card != record.oracle_id || token.parent_ability != ability.id
+            || token.subtypes != ["aura", "role"]
+            || DerivativeAbilityKind::RoleModifier.child_index(token, "").is_none()
+        {
+            return false;
+        }
+        let Some((Some(mode), root)) = DerivativeAbilityKind::role_creator_address(ability, &token.id)
+        else { return false; };
+        let Some(node) = role_creation(source, Some(mode), root) else { return false; };
+        node["name"].as_str() == Some(token.name.as_str())
+            && parse_create_role_token_spec(node, 6)
+                .is_ok_and(|spec| spec.aura_target_ref == "$target.0")
     })
 }
 
@@ -1028,6 +1080,53 @@ mod tests {
             max_modes: None,
             allow_repeat_modes: false,
         }
+    }
+
+    #[test]
+    fn ripple_keyword_requires_the_bound_cast_trigger_count_and_face_line() {
+        use _np_rules_native::game::artifacts::{TriggerEvent, instruction::TopLibraryCast};
+
+        let mut record: CardRecord = from_value(json!({
+            "oracle_id":"ripple-proof", "name":"Ripple Fixture", "layout":"normal",
+            "type_line":"Instant", "oracle_text":"Ripple 4 (Reminder text.)",
+        })).unwrap();
+        let mut program: CardProgram = from_value(json!({
+            "oracle_id":record.oracle_id, "faces":[{"face_id":"front"}],
+            "abilities":[{
+                "key":"ripple-proof:trigger:front:n1","ability_id":"trigger:front:n1","face_id":"front",
+                "event":"spell.cast","active_zone":"stack","provenance":{"source_span":{"line":1}},
+                "event_condition":{"all":[
+                    {"field":"controller","op":"eq","value":"$source.controller"},
+                    {"field":"card","op":"eq","value":"$source.ref"}
+                ]},
+                "capability_dependencies":["keyword.ripple.fixed_count","trigger.effect.fixed_event",
+                    "trigger.event.normalized_spell_cast","trigger.placement.apnap"],
+                "effects":[{"op":"choose_objects","player":"$controller",
+                    "cast_snapshot":"$context.ripple_cast_snapshot","ripple":{"count":4,"schema_version":1}}]
+            }],
+        })).unwrap();
+        let mut native = closure_rule(&program.abilities[0].key,
+            AbilityKind::Triggered { event: TriggerEvent::SelfSpellCast },
+            vec![Operation::CastFromTopLibrary { plan: TopLibraryCast::RevealFourSharedName }]);
+        let expected = BTreeSet::from(["ripple".into()]);
+        let closes = |record: &CardRecord, program: &CardProgram, native: &AbilityDefinition| {
+            let mut actual = BTreeSet::new();
+            reconcile(record, program, "front", "front", std::slice::from_ref(native), &[], &expected, &mut actual);
+            actual == expected
+        };
+        assert!(closes(&record, &program, &native));
+        record.oracle_text = "Ripple 40 (Reminder text.)".into();
+        assert!(!closes(&record, &program, &native));
+        record.oracle_text = "Draw a card.\nRipple 4 (Reminder text.)".into();
+        assert!(!closes(&record, &program, &native));
+        program.abilities[0].provenance["source_span"]["line"] = json!(2);
+        assert!(!closes(&record, &program, &native));
+        program.abilities[0].ability_id = "trigger:front:n2".into();
+        program.abilities[0].key = "ripple-proof:trigger:front:n2".into();
+        native.id = program.abilities[0].key.clone();
+        assert!(closes(&record, &program, &native));
+        native.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        assert!(!closes(&record, &program, &native));
     }
 
     #[test]
@@ -1961,4 +2060,205 @@ mod tests {
             &ability
         ));
     }
+}
+
+
+pub(super) fn lower_investigate_observer(
+    schema: u16, ability: &crate::lowering::input::AbilityIR,
+) -> Result<_np_rules_native::game::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use serde_json::json;
+    use crate::lowering::context::LoweringError;
+    if schema != 6 || ability.event != "keyword_action.investigate"
+        || ability.active_zone != "battlefield" || ability.target_schema.is_some()
+        || ability.cost_schema.is_some() || ability.destination.is_some()
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || !ability.modes.is_empty() || !ability.handlers.is_empty()
+        || ability.effects.len() != 1 || !is_fixed_clue_investigation(&ability.effects[0])
+        || !ability.has_coverage("current_ability_fragment_required")
+        || !["keyword_action.investigate.fixed", "trigger.investigate.first_time_each_turn_additional",
+            "trigger.placement.apnap", "trigger.usage.once_per_turn"].iter().all(|cap| ability.has_capability(cap))
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"first_time_this_turn","op":"truthy","value":true},
+        ]}))
+        || ability.trigger_limit.as_ref() != Some(&json!({"kind":"once_per_turn","schema_version":1}))
+    {
+        return Err(LoweringError::native("unsupported first investigation observer"));
+    }
+    Ok(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::FirstInvestigation,
+        cardinality: Cardinality::EachMember,
+        limit: None, intervening: None,
+    }) })
+}
+
+pub(super) fn lower_combat_investigation_observer(
+    schema: u16, ability: &crate::lowering::input::AbilityIR,
+) -> Result<_np_rules_native::game::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent, trigger::PlayerRelation};
+    use _np_rules_native::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+    use _np_rules_native::game::scheduler::Step;
+    use serde_json::json;
+    use crate::lowering::context::LoweringError;
+    if schema != 6 || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.target_schema.is_some() || ability.cost_schema.is_some() || ability.destination.is_some()
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ability.trigger_limit.is_some() || !ability.modes.is_empty() || !ability.handlers.is_empty()
+        || ability.effects != [json!({"op":"p2_b1_24_serene_sleuth_combat_investigate_ungoad",
+            "p2_b1_24_version":1})]
+        || !ability.has_coverage("current_ability_fragment_required")
+        || !["keyword_action.investigate.fixed", "token.creation.fixed_definition",
+            "trigger.beginning_combat.investigate_per_goaded_then_ungoad", "trigger.placement.apnap"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"beginning_combat"},
+        ]}))
+    {
+        return Err(LoweringError::native("unsupported ordered combat investigation observer"));
+    }
+    Ok(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step { step: Step::BeginningCombat,
+            player: StepPlayer::Controller(PlayerRelation::Controller),
+            only_first_postcombat_main: false },
+        cardinality: Cardinality::EachMember,
+        limit: None, intervening: None,
+    }) })
+}
+
+pub(crate) fn is_fixed_clue_investigation(node: &serde_json::Value) -> bool {
+    use serde_json::json;
+    node == &json!({
+        "op":"create_token","controller":"$controller","name":"Clue Token","quantity":1,
+        "characteristics":{"activated_ability_profile":"two_sac_draw_card_v1",
+            "display_text":"{2}, Sacrifice this token: Draw a card.",
+            "literal_token_name_version":1,"type_line":"Token Artifact — Clue"},
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn role_keyword_requires_the_exact_executable_modal_branch() {
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, CardType, ControllerRelation, Keyword, ModeDefinition, ModeId,
+        TargetRequirement, TriggerEvent,
+        attachment::creature_predicate,
+        continuous::{ContinuousModifier, RecipientBinding},
+        instruction_path::InstructionPath,
+        projection::modal_derivative_id,
+    };
+    use _np_rules_native::game::layers::Modifier;
+    use serde_json::json;
+
+    let record = CardRecord {
+        oracle_id: "fixture".into(),
+        ..Default::default()
+    };
+    let creator_id = "fixture:trigger:front:n1";
+    let path = InstructionPath::flat(0).unwrap();
+    let token_id = modal_derivative_id(creator_id, 1, &path).unwrap();
+    let mut source = AbilityIR {
+        capability_dependencies: vec!["token.creation.predefined_role".into()],
+        target_schema: Some(json!({"modes":{"mode_2":{"effects":[{
+            "op":"create_role_token","name":"Monster","controller":"$controller","quantity":1,
+            "aura_target_ref":"$target.0","characteristics":{
+                "type_line":"Token Enchantment — Aura Role","colors":[],"ability_fragments":[
+                    {"kind":"enchant","value":{"schema_version":1,"controller_relation":"any","object_kind":"creature"}},
+                    {"kind":"static_component","value":{"schema_version":1,"semantic_key":"fixture:static:front:n3:role:1"}}
+                ]
+            }
+        }]}}})),
+        ..Default::default()
+    };
+    let creator = super::make_ability(
+        creator_id.into(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        },
+        vec![],
+        vec![],
+        None,
+        vec![
+            ModeDefinition {
+                id: ModeId(0),
+                targets: vec![],
+                target_groups: vec![],
+                instructions: vec![Operation::Draw { amount: 1 }],
+                distinct_this_turn: false,
+            },
+            ModeDefinition {
+                id: ModeId(1),
+                targets: vec![TargetRequirement::Creature],
+                target_groups: vec![],
+                instructions: vec![Operation::CreateAttachedRoleToken {
+                    token: token_id.clone(),
+                    target: 0,
+                }],
+                distinct_this_turn: false,
+            },
+        ],
+        Some(1),
+    );
+    let token = TokenDefinition {
+        id: token_id.clone(),
+        parent_card: record.oracle_id.clone(),
+        parent_ability: creator_id.into(),
+        instruction_path: Some(path),
+        definition_sha256: String::new(),
+        name: "Monster".into(),
+        card_types: vec![CardType::Enchantment],
+        legendary: false,
+        subtypes: vec!["aura".into(), "role".into()],
+        colors: vec![],
+        power: None,
+        toughness: None,
+        keywords: vec![],
+        abilities: vec![super::make_ability(
+            format!("{token_id}:role:modifier"),
+            AbilityKind::Continuous {
+                modifier: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: creature_predicate(ControllerRelation::Any, false),
+                    },
+                    modifier: Modifier {
+                        power: 1,
+                        toughness: 1,
+                        keywords: vec![Keyword::Trample],
+                        ..Default::default()
+                    },
+                },
+            },
+            vec![],
+            vec![],
+            None,
+            vec![],
+            None,
+        )],
+    };
+    assert!(creates_bound_modal_role(
+        &record,
+        &creator,
+        &source,
+        std::slice::from_ref(&token)
+    ));
+    let mut wrong = creator.clone();
+    wrong.modes.swap(0, 1);
+    assert!(!creates_bound_modal_role(
+        &record,
+        &wrong,
+        &source,
+        std::slice::from_ref(&token)
+    ));
+    source.target_schema.as_mut().unwrap()["modes"]["mode_2"]["effects"][0]["name"] =
+        json!("Royal");
+    assert!(!creates_bound_modal_role(
+        &record,
+        &creator,
+        &source,
+        &[token]
+    ));
 }

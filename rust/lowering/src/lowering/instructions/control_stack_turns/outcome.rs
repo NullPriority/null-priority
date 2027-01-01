@@ -380,6 +380,113 @@ pub(crate) fn require_admitted_source_frame(
 // Packet item #2: `apply_if_public_condition` with `cast_fact`
 // ---------------------------------------------------------------------------
 
+pub(crate) fn uses_upkeep_monarch_mill_group(schema: &Value, effects: &[Value]) -> bool {
+    use serde_json::json;
+    *schema == json!({
+        "categories":["player"],"count_parameter":{
+            "parameter":"any_number","schema_version":2,"selection":"up_to"
+        },"player_relation":"any","zones":["player"]
+    }) && effects == [monarch_group_mill_envelope()]
+}
+
+fn monarch_group_mill_envelope() -> Value {
+    use serde_json::json;
+    let mechanics = ["any-number-target-set", "selected-player-result-set", "cr-115-targets", "mill"];
+    json!({
+        "op":"apply_if_public_condition","schema_version":3,"player":"$controller",
+        "condition":{"amount":null,"counter_name":null,"kind":"controller_is_monarch","schema_version":1},
+        "effects":[{"op":"mill","players":"$targets","count":10}],
+        "otherwise_effects":[{"op":"mill","players":"$targets","count":2}],
+        "mechanic_ids":mechanics,"otherwise_mechanic_ids":mechanics,"prefix_mechanic_ids":[]
+    })
+}
+
+pub(super) fn lower_upkeep_monarch_target_group_mill(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+    use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer};
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("monarch mill lacks its upkeep source"))?;
+    let condition = json!({"all":[
+        {"field":"player","op":"eq","value":"$source.controller"},
+        {"field":"step","op":"eq","value":"upkeep"}
+    ]});
+
+    if ctx.schema_version < 6 || !targets.is_empty()
+        || !matches!(groups, [group] if group.id == TargetGroupId(0)
+            && group.requirement == TargetRequirement::Player
+            && group.count == (TargetCount::AnyNumber { minimum: 0 }))
+        || ctx.current_instruction_index != Some(0) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ability.event != "step.begin"
+        || ability.active_zone != "battlefield" || ability.event_condition.as_ref() != Some(&condition)
+        || !ability.target_schema.as_ref().is_some_and(|schema| {
+            uses_upkeep_monarch_mill_group(schema, &ability.effects)
+        })
+        || !matches!(ability.effects.as_slice(), [only] if only.as_object() == Some(map))
+        || ![
+            "resolution.effect.fixed_public_self_replacement",
+            "resolution.effect.monarch_selected_player_mill",
+            "resolution.effect.public_condition",
+            "resolution.target_set.selected_player_results",
+            "target.cardinality.any_number", "target.revalidate_resolution",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "variant.monarch.designate",
+            "zone.mill.fixed",
+        ].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("monarch mill requires its exact upkeep, player group and replacement branches"));
+    }
+    let mill = |count| Operation::Library {
+        instruction: LibraryInstruction::Mill { count, player: MillPlayer::TargetGroup { group: 0 } },
+    };
+    Ok(Operation::Conditional {
+        condition: EffectCondition::PublicCondition(PublicCondition::ControllerIsMonarch),
+        then_body: vec![mill(10)],
+        else_body: vec![mill(2)],
+    })
+}
+
+pub(super) fn lower_other_spell_cast_this_turn(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<_np_rules_native::game::artifacts::instruction_path::EffectCondition> {
+    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("other-spell condition lacks its source spell"))?;
+    let envelope = json!({
+        "op": "apply_if_public_condition",
+        "schema_version": 22,
+        "player": "$controller",
+        "cast_fact": null,
+        "condition": {"kind": "other_spell_cast_this_turn", "schema_version": 1},
+        "effects": [{"op": "draw", "player": "$controller", "count": 1, "private": true}],
+        "mechanic_ids": ["cr-121-drawing-a-card"],
+        "prefix_mechanic_ids": ["cr-120-damage", "cr-115-targets"]
+    });
+    if ctx.schema_version < 6
+        || !is_spell_source(ctx)
+        || ctx.current_instruction_index != Some(1)
+        || ctx.current_mode.is_some()
+        || ctx.has_instruction_children()
+        || !ability.has_capability("condition.history.fixed_public_query")
+        || !ability.has_capability("resolution.effect.public_condition")
+        || !ability.has_capability("zone.draw.library_to_hand")
+        || envelope.as_object() != Some(map)
+        || !matches!(ability.effects.as_slice(), [damage, branch]
+            if *damage == json!({"op": "damage", "source": "$source", "target": "$target.0", "amount": 2})
+                && branch == &envelope)
+    {
+        return Err(err("other-spell condition requires its authenticated damage and controller draw sequence"));
+    }
+    Ok(EffectCondition::OtherSpellCastThisTurn)
+}
+
 /// Validate the `cast_fact` field on an `apply_if_public_condition` node.
 ///
 /// Returns `Ok(None)` for the existing admitted kicked-cast envelope
@@ -727,6 +834,50 @@ mod tests {
     }
 
     #[test]
+    fn monarch_upkeep_routes_any_number_to_a_retained_player_group() {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("step.begin", "battlefield", &["current_ability_fragment_required"], &[
+            "resolution.effect.fixed_public_self_replacement", "resolution.effect.monarch_selected_player_mill",
+            "resolution.effect.public_condition", "resolution.target_set.selected_player_results",
+            "target.cardinality.any_number", "target.revalidate_resolution", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "variant.monarch.designate", "zone.mill.fixed",
+        ]);
+        ability.event_condition = Some(json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"},
+        ]}));
+        let schema = json!({"categories":["player"],"count_parameter":{
+            "parameter":"any_number","schema_version":2,"selection":"up_to"
+        },"player_relation":"any","zones":["player"]});
+        ability.target_schema = Some(schema.clone());
+        let effect = monarch_group_mill_envelope();
+        ability.effects = vec![effect.clone()];
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let ctx = ctx.for_instruction(0);
+        let kind = _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            event: _np_rules_native::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+        };
+        assert!(crate::lowering::should_lower_target_groups_for_ability(true, &kind, &schema, &ability.effects));
+        let groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+        assert_eq!(groups, [TargetGroup::new(
+            TargetGroupId(0), TargetRequirement::Player, TargetCount::AnyNumber { minimum: 0 },
+        )]);
+        let lower = |node: &Value, declarations: &[TargetGroup]| {
+            crate::lowering::instructions::lower_instruction_with_groups(
+                &ctx, node, &[], declarations, &mut vec![],
+            )
+        };
+        assert!(matches!(lower(&effect, &groups), Ok(Operation::Conditional { .. })));
+        assert!(lower(&effect, &[]).is_err());
+        let mut wrong = effect.clone();
+        wrong["otherwise_effects"][0]["count"] = json!(3);
+        assert!(!crate::lowering::should_lower_target_groups_for_ability(true, &kind, &schema, &[wrong.clone()]));
+        assert!(lower(&wrong, &groups).is_err());
+    }
+
+    #[test]
     fn gap_report_covers_all_23_packet_items() {
         assert_eq!(W7_FLOW_SPECIAL_GAP_REPORT.len(), 23);
         let total_dist: u32 = W7_FLOW_SPECIAL_GAP_REPORT.iter().map(|g| g.dist).sum();
@@ -854,6 +1005,46 @@ mod tests {
         let mut hp_v6 = LoweringContext::new(&record, &program, 6);
         hp_v6.current_ability = Some(&hand_plain);
         assert!(require_admitted_source_frame(&hp_v6, false, true).is_err());
+    }
+
+    #[test]
+    fn other_spell_cast_requires_its_exact_source_and_damage_draw_body() {
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("resolve", "stack", &[], &[
+            "condition.history.fixed_public_query",
+            "resolution.effect.public_condition",
+            "zone.draw.library_to_hand",
+        ]);
+        let branch = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 22,
+            "player": "$controller",
+            "cast_fact": null,
+            "condition": {"kind": "other_spell_cast_this_turn", "schema_version": 1},
+            "effects": [{"op": "draw", "player": "$controller", "count": 1, "private": true}],
+            "mechanic_ids": ["cr-121-drawing-a-card"],
+            "prefix_mechanic_ids": ["cr-120-damage", "cr-115-targets"]
+        });
+        ability.effects = vec![
+            json!({"op": "damage", "source": "$source", "target": "$target.0", "amount": 2}),
+            branch.clone(),
+        ];
+        let lower = |source: &AbilityIR, value: &Value| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(source);
+            ctx.current_instruction_index = Some(1);
+            lower_other_spell_cast_this_turn(&ctx, value.as_object().unwrap())
+        };
+        assert!(matches!(lower(&ability, &branch),
+            Ok(_np_rules_native::game::artifacts::instruction_path::EffectCondition::OtherSpellCastThisTurn)));
+        let mut mutated = branch.clone();
+        mutated["condition"]["schema_version"] = json!(2);
+        assert!(lower(&ability, &mutated).is_err());
+        ability.effects[1] = mutated.clone();
+        assert!(lower(&ability, &mutated).is_err());
+        ability.effects[1] = branch.clone();
+        ability.effects[0]["amount"] = json!(1);
+        assert!(lower(&ability, &branch).is_err());
     }
 
     #[test]
@@ -1094,4 +1285,45 @@ pub(super) fn lower_attack_milestone(
         return Err(err("attack win needs its exact source attack, controller and thresholds"));
     }
     Ok(_np_rules_native::game::artifacts::Operation::WinOnAttackTotals)
+}
+
+pub(in crate::lowering) fn lower_named_hand_cast_win(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+    use _np_rules_native::game::artifacts::RecipientRef;
+    use _np_rules_native::game::state::LibraryPosition;
+    use serde_json::json;
+
+    let [effect] = ability.effects.as_slice() else { return Ok(None); };
+    let Some(named) = effect.get("named_cast_win") else { return Ok(None); };
+    let invalid = || err("named hand cast must use its exact resolving name and prior-cast authority");
+    let name = named["name"].as_str().ok_or_else(invalid)?;
+    if ctx.schema_version != 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || ctx.record.layout != "normal" || !ctx.record.faces.is_empty()
+        || ctx.record.name != name || ctx.record.type_line != "Sorcery"
+        || ability.resolved_face_id() != Some("front")
+        || ability.template_id() != Some("named-hand-cast-game-win-or-library-v1")
+        || ability.trust_level != "trusted" || ability.requires_arbiter
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some() || ability.event_condition.is_some()
+        || !ability.modes.is_empty() || !ability.handlers.is_empty()
+        || ability.destination.as_deref() != Some("graveyard")
+        || ability.capability_dependencies != ["effect.player.game_win", "history.spell_cast.names",
+            "life.change.effect", "resolution.effect.public_condition",
+            "spell.resolve.named_hand_cast_win", "zone.change.destination_replacement"]
+        || *effect != json!({"op":"apply_if_public_condition","player":"$controller",
+            "named_cast_win":{"name":name,"schema_version":1}})
+    {
+        return Err(invalid());
+    }
+    Ok(Some(Operation::Conditional {
+        condition: EffectCondition::NamedHandCastAfterAnother { name: name.to_owned() },
+        then_body: vec![Operation::WinGame { recipient: RecipientRef::Controller }],
+        else_body: vec![
+            Operation::MoveSourceToOwnerZone { destination: _np_rules_native::game::state::Zone::Library,
+                position: Some(LibraryPosition::FromTop(7)) },
+            Operation::GainLife { amount: 7 },
+        ],
+    }))
 }

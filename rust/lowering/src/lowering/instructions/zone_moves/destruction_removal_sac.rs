@@ -144,6 +144,15 @@ pub(in crate::lowering::instructions) fn lower_paid_modal_relic_destruction(
 ///   or `Operation::DestructionBatch` (sv >= 3).
 /// - Multiple targets (sv >= 4) lower to `Operation::Sequence` of
 ///   `Operation::DestructionBatch { recipients: AnnouncedTarget { slot }, .. }`.
+pub(crate) fn optional_graveyard_controller_targets(schema: &Value, effects: &[Value]) -> bool {
+    schema == &serde_json::json!({"categories":["permanent"],"zones":["battlefield"],
+        "types_none":["creature"],"up_to":3})
+        && matches!(effects, [root] if root.as_object().is_some_and(|map| map.len() == 3)
+            && root["op"] == "offer_optional_effect" && root["player"] == "$controller"
+            && matches!(root["effects"].as_array().map(Vec::as_slice), Some([child])
+                if child["op"] == "destroy_targets" && child["followup"]["schema_version"] == 2))
+}
+
 pub(crate) fn lower_destroy_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -157,7 +166,9 @@ pub(crate) fn lower_destroy_targets(
         let ability = ctx.current_ability.ok_or_else(invalid)?;
         let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;
         let token = followup.get("token").ok_or_else(invalid)?;
-        if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+        let graveyard_only = followup["schema_version"].as_u64() == Some(2);
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || (!graveyard_only && ctx.has_instruction_children())
             || ctx.current_mode.is_some() || ability.effects.len() != 1
             || !["permanent.destroy.effect","resolution.effect.fixed_homogeneous_target_set",
                 "target.revalidate_resolution","token.creation.fixed_definition","token.creation.fixed_distributed"]
@@ -178,6 +189,22 @@ pub(crate) fn lower_destroy_targets(
                     "maximum_targets":{"kind":"selected_target_count","schema_version":1},
                     "followup":{"schema_version":1,"token":token}
                 }) => true,
+            Some(2) if ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
+                && ctx.current_instruction_index == Some(0)
+                && ctx.instruction_path().is_some_and(|path| matches!(path.children(),
+                    [child] if child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional
+                        && child.slot == 0))
+                && ability.has_capability("permanent.destroy.optional_target_graveyard_controller_tokens")
+                && ability.has_capability("effect.choice.optional_fixed")
+                && ability.has_capability("trigger.event.normalized_zone_change")
+                && optional_graveyard_controller_targets(schema, &ability.effects)
+                && ability.event_condition.as_ref().is_none_or(Value::is_null)
+                && ability.trigger_limit.as_ref().is_none_or(Value::is_null)
+                && ability.effects[0]["effects"][0].as_object() == Some(map)
+                && Value::Object(map.clone()) == json!({
+                    "op":"destroy_targets","cards":"$targets","maximum_targets":3,
+                    "followup":{"schema_version":2,"token":token}
+                }) => true,
             Some(3) if ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
                 && ability.has_capability("permanent.destroy.controller_token_result")
                 && schema == &json!({"categories":["permanent"],"zones":["battlefield"],
@@ -190,7 +217,7 @@ pub(crate) fn lower_destroy_targets(
         };
         let definition = lower_fixed_token(ctx, token)?;
         let token = register_token(derivatives, definition);
-        return Ok(Operation::DestroyForControllerTokens { token, destroyed_only });
+        return Ok(Operation::DestroyForControllerTokens { token, destroyed_only, graveyard_only });
     }
     require_allowed_keys(
         map,
@@ -813,15 +840,54 @@ pub(crate) fn lower_mass_destruction_counter_mv_guard(
     ))
 }
 
+pub(crate) fn self_prevention_suspension_price(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> Option<u16> {
+    let exact = serde_json::json!({"op":"remove_ability_fragment","card":"$source",
+        "fragment":{"kind":"static_component","value":{"schema_version":1,
+            "semantic_key":"prevent_all_damage_to_self"}}});
+    if !crate::lowering::activations::matches_printed_legacy_activation(ctx, ability, &exact,
+        "activation.permission.public_battlefield")
+        || !["continuous.resolution.fixed_characteristics_until_end_of_turn","damage.prevention.static_fixed"]
+            .iter().all(|cap| ability.has_capability(cap))
+    {
+        return None;
+    }
+    let printed = crate::lowering::activations::printed_activation_line(ctx, ability)?;
+    let (cost, rest) = printed.split_once(": ")?;
+    if rest != r#"Until end of turn, this creature loses "Prevent all damage that would be dealt to this creature." Any player may activate this ability."# {
+        return None;
+    }
+    cost.strip_prefix('{')?.strip_suffix('}')?.parse::<u16>().ok().filter(|cost| matches!(cost, 2 | 3))
+}
+
 pub(crate) fn lower_remove_ability_fragment_guard(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err(
-        "unsupported effect instruction opcode `remove_ability_fragment`: no native Operation removes a static component fragment until end of turn",
-    ))
+    use _np_rules_native::game::artifacts::AbilityKind;
+    let invalid = || err("ability suspension needs a unique printed unconditional self-prevention rule");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if self_prevention_suspension_price(ctx, ability).is_none() || !targets.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || ability.effects[0].as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    let mut rules = ctx.program.abilities.iter().filter(|rule|
+        ctx.is_current_face(rule) && crate::lowering::activations::printed_activation_line(ctx, rule)
+            == Some("Prevent all damage that would be dealt to this creature."));
+    let rule = rules.next().ok_or_else(invalid)?;
+    if rules.next().is_some() || rule.trust_level != "trusted" || rule.requires_arbiter
+        || !matches!(crate::lowering::damage_rules::lower_damage_rule(&ctx.for_ability(rule)?, rule)?,
+            Some(AbilityKind::DamageRule { rule }) if rule.is_unconditional_self_prevention())
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::SuppressSourceSelfPrevention { ability: rule.key.clone() })
 }
 
 pub(crate) fn lower_remove_from_combat_guard(
@@ -850,6 +916,101 @@ mod tests {
     };
     use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
+
+    #[test]
+    fn source_prevention_suppression_dispatches_only_the_bound_static_rule() {
+        let node = json!({"op":"remove_ability_fragment","card":"$source",
+            "fragment":{"kind":"static_component","value":{"schema_version":1,
+                "semantic_key":"prevent_all_damage_to_self"}}});
+        let (mut record, mut program) = make_ctx_data(
+            "activate", "battlefield", vec!["activation.permission.public_battlefield",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "damage.prevention.static_fixed"], None, vec![node],
+        );
+        let rule = AbilityIR {
+            key: "card-1:prevention".into(), ability_id: "static:front:n1".into(),
+            face_id: Some("front".into()), event: "damage".into(), active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            capability_dependencies: vec!["damage.prevention.persistent_amount".into()],
+            coverage: vec!["current_ability_fragment_required".into()],
+            provenance: json!({"source_span":{"line":1}}),
+            handlers: vec![json!({
+                "handler_id":"prevention.damage.all.v1","event":"damage","schema_version":1,
+                "modification":{"amount":"all"},
+                "condition":{"scopes":[{
+                    "damage_kind":"any","source_controller_turn_only":false,
+                    "scope":{
+                        "excluded_source_ref":null,"excluded_target_ref":null,
+                        "source_characteristics_all":[],"source_characteristics_any":[],
+                        "source_characteristics_none":[],"source_colors_any":[],"source_colors_none":[],
+                        "source_controller_relation":"any","source_ref":null,
+                        "target_characteristics_all":[],"target_characteristics_any":[],
+                        "target_characteristics_none":[],"target_controller_relation":"any",
+                        "target_kinds":[],"target_ref":"$source"
+                    }
+                }]}
+            })],
+            ..Default::default()
+        };
+        program.abilities[0].provenance["source_span"] = json!({"line":2});
+        program.abilities.push(rule.clone());
+        for amount in [2, 3] {
+            let text = format!(
+                "Prevent all damage that would be dealt to this creature.
+{{{amount}}}: Until end of turn, this creature loses \"Prevent all damage that would be dealt to this creature.\" Any player may activate this ability."
+            );
+            record.oracle_text = text.clone();
+            program.faces[0].oracle_text = text;
+            let lower = |program: &CardProgram| {
+                let ability = &program.abilities[0];
+                let ctx = LoweringContext::new(&record, program, 6).for_ability(ability)
+                    .unwrap().for_instruction(0);
+                crate::lowering::instructions::lower_instruction(&ctx, &ability.effects[0], &[])
+            };
+            assert_eq!(lower(&program).unwrap(), Operation::SuppressSourceSelfPrevention {
+                ability: rule.key.clone(),
+            });
+            let mut invalid = program.clone();
+            invalid.abilities[1].handlers[0]["condition"]["scopes"][0]["damage_kind"] = json!("combat");
+            assert!(lower(&invalid).is_err());
+            invalid = program.clone();
+            invalid.abilities.push(rule.clone());
+            assert!(lower(&invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn registered_least_power_body_preserves_untargeted_controller_upkeep() {
+        use _np_rules_native::game::artifacts::instruction::PublicObjectChoice;
+        let node = json!({
+            "op":"upkeep_destroy_least_power_self_sac","upkeep_destroy_least_power_self_sac_version":1,
+            "upkeep_destroy_least_power_self_sac":{"controller":"$controller","regeneration_prohibited":true,
+                "tie_breaker":"controller_choice","untargeted":true}
+        });
+        let (record, mut program) = make_ctx_data("step.begin", "battlefield", vec![
+            "permanent.destroy.effect","permanent.destroy.fixed_set","permanent.destroy.regeneration_prohibition",
+            "trigger.effect.fixed_event","trigger.placement.apnap","zone.change.destination_replacement",
+        ], None, vec![node.clone()]);
+        let step = |name| json!({"all":[
+            {"field":"step","op":"eq","value":name},
+            {"field":"player","op":"eq","value":"$source.controller"},
+        ]});
+        program.abilities[0].event_condition = Some(step("upkeep"));
+        let lower = |program: &CardProgram, effect: &Value| {
+            let mut ctx = LoweringContext::new(&record, program, 6);
+            ctx.current_ability = Some(&program.abilities[0]);
+            crate::lowering::instructions::lower_instruction(&ctx.for_instruction(0), effect, &[])
+        };
+        assert_eq!(lower(&program, &node).unwrap(),
+            Operation::ChoosePublicObject { choice: PublicObjectChoice::LeastPowerDestroy });
+        program.abilities[0].event_condition = Some(step("end_step"));
+        assert!(lower(&program, &node).is_err());
+        program.abilities[0].event_condition = Some(step("upkeep"));
+        let mut wrong = node.clone();
+        wrong["upkeep_destroy_least_power_self_sac"]["regeneration_prohibited"] = json!(false);
+        program.abilities[0].effects[0] = wrong.clone();
+        assert!(lower(&program, &wrong).is_err());
+    }
 
     fn make_ctx_data(
         event: &str,
@@ -943,7 +1104,7 @@ mod tests {
             .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
         let mut tokens = Vec::new();
         let op = lower_destroy_targets(&ctx, as_map(&effect), &[], &mut tokens).unwrap();
-        assert!(matches!(op,Operation::DestroyForControllerTokens { token, destroyed_only:true }
+        assert!(matches!(op,Operation::DestroyForControllerTokens { token, destroyed_only:true, graveyard_only:false }
             if token == tokens[0].id));
         assert_eq!(tokens[0].power, Some(4));
         effect["followup"]["schema_version"] = json!(3);

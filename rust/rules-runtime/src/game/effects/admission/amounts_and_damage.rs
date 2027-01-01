@@ -168,6 +168,34 @@ fn exact_self_cast_half_x(catalog: &Catalog, ability: &AbilityDefinition, target
                 Operation::DrawAmount { amount: draw }] if *gain == expected && *draw == expected)
 }
 
+pub(in crate::game::effects) fn is_fixed_discard_x_activation(
+    ability: &AbilityDefinition, count: u16, color: crate::game::artifacts::ManaColor,
+) -> bool {
+    use crate::game::artifacts::{ActivationAccess, CostSpec, ObjectPredicate};
+    use crate::game::artifacts::cost::ObjectCost;
+    use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+    let AbilityKind::Activated { activation } = &ability.kind else { return false; };
+    let mut colored = [0; 6];
+    colored[color.index()] = 1;
+    let price = &activation.cost;
+    let Some(cost) = &ability.costs else { return false; };
+    activation.result == ActivationResult::Stack && activation.access == ActivationAccess::BattlefieldController
+        && activation.timing == ActivationTiming::Priority && activation.requirements.is_empty()
+        && activation.spend_restriction.is_none()
+        && price.tap_source && !price.untap_source && !price.sacrifice_source && !price.exile_source
+        && !price.discard_source && price.mana.generic == 0 && price.mana.colored == colored
+        && price.energy_payment == 0 && price.life_payment == 0 && price.station.is_none()
+        && price.crew_power.is_none() && price.loyalty_delta.is_none() && price.selected_cost.is_none()
+        && !ability.has_mode_shape() && ability.target_groups.is_empty()
+        && matches!(cost.objects.as_slice(), [ObjectCost::Selected { term }]
+            if term.operation == SelectedOperation::Discard && term.access == PayerAccess::OwnHand
+                && term.source_relation == SourceRelation::Eligible && term.count == count
+                && term.predicate.as_ref().is_none_or(|predicate| predicate == &ObjectPredicate {
+                    zones: vec![Zone::Hand], ..Default::default()
+                }))
+        && cost == &CostSpec {x_units: 1, objects: cost.objects.clone(), ..Default::default()}
+}
+
 pub(super) fn validate_amounts(
     catalog: &Catalog,
     ability: &AbilityDefinition,
@@ -258,7 +286,25 @@ pub(super) fn validate_amounts(
                 return Err(invalid_artifact("caster turn count requires a sole life loss to the spell event player"));
             }
         }
-        if let AmountExpr::TargetPlayerBattlefieldCount { slot, .. } = base {
+        if let AmountExpr::TargetPlayerBattlefieldCount { slot, predicate } = base {
+            use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+            let modal_token = catalog.schema_version() == 6
+                && matches!(ability.kind, AbilityKind::Spell)
+                && matches!(targets, [TargetRequirement::Player]) && *slot == 0
+                && ability.costs.as_ref().and_then(|cost| cost.cast_mode_limit)
+                    .is_some_and(|limit| limit.condition == crate::game::artifacts::cost::CastModeLimitCondition::ControlsCommander)
+                && *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature], ..Default::default() })
+                && matches!(operation, Operation::CreateTokenAmount {
+                    recipient: None, tapped: false, attacking: false, cleanup: None, token, amount,
+                } if amount == base && catalog.token(token).is_some_and(|definition|
+                    definition.card_types == [CardType::Creature]))
+                && ability.modes.iter().any(|mode| mode.targets == targets
+                    && mode.target_groups.is_empty() && mode.instructions.as_slice() == [operation.clone()]);
+            if modal_token {
+                continue;
+            }
             let supported_use = match operation {
                 Operation::DrawAmount { .. } => true,
                 Operation::GainLifeAmount { recipient: RecipientRef::Controller, .. } => true,
@@ -379,6 +425,9 @@ pub(super) fn validate_amounts(
         }
         if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
             && !activated_token_counters
+            && !(catalog.schema_version() == 6
+                && matches!(operation,Operation::DiscardRandomAmount { .. })
+                && is_fixed_discard_x_activation(ability,2,crate::game::artifacts::ManaColor::Black))
             && !exact_untargeted_paid_x(catalog, ability, targets, operation)
             && !exact_paid_tap_shield_x(catalog, ability, targets, operation)
             && !(catalog.schema_version() == 6 && targets.is_empty()
@@ -393,7 +442,8 @@ pub(super) fn validate_amounts(
                 && matches!(operation,
                     Operation::CreateTokenAmount { recipient: None, tapped: false, attacking: false, cleanup: None, .. }
                     | Operation::AddSourceCountersAmount { .. }
-                    | Operation::DrawAmount { amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) })
+                    | Operation::DrawAmount { amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) }
+                    | Operation::SetControlledCreatureBaseToX { all_creature_types: true, .. })
                 || catalog.schema_version() >= 6
                     && matches!(&ability.kind, AbilityKind::Activated { activation }
                         if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
@@ -700,6 +750,42 @@ pub(super) fn validate_amounts(
         {
             return Err(invalid_artifact("revealed amount requires the spell's declared creature reveal slot"));
         }
+        if let (Operation::DamageAmount { target:0, .. },
+            AmountExpr::Adjusted { expr, arithmetic }) = (operation, amount)
+            && let AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+            }) = expr.as_ref()
+            && arithmetic.offset != 0
+        {
+            use crate::game::artifacts::{ActivationAccess, CostSpec};
+            use crate::game::artifacts::cost::ObjectCost;
+            use crate::game::artifacts::quantity::AmountArithmetic;
+            use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+            let boast = matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Stack
+                    && activation.timing == ActivationTiming::Priority
+                    && activation.access == ActivationAccess::BattlefieldController
+                    && activation.requirements.boast && !activation.cost.costs_mana()
+                    && !activation.cost.tap_source && !activation.cost.untap_source
+                    && !activation.cost.exile_source && !activation.cost.sacrifice_source
+                    && !activation.cost.discard_source && !activation.cost.has_non_mana_payment());
+            let correct_cost = ability.costs.as_ref().is_some_and(|cost|
+                matches!(cost.objects.as_slice(), [ObjectCost::Selected { term }]
+                    if term.operation == SelectedOperation::Sacrifice && term.access == PayerAccess::ControlledBattlefield
+                        && term.source_relation == SourceRelation::Another && term.count == 1
+                        && term.predicate.as_ref().is_some_and(|p| p == &crate::game::artifacts::ObjectPredicate {
+                            zones: vec![Zone::Battlefield], types_any: vec![crate::game::artifacts::CardType::Artifact, crate::game::artifacts::CardType::Creature],
+                            ..Default::default()
+                        }))
+                && cost == &CostSpec {objects: cost.objects.clone(), ..Default::default()});
+            if catalog.schema_version() != 6 || !boast || !correct_cost || slot.0 != 0
+                || arithmetic != &(AmountArithmetic {offset:2, ..Default::default()})
+                || targets != [TargetRequirement::AnyTarget] || !ability.target_groups.is_empty()
+                || ability.has_mode_shape() || ability.instructions.as_slice() != std::slice::from_ref(operation)
+            {
+                return Err(invalid_artifact("paid damage offset requires the exact single-object boast sacrifice"));
+            }
+        }
         if let AmountExpr::Captured(BoundAmountRef::PaidObject { slot, .. }) = amount {
             if !ability
                 .costs
@@ -736,6 +822,19 @@ pub(super) fn validate_target_reference(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     let is_spell = matches!(ability.kind, AbilityKind::Spell);
+    if catalog.schema_version() == 6
+        && (crate::game::artifacts::target_plan::admits_optional_exile_power_life(ability, targets, target_groups)
+            || crate::game::artifacts::target_plan::admits_optional_destroy_player_mill(ability, targets, target_groups))
+        && ability.instructions.contains(operation)
+    {
+        return Ok(());
+    }
+    if catalog.schema_version() >= 6
+        && matches!(operation, Operation::Reanimate { target: 0, entry_counter: None })
+        && super::ordered_leaves::exact_target_energy_reanimation(ability)
+    {
+        return Ok(());
+    }
     if matches!(operation, Operation::CounterUnlessPaidAmount { target: 1, result: None, .. })
         && super::super::conditional_counter::is_post_counter_power_tax(ability, target_groups)
     {
@@ -1103,7 +1202,18 @@ pub(super) fn validate_target_reference(
         let retarget_payment = catalog.schema_version() >= 6 && is_spell
             && operation.is_retarget_payment() && slot == 0
             && matches!(targets, [TargetRequirement::SingleTargetSpell]) && target_groups.is_empty();
-        if !choose_option_bound && !has_preceding_departure && !retarget_payment {
+        let damage_then_discard = catalog.schema_version() == 6 && is_spell && slot == 0
+            && !ability.has_mode_shape() && target_groups.is_empty()
+            && targets == [TargetRequirement::OpponentPlayerOrPlaneswalker]
+            && ability.costs.as_ref() == Some(&crate::game::artifacts::CostSpec {
+                x_units: 1, ..Default::default()
+            })
+            && matches!(operation, Operation::ChooseCardsApnap { selection }
+                if selection.is_announced_x_damage_target_discard())
+            && matches!(ability.instructions.as_slice(), [damage @ Operation::DamageAmount {
+                target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            }, discard] if previous == Some(damage) && discard == operation);
+        if !choose_option_bound && !has_preceding_departure && !retarget_payment && !damage_then_discard {
             return Err(invalid_artifact(
                 "target-controller token lacks preceding destruction or exile of the same target",
             ));
@@ -1322,9 +1432,10 @@ pub(super) fn validate_target_reference(
             )));
         }
         let group = &target_groups[0];
-        if group.count != crate::game::artifacts::action_targets::TargetCount::UpTo(1) {
+        use crate::game::artifacts::action_targets::TargetCount;
+        if !matches!(group.count, TargetCount::UpTo(1) | TargetCount::Range { minimum: 0, maximum: 1 }) {
             return Err(invalid_artifact(format!(
-                "ability {} optional ModifyTargetDynamic requires TargetCount::UpTo(1)",
+                "ability {} optional ModifyTargetDynamic requires zero or one announced target",
                 ability.id
             )));
         }
@@ -1347,6 +1458,18 @@ pub(super) fn validate_target_reference(
             )));
         }
         return Ok(());
+    }
+    if let Operation::ReanimateWithForm {
+        target: 0, form: crate::game::artifacts::instruction::ReanimatedForm::FlyingSpiritCreature,
+    } = operation
+    {
+        return if super::reanimated_forms::admits(catalog, ability, targets, &ability.instructions,
+            target_groups, 0, crate::game::artifacts::instruction::ReanimatedForm::FlyingSpiritCreature)
+        {
+            Ok(())
+        } else {
+            Err(invalid_artifact("optional Spirit reanimation requires its one exact graveyard group"))
+        };
     }
     if let Some(slot) = operation.target_slot() {
         let requirement = if !targets.is_empty() {
@@ -1966,4 +2089,25 @@ pub(super) fn has_targeted_damage_frame(catalog: &Catalog, ability: &AbilityDefi
                     event: TriggerEvent::SelfEnteredBattlefield
                 }
             )
+}
+
+pub(super) fn dragon_loyalty_mana(
+    ability: &AbilityDefinition,
+    instructions: &[Operation],
+    operation: &Operation,
+) -> bool {
+    use crate::game::artifacts::{ActivationAccess, ActivationResult, ActivationTiming};
+    matches!(&ability.kind, AbilityKind::Activated { activation }
+        if activation.access == ActivationAccess::BattlefieldController
+            && activation.timing == ActivationTiming::Sorcery
+            && activation.result == ActivationResult::Stack
+            && activation.cost.loyalty_delta == Some(1)
+            && !activation.cost.reserves_source()
+            && !activation.cost.costs_mana()
+            && activation.cost.life_payment == 0 && activation.cost.energy_payment == 0
+            && activation.cost.crew_power.is_none() && activation.cost.selected_cost.is_none()
+            && activation.cost.station.is_none() && activation.spend_restriction.is_none()
+            && activation.requirements.is_empty())
+        && ability.costs.is_none()
+        && instructions == std::slice::from_ref(operation)
 }

@@ -1,5 +1,8 @@
 //! Reanimation lowering handlers extracted verbatim from `w9_reanimate_gy.rs`.
 
+#[path = "reanimated_forms.rs"]
+mod reanimated_forms;
+
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
@@ -217,6 +220,8 @@ fn convert_attachment_timing(
 }
 
 fn convert_followup_payload(
+    ctx: &LoweringContext<'_>,
+    derivatives: &mut Vec<TokenDefinition>,
     payload: &crate::lowering::instructions::zone_moves::reanimation_reanimate_ext::ReanimateFollowupPayload,
     required_entry_type: Option<CardType>,
 ) -> LoweringResult<ReanimateFollowup> {
@@ -294,14 +299,22 @@ fn convert_followup_payload(
             count,
             subtype,
             tokens,
-        } => Ok(ReanimateFollowup {
-            subtype_bonus_tokens: Some(ReanimateSubtypeBonusTokens {
-                count: *count,
-                subtype: subtype.clone(),
-                token: tokens.clone(),
-            }),
-            ..ReanimateFollowup::default()
-        }),
+        } => {
+            if (*count, subtype.as_str(), tokens.as_str()) != (2, "elf", "elf_warrior_1_1_green")
+                || required_entry_type != Some(CardType::Creature)
+            {
+                return Err(err("reanimation token rider requires its exact Elf Warrior descriptor"));
+            }
+            let token = crate::lowering::tokens::reanimation_elf_warriors(ctx, derivatives)?;
+            Ok(ReanimateFollowup {
+                subtype_bonus_tokens: Some(ReanimateSubtypeBonusTokens {
+                    count: *count,
+                    subtype: subtype.clone(),
+                    token,
+                }),
+                ..ReanimateFollowup::default()
+            })
+        }
         crate::lowering::instructions::zone_moves::reanimation_reanimate_ext::ReanimateFollowupPayload::SpiritTransformOverride {
             base_power,
             base_toughness,
@@ -337,6 +350,7 @@ fn lower_reanimate_followup_wave3(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("reanimate.followup requires schema version 6+"));
@@ -357,7 +371,7 @@ fn lower_reanimate_followup_wave3(
                 ));
             }
             let required_type = infer_unambiguous_target_card_type(&targets[0]);
-            let followup = convert_followup_payload(&parsed.followup, required_type)?;
+            let followup = convert_followup_payload(ctx, derivatives, &parsed.followup, required_type)?;
             Operation::ReanimateWithFollowup {
                 target: 0,
                 tapped: parsed.tapped,
@@ -371,7 +385,7 @@ fn lower_reanimate_followup_wave3(
                     "reanimate with `controller_graveyard_top_creature` must not declare targets",
                 ));
             }
-            let followup = convert_followup_payload(&parsed.followup, Some(CardType::Creature))?;
+            let followup = convert_followup_payload(ctx, derivatives, &parsed.followup, Some(CardType::Creature))?;
             Operation::ReanimateControllerGraveyardTop {
                 tapped: parsed.tapped,
                 followup: Some(Box::new(followup)),
@@ -545,7 +559,7 @@ pub(crate) fn lower_reanimate(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.get("schema_version").and_then(Value::as_u64) == Some(9)
         && map.contains_key("death_battlefield_arrivals")
@@ -592,8 +606,13 @@ pub(crate) fn lower_reanimate(
         }
         return Ok(Operation::ReanimateDepartedPermanent);
     }
+    if map.contains_key("reanimation_entry_subtype") || map.contains_key("reanimation_entry_color")
+        || map.get("schema_version").and_then(Value::as_u64) == Some(109)
+    {
+        return reanimated_forms::lower(ctx, map);
+    }
     if map.contains_key("followup") {
-        return lower_reanimate_followup_wave3(ctx, map, targets);
+        return lower_reanimate_followup_wave3(ctx, map, targets, derivatives);
     }
     if map.contains_key("death_enchantment_return_version")
         || map.contains_key("expected_zone_change_counter")
@@ -1188,8 +1207,35 @@ mod tests {
             )
             .unwrap_err()
             .message
-            .contains("color/subtype")
+            .contains("reanimation form requires its exact target, timing and entry characteristics")
         );
+
+        use _np_rules_native::game::artifacts::instruction::ReanimatedForm;
+        let (rec, mut prog) = make_ctx("resolve", "stack", vec![
+            CAP_REANIMATE_FIXED_TARGET,
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.reanimate.fixed_entry_color_and_subtype",
+            "zone.reanimate.returned_creature_quality",
+        ]);
+        let ability = &mut prog.abilities[0];
+        ability.provenance["template_id"] = json!("reanimate-target-any-graveyard-permanent-v1-black_zombie-v1");
+        ability.target_schema = Some(json!({
+            "categories": ["card"], "count": 1, "owner_relation": "any",
+            "types_any": ["creature"], "zones": ["graveyard"]
+        }));
+        ability.effects = vec![subtype_grant];
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&rec, program, 6).for_ability(ability).unwrap().for_instruction(0);
+            lower_reanimate(&ctx, as_map(&ability.effects[0]), &[any_gy_creature()], &mut Vec::new())
+        };
+        assert_eq!(
+            lower(&prog).unwrap(),
+            Operation::ReanimateWithForm { target: 0, form: ReanimatedForm::BlackZombie }
+        );
+        prog.abilities[0].effects[0]["reanimation_entry_color"] = json!("R");
+        assert!(lower(&prog).is_err());
     }
 
     #[test]
@@ -1457,6 +1503,50 @@ mod tests {
     }
 
     #[test]
+    fn reanimate_subtype_bonus_registers_a_path_bound_elf_warrior() {
+        use _np_rules_native::game::artifacts::ManaColor;
+
+        let (rec, prog) = make_ctx("resolve", "stack", vec![CAP_REANIMATE_FIXED_TARGET]);
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let effect = json!({
+            "op": "reanimate",
+            "schema_version": 108,
+            "controller": "$controller",
+            "card": "$target.0",
+            "tapped": false,
+            "followup": { "count": 2, "subtype": "elf", "tokens": "elf_warrior_1_1_green" }
+        });
+        let mut derivatives = Vec::new();
+        let op = lower_reanimate(&ctx, as_map(&effect), &[any_gy_creature()], &mut derivatives).unwrap();
+        let [token] = derivatives.as_slice() else { panic!("expected one exact Elf Warrior derivative") };
+        assert_eq!(op.token_definition(), Some(&token.id));
+        let path = ctx.instruction_path().unwrap();
+        assert!(path.children().is_empty());
+        assert_eq!(token.parent_ability, prog.abilities[0].key);
+        assert_eq!(token.id, format!("token:{}:{}", token.parent_ability, path.root()));
+        assert!(token.instruction_path.is_none());
+        assert_eq!(token.name, "Elf Warrior Token");
+        assert_eq!(token.card_types, [CardType::Creature]);
+        assert_eq!(token.subtypes, ["elf", "warrior"]);
+        assert_eq!(token.colors, [ManaColor::Green]);
+        assert_eq!((token.power, token.toughness), (Some(1), Some(1)));
+        assert!(token.abilities.is_empty());
+
+        for (pointer, invalid) in [
+            ("/followup/count", json!(1)),
+            ("/followup/subtype", json!("warrior")),
+            ("/followup/tokens", json!("other_token")),
+        ] {
+            let mut bad = effect.clone();
+            *bad.pointer_mut(pointer).unwrap() = invalid;
+            let mut rejected = Vec::new();
+            assert!(lower_reanimate(&ctx, as_map(&bad), &[any_gy_creature()], &mut rejected).is_err());
+            assert!(rejected.is_empty());
+        }
+    }
+
+    #[test]
     fn reanimate_wave3_variants_lower_losslessly_and_fail_closed() {
         let (rec, prog) = make_ctx("resolve", "stack", vec![CAP_REANIMATE_FIXED_TARGET]);
         let base_v6 = LoweringContext::new(&rec, &prog, 6);
@@ -1581,7 +1671,7 @@ mod tests {
                 .contains("EntryCounterOperand.required_type")
         );
 
-        // 4. ReanimateWithFollowup (sv=109 transform_override)
+        // 4. The checked self-attack entry form uses the typed operation (sv=109).
         let fu_sv109 = json!({
             "card": "$target.0",
             "controller": "$controller",
@@ -1595,34 +1685,52 @@ mod tests {
             "schema_version": 109,
             "tapped": false
         });
+        use _np_rules_native::game::artifacts::instruction::ReanimatedForm;
+        assert!(lower_reanimate(&ctx_v6, as_map(&fu_sv109), &[own_gy_creature()], &mut derivs).is_err());
+
+        let (attack_card, mut attack_program) = make_ctx("creature.attacks", "battlefield", vec![
+            CAP_REANIMATE_FIXED_TARGET,
+            CAP_REANIMATE_ENTRY_COUNTERS,
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "continuous.resolution.fixed_keyword_zone_object",
+            "counter.producer.effect_entry",
+            "counter.rule.finality",
+        ]);
+        let attack = &mut attack_program.abilities[0];
+        attack.provenance["template_id"] = json!("fixed-typed-effect-source-attacks-trigger-v1");
+        attack.event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+        attack.target_schema = Some(json!({
+            "categories": ["card"],
+            "characteristic_forms_any": [
+                {"subtypes_any":[],"supertypes_any":[],"types_all":["artifact"]},
+                {"subtypes_any":[],"supertypes_any":[],"types_all":["creature"]},
+                {"subtypes_any":[],"subtypes_none":["aura"],"supertypes_any":[],"types_all":["enchantment"]}
+            ],
+            "mana_value_max": 3,
+            "owner_relation": "you",
+            "up_to": 1,
+            "zones": ["graveyard"],
+        }));
+        attack.effects = vec![fu_sv109];
+        let lower_attack = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&attack_card, program, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            let groups = crate::lowering::targets::lower_target_groups(&ctx, ability.target_schema.as_ref().unwrap())?;
+            let [group] = groups.as_slice() else { panic!("expected one optional graveyard target group") };
+            assert!(matches!(group.requirement, TargetRequirement::OwnGraveyard { maximum_mana_value: Some(3), .. }));
+            lower_reanimate(&ctx, as_map(&ability.effects[0]), std::slice::from_ref(&group.requirement), &mut Vec::new())
+        };
         assert_eq!(
-            lower_reanimate(
-                &ctx_v6,
-                as_map(&fu_sv109),
-                &[own_gy_creature()],
-                &mut derivs
-            )
-            .unwrap(),
-            Operation::ReanimateWithFollowup {
-                target: 0,
-                tapped: false,
-                entry_counter: None,
-                followup: Box::new(ReanimateFollowup {
-                    transform_override: Some(ReanimateTransformOverride {
-                        base_power: 1,
-                        base_toughness: 1,
-                        entry_counter: EntryCounterOperand {
-                            kind: CounterKind::Finality,
-                            count: 1,
-                            required_type: CardType::Creature,
-                        },
-                        keyword: _np_rules_native::game::artifacts::Keyword::Flying,
-                        subtype: "spirit".to_string(),
-                    }),
-                    ..ReanimateFollowup::default()
-                }),
-            }
+            lower_attack(&attack_program).unwrap(),
+            Operation::ReanimateWithForm { target: 0, form: ReanimatedForm::FlyingSpiritCreature }
         );
+        attack_program.abilities[0].effects[0]["followup"]["entry_counter"]["amount"] = json!(2);
+        assert!(lower_attack(&attack_program).is_err());
 
         // 5. ReanimateControllerGraveyardTop (sv=20)
         let top_gy = json!({
@@ -1803,15 +1911,42 @@ pub(crate) fn lower_subtype_entry_counter(
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-    let invalid = || crate::lowering::context::LoweringError::native("subtype entry counter requires exact targeted attack reanimation");
+    let invalid = || crate::lowering::context::LoweringError::native("subtype entry counters require exact targeted reanimation");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let subtype = map.get("entry_counter").and_then(|counter| counter.get("required_entry_type"))
         .and_then(Value::as_str).ok_or_else(invalid)?;
+    let count = map.get("entry_counter").and_then(|counter| counter.get("amount"))
+        .and_then(Value::as_u64).and_then(|count| u32::try_from(count).ok()).unwrap_or(0);
     let expected = serde_json::json!({"op":"reanimate","card":"$target.0","controller":"$controller",
-        "entry_counter":{"amount":1,"counter_name":"+1/+1","required_entry_type":subtype},
+        "entry_counter":{"amount":count,"counter_name":"+1/+1","required_entry_type":subtype},
         "schema_version":6,"source":"$stack","tapped":false});
-    if ctx.schema_version < 6 || !is_subtype_entry_counter(map) || expected.as_object() != Some(map)
-        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+    if ctx.schema_version < 6 || !is_subtype_entry_counter(map) || expected.as_object() != Some(map) {
+        return Err(invalid());
+    }
+    if count == 2 {
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+        let printed = ctx.face.and_then(|face| ability.source_line().and_then(|line| line.checked_sub(1))
+            .and_then(|index| face.oracle_text.lines().nth(index as usize)));
+        let expected = TargetRequirement::OwnGraveyard { predicate: ObjectPredicate {
+            zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        }, maximum_mana_value: None };
+        if !crate::lowering::context::is_spell_source(ctx) || !ctx.is_current_face(ability)
+            || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || ctx.current_instruction_index != Some(0)
+            || !matches!(ability.effects.as_slice(), [sole] if sole.as_object() == Some(map))
+            || subtype != "hero" || targets != [expected]
+            || printed != Some(concat!("Return target creature card from your graveyard to the battlefield. ",
+                "If a Hero enters this way, it enters with two additional +1/+1 counters on it."))
+            || !["counter.producer.effect_entry", "zone.reanimate.conditional_entry_counters",
+                "zone.reanimate.entry_counters", "zone.reanimate.fixed_target"]
+                .iter().all(|cap| ability.has_capability(cap))
+        {
+            return Err(invalid());
+        }
+        return Ok(Operation::ReanimateWithSubtypeEntryCounter { subtype: subtype.into(), count });
+    }
+    if count != 1 || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
         || ability.event_condition.as_ref() != Some(&serde_json::json!({
             "field":"card","op":"eq","value":"$source.ref"
         }))
@@ -1824,7 +1959,7 @@ pub(crate) fn lower_subtype_entry_counter(
     {
         return Err(invalid());
     }
-    Ok(Operation::ReanimateWithSubtypeEntryCounter { subtype: subtype.into() })
+    Ok(Operation::ReanimateWithSubtypeEntryCounter { subtype: subtype.into(), count })
 }
 
 #[cfg(test)]
@@ -1853,7 +1988,7 @@ mod subtype_entry_tests {
             "entry_counter":{"amount":1,"counter_name":"+1/+1","required_entry_type":"hero"},
             "schema_version":6,"source":"$stack","tapped":false});
         assert_eq!(lower_subtype_entry_counter(&ctx,effect.as_object().unwrap(),&targets).unwrap(),
-            Operation::ReanimateWithSubtypeEntryCounter { subtype:"hero".into() });
+            Operation::ReanimateWithSubtypeEntryCounter { subtype:"hero".into(), count: 1 });
         effect["entry_counter"]["required_entry_type"]=json!("legendary");
         assert!(lower_subtype_entry_counter(&ctx,effect.as_object().unwrap(),&targets).is_err());
     }

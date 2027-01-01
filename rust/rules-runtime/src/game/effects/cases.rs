@@ -37,6 +37,11 @@ pub(crate) fn solve_condition_holds(
 
     let mut predicate = ObjectPredicate::default();
     let (domain, reduction, minimum) = match condition {
+        Solve::DistinctCreaturesAttacked { minimum } => {
+            let count = crate::game::layers::distinct_attackers_this_turn(state, None)
+                .map_err(events::EventError::Dependency)?;
+            return Ok(count >= usize::from(minimum));
+        }
         Solve::InstantOrSorcerySpellsCast { minimum } =>
             (QueryDomain::TurnHistory(TurnMetric::InstantOrSorcerySpellsCast { scope: ZoneScope::Controller }), QueryReduction::Count, minimum),
         Solve::LifeGained { minimum } =>
@@ -72,8 +77,49 @@ pub(crate) fn solve_condition_holds(
     Ok(count.is_some_and(|count| count >= i64::from(minimum)))
 }
 
+fn is_solved_combat_keyword_grant(ability: &AbilityDefinition, sub: &Subscription) -> bool {
+    use crate::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+    use crate::game::state::Zone;
+    matches!(sub.timing, Timing::Step {
+        step: Step::BeginningCombat,
+        player: StepPlayer::Controller(PlayerRelation::Controller),
+        only_first_postcombat_main: false,
+    })
+        && sub.source == SourceRoster::Battlefield
+        && sub.cardinality == Cardinality::EachMember
+        && sub.limit.is_none()
+        && ability.targets == [TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController,
+                ..Default::default()
+            },
+        }]
+        && matches!(ability.instructions.as_slice(), [Operation::ModifyTarget {
+            target: 0, modifier, condition: None,
+        }] if !modifier.keywords.is_empty()
+            && modifier.power == 0 && modifier.toughness == 0
+            && modifier.remove_keywords.is_empty() && modifier.protection.is_empty()
+            && modifier.granted_abilities.is_empty() && modifier.validate().is_ok())
+}
+
 pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result<(), &'static str> {
-    use crate::game::artifacts::RecipientRef;
+    use crate::game::artifacts::{RecipientRef, quantity::PublicCondition};
+
+    let is_case = version == 6 && card.secondary_face.is_none() && is_printed_case(card);
+    for ability in card.all_face_abilities() {
+        let modifiers = match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
+            _ => continue,
+        };
+        if modifiers.iter().any(|modifier| modifier.condition == Some(PublicCondition::SourceCaseSolved)
+            && (!is_case || !modifier.is_case_solved_creature_anthem()))
+        {
+            return Err("solved Case static role requires its own Case permanent");
+        }
+    }
 
     let guarded = |ability: &AbilityDefinition| match &ability.kind {
         AbilityKind::Triggered { event } => event.subscriptions().iter().any(|sub| {
@@ -94,7 +140,10 @@ pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result
         else {
             return Err("Case guards require one exact subscription");
         };
+        let combat_grant = sub.intervening == Some(InterveningCondition::CaseSolved)
+            && is_solved_combat_keyword_grant(ability, sub);
         let body = match sub.intervening {
+            Some(InterveningCondition::CaseSolved) if combat_grant => true,
             Some(InterveningCondition::ToSolveEmptyHand | InterveningCondition::ToSolveGraveyardCount { minimum: 1.. }) => {
                 ability.instructions == [Operation::SolveCase]
             }
@@ -123,13 +172,11 @@ pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result
             ),
             _ => false,
         };
-        if version != 6
-            || !is_printed_case(card)
-            || card.secondary_face.is_some()
+        if !is_case
             || !body
             || ability.costs.is_some()
             || ability.has_mode_shape()
-            || !ability.targets.is_empty()
+            || (!combat_grant && !ability.targets.is_empty())
             || !ability.target_groups.is_empty()
         {
             return Err("Case guard differs from its admitted role");

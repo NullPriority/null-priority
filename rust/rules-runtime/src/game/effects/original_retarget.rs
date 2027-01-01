@@ -1,7 +1,7 @@
 //! CR 115.7 new-target choices preserve every other sealed declaration.
 use super::{bindings, invalid_state, resolution_ability, target_bindings};
 use crate::game::actions;
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{Catalog, action_targets::DeclaredTargetGroup};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::State;
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -10,21 +10,9 @@ fn target_slot(index: usize) -> String {
     format!("new_target_{index}")
 }
 
-fn has_locked_relations(
-    ability: &crate::game::artifacts::AbilityDefinition,
-    original: &StackEntry,
-) -> Result<bool, Error> {
-    Ok(actions::bound_mode_parts_for_entry(ability, original)?
-        .iter()
-        .any(|part| {
-            part.target_groups.iter().any(|group| {
-                group.distinct_controllers
-                    || group.same_owner
-                    || group.same_player_group.is_some()
-                    || group.shared_permanent_type_group.is_some()
-                    || group.activation_opponent_comparison.is_some()
-            })
-        }))
+fn announced_x(state: &State, catalog: &Catalog, original: &StackEntry) -> Option<u32> {
+    original.paid_cost.as_ref().and_then(|paid| paid.declaration.announced_x)
+        .or_else(|| crate::game::scheduler::copied_choices::announced_x(catalog, state, original))
 }
 
 pub(super) fn slots(
@@ -33,11 +21,6 @@ pub(super) fn slots(
     original: &StackEntry,
 ) -> Result<Vec<ChoiceSlot>, Error> {
     let ability = resolution_ability(catalog, original)?;
-    if let Some(ability) = ability
-        && has_locked_relations(ability, original)?
-    {
-        return Ok(Vec::new());
-    }
     let requirements = target_bindings(catalog, ability, original)?;
     let context = bindings::target_context(original);
     let mut slots = Vec::new();
@@ -46,6 +29,12 @@ pub(super) fn slots(
         .zip(&original.object.targets)
         .enumerate()
     {
+        let bound;
+        let requirement = if requirement.uses_announced_x_bound() {
+            let Some(x) = announced_x(state, catalog, original) else { continue };
+            bound = actions::bind_copy_announced_target(requirement, x);
+            &bound
+        } else { *requirement };
         let options: Vec<_> =
             actions::legal_target_candidates(state, catalog, context, requirement)?
                 .into_iter()
@@ -113,7 +102,7 @@ pub(crate) fn validate_replacements(
     catalog: &Catalog,
     original: &StackEntry,
     targets: &[Target],
-) -> Result<(), Error> {
+) -> Result<Vec<DeclaredTargetGroup>, Error> {
     let ability = resolution_ability(catalog, original)?;
     let requirements = target_bindings(catalog, ability, original)?;
     if requirements.len() != targets.len() || targets.len() != original.object.targets.len() {
@@ -136,21 +125,36 @@ pub(crate) fn validate_replacements(
             ));
         }
     }
-    let mut proposal = original.clone();
-    proposal.object.targets = targets.to_vec();
+    let mut groups = bindings::effective_target_groups(state, original)?.to_vec();
     if let Some(ability) = ability {
-        actions::validate_stack_declaration(catalog, &proposal, ability)?;
+        let parts = actions::bound_mode_parts_for_entry(ability, original)?;
+        let mut offset = 0;
+        let mut group_offset = 0;
+        for part in parts {
+            offset += part.targets.len();
+            let group_end = group_offset + part.target_groups.len();
+            let declarations = groups.get_mut(group_offset..group_end)
+                .ok_or_else(|| invalid_state("Target rewrite lost the original group span"))?;
+            let end = offset + declarations.iter().map(|row| usize::from(row.count)).sum::<usize>();
+            let before = original.object.targets.get(offset..end)
+                .ok_or_else(|| invalid_state("Target rewrite lost its original subjects"))?;
+            let after = targets.get(offset..end)
+                .ok_or_else(|| invalid_state("Target rewrite lost its new subjects"))?;
+            actions::rebind_copy_groups(state, catalog, original.object.controller,
+                part.target_groups, declarations, before, after)?;
+            offset = end;
+            group_offset = group_end;
+        }
+        let mut proposal = original.clone();
+        proposal.object.targets = targets.to_vec();
+        if let Some(paid) = proposal.paid_cost.as_mut() {
+            paid.declaration.target_groups.clone_from(&groups);
+        } else {
+            proposal.triggered_target_groups.clone_from(&groups);
+        }
+        actions::validate_stack_declaration_with_x(catalog, &proposal, ability,
+            announced_x(state, catalog, original))
+            .map_err(|error| Error::new(ErrorCode::InvalidSelection, error.to_string()))?;
     }
-    // Live group relations need their own reattachment of sealed controller
-    // and owner information; do not accept a replacement that drops it.
-    if let Some(ability) = ability
-        && targets != original.object.targets
-        && has_locked_relations(ability, original)?
-    {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "New targets cannot rewrite the sealed owner/controller group relations",
-        ));
-    }
-    Ok(())
+    Ok(groups)
 }

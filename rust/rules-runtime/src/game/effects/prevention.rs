@@ -175,6 +175,39 @@ fn resolve_aftermath(
     }
 }
 
+/// CR 615: the chosen seat is fixed, but the sources are evaluated when
+/// damage would be dealt, so new creatures and changes of control count.
+pub(super) fn apply_target_players_creature_combat(
+    state: &mut State,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::ScopeControllerRelation;
+    let Some(Target::Player { seat }) = bindings::current_bound_target(state, entry, 0)? else {
+        return Ok(false);
+    };
+    let turn = scheduler::turn(state).number;
+    events::register_damage_modifier(state, NewDamageModifier {
+        scope: DamageScope::Any,
+        effect: DamageModifierEffect::Prevent { amount: PreventionAmount::All, aftermath: None },
+        label: "Prevent combat damage from the chosen opponent's creatures".into(),
+        expires_after_turn: Some(turn),
+        combat: Some(true),
+        application_group: None,
+        source: None,
+        scope_filter: Some(DynamicShieldFilter {
+            controller: seat,
+            scope: DamagePreventionScope {
+                source_controller_relation: ScopeControllerRelation::SourceController,
+                source_characteristics_all: vec!["creature".into()],
+                ..Default::default()
+            },
+            resolved_refs: ResolvedScopeRefs::default(),
+        }),
+        aftermath_token: None,
+    }).map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
 pub(super) fn apply(
     state: &mut State,
     catalog: &Catalog,
@@ -191,7 +224,10 @@ pub(super) fn apply(
             "damage prevention shield requires artifact schema 6",
         ));
     }
-    let scope_filter = match scope {
+    let source_pool = *subject == DamagePreventionSubject::Any
+        && matches!(mode, DamagePreventionMode::Amount { .. })
+        && scope == Some(&DamagePreventionScope::only_source());
+    let scope_filter = match scope.filter(|_| !source_pool) {
         None => None,
         Some(prevention_scope) => {
             let Some(resolved_refs) = resolve_scope_refs(state, entry, prevention_scope)? else {
@@ -204,7 +240,8 @@ pub(super) fn apply(
             })
         }
     };
-    if *subject == DamagePreventionSubject::CurrentCreaturesAndPlayers {
+    if matches!(*subject, DamagePreventionSubject::CurrentCreaturesAndPlayers
+        | DamagePreventionSubject::TargetAndCreaturesSharingColor { .. }) {
         let DamagePreventionMode::Amount { amount: crate::game::artifacts::quantity::AmountExpr::Fixed(amount) } = mode
         else {
             return Err(invalid_state("current recipient shields require a fixed amount"));
@@ -217,12 +254,24 @@ pub(super) fn apply(
         {
             return Err(invalid_state("invalid current recipient shield"));
         }
-        let mut recipients = state.live_seats().map(DamageTarget::Player).collect::<Vec<_>>();
+        let anchor = if let DamagePreventionSubject::TargetAndCreaturesSharingColor { slot } = *subject {
+            let Some(Target::Object { object }) = bindings::current_bound_target(state, entry, usize::from(slot))? else {
+                return Ok(false);
+            };
+            let Some(facts) = crate::game::layers::current_characteristics(state, catalog, object)
+                .map_err(|error| effect_error(entry, error))? else { return Ok(false); };
+            if !facts.has_type(crate::game::artifacts::CardType::Creature) { return Ok(false); }
+            Some((object, facts.colors))
+        } else { None };
+        let mut recipients = if anchor.is_none() { state.live_seats().map(DamageTarget::Player).collect::<Vec<_>>() }
+            else { Vec::new() };
         let read = crate::game::layers::CharacteristicRead::new(state, catalog);
         for card in state.battlefield().filter(|card| !card.phased_out) {
             let reference = card.reference();
             if read.current(reference).map_err(|error| effect_error(entry, error))?
-                .is_some_and(|facts| facts.types.contains(&crate::game::artifacts::CardType::Creature))
+                .is_some_and(|facts| facts.has_type(crate::game::artifacts::CardType::Creature)
+                    && anchor.as_ref().is_none_or(|(anchor, colors)| reference == *anchor
+                        || facts.colors.iter().any(|color| colors.contains(color))))
             {
                 recipients.push(DamageTarget::Object(reference));
             }
@@ -247,8 +296,14 @@ pub(super) fn apply(
         return Ok(!recipients.is_empty());
     }
     let damage_scope = match subject {
+        DamagePreventionSubject::Any if source_pool => {
+            let source = entry.object.source
+                .filter(|object| state.recognized_incarnation(*object))
+                .ok_or_else(|| invalid_state("source prevention pool lost its source incarnation"))?;
+            DamageScope::Source(source)
+        }
         DamagePreventionSubject::Any => DamageScope::Any,
-        DamagePreventionSubject::CurrentCreaturesAndPlayers => unreachable!(),
+        DamagePreventionSubject::CurrentCreaturesAndPlayers | DamagePreventionSubject::TargetAndCreaturesSharingColor { .. } => unreachable!(),
         DamagePreventionSubject::EnchantedCreature => {
             verify_healing_counter_payment(state, entry)?;
             let Some(host) = super::attached_permanent::enchanted_creature_for_move(state, catalog, entry)?
@@ -307,10 +362,14 @@ pub(super) fn apply(
                 // Zero-amount prevention (e.g., X = 0) is a no-op and registers no shield.
                 return Ok(false);
             }
-            (
-                PreventionAmount::Shield { remaining: n },
-                format!("Prevent the next {n} damage"),
-            )
+            // A positive assignment can consume the entire one-point source pool.
+            // The shared next-instance owner orders simultaneous applicable packets.
+            let prevention = if source_pool && n == 1 {
+                PreventionAmount::NextInstance { limit: Some(1) }
+            } else {
+                PreventionAmount::Shield { remaining: n }
+            };
+            (prevention, format!("Prevent the next {n} damage"))
         }
     };
     let combat = match damage_kind {
@@ -381,7 +440,7 @@ fn resolve_subject_target(
         DamagePreventionSubject::EnchantedCreature =>
             Ok(super::attached_permanent::enchanted_creature_for_move(state, catalog, entry)?
                 .map(DamageTarget::Object)),
-        DamagePreventionSubject::CurrentCreaturesAndPlayers => Err(invalid_state(
+        DamagePreventionSubject::CurrentCreaturesAndPlayers | DamagePreventionSubject::TargetAndCreaturesSharingColor { .. } => Err(invalid_state(
             "expected one bound prevention or redirection recipient",
         )),
         DamagePreventionSubject::Controller => {
@@ -473,6 +532,30 @@ pub(super) fn apply_chosen_source_shield(
         label,
     )
     .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
+/// The selected dealer and the protected player are frozen at resolution.
+/// The reflected recipient comes from the later prevented damage occurrence.
+pub(super) fn apply_chosen_source_controller_reflection(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, chosen_source: ObjectRef,
+) -> Result<bool, Error> {
+    if !state.recognized_incarnation(chosen_source)
+        || !state.player(entry.object.controller).is_ok_and(|player| player.in_game)
+    {
+        return Ok(false);
+    }
+    let source = resolve_shield_damage_source(state, catalog, entry)?;
+    events::register_damage_modifier(state, NewDamageModifier {
+        scope: DamageScope::Target(DamageTarget::Player(entry.object.controller)),
+        effect: DamageModifierEffect::Prevent {
+            amount: PreventionAmount::NextInstance { limit: None },
+            aftermath: Some(PreventionAftermath::ReflectToSourceController { source }),
+        },
+        label: "Prevent the next damage from the chosen source and reflect it to its controller".into(),
+        expires_after_turn: Some(scheduler::turn(state).number), combat: None, application_group: None,
+        source: Some(chosen_source), scope_filter: None, aftermath_token: None,
+    }).map_err(|error| effect_error(entry, error))?;
     Ok(true)
 }
 
@@ -627,6 +710,20 @@ pub(super) fn apply_redirection(
             DamageScope::ControlledBy(entry.object.controller)
         }
     };
+    register_resolved_redirection(state, entry, damage_scope, target, maximum_damage, consume_on_application)
+}
+
+pub(super) fn redirect_controlled_damage_to(
+    state: &mut State, entry: &StackEntry, permanent: crate::game::state::ObjectRef,
+) -> Result<bool, Error> {
+    register_resolved_redirection(state, entry, DamageScope::ControlledBy(entry.object.controller),
+        DamageTarget::Object(permanent), None, false)
+}
+
+fn register_resolved_redirection(
+    state: &mut State, entry: &StackEntry, damage_scope: DamageScope, target: DamageTarget,
+    maximum_damage: Option<u32>, consume_on_application: bool,
+) -> Result<bool, Error> {
     let (effect, label) = if consume_on_application {
         let Some(remaining) = maximum_damage.filter(|&n| n > 0) else {
             return Ok(false);
@@ -1576,6 +1673,29 @@ mod tests {
         );
         assert_eq!(state.player(CASTER).unwrap().life, 38);
         assert_eq!(prevented_events(&state), vec![3]);
+    }
+
+    #[test]
+    fn chosen_source_controller_reflection_consumes_the_first_matching_hit() {
+        use crate::game::artifacts::instruction::{ChooseDamageSourceOutcome, ChooseDamageSourcePredicate};
+        let (catalog, mut state, entry, other, chosen) = setup_with_creatures(vec![], Operation::ChooseDamageSource {
+            prompt: "Choose a damage source".into(),
+            source_predicate: ChooseDamageSourcePredicate::Object { predicate: crate::game::artifacts::ObjectPredicate {
+                zones: vec![Zone::Battlefield, Zone::Command, Zone::Exile, Zone::Graveyard, Zone::Stack],
+                known_to_actor: Some(true), ..Default::default()
+            }},
+            outcome: ChooseDamageSourceOutcome::ReflectNextToSourceController,
+        });
+        assert!(apply_chosen_source_controller_reflection(&mut state, &catalog, &entry, chosen).unwrap());
+        deal_damage_from(&mut state, &catalog, Some(other), CASTER, DamageTarget::Player(CASTER), 1, false);
+        assert_eq!(state.player(CASTER).unwrap().life, 39);
+        deal_damage_from(&mut state, &catalog, Some(chosen), OPPONENT, DamageTarget::Player(CASTER), 4, false);
+        assert_eq!(state.player(CASTER).unwrap().life, 39);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 36);
+        assert!(state.object(chosen).is_ok());
+        deal_damage_from(&mut state, &catalog, Some(chosen), OPPONENT, DamageTarget::Player(CASTER), 2, false);
+        assert_eq!(state.player(CASTER).unwrap().life, 37);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 36);
     }
 
     #[test]

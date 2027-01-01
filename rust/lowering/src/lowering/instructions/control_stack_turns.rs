@@ -9,6 +9,7 @@ pub(crate) mod emblems;
 pub(crate) mod emblems_emblems_choice;
 pub(crate) mod extra_turn;
 mod optional_draw;
+pub(crate) use optional_draw::reconcile_tempting_offer_keyword;
 mod echo_discard;
 mod surveil_transform;
 pub(crate) mod initiative;
@@ -86,6 +87,30 @@ pub(super) fn lower_choose_objects_with_w7(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("end_step_total_toughness_thresholds") {
+        let invalid = || err("ordered toughness thresholds require the exact controller end-step trigger");
+        let ability = require_ability(ctx)?;
+        let node = serde_json::json!({"op":"choose_objects","end_step_total_toughness_thresholds":1});
+        if ctx.schema_version != 6 || !targets.is_empty() || !is_event_zone(ctx, "step.begin", "battlefield")
+            || ctx.current_instruction_index != Some(0) || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || ability.target_schema.is_some() || node.as_object() != Some(map)
+            || ability.effects.as_slice() != std::slice::from_ref(&node)
+            || ability.event_condition.as_ref() != Some(&serde_json::json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":"end_step"},
+                {"condition":{"kind":"controller_creatures_total_toughness_at_least","minimum":10,"schema_version":1},
+                    "field":"fixed_public_state_condition","op":"truthy","value":true}
+            ]}))
+            || !has_all_caps(ctx, &["life.change.effect","life.loss.half_current_player",
+                "permanent.tap_state.fixed_set","quantity_expression.public_characteristic_aggregate",
+                "trigger.condition.fixed_public_state","trigger.effect.fixed_event","trigger.placement.apnap",
+                "zone.draw.library_to_hand"])
+        {
+            return Err(invalid());
+        }
+        return Ok(Operation::DrawByPublicCount { quantity:
+            _np_rules_native::game::artifacts::instruction::PublicDrawCount::ControllerToughnessThresholds });
+    }
     match super::super::choose_option::lower_controlled_return(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(_) => {
@@ -168,6 +193,15 @@ pub(super) fn lower_offer_optional_effect(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if targets.is_empty() && !ctx.has_instruction_children() && ctx.current_mode.is_none()
+        && let Some(ability) = ctx.current_ability
+        && ability.effects.first().and_then(Value::as_object) == Some(map)
+        && let Some((_, operation)) = crate::lowering::triggers::entry_and_zone::counters::optional_event_result(
+            ctx.schema_version, ability,
+        )
+    {
+        return Ok(operation);
+    }
     if let Some(operation) = super::damage_life::lower_optional_blocked_attacker_damage(ctx, map, targets)? {
         return Ok(operation);
     }
@@ -433,14 +467,22 @@ pub(super) fn lower_offer_optional_effect(
             body: vec![Operation::ExileDeathForReflexive { result }],
         }});
     }
-    let body = lower_child_ops(
-        ctx,
-        InstructionBranch::Optional,
-        children,
-        targets,
-        derivatives,
-        1,
-    )?;
+    let body = if targets.is_empty() && ctx.instruction_child_depth == 0
+        && ctx.current_instruction_index == Some(0) && ctx.current_mode.is_none()
+        && ctx.current_ability.is_some_and(|source| source.effects.as_slice() == [Value::Object(map.clone())]
+            && crate::lowering::triggers::committed_tokens::lower_optional_artifact_creature_death(
+                ctx.schema_version, source,
+            ).is_some())
+    {
+        let descriptor = serde_json::json!({"op":"investigate_sequential","schema_version":1,
+            "controller":"$controller","count":1});
+        vec![super::counters_tokens::lower_investigate_sequential(
+            &ctx.with_instruction_child(InstructionBranch::Optional, 0),
+            descriptor.as_object().expect("fixed investigate descriptor"), targets, derivatives,
+        )?]
+    } else {
+        lower_child_ops(ctx, InstructionBranch::Optional, children, targets, derivatives, 1)?
+    };
     Ok(Operation::OptionalControlled {
         optional: OptionalControlled {
             actor: RecipientRef::Controller,
@@ -453,8 +495,13 @@ pub(super) fn lower_offer_draw(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if matches!(map.get("event_optional_draw_version").and_then(Value::as_u64), Some(4 | 7 | 8 | 10))
+        || map.contains_key("tempt_draw_token_version")
+    {
+        return optional_draw::lower_seat_offer(ctx, map, targets, derivatives);
+    }
     if map.get("event_optional_draw_version").and_then(Value::as_u64) == Some(3) {
         let dealer = serde_json::json!({
             "kind": "damage_dealer_controller_information", "schema_version": 1
@@ -683,6 +730,9 @@ pub(super) fn lower_conditional_with_groups(
     {
         return Err(err("kicked turn-wide attack prohibition requires a rule covering creatures arriving later in the turn"));
     }
+    if ctx.has_capability("resolution.effect.monarch_selected_player_mill") {
+        return outcome::lower_upkeep_monarch_target_group_mill(ctx, map, targets, target_groups);
+    }
     if let Some(version) = map.get("entrant_power_branch_version") {
         use _np_rules_native::game::artifacts::instruction::EntrantPowerEffect;
         let fail = || err("entrant power branch requires its exact creature trigger, role and result");
@@ -904,6 +954,11 @@ fn lower_conditional_base(
                     EffectCondition::PublicCondition(condition)
                 }
             }
+        } else if cond_kind == Some("other_spell_cast_this_turn") {
+            if !target_groups.is_empty() || targets != [TargetRequirement::AnyTarget] {
+                return Err(err("other-spell condition requires exactly one any-target slot"));
+            }
+            outcome::lower_other_spell_cast_this_turn(ctx, map)?
         } else if map.contains_key("cast_fact") {
             match crate::lowering::instructions::control_stack_turns::outcome::validate_cast_fact_envelope(ctx, map)? {
                 Some(condition) => EffectCondition::PublicCondition(condition),
@@ -1551,7 +1606,7 @@ pub(super) fn lower_extra_turn(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if map.contains_key("spell_color_history_version") {
+    if map.contains_key("spell_color_history_version") || map.contains_key("extra_turn_end_step_loss_version") {
         return extra_turn::lower_extra_turn_tail(ctx, map, targets, derivatives);
     }
     match lower_extra_turn_base(ctx, map, targets, derivatives) {
@@ -1769,12 +1824,43 @@ pub(super) fn lower_madness_cast_choice(
     Ok(Operation::MadnessCastChoice { mana })
 }
 
+mod upkeep_alternative;
+mod upkeep_units;
+mod flexible_payment;
+
 pub(super) fn lower_optional_mana_payment(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("affected_player_sacrifice_alternative") {
+        return super::zone_moves::sacrifice_removal_sac::lower_affected_sacrifice_alternative(ctx, map, targets);
+    }
+    if map.contains_key("scheduled_upkeep_life_return") {
+        return super::super::choose_option::apnap::lower_scheduled_upkeep_life_return(ctx, map, targets);
+    }
+    if map.get("payment").and_then(|payment| payment.get("kind")).and_then(Value::as_str)
+        == Some("life_gain_equal_life_draw")
+    {
+        return lower_life_gain_draw_payment(ctx, map, targets);
+    }
+    if str_field(map, "action") == Some("attacker_discard_draw") {
+        return lower_attacker_discard_draw(ctx, map, targets);
+    }
+    if map.contains_key("alternative_mana_price") {
+        return upkeep_alternative::lower(ctx, map, targets);
+    }
+    if map.get("payment").and_then(|cost| cost["kind"].as_str())
+        .is_some_and(|kind| matches!(kind, "hybrid_mana" | "mana_life"))
+    {
+        return flexible_payment::lower(ctx, map, targets, derivatives);
+    }
+    if map.contains_key("counter_payment") || map.get("upkeep_effect_cost").and_then(|cost| cost["kind"].as_str())
+        == Some("opponent_life_gain")
+    {
+        return upkeep_units::lower(ctx, map, targets);
+    }
     if map.contains_key("upkeep_effect_cost") {
         let ability=require_ability(ctx)?;
         let effect=serde_json::json!({"op":"offer_optional_mana_payment","player":"$controller",
@@ -1927,6 +2013,79 @@ fn lower_cumulative_object_payment(
     let operation = Operation::CumulativeUpkeepObjects { cost_per_counter };
     operation.validate().map_err(|error| err(error.to_string()))?;
     Ok(operation)
+}
+
+fn lower_life_gain_draw_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    let ability = require_ability(ctx)?;
+    if !exact_payment_frame(ctx, map)
+        || !is_event_zone(ctx, "life.gained", "battlefield")
+        || !targets.is_empty() || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || !ability.modes.is_empty() || ability.trigger_limit.is_some()
+        || ability.event_condition != Some(json!({"field":"player","op":"eq","value":"$source.controller"}))
+        || json!({
+            "op":"offer_optional_mana_payment", "payment":{"amount":"$context.amount","kind":"life_gain_equal_life_draw"},
+            "player":"$controller","schema_version":20,
+        }).as_object() != Some(map)
+        || !has_all_caps(ctx, &["effect.choice.life_gain_amount_life_draw", "trigger.effect.fixed_event",
+            "trigger.event.normalized_life_gain", "trigger.placement.apnap", "zone.draw.library_to_hand"])
+    {
+        return Err(err("life payment and draw require the controller's exact gain receipt"));
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller,
+        cost: OptionalPaymentCost::PayLifeFromGain,
+        mandatory: false,
+        then_body: vec![Operation::DrawAmount { amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) }],
+        else_body: vec![],
+    })
+}
+
+fn lower_attacker_discard_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+
+    let ability = require_ability(ctx)?;
+    if !exact_payment_frame(ctx, map)
+        || !is_event_zone(ctx, "combat.player_attacked", "battlefield")
+        || !targets.is_empty() || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || !ability.modes.is_empty() || ability.trigger_limit.is_some()
+        || ability.event_condition != Some(json!({
+            "field": "source_attached_player", "op": "eq", "value": "$context.defender",
+        }))
+        || json!({
+            "op": "offer_optional_mana_payment", "action": "attacker_discard_draw",
+            "player": "$context.player", "schema_version": 41,
+        }).as_object() != Some(map)
+        || !has_all_caps(ctx, &["choice.affected_player.fixed_discard", "trigger.effect.fixed_event",
+            "trigger.event.direct_player_attack", "trigger.event.normalized_public_action",
+            "trigger.placement.apnap", "zone.change.destination_replacement", "zone.draw.library_to_hand"])
+    {
+        return Err(err("attacker discard requires the exact attack on the enchanted player"));
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::AttackingPlayer,
+        cost: OptionalPaymentCost::Discard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                known_to_actor: Some(true),
+                ..ObjectPredicate::default()
+            },
+            amount: 1,
+        },
+        mandatory: false,
+        then_body: vec![Operation::DrawFor { amount: 1, recipient: RecipientRef::AttackingPlayer }],
+        else_body: vec![],
+    })
 }
 
 fn exact_payment_frame(ctx: &LoweringContext<'_>, map: &Map<String, Value>) -> bool {
@@ -2361,6 +2520,11 @@ fn lower_optional_mana_payment_base(
         return Err(err(
             "offer_optional_mana_payment requires schema version 6+",
         ));
+    }
+    match map.get("target_value_energy").and_then(Value::as_str) {
+        Some("gain_control") => return crate::lowering::choose_option::mana_payment::lower_target_value_energy_control(ctx, map, targets),
+        Some("reanimate") => return crate::lowering::choose_option::mana_payment::lower_target_value_energy_reanimation(ctx, map, targets),
+        _ => {}
     }
     if map.contains_key("action") {
         return lower_commander_learn(map);

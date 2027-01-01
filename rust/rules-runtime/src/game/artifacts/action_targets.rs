@@ -153,9 +153,20 @@ pub enum SuspendedBattlefieldBranch {
     AnyPermanent,
     PermanentWithTimeCounter,
     NonlandPermanent,
+    ControlledPermanentOrOwnedSuspended,
 }
 
 impl TargetRequirement {
+    pub fn is_own_graveyard_permanent_card(&self) -> bool {
+        let Self::OwnGraveyard { predicate, maximum_mana_value: None } = self else { return false; };
+        let permanent = [CardType::Artifact, CardType::Battle, CardType::Creature,
+            CardType::Enchantment, CardType::Land, CardType::Planeswalker];
+        predicate.types_any.len() == permanent.len()
+            && permanent.iter().all(|kind| predicate.types_any.contains(kind))
+            && *predicate == (ObjectPredicate { zones: vec![Zone::Graveyard],
+                types_any: predicate.types_any.clone(), ..Default::default() })
+    }
+
     pub fn opponent_stack_spell() -> Self {
         use super::object_predicate::ControllerRelation;
         Self::StackSpell { exclude_self: true, predicate: Some(ObjectPredicate {
@@ -166,6 +177,19 @@ impl TargetRequirement {
 
     pub fn is_opponent_stack_spell(&self) -> bool {
         *self == Self::opponent_stack_spell()
+    }
+
+    pub fn creature_token_player_or_planeswalker() -> Self {
+        Self::DamageableOrPlayer { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature], token: Some(true), ..ObjectPredicate::default() },
+                ObjectPredicate { zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Planeswalker], ..ObjectPredicate::default() },
+            ],
+            ..ObjectPredicate::default()
+        }}
     }
 
     pub fn shared_creature_return() -> Self {
@@ -251,6 +275,26 @@ impl TargetRequirement {
         })
     }
 
+    pub fn spell_or_nonland_permanent() -> Self {
+        use super::CardType;
+        Self::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield],
+            exclude_source: true,
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_none: vec![CardType::Land],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }}
+    }
+
+    pub fn is_spell_or_nonland_permanent(&self) -> bool {
+        *self == Self::spell_or_nonland_permanent()
+    }
+
     pub fn opponent_spell_or_nonland_permanent() -> Self {
         use super::{CardType, ControllerRelation};
         Self::Object { predicate: ObjectPredicate {
@@ -298,6 +342,43 @@ impl TargetRequirement {
                 ..ObjectPredicate::default()
             },
         }
+    }
+
+    pub fn source_chosen_type_graveyard_creature() -> Self {
+        Self::OwnGraveyard {
+            predicate: ObjectPredicate::source_chosen_type_graveyard_creature(),
+            maximum_mana_value: None,
+        }
+    }
+
+    pub fn below_death_mana_graveyard_creature() -> Self {
+        Self::OwnGraveyard {
+            predicate: ObjectPredicate::below_death_mana_creature(),
+            maximum_mana_value: None,
+        }
+    }
+
+    pub fn self_entry_spent_graveyard_card() -> Self {
+        Self::OwnGraveyard {
+            predicate: ObjectPredicate::self_entry_spent_graveyard_card(),
+            maximum_mana_value: None,
+        }
+    }
+
+    pub fn owned_exiled_flashback_card() -> Self {
+        Self::Exile {
+            predicate: ObjectPredicate::owned_exiled_flashback_card(),
+        }
+    }
+
+    pub fn single_target_instant_or_sorcery() -> Self {
+        Self::StackSpell { exclude_self: true, predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Stack],
+            target_predicate: Some(super::object_predicate::TargetPredicateFilter::StackItem(
+                super::object_predicate::StackItemFilter::SingleTargetInstantOrSorcery,
+            )),
+            ..Default::default()
+        }) }
     }
 
     pub fn is_single_stack_item(&self) -> bool {
@@ -419,6 +500,9 @@ impl TargetRequirement {
                 validate_predicate_in_zone(predicate, None)
             }
             Self::DamageableOrPlayer { predicate } => {
+                if *self == Self::creature_token_player_or_planeswalker() {
+                    return validate_battlefield_predicate(predicate);
+                }
                 use super::{CardType, ControllerRelation};
                 let legal_types = predicate.types_any == [CardType::Creature, CardType::Planeswalker]
                     || predicate.types_any == [CardType::Creature, CardType::Planeswalker, CardType::Battle];
@@ -876,6 +960,14 @@ pub struct TargetGroup {
 
 impl TargetGroup {
     /// Independent optional cards, each matching a different color, with no repeat.
+    pub fn optional_owned_graveyard_creature(groups: &[Self]) -> bool {
+        matches!(groups, [group] if matches!(group.count, TargetCount::UpTo(1) | TargetCount::Range { minimum: 0, maximum: 1 })
+            && *group == Self::new(TargetGroupId(0), TargetRequirement::OwnGraveyard {
+                predicate: ObjectPredicate { zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature], ..Default::default() },
+                maximum_mana_value: None,
+            }, group.count))
+    }
+
     pub fn own_graveyard_per_color(groups: &[Self]) -> bool {
         use super::object_predicate::SeatRelation;
         let colors = super::ManaColor::ALL.into_iter()
@@ -897,6 +989,57 @@ impl TargetGroup {
                 && *group == (Self { globally_distinct:true,
                     ..Self::new(TargetGroupId(index as u16),group.requirement.clone(),group.count.clone()) })
         })
+    }
+
+    /// These target sets are unpriced. A player can choose zero, and each
+    /// announced object must still meet the same predicate on resolution.
+    pub fn accepts_unpriced_public_move(&self, movement: super::instruction::AnnouncedTargetMove) -> bool {
+        use super::instruction::AnnouncedTargetMove;
+        use super::object_predicate::{CounterMinimumFilter, ObjectStatePredicate, SeatRelation};
+
+        let mut predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..Default::default()
+        };
+        match movement {
+            AnnouncedTargetMove::BattlefieldToOwnerHand => {
+                predicate.owner = Some(SeatRelation::ContextController);
+            }
+            AnnouncedTargetMove::BattlefieldToExile => {
+                predicate.types_any = vec![CardType::Creature];
+                predicate.state_predicate = Some(ObjectStatePredicate {
+                    counter_minimum: Some(CounterMinimumFilter {
+                        counter_name: "-1/-1".into(),
+                        minimum: 1,
+                    }),
+                    ..Default::default()
+                });
+            }
+            _ => return false,
+        }
+        *self == Self::new(
+            TargetGroupId(0), TargetRequirement::Object { predicate },
+            TargetCount::AnyNumber { minimum: 0 },
+        )
+    }
+
+    pub fn paid_x_control_cohort() -> Self {
+        Self::new(TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature, CardType::Planeswalker],
+            ..Default::default()
+        }}, TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false })
+    }
+
+    pub fn optional_creature_pair(id: TargetGroupId) -> Self {
+        Self::new(id, TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+        }}, TargetCount::up_to(2))
+    }
+
+    pub fn land_then_optional_creatures() -> [Self; 2] {
+        [Self::new(TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Land], ..Default::default()
+        }}, TargetCount::Fixed(1)), Self::optional_creature_pair(TargetGroupId(1))]
     }
 
     pub fn is_any_number_of_controlled_creatures(&self) -> bool {
@@ -966,6 +1109,14 @@ impl TargetGroup {
                 [turn, bounce] == [&expected[0], &expected[1]],
             _ => false,
         }
+    }
+
+    pub fn any_number_of_other_spells() -> Self {
+        Self::new(
+            TargetGroupId(0),
+            TargetRequirement::StackSpell { exclude_self: true, predicate: None },
+            TargetCount::AnyNumber { minimum: 0 },
+        )
     }
 
     pub fn is_up_to_two_own_small_graveyard_creatures(&self) -> bool {
@@ -1134,9 +1285,22 @@ impl TargetGroup {
             zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
             types_any: vec![CardType::Creature], ..Default::default()
         }};
-        if *optional != Self::new(TargetGroupId(1), role_host, optional_count)
-            || *required != Self::new(TargetGroupId(0), required.requirement.clone(), required_count)
+        if *required != Self::new(TargetGroupId(0), required.requirement.clone(), required_count) {
+            return None;
+        }
+        let unrestricted = |requirement: &TargetRequirement| {
+            *requirement == TargetRequirement::Creature
+                || *requirement == (TargetRequirement::Object { predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                    ..Default::default()
+                }})
+        };
+        if unrestricted(&required.requirement) && unrestricted(&optional.requirement)
+            && *optional == Self::new(TargetGroupId(1), optional.requirement.clone(), optional_count)
         {
+            return Some(Operation::GainControlAnnouncedCreatures);
+        }
+        if *optional != Self::new(TargetGroupId(1), role_host, optional_count) {
             return None;
         }
         let destruction = TargetRequirement::Object { predicate: ObjectPredicate {
@@ -1223,6 +1387,22 @@ impl TargetGroup {
             TargetCount::AnyNumber { minimum: 0 })
     }
 
+    /// At most one physical creature card from each opponent's graveyard.
+    pub fn opposing_graveyard_creatures_per_owner() -> Self {
+        use super::{CardType, object_predicate::SeatRelation};
+        Self {
+            distinct_controllers: true,
+            globally_distinct: true,
+            ..Self::new(TargetGroupId(0), TargetRequirement::AnyGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard], owner: Some(SeatRelation::Opponent),
+                    types_any: vec![CardType::Creature], token: Some(false), ..Default::default()
+                },
+                maximum_mana_value: None,
+            }, TargetCount::AnyNumber { minimum: 0 })
+        }
+    }
+
     /// At most one nonland permanent from each opposing controller.
     pub fn opposing_nonlands_per_controller() -> Self {
         use super::{CardType, ControllerRelation};
@@ -1248,6 +1428,31 @@ impl TargetGroup {
     }
 
     /// Each opponent contributes at most one artifact or creature they control.
+    /// The sole announced creature set for the gain-control, untap and haste result.
+    pub fn announced_creature_control(groups: &[Self]) -> Option<bool> {
+        use super::{CardType, ControllerRelation};
+        let [group] = groups else { return None };
+        let opponents = group.distinct_controllers;
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Creature],
+            controller: if opponents { ControllerRelation::Opponent } else { ControllerRelation::Any },
+            ..Default::default()
+        };
+        let domain_ok = match &group.requirement {
+            TargetRequirement::Creature => !opponents,
+            TargetRequirement::Object { predicate: actual } => actual == &predicate
+                || actual == &ObjectPredicate {
+                    types_any: vec![], types_all: vec![CardType::Creature], ..predicate
+                },
+            _ => false,
+        };
+        (domain_ok && group == &Self {
+            distinct_controllers: opponents,
+            ..Self::new(TargetGroupId(0), group.requirement.clone(), TargetCount::AnyNumber { minimum: 0 })
+        }).then_some(opponents)
+    }
+
     pub fn opposing_artifacts_and_creatures_per_controller() -> Self {
         use super::{CardType, ControllerRelation};
         let mut types_any = vec![CardType::Artifact, CardType::Creature];
@@ -1295,20 +1500,34 @@ impl TargetGroup {
         group
     }
 
-    pub fn same_owner_graveyard_cards(maximum: u16) -> Self {
-        Self {
-            same_owner: true,
+    pub fn distinct_permanent_pair() -> [Self; 2] {
+        [0, 1].map(|id| Self {
+            globally_distinct: true,
             ..Self::new(
-                TargetGroupId(0),
+                TargetGroupId(id),
                 TargetRequirement::Object {
-                    predicate: ObjectPredicate {
-                        zones: vec![Zone::Graveyard],
-                        ..ObjectPredicate::default()
-                    },
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
                 },
-                TargetCount::up_to(maximum),
+                TargetCount::Fixed(1),
             )
-        }
+        })
+    }
+
+    pub fn same_owner_graveyard_cards(maximum: u16) -> Self {
+        Self { same_owner: true, ..Self::graveyard_cards_up_to(maximum) }
+    }
+
+    pub fn graveyard_cards_up_to(maximum: u16) -> Self {
+        Self::new(
+            TargetGroupId(0),
+            TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+            },
+            TargetCount::up_to(maximum),
+        )
     }
 
     /// One optional creature target for an exact entry-trigger counter removal.
@@ -1450,7 +1669,9 @@ impl TargetGroup {
             }
             division.validate(self.count)?;
         }
-        if self.distinct_controllers && !self.requirement.is_battlefield_object() {
+        if self.distinct_controllers && !self.requirement.is_battlefield_object()
+            && *self != Self::opposing_graveyard_creatures_per_owner()
+        {
             return Err("distinct target controllers need a battlefield object domain");
         }
         if self.same_owner && !self.requirement.is_graveyard_object() {

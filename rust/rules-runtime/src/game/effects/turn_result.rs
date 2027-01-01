@@ -37,6 +37,8 @@ pub(crate) fn extra_turn_beneficiary(
             Ok(legal.then_some(*seat))
         }
         Operation::ExtraTurn { recipient } => beneficiary(state, entry, recipient, "extra turn"),
+        Operation::ExtraTurnWithEndStepLoss { .. } =>
+            beneficiary(state, entry, &RecipientRef::Controller, "extra turn"),
         Operation::ExtraTurnIfOpponentCastColor { color } => {
             let Some(player) = beneficiary(state, entry, &RecipientRef::Controller, "extra turn")?
             else { return Ok(None); };
@@ -294,4 +296,11 @@ fn beneficiary(
             _ => "extra turn lacks a supported recipient binding",
         })),
     }
+}
+
+
+pub(crate) fn authored_turn_operation<'a>(
+    catalog: &'a Catalog, entry: &'a StackEntry, instruction: &InstructionPath,
+) -> Result<&'a Operation, Error> {
+    path::operation_at(catalog, entry, instruction)
 }

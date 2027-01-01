@@ -36,7 +36,7 @@ use crate::game::events::{
 };
 use crate::game::layers::{self, Modifier};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
+use crate::game::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Target};
 
 /// Resolve the live battlefield permanent currently attached to by `source`.
@@ -110,6 +110,27 @@ pub(super) fn source_aura_attachment(
     else { return Ok(None); };
     Ok(receipt.attached_object_before_departure().filter(|&object| state.object(object)
         .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)))
+}
+
+/// Read the linked permanent's controller, using only the exact Aura incarnation's retained link.
+pub(super) fn attachment_controller(
+    state: &State, catalog: &Catalog, source: ObjectRef, required_type: CardType,
+) -> Result<Option<SeatId>, Error> {
+    let host = if state.object(source).is_ok() {
+        resolve_attached_permanent(state, catalog, source, &[required_type], None)?
+    } else {
+        events::departure(state, source)
+            .filter(|receipt| receipt.before.origin == Zone::Battlefield && receipt.before.object == source)
+            .and_then(|receipt| receipt.attached_object_before_departure())
+    };
+    let Some(host) = host else { return Ok(None) };
+    let controller = if let Ok(card) = state.object(host) {
+        (card.zone == Zone::Battlefield && !card.phased_out).then_some(card.controller)
+    } else {
+        events::departure(state, host).filter(|receipt| receipt.before.origin == Zone::Battlefield)
+            .map(|receipt| receipt.before.controller)
+    };
+    Ok(controller.filter(|seat| state.player(*seat).is_ok_and(|player| player.in_game)))
 }
 
 /// A live Aura uses its current link. After departure use only the
@@ -1374,4 +1395,81 @@ mod tests {
         assert_eq!(hash_a, hash_b);
         let _ = OPPONENT;
     }
+}
+
+
+/// The exact untargeted attachment death may return its own Aura alone or
+/// after returning the creature which carried it.
+pub(in crate::game::effects) fn admits_transformed_aura_return(
+    catalog: &Catalog,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) -> bool {
+    use crate::game::artifacts::{
+        AbilityKind, CardLayout, CardType, Operation, TriggerEvent,
+        instruction::{AttachmentReturnGraveyardScope, AttachmentReturnTiming},
+    };
+    use crate::game::events::{
+        SourceRoster, death_observers::{DiesObserverFilter, DiesSubjectFilter},
+    };
+    catalog.schema_version() == 6 && !ability.has_mode_shape()
+        && ability.targets.is_empty() && ability.target_groups.is_empty() && ability.costs.is_none()
+        && matches!(&ability.kind, AbilityKind::Triggered {
+            event: TriggerEvent::DiesObserverFiltered { source: SourceRoster::Battlefield, filter, intervening: None },
+        } if *filter == DiesObserverFilter { subject: DiesSubjectFilter::AttachedToSource, ..Default::default() })
+        && catalog.card_for_ability(&ability.id).is_some_and(|definition| {
+            use crate::game::artifacts::instruction::ReanimateReturnController;
+            let Some(back) = definition.secondary_face.as_ref() else { return false; };
+            let exact_aura_return = Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Any,
+                timing: AttachmentReturnTiming::Immediate, transformed: true,
+            };
+            definition.layout == CardLayout::Transform && definition.aura_enchant.is_some()
+                && definition.abilities.iter().any(|front| front == ability)
+                && back.aura_enchant.is_none()
+                && (back.card_types == [CardType::Creature]
+                    && ability.instructions == [exact_aura_return.clone()]
+                    || back.card_types == [CardType::Land] && matches!(ability.instructions.as_slice(), [
+                        Operation::ReanimateContextCardLki {
+                            controller: ReanimateReturnController::Controller, tapped: false,
+                            entry_counter: None, return_as_enchantment: false, transformed_entry: false,
+                        },
+                        aura_return,
+                    ] if *aura_return == exact_aura_return))
+        })
+}
+
+pub(super) fn transformed_aura_return_proposals(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Vec<events::ZoneProposal>, Error> {
+    let invalid = || super::invalid_state("Transformed Aura return lost its attachment death receipt");
+    let ability = super::resolution_ability(catalog, entry)?.ok_or_else(invalid)?;
+    if !admits_transformed_aura_return(catalog, ability) {
+        return Err(invalid());
+    }
+    let source = entry.object.source.ok_or_else(invalid)?;
+    let cause = crate::game::scheduler::original_source_transform_cause(state, entry)?;
+    let Some(events::EventKind::ZoneChanged {
+        from: Some(host), origin: Zone::Battlefield, destination: Zone::Graveyard, ..
+    }) = events::event_at(state, cause).map(|row| &row.kind) else {
+        return Err(invalid());
+    };
+    if !events::departure(state, *host).is_some_and(|departure| {
+        departure.event == cause && departure.had_attachment(source)
+    }) {
+        return Err(invalid());
+    }
+    let Some(departure) = events::departure(state, source) else { return Ok(Vec::new()); };
+    if !departure.before.is_physical_card()
+        || !super::death_returns::is_bound_aura_death(state, departure, *host, cause)
+        || !departure.left_battlefield_to_graveyard() || departure.before.definition != entry.object.program.card
+        || !state.can_return_departed_permanent(catalog, departure.arrival, Zone::Graveyard)
+        || !state.player(entry.object.controller).is_ok_and(|player| player.in_game)
+    {
+        return Ok(Vec::new());
+    }
+    Ok(vec![events::ZoneProposal::for_object(
+        state, departure.arrival, Zone::Battlefield, Some(entry.object.controller),
+    )?])
 }

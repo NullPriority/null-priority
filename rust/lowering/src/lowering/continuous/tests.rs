@@ -2869,6 +2869,50 @@ fn lowers_combat_keyword_triggers_and_rejects_dynamic_bushido() {
 }
 
 #[test]
+fn self_creature_and_aura_bonus_preserves_both_counts_and_refuses_foreign_auras() {
+    let (record, program) = test_record_and_program("Enchantment Creature — Spirit", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability(EVENT_CONTINUOUS, "battlefield", "continuous-self-creature-and-aura-counts-v1",
+        &[CAP_QUERY_COUNT_MODIFIER]);
+    ability.handlers = vec![
+        json!({"event":"continuous","fragment":{"kind":"query_characteristic_modifier","value":{"add_abilities":[],"calculation":"per_matching_object","minimum_count":0,"power":1,"quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"subtypes_all":[],"types_all":["creature"],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":1,"toughness":1}},"handler_id":"ability.static.query-characteristic-modifier.v1","schema_version":1}),
+        json!({"event":"continuous","fragment":{"kind":"query_characteristic_modifier","value":{"add_abilities":[],"calculation":"per_matching_object","minimum_count":0,"power":1,"quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"subtypes_all":["aura"],"types_all":["enchantment"],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":1,"toughness":1}},"handler_id":"ability.static.query-characteristic-modifier.v1","schema_version":1})
+    ];
+    let Some(AbilityKind::QualifiedContinuousGroup { modifiers }) = lower_continuous(&ctx, &ability).unwrap()
+        else { panic!("expected two independent self modifiers"); };
+    assert_eq!(modifiers.len(), 2);
+    assert!(modifiers.iter().all(|modifier| matches!(modifier.base.recipients, RecipientBinding::SourceObject { .. })));
+    assert_eq!(modifiers[0].quantity.as_ref().unwrap().quantity.predicate.types_all, [CardType::Creature]);
+    assert_eq!(modifiers[1].quantity.as_ref().unwrap().quantity.predicate.subtypes_all, ["aura"]);
+    ability.handlers[1]["fragment"]["value"]["quantity"]["scope"] = json!("all_zones");
+    assert!(lower_continuous(&ctx, &ability).is_err());
+}
+
+#[test]
+fn dynamic_bushido_lowers_current_attackers_and_refuses_fixed_amount() {
+    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead};
+    let (record, program) = test_record_and_program("Legendary Creature — Human Samurai", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability(EVENT_CONTINUOUS, "battlefield", "attacking-creature-count-bushido-v1", &[CAP_BUSHIDO]);
+    ability.coverage.push("runtime_static_handler".into());
+    ability.handlers = vec![json!({"event": EVENT_CONTINUOUS, "handler_id": HANDLER_PRINTED_BUSHIDO,
+        "schema_version":1,"fragment":{"kind":"combat_keyword_trigger","value":{
+            "kind":"bushido_attacking_creature_count","amount":1,"schema_version":1,
+        }},
+    })];
+    let effects = lower_printed_combat_keyword_triggers(&ctx, &ability).unwrap().unwrap();
+    let [_np_rules_native::game::artifacts::Operation::ModifySourceDynamic { power, toughness, keywords }] = effects[0].3.as_slice()
+        else { panic!("expected live combat amount"); };
+    assert!(matches!(power, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
+        if quantity.predicate.combat_state == Some(CombatStateFilter::Attacking)));
+    assert_eq!(power, toughness);
+    assert!(keywords.is_empty());
+    ability.handlers[0]["fragment"]["value"]["amount"] = json!(2);
+    assert!(lower_printed_combat_keyword_triggers(&ctx, &ability).is_err());
+}
+
+#[test]
 fn lowers_devotion_creature_type_removal_and_rejects_impending() {
     let (rec, prog) = test_record_and_program("Legendary Enchantment Creature — God", "");
     let ctx = LoweringContext::new(&rec, &prog, 6);

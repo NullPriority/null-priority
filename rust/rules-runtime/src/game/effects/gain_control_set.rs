@@ -166,8 +166,121 @@ fn execute_control_set(
     // CR 611.2c: capture the exact set of matching live battlefield incarnations
     // before mutating control or tap state (essential for predicates such as
     // Broadcast Takeover's `excluded_controllers: ["$controller"]`).
-    let mut matched = layers::select_battlefield(state, catalog, &predicate, context)
+    let matched = layers::select_battlefield(state, catalog, &predicate, context)
         .map_err(|error| effect_error(entry, error))?;
+    apply_control_set(state, catalog, entry, matched, duration, untap, haste,
+        untap_before_control, to_owners, chosen_recipient)
+}
+
+pub(super) fn announced_creatures(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    groups: &[crate::game::artifacts::TargetGroup],
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::artifacts::TargetGroup;
+    let Some(opponents) = TargetGroup::announced_creature_control(groups) else {
+        return Err(super::invalid_state("control set lost its announced creature roles"));
+    };
+    let [domain] = groups else { unreachable!() };
+    announced_members(state, catalog, entry, domain, opponents)
+}
+
+fn announced_members(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    domain: &crate::game::artifacts::TargetGroup, opponents: bool,
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::wire::Target;
+    let declarations = bindings::effective_target_groups(state, entry)?;
+    let [declared] = declarations else {
+        return Err(super::invalid_state("control set lost its declared target group"));
+    };
+    let targets = crate::game::actions::bound_group(declarations, &entry.object.targets, domain.id)?;
+    if targets.len() != entry.object.targets.len()
+        || (opponents && (declared.controllers.len() != targets.len()
+            || !domain.validates_controllers(&declared.controllers)
+            || declared.controllers.contains(&entry.object.controller)))
+        || (!opponents && !declared.controllers.is_empty())
+    {
+        return Err(super::invalid_state("control set changed its announced controller roles"));
+    }
+    let mut result = Vec::new();
+    for (index, target) in targets.iter().enumerate() {
+        if !crate::game::actions::target_is_legal(
+            state, catalog, bindings::target_context(entry), &domain.requirement, target,
+        )? {
+            continue;
+        }
+        let Target::Object { object } = *target else {
+            return Err(super::invalid_state("control set declaration contains a nonpermanent target"));
+        };
+        if opponents && state.object(object)?.controller != declared.controllers[index] {
+            continue;
+        }
+        result.push(object);
+    }
+    Ok(result)
+}
+
+pub(super) fn execute_role_control(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    groups: &[crate::game::artifacts::TargetGroup],
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::{Operation, TargetGroup};
+    if TargetGroup::wicked_role_leading_effect(groups) != Some(Operation::GainControlAnnouncedCreatures) {
+        return Err(super::invalid_state("control clause lost its independent Role target roles"));
+    }
+    let [crate::game::wire::Target::Object { object }] = bindings::bound_target_group(entry, 0)? else {
+        return Err(super::invalid_state("control clause changed its mandatory creature"));
+    };
+    let Some(target) = bindings::legal_target_object(state, catalog, entry, 0)? else {
+        return Ok(completed(false));
+    };
+    if target != *object {
+        return Err(super::invalid_state("control clause changed its announced creature"));
+    }
+    apply_control_set(state, catalog, entry, vec![target], Duration::UntilEndOfTurn,
+        true, true, false, false, Some(entry.object.controller))
+}
+
+pub(super) fn execute_announced(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    groups: &[crate::game::artifacts::TargetGroup],
+) -> Result<EffectProgress, Error> {
+    let targets = announced_creatures(state, catalog, entry, groups)?;
+    let actor = entry.object.controller;
+    if !state.player(actor)?.in_game {
+        return Ok(completed(false));
+    }
+    apply_control_set(state, catalog, entry, targets, Duration::UntilEndOfTurn,
+        true, true, false, false, Some(actor))
+}
+
+pub(super) fn execute_paid_x_control(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, groups: &[crate::game::artifacts::TargetGroup],
+) -> Result<EffectProgress, Error> {
+    let [domain] = groups else {
+        return Err(super::invalid_state("paid control has no exact target group"));
+    };
+    if *domain != crate::game::artifacts::TargetGroup::paid_x_control_cohort() {
+        return Err(super::invalid_state("paid control changed its announced group"));
+    }
+    let targets = announced_members(state, catalog, entry, domain, false)?;
+    let actor = entry.object.controller;
+    if !state.player(actor)?.in_game {
+        return Ok(completed(false));
+    }
+    apply_control_set(state, catalog, entry, targets, Duration::ZoneObject,
+        false, false, false, false, Some(actor))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_control_set(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, mut matched: Vec<ObjectRef>,
+    duration: Duration, untap: bool, haste: bool, untap_before_control: bool,
+    to_owners: bool, chosen_recipient: Option<SeatId>,
+) -> Result<EffectProgress, Error> {
+    let controller = entry.object.controller;
     if matched.is_empty() {
         return Ok(completed(false));
     }

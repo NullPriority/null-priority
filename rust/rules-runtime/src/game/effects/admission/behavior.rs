@@ -24,6 +24,26 @@ pub(super) fn validate_behavior(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     super::selected_players::validate(catalog, ability, targets, target_groups, operation)?;
+    if matches!(operation, Operation::CreateDamagePreventionShield {
+        subject: crate::game::artifacts::instruction::DamagePreventionSubject::Any,
+        mode: crate::game::artifacts::instruction::DamagePreventionMode::Amount { .. },
+        ..
+    }) {
+        use crate::game::artifacts::ActivationAccess;
+        let exact_activation = matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::BattlefieldController
+                && activation.timing == ActivationTiming::Priority
+                && activation.result == ActivationResult::Stack
+                && activation.cost.mana.generic == 2 && activation.cost.mana.colored == [0; 6]
+                && !activation.cost.reserves_source() && !activation.cost.has_non_mana_payment()
+                && activation.spend_restriction.is_none() && activation.requirements.is_empty());
+        if catalog.schema_version() < 6 || !exact_activation || !targets.is_empty()
+            || !target_groups.is_empty() || ability.has_mode_shape() || ability.costs.is_some()
+            || ability.instructions.as_slice() != std::slice::from_ref(operation)
+        {
+            return Err(invalid_artifact("source prevention pool requires its untargeted battlefield mana price"));
+        }
+    }
     if matches!(&ability.kind, AbilityKind::Triggered {
         event: TriggerEvent::Subscription(sub),
     } if matches!(sub.timing, events::Timing::Library {
@@ -92,6 +112,29 @@ pub(super) fn validate_behavior(
         }
     }
     match operation {
+        Operation::SelectFromHand { instruction:crate::game::artifacts::HandSelection::PutAttacking { .. } } => {
+            use crate::game::events::{AttackSubject,Cardinality,SourceRoster,Timing};
+            let exact = matches!(&ability.kind,AbilityKind::Triggered {event}
+                if matches!(event,TriggerEvent::SelfAttacked) || matches!(event.subscriptions(),[sub]
+                    if sub.source==SourceRoster::Battlefield && sub.cardinality==Cardinality::EachMember
+                        && sub.intervening.is_none() && sub.limit.is_none() && matches!(sub.timing,
+                            Timing::Attack {subject:AttackSubject::Source | AttackSubject::SourceWithMinTotalPower {minimum:6}})));
+            if catalog.schema_version()!=6 || !exact || !targets.is_empty() || !target_groups.is_empty()
+                || ability.has_mode_shape() || ability.instructions.as_slice()!=std::slice::from_ref(operation)
+            { return Err(invalid_artifact("attacking hand entry needs the exact declaring trigger")); }
+        }
+        Operation::SelectFromHand {
+            instruction:crate::game::artifacts::HandSelection::ShuffleSelectedThenDraw,
+        } => {
+            if catalog.schema_version() < 6 || !targets.is_empty() || !target_groups.is_empty()
+                || ability.has_mode_shape() || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                || !matches!(&ability.kind, AbilityKind::Activated {activation}
+                    if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                        && activation.result == ActivationResult::Stack && activation.cost.sacrifice_source)
+            {
+                return Err(invalid_artifact("selected hand shuffle requires its exact sacrificed source"));
+            }
+        }
         Operation::SelectFromHand {
             instruction: crate::game::artifacts::HandSelection::BottomThenDraw { all, event_player, draw_offset },
         } => {
@@ -133,6 +176,17 @@ pub(super) fn validate_behavior(
                 return Err(invalid_artifact("countered-source destruction requires a single entry trigger"));
             }
         }
+        Operation::ChooseOption { .. } if operation.is_announced_x_color_damage_choice() => {
+            if catalog.schema_version() != 6 || !matches!(ability.kind, AbilityKind::Spell)
+                || !targets.is_empty() || !target_groups.is_empty() || ability.has_mode_shape()
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                || ability.costs.as_ref() != Some(&crate::game::artifacts::CostSpec {
+                    x_units: 1, ..Default::default()
+                })
+            {
+                return Err(invalid_artifact("color cohort damage needs an untargeted exact X spell"));
+            }
+        }
         Operation::ChooseOption { .. } if operation.is_target_color_choice() => {
             if catalog.schema_version() < 6 || !super::stack_activation(&ability.kind)
                 || !target_groups.is_empty() || ability.has_mode_shape()
@@ -155,6 +209,16 @@ pub(super) fn validate_behavior(
                 || ability.instructions.as_slice() != std::slice::from_ref(operation)
             {
                 return Err(invalid_artifact("spell controller damage choice requires one other spell and a single resolution instruction"));
+            }
+        }
+        Operation::AddDoublePlusCountersAndGainLife { target } => {
+            if catalog.schema_version() != 6 || *target != 0
+                || !matches!(ability.kind, AbilityKind::Spell)
+                || targets != [TargetRequirement::Creature] || !target_groups.is_empty()
+                || ability.has_mode_shape() || ability.costs.is_some()
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+            {
+                return Err(invalid_artifact("counter growth requires one creature and its full spell body"));
             }
         }
         Operation::CounterSpellIf { .. } => {
@@ -685,6 +749,9 @@ pub(super) fn validate_behavior(
             let admitted = match event.subscriptions() {
                 [sub] if sub.source == SourceRoster::Battlefield && sub.limit.is_none() =>
                     match (result, &sub.timing, &sub.intervening) {
+                        (RevealedTopLife::SaddledOpponentsOtherwiseControllerLoses, Timing::Attack {
+                            subject: events::AttackSubject::Source,
+                        }, None) => sub.cardinality == Cardinality::EachMember,
                         (RevealedTopLife::ControllerGain, Timing::SelfCombatDamage {
                             recipient: events::SelfCombatDamageRecipient::Player, opponents_only: false,
                         }, None) => sub.cardinality == Cardinality::EachMember,
@@ -709,7 +776,9 @@ pub(super) fn validate_behavior(
                         && filter.source_predicate.as_ref().is_some_and(|p| !p.subtypes_any.is_empty() || !p.subtypes_all.is_empty())
                         && filter.amount_min.is_none() && filter.amount_exact.is_none()
                         && filter.source_power_above_base.is_none());
-            if !(admitted || filtered) || !targets.is_empty() || !target_groups.is_empty()
+            let self_attacked = *result == RevealedTopLife::SaddledOpponentsOtherwiseControllerLoses
+                && matches!(event, TriggerEvent::SelfAttacked);
+            if !(admitted || filtered || self_attacked) || !targets.is_empty() || !target_groups.is_empty()
                 || ability.instructions.as_slice() != std::slice::from_ref(operation) || !ability.modes.is_empty()
             {
                 return Err(invalid_artifact("revealed top life result lost its combat or blessing binding"));
@@ -746,6 +815,50 @@ pub(super) fn validate_behavior(
         Operation::ChooseCardsApnap { selection } => {
             use crate::game::artifacts::{ApnapAction, ApnapZone, CardType};
             use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            if selection.is_announced_x_damage_target_discard() {
+                if catalog.schema_version() != 6
+                    || !matches!(ability.kind, AbilityKind::Spell)
+                    || ability.has_mode_shape()
+                    || !target_groups.is_empty()
+                    || targets != [TargetRequirement::OpponentPlayerOrPlaneswalker]
+                    || ability.costs.as_ref() != Some(&crate::game::artifacts::CostSpec {
+                        x_units: 1, ..Default::default()
+                    })
+                    || !matches!(ability.instructions.as_slice(), [
+                        Operation::DamageAmount {
+                            target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                        },
+                        discard,
+                    ] if discard == operation)
+                {
+                    return Err(invalid_artifact("announced damage and discard require the same paid target"));
+                }
+            } else if selection.count_expr == Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+                let x = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+                let exact_round = |op: &Operation, zone: ApnapZone, action: ApnapAction, hidden: bool, types_all: Vec<CardType>| {
+                    matches!(op, Operation::ChooseCardsApnap { selection } if
+                        selection.players == RecipientRef::AllPlayers && selection.zone == zone
+                        && selection.action == action && selection.hidden == hidden
+                        && selection.count == 1 && selection.count_expr.as_ref() == Some(&x)
+                        && selection.minimum.is_none() && selection.alternative_discard.is_none()
+                        && selection.predicate == (ObjectPredicate {
+                            zones: vec![zone.as_zone()], types_all, ..Default::default()
+                        }))
+                };
+                let exact = matches!(ability.instructions.as_slice(),
+                    [Operation::LifeBatch { batch }, discard, creatures, lands]
+                    if batch.losers == RecipientRef::AllPlayers && batch.amount == x
+                        && batch.gain == crate::game::artifacts::recipient::CompanionGain::None
+                        && exact_round(discard, ApnapZone::Hand, ApnapAction::Discard, true, vec![])
+                        && exact_round(creatures, ApnapZone::Battlefield, ApnapAction::Sacrifice, false, vec![CardType::Creature])
+                        && exact_round(lands, ApnapZone::Battlefield, ApnapAction::Sacrifice, false, vec![CardType::Land]));
+                if catalog.schema_version() < 6 || !exact || !matches!(ability.kind, AbilityKind::Spell)
+                    || !targets.is_empty() || !target_groups.is_empty() || ability.has_mode_shape()
+                    || !ability.costs.as_ref().is_some_and(|costs| costs.x_units > 0)
+                {
+                    return Err(invalid_artifact("Announced-X APNAP choices require the ordered all-player cast sequence"));
+                }
+            }
             if matches!(selection.action, ApnapAction::DiscardDrawCount | ApnapAction::DiscardGreatestLifeLoss) {
                 let timing = match (&ability.kind, selection.action) {
                     (AbilityKind::Spell, ApnapAction::DiscardDrawCount) => true,
@@ -759,6 +872,26 @@ pub(super) fn validate_behavior(
                     || !ability.modes.is_empty()
                 {
                     return Err(invalid_artifact("committed discard result requires one exact untargeted instruction"));
+                }
+            }
+            if matches!(selection.action, ApnapAction::PlaceCounters { kind: crate::game::artifacts::CounterKind::MinusOneMinusOne, .. }) {
+                use crate::game::artifacts::trigger::PlayerRelation;
+                use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Timing};
+                use crate::game::scheduler::Step;
+                if *selection != crate::game::artifacts::ApnapSelection::controller_blight_one()
+                    || !targets.is_empty() || !target_groups.is_empty() || ability.has_mode_shape()
+                    || !matches!(&ability.kind, AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(sub),
+                    } if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                        && sub.limit.is_none() && sub.intervening.is_none()
+                        && matches!(&sub.timing, Timing::Step { step: Step::End,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            only_first_postcombat_main: false,
+                        }))
+                    || !matches!(ability.instructions.as_slice(), [Operation::Draw { amount:1 }, choice]
+                        if choice == operation)
+                {
+                    return Err(invalid_artifact("blight requires its exact controller end-step draw sequence"));
                 }
             }
             if let ApnapAction::CounterAttackChoice { goad } = selection.action {
@@ -845,6 +978,41 @@ pub(super) fn validate_behavior(
                     || !target_groups.is_empty() || !ability.modes.is_empty()
                 {
                     return Err(invalid_artifact("keep-by-type lacks its exact resolving source and APNAP scope"));
+                }
+            }
+            let required_step = match selection.action {
+                ApnapAction::SacrificeForSourceCounters => Some((crate::game::scheduler::Step::Upkeep,
+                    crate::game::artifacts::trigger::PlayerRelation::Any)),
+                ApnapAction::KeepUpToThenSacrifice => Some((crate::game::scheduler::Step::End,
+                    crate::game::artifacts::trigger::PlayerRelation::Opponent)),
+                ApnapAction::SacrificeForLife { .. } if selection.players == RecipientRef::Controller =>
+                    Some((crate::game::scheduler::Step::Upkeep,
+                        crate::game::artifacts::trigger::PlayerRelation::Controller)),
+                _ => None,
+            };
+            if required_step.is_some() || selection.action == ApnapAction::SacrificeLandLeaders {
+                use crate::game::events::{AttackSubject, Cardinality, SourceRoster, StepPlayer, Timing};
+                let AbilityKind::Triggered { event } = &ability.kind else {
+                    return Err(invalid_artifact("sacrifice selection requires its resolving trigger"));
+                };
+                let unrestricted = |sub: &events::Subscription| sub.source == SourceRoster::Battlefield
+                    && sub.cardinality == Cardinality::EachMember && sub.limit.is_none()
+                    && sub.intervening.is_none();
+                let matched = if let Some((expected_step, expected_player)) = required_step {
+                    matches!(event.subscriptions(), [sub] if unrestricted(sub)
+                        && matches!(sub.timing, Timing::Step { step,
+                            player: StepPlayer::Controller(player), only_first_postcombat_main: false,
+                        } if step == expected_step && player == expected_player))
+                } else {
+                    matches!(event, TriggerEvent::SelfAttacked)
+                        || matches!(event.subscriptions(), [sub] if unrestricted(sub)
+                            && matches!(sub.timing, Timing::Attack { subject: AttackSubject::Source }))
+                };
+                if !matched || catalog.schema_version() < 6 || !targets.is_empty()
+                    || !target_groups.is_empty() || ability.has_mode_shape()
+                    || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                {
+                    return Err(invalid_artifact("sacrifice selection changed its step or attack scope"));
                 }
             }
             if selection.action == ApnapAction::KeepThreeSacrificeRest {
@@ -947,6 +1115,9 @@ pub(super) fn validate_behavior(
         }
         Operation::DestructionBatch { batch } if !batch.has_closed_recipients() => {
             return Err(invalid_artifact("destruction lacks a closed permanent set"));
+        }
+        Operation::OptionalControlled { optional } if optional.has_optional_occurrence_result() => {
+            super::optional_occurrences::validate(catalog, ability, targets, target_groups, operation, optional)?;
         }
         Operation::OptionalControlled { optional } if optional.is_optional_entry_creature_bounce() => {
             use crate::game::artifacts::action_targets::TargetCount;

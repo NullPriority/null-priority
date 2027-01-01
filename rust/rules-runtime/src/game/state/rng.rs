@@ -166,6 +166,18 @@ impl State {
         self.rng.below(stream, upper)
     }
 
+    pub(crate) fn first_random_draw_for_stream(&self, stream: &str, upper: u64)
+        -> Result<(u64, u64), StateError>
+    {
+        if self.rng.has_stock_opening() {
+            return Err(StateError::Unsupported("unverified random consumer in stock opening replay"));
+        }
+        let mut replay = self.rng.clone();
+        replay.streams.remove(stream);
+        let value = replay.below(Some(stream), upper)?;
+        Ok((value, replay.streams.get(stream).copied().unwrap_or(0)))
+    }
+
     /// Trusted diagnostics for replay comparisons. Observations omit RNG positions.
     pub fn rng_position(&self, stream: Option<&str>) -> u64 {
         stream.map_or(self.rng.position, |name| {

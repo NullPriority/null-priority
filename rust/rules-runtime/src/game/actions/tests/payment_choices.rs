@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn exhaust_waterbend_uses_exact_taps_and_schedules_one_turn_through_restore() {
+    use crate::game::artifacts::activation_requirements::ActivationUseLimit;
+    use crate::game::artifacts::{RecipientRef, fixture_catalog_v6};
+    use crate::game::scheduler::SchedulerEvent;
+
+    let mut permanent = card(ISAMARU, "Waterbend Source", CardType::Creature, ManaColor::White);
+    let mut ability = mana_activation(ISAMARU, ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]));
+    let AbilityKind::Activated { activation } = &mut ability.kind else { unreachable!() };
+    activation.result = ActivationResult::Stack;
+    activation.cost.tap_source = false;
+    activation.cost.mana = fixed_cost(20);
+    activation.requirements.waterbend = Some(20);
+    activation.requirements.limit = Some(ActivationUseLimit::ExhaustOnce);
+    ability.instructions = vec![Operation::ExtraTurn { recipient: RecipientRef::Controller }];
+    let key = ability.id.clone();
+    permanent.abilities.push(ability);
+    let mut wrong = permanent.clone();
+    let AbilityKind::Activated { activation } = &mut wrong.abilities.last_mut().unwrap().kind else {
+        unreachable!();
+    };
+    activation.requirements.limit = None;
+    assert!(fixture_catalog_v6(vec![wrong]).is_err());
+
+    let mut cards = vec![
+        fixture_card(ISAMARU, A, Zone::Battlefield),
+        fixture_card(ELVES, B, Zone::Battlefield),
+    ];
+    cards.extend((0..19).map(|_| fixture_card(PLAINS, A, Zone::Battlefield)));
+    let mut game = v6_game(vec![
+        permanent,
+        card(ELVES, "Opponent Creature", CardType::Creature, ManaColor::Green),
+        card(PLAINS, "Plains", CardType::Land, ManaColor::White),
+    ], cards);
+    let source = stable_object(&game, ISAMARU);
+    let enemy = stable_object(&game, ELVES);
+    let activation = |action: &Action| matches!(action, Action::Activate { source: object, ability }
+        if *object == source && *ability == key);
+    let select = |game: &Game, object| command(game, A, activation,
+        vec![choice("waterbend", vec![ChoiceValue::CostObject { object }])]);
+    let before = game.snapshot();
+    assert!(game.submit(&select(&game, enemy)).is_err());
+    assert_eq!(game.snapshot(), before);
+    let result = game.submit(&select(&game, source)).unwrap();
+    assert!(result.events.iter().any(|event| matches!(&event.kind,
+        EventKind::AbilityActivated { waterbend: Some(receipt), .. }
+            if receipt.adjusted_generic == 20 && receipt.taps.len() == 1 && receipt.taps[0].0 == source)));
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut game, A);
+    pass(&mut replay, A);
+    let pass_command = command(&game, B, |action| *action == Action::Pass, vec![]);
+    let result = game.submit(&pass_command).unwrap();
+    assert_eq!(result.events, replay.submit(&pass_command).unwrap().events);
+    assert!(result.events.iter().any(|event| matches!(&event.kind,
+        EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { .. }))));
+    assert_eq!(game.snapshot(), replay.snapshot());
+}
+
+#[test]
 fn selected_artifact_return_can_tap_and_return_the_source_to_its_owner() {
     use crate::game::artifacts::cost::{CostSpec, ObjectCost};
     use crate::game::artifacts::selected_cost::{
@@ -747,4 +805,202 @@ fn room_unlock_reducer_changes_offer_quote_and_commit_at_the_same_price() {
                 EventKind::RoomUnlocked {permanent,door:RoomDoor::Right,..} if permanent == source)));
         }
     }
+}
+
+#[test]
+fn bargain_reduction_quotes_and_commits_only_with_the_selected_legal_sacrifice() {
+    use crate::game::artifacts::cost::BargainCostSpec;
+
+    let mut spell = card(BOLT, "Declared sacrifice reduction", CardType::Sorcery, ManaColor::Green);
+    let mut mana = fixed_cost(2);
+    mana.colored[ManaColor::Green.index()] = 1;
+    spell.mana_cost = Some(mana);
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    spell.abilities[0].costs = Some(CostSpec {
+        bargain: Some(BargainCostSpec { instance_id: "front:bargain:1".into(), generic_reduction: 2 }),
+        ..Default::default()
+    });
+    let mut game = v6_game(vec![
+        spell, card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        card(ISAMARU, "Sacrifice candidate", CardType::Artifact, ManaColor::Colorless),
+    ], vec![
+        fixture_card(BOLT, A, Zone::Hand), fixture_card(FOREST, A, Zone::Battlefield),
+        fixture_card(ISAMARU, A, Zone::Battlefield), fixture_card(ISAMARU, B, Zone::Battlefield),
+    ]);
+    let own = game.state.battlefield().find(|card| card.definition == ISAMARU && card.controller == A).unwrap().reference();
+    let other = game.state.battlefield().find(|card| card.definition == ISAMARU && card.controller == B).unwrap().reference();
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let view = decision(&game, A);
+    let offer = view.offers.iter().find(|offer| cast(&offer.action)).unwrap();
+    let slot = offer.choices.iter().find(|choice| choice.id == "bargain").unwrap();
+    assert_eq!(slot.options, [ChoiceValue::CostObject { object: own }]);
+    let pick = |object| vec![choice("bargain", vec![ChoiceValue::CostObject { object }])];
+    let quote = |prefix: Vec<ChoiceInput>| game.quote_payment(Viewer::Seat(A), &PaymentQuoteRequest {
+        expected_revision: view.revision, decision_id: view.id, offer_id: offer.id,
+        prefix: Selection { choices: prefix },
+    });
+    let before_cost = quote(vec![]).unwrap();
+    assert!(!before_cost.can_finish && before_cost.next.iter().any(|slot| slot.id == "bargain"));
+    assert!(quote(pick(other)).is_err());
+    assert_eq!(quote(pick(own)).unwrap().price.unwrap().generic, 0);
+    let declined = command(&game, A, cast, vec![]);
+    let foreign = command(&game, A, cast, pick(other));
+    let selected = command(&game, A, cast, pick(own));
+    let before = snapshot(&game);
+    assert!(game.submit(&declined).is_err());
+    assert!(game.submit(&foreign).is_err());
+    assert_eq!(snapshot(&game), before);
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&selected).unwrap().events, restored.submit(&selected).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&restored));
+    assert_eq!(game.state.card(own.id).unwrap().zone, Zone::Graveyard);
+    assert_eq!(game.state.card(other.id).unwrap().zone, Zone::Battlefield);
+    assert_eq!(crate::game::scheduler::stack(&game.state)[0].paid_cost.as_ref().unwrap().mana_spent,
+        [0, 0, 0, 0, 1, 0]);
+    Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+}
+
+#[test]
+fn static_convoke_offers_colored_only_cast_and_binds_tap_receipt_through_restore() {
+    use crate::game::artifacts::fixture_ability;
+    use crate::game::artifacts::static_payment::StaticCastPaymentGrant;
+
+    let mut source = card(ISAMARU, "Artifact cast grant", CardType::Creature, ManaColor::Blue);
+    source.abilities.push(fixture_ability(format!("{ISAMARU}:convoke"),
+        AbilityKind::StaticCastPaymentGrant { grant: StaticCastPaymentGrant::ConvokeArtifact },
+        vec![], vec![]));
+    let mut spell = card(BOLT, "Convoke artifact spell", CardType::Artifact, ManaColor::Green);
+    spell.mana_cost = Some(ManaCost { generic: 0, colored: [0, 0, 0, 0, 1, 0] });
+    let mut decoy = card(ELVES, "Nonartifact spell", CardType::Creature, ManaColor::Green);
+    decoy.mana_cost = spell.mana_cost;
+    let contributor = "64000000-0000-0000-0000-000000000099";
+    let helper = card(contributor, "Green convoker", CardType::Creature, ManaColor::Green);
+    let mut game = v6_game(vec![source, spell, helper, decoy],
+        vec![fixture_card(ISAMARU,A,Zone::Battlefield), fixture_card(contributor,A,Zone::Battlefield),
+            fixture_card(BOLT,A,Zone::Hand), fixture_card(ELVES,A,Zone::Hand)]);
+    let contributor = stable_object(&game, contributor);
+    let artifact = stable_object(&game, BOLT);
+    let decoy = stable_object(&game, ELVES);
+    let cast_artifact = |action: &Action| matches!(action,Action::Cast { source, .. } if *source == artifact);
+    let ready = decision(&game,A);
+    assert!(ready.offers.iter().all(|offer|
+        !matches!(offer.action, Action::Cast { source, .. } if source == decoy)));
+    let offer = ready.offers.iter().find(|offer| cast_artifact(&offer.action)).unwrap();
+    let slot = offer.choices.iter().find(|slot| slot.id == "convoke_tap").unwrap();
+    let green = crate::game::actions::convoke::colored_choice(contributor, ManaColor::Green);
+    let red = crate::game::actions::convoke::colored_choice(contributor, ManaColor::Red);
+    assert!(slot.options.contains(&green));
+    assert!(!slot.options.contains(&red));
+    let quote = |choices| game.quote_payment(Viewer::Seat(A), &PaymentQuoteRequest {
+        expected_revision: ready.revision, decision_id: ready.id, offer_id: offer.id,
+        prefix: Selection { choices },
+    });
+    let unpaid = quote(vec![]).unwrap();
+    assert!(!unpaid.can_finish && unpaid.next.iter().any(|slot| slot.id == "convoke_tap"));
+    assert!(quote(vec![choice("convoke_tap", vec![green.clone()])]).unwrap().can_finish);
+    let reject_color = command(&game,A,cast_artifact,vec![choice("convoke_tap",vec![red])]);
+    let reject_twice = command(&game,A,cast_artifact,vec![choice("convoke_tap",vec![
+        green.clone(), ChoiceValue::CostObject { object: contributor },
+    ])]);
+    let selected = command(&game,A,cast_artifact,vec![choice("convoke_tap",vec![green])]);
+    let before = snapshot(&game);
+    assert!(game.submit(&reject_color).is_err());
+    assert!(game.submit(&reject_twice).is_err());
+    assert_eq!(snapshot(&game), before);
+    let mut restore = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&selected).unwrap().events, restore.submit(&selected).unwrap().events);
+    assert!(game.state.object(contributor).unwrap().tapped);
+    assert_eq!(game.state.player(A).unwrap().mana, [0; 6]);
+    let after = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(snapshot(&game), snapshot(&after));
+}
+
+
+#[test]
+fn compound_printed_symbols_set_the_total_before_reductions_and_restore_one_exact_life_debit() {
+    use crate::game::artifacts::{
+        CastCostModifier, fixture_ability,
+        action_targets::AffectedSpellController,
+        cost::{ExtendedManaCost, PrintedSymbolPayment, SpecialManaSymbol},
+    };
+    let mut spell = card(BOLT, "Compound price fixture", CardType::Sorcery, ManaColor::Red);
+    spell.colors = vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green];
+    spell.color_identity = spell.colors.clone();
+    spell.mana_cost = Some(ManaCost { generic: 1, colored: [0; 6] });
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    spell.abilities[0].costs = Some(CostSpec {
+        extended_mana: Some(ExtendedManaCost {
+            symbols: vec![
+                SpecialManaSymbol::Twobrid { generic: 2, color: ManaColor::Red },
+                SpecialManaSymbol::Hybrid { left: ManaColor::Blue, right: ManaColor::Black },
+                SpecialManaSymbol::Phyrexian { color: ManaColor::Blue, life_cost: 2 },
+                SpecialManaSymbol::Phyrexian { color: ManaColor::Green, life_cost: 2 },
+            ],
+            x_count: 0,
+        }),
+        ..Default::default()
+    });
+    let mut reducer = card(ISAMARU, "Price fixture", CardType::Artifact, ManaColor::Blue);
+    reducer.abilities.push(fixture_ability(format!("{ISAMARU}:reduction"),
+        AbilityKind::CastCost {
+            modifier: CastCostModifier {
+                rule: None,
+                predicate: ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                generic_reduction: 2, generic_increase: 0,
+                affected_controller: AffectedSpellController::SourceController,
+                quantity: None, condition: None, applies_to_self: false, target_condition: None,
+            },
+        }, vec![], vec![]));
+    let mut game = v6_game(vec![
+        spell, reducer, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+        card(PLAINS, "Island", CardType::Land, ManaColor::Blue),
+    ], vec![
+        fixture_card(BOLT, A, Zone::Hand), fixture_card(ISAMARU, A, Zone::Battlefield),
+        fixture_card(MOUNTAIN, A, Zone::Battlefield), fixture_card(PLAINS, A, Zone::Battlefield),
+    ]);
+    let price = ChoiceValue::Option { id: "aggregate:2:0,1,0,0,0,0:0:4".into() };
+    let issued = decision(&game, A).offers.into_iter()
+        .find(|offer| matches!(offer.action, Action::Cast { .. }) && offer.choices.iter()
+            .any(|slot| slot.id == "printed_mana_symbol" && slot.options == [price.clone()]))
+        .unwrap();
+    let quoted = current_quote(&game, A, &issued, vec![]).unwrap().price.unwrap();
+    assert_eq!(quoted.generic, 1);
+    assert_eq!(quoted.colored, [0, 1, 0, 0, 0, 0]);
+
+    let mut order = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+    order.offer_id = issued.id;
+    order.selection.choices.push(choice("printed_mana_symbol", vec![ChoiceValue::Option {
+        id: "aggregate:2:0,1,0,0,0,0:0:2".into(),
+    }]));
+    let before = snapshot(&game);
+    assert!(game.submit(&order).is_err());
+    assert_eq!(snapshot(&game), before);
+    order.selection.choices[0].values = vec![price];
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let eventful = game.submit(&order).unwrap();
+    assert_eq!(eventful.events, restored.submit(&order).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&restored));
+
+    let expected = PrintedSymbolPayment::Aggregate {
+        generic: 2, colored: [0, 1, 0, 0, 0, 0], snow: 0, life: 4,
+    };
+    let witness = eventful.events.iter().find(|row| matches!(row.kind,
+        events::EventKind::PrintedManaSymbolPaid { payment, .. } if payment == expected)).unwrap();
+    let debits = eventful.events.iter().filter(|row| row.cause == Some(witness.id) && matches!(row.kind,
+        events::EventKind::LifeChanged { seat: A, delta: -4 })).count();
+    assert_eq!(debits, 1);
+    assert_eq!(game.state.player(A).unwrap().life, 36);
+    let paid = crate::game::scheduler::stack(&game.state)[0].paid_cost.as_ref().unwrap();
+    assert_eq!(paid.declaration.printed_symbol, Some(expected));
+    assert_eq!(paid.mana_spent, [0, 1, 0, 1, 0, 0]);
+    let mut forged = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    forged.state.scheduler.stack.last_mut().unwrap().paid_cost.as_mut().unwrap()
+        .declaration.printed_symbol = Some(PrintedSymbolPayment::Aggregate {
+            generic: 2, colored: [0, 1, 0, 0, 0, 0], snow: 0, life: 2,
+        });
+    assert!(Game::restore(Arc::clone(&game.catalog), forged.snapshot()).is_err());
+    let mut after = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut after, A);
+    pass(&mut after, B);
+    assert_eq!(after.state.player(A).unwrap().life, 37);
 }

@@ -23,12 +23,43 @@ const SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY: &str = "mana.triggered.source_cho
 
 const CHOSEN_COLOR_MANA_KIND: &str = "source_chosen_color_mana";
 
+const SOURCE_MANA_TAP_OPPONENT_TOKEN: &str = "trigger.event.source_tap_for_mana_opponent_token";
+
+/// This producer couples exactly one mandatory opponent target to the fixed
+/// derivative. Normal target placement and token lowering retain their authority.
+fn is_source_mana_tap_opponent_token(ability: &AbilityIR) -> bool {
+    ability.event == "permanent.tapped_for_mana"
+        && ability.template_id() == Some("fixed-source-mana-tap-opponent-token-v1")
+        && [
+            SOURCE_MANA_TAP_OPPONENT_TOKEN,
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        ].iter().all(|capability| ability.has_capability(capability))
+        && non_null_opt(&ability.target_schema).is_some_and(|target| json_exact_eq(target,
+            &json!({"categories":["player"], "count":1, "player_relation":"opponent", "zones":["player"]})))
+        && matches!(ability.effects.as_slice(), [effect] if json_exact_eq(effect, &json!({
+            "op": "create_token",
+            "target": "$target.0",
+            "name": "Spirit Token",
+            "quantity": 1,
+            "characteristics": {
+                "colors": [], "literal_token_name_version": 1, "power": "1",
+                "toughness": "1", "type_line": "Token Creature — Spirit"
+            }
+        })))
+}
+
 /// Qualified mana taps require actual positive production, unlike ordinary tap costs.
 fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
-    if ability.requires_arbiter
+    let targeted_token = is_source_mana_tap_opponent_token(ability);
+    if (ability.has_capability(SOURCE_MANA_TAP_OPPONENT_TOKEN) && !targeted_token)
+        || ability.requires_arbiter
         || ability.trust_level != "trusted"
         || !ability.modes.is_empty()
-        || !eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+        || !eligible_shell(ability, &["battlefield"], true, targeted_token, false, false, false, true)
     {
         return None;
     }
@@ -39,7 +70,7 @@ fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
     let mut subject = SubjectRelation::Any;
     let mana_scope = match ability.event.as_str() {
         "permanent.tapped_for_mana" => {
-            if !ability.has_capability("trigger.event.source_tap_for_mana")
+            if !(targeted_token || ability.has_capability("trigger.event.source_tap_for_mana"))
                 || !json_exact_eq(condition_opt(ability)?, &json!({"all": [
                     {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
                     {"field": "player", "op": "eq", "value": "$source.controller"}
@@ -159,6 +190,18 @@ pub(crate) fn is_self_tap_transition(schema: u16, ability: &AbilityIR, expected_
     )
 }
 
+pub(crate) fn equipped_tap_damage_amount(ability: &AbilityIR) -> Option<u32> {
+    let [effect] = ability.effects.as_slice() else { return None; };
+    let amount = effect.get("amount")?.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|&n| n > 0)?;
+    (ability.event == "permanent.tap" && ability.active_zone == "battlefield"
+        && ability.has_capability("damage.source.event_object_current_or_lki")
+        && ability.event_condition.as_ref() == Some(&json!({
+            "field":"source_attachment_target_ref","op":"eq","value":"$context.card"
+        }))
+        && effect == &json!({"op":"damage_each_opponent","amount":amount,
+            "source":{"event":"permanent.tap","kind":"event_damage_source","schema_version":1}})).then_some(amount)
+}
+
 pub(super) fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -> Option<AbilityKind> {
     if ability.has_capability("trigger.result.crew_saddle_contributor_bonus") {
         return (schema_version >= 6).then(|| power_cost_contributor_subscription(ability))
@@ -236,6 +279,9 @@ pub(super) fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -
                 return None;
             }
             acc.predicate.is_source_attached_object = Some(true);
+            if equipped_tap_damage_amount(ability).is_some() {
+                acc.predicate.types_all.push(_np_rules_native::game::artifacts::CardType::Creature);
+            }
             continue;
         }
         if !acc.apply_clause(clause, &fields, schema_version) {
@@ -427,6 +473,46 @@ mod tests {
             event_condition,
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn source_mana_tap_opponent_token_requires_exact_target_body_and_provenance() {
+        let mut ability = make_tap_ability("permanent.tapped_for_mana", Some(json!({"all":[
+            {"field":"card_object_identity","op":"eq","value":"$source.logical_object_id"},
+            {"field":"player","op":"eq","value":"$source.controller"}
+        ]})), &[COVERAGE_FRAGMENT]);
+        ability.provenance = json!({"template_id":"fixed-source-mana-tap-opponent-token-v1"});
+        ability.capability_dependencies = [
+            SOURCE_MANA_TAP_OPPONENT_TOKEN, "target.revalidate_resolution",
+            "token.creation.fixed_definition", "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action", "trigger.placement.apnap",
+        ].map(str::to_owned).to_vec();
+        ability.target_schema = Some(json!({
+            "categories":["player"], "count":1, "player_relation":"opponent", "zones":["player"]
+        }));
+        ability.effects = vec![json!({
+            "op":"create_token", "target":"$target.0", "name":"Spirit Token", "quantity":1,
+            "characteristics": {"colors":[], "literal_token_name_version":1, "power":"1",
+                "toughness":"1", "type_line":"Token Creature — Spirit"}
+        })];
+        assert!(matches!(lower_tap_subscription(6, &ability),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) })
+                if matches!(sub.timing, Timing::Tap {
+                    subject: SubjectRelation::Source, becomes_tapped: true,
+                    mana_scope: TapManaScope::PositivePaidMana, ..
+                })));
+        assert!(lower_tap_subscription(5, &ability).is_none());
+
+        let mut unrestricted = ability.clone();
+        unrestricted.target_schema.as_mut().unwrap()["player_relation"] = json!("any");
+        assert!(lower_tap_subscription(6, &unrestricted).is_none());
+
+        let mut extra = ability.clone();
+        extra.effects[0]["quantity"] = json!(2);
+        assert!(lower_tap_subscription(6, &extra).is_none());
+
+        ability.provenance = json!({});
+        assert!(lower_tap_subscription(6, &ability).is_none());
     }
 
     #[test]

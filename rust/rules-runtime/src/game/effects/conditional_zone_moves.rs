@@ -833,6 +833,7 @@ mod tests {
             crate::game::scheduler::SchedulerEvent::StackAdded {
                 stack: entry.id, controller: entry.object.controller,
                 disclosure: Some(crate::game::scheduler::PublicStackAnnouncement {
+                    declared_modes: Vec::new(),
                     source: entry.object.source.unwrap(), program: entry.object.program.clone(),
                     basis: crate::game::scheduler::StackDisclosureBasis::PublicSource,
                 }),

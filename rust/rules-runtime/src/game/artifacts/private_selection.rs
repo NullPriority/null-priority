@@ -146,6 +146,8 @@ pub enum LibrarySearchRule {
     CreatureCohortManaValueAtMostSix,
     BasicLandTappedThenUntapIfFour,
     SmallArtifactToBattlefield,
+    LegendaryPermanentBelowSourcePower,
+    PermanentSubtypeToGraveyardThenSourceCopies { subtype: String },
 }
 
 impl LibrarySearchRule {
@@ -248,6 +250,18 @@ impl LibrarySearchRule {
             Self::SmallArtifactToBattlefield => {
                 filter.types_all.push(CardType::Artifact);
                 (1, Hand)
+            }
+            Self::PermanentSubtypeToGraveyardThenSourceCopies { subtype } => {
+                filter.subtypes_any.push(subtype.clone());
+                filter.types_any = vec![CardType::Artifact, CardType::Battle, CardType::Creature,
+                    CardType::Enchantment, CardType::Land, CardType::Planeswalker];
+                (1, LibrarySearchDestination::Graveyard)
+            }
+            Self::LegendaryPermanentBelowSourcePower => {
+                filter.supertypes_all.push("legendary".into());
+                filter.types_any = vec![CardType::Artifact, CardType::Battle, CardType::Creature,
+                    CardType::Enchantment, CardType::Land, CardType::Planeswalker];
+                (1, LibrarySearchDestination::Battlefield)
             }
         };
         LibrarySelection::SearchLibrary {
@@ -465,6 +479,9 @@ pub enum LibrarySelection {
         rest: LibraryRestDestination,
     },
     TopLandTapped,
+    /// Look privately at the top card. Put it onto the battlefield tapped if
+    /// it is a land, put it on the bottom, or leave it on top.
+    TopLandTappedOrBottom,
     TopLandTappedOtherwiseHand,
     RevealTopCreatureToHandOtherwiseMayGraveyard,
     TopLand,
@@ -636,7 +653,7 @@ impl LibrarySelection {
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
-            | Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::TopLandTapped | Self::TopLandTappedOrBottom | Self::TopLandTappedOtherwiseHand | Self::TopLand
             | Self::RevealTopCreatureToHandOtherwiseMayGraveyard
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
@@ -655,7 +672,7 @@ impl LibrarySelection {
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
-            | Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::TopLandTapped | Self::TopLandTappedOrBottom | Self::TopLandTappedOtherwiseHand | Self::TopLand
             | Self::RevealTopCreatureToHandOtherwiseMayGraveyard
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
@@ -696,7 +713,7 @@ impl LibrarySelection {
                 let exact = eligible.min(total);
                 (exact, exact, *take_top > 0 && exact > 1)
             }
-            Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            Self::TopLandTapped | Self::TopLandTappedOrBottom | Self::TopLandTappedOtherwiseHand | Self::TopLand
             | Self::TopOptionalGraveyard { .. } | Self::RevealTopCreatureToHandOtherwiseMayGraveyard =>
                 (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
@@ -718,7 +735,7 @@ impl LibrarySelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            Self::TopLandTapped | Self::TopLandTappedOrBottom | Self::TopLandTappedOtherwiseHand | Self::TopLand
             | Self::RevealTopCreatureToHandOtherwiseMayGraveyard => Ok(()),
             Self::OrderTopByPaidX => Ok(()),
             Self::OrderTop { count } => {
@@ -912,7 +929,15 @@ impl LibrarySelection {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HandAttackerFilter {
+    Subtype { subtype: String },
+    AttackingCreatureCount,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HandSelection {
+    PutAttacking { filter: HandAttackerFilter },
     RecruitDiscard { token: super::CardId },
     Discard {
         count: u16,
@@ -932,6 +957,7 @@ pub enum HandSelection {
     },
     PutCardBack { count: u16, shuffle: bool },
     BottomThenDraw { all: bool, event_player: bool, draw_offset: u8 },
+    ShuffleSelectedThenDraw,
     PutCreatureOrSpacecraftWithLandCounters,
     PutCardToLibraryTop {
         count: u16,
@@ -975,6 +1001,8 @@ impl HandSelection {
                 | Self::PutLandCountBoundedPermanentTapped | Self::PutCard { .. } => true,
             Self::PutFilteredCards { .. } | Self::PutLandWithSubtypeLife { .. } => self.validate().is_ok(),
             Self::PutCardBack { .. } | Self::BottomThenDraw { .. } => self.validate().is_ok(),
+            Self::ShuffleSelectedThenDraw => true,
+            Self::PutAttacking { .. } => self.validate().is_ok(),
             Self::PutCardToLibraryTop { count } => *count > 0,
             Self::DiscardAll => false,
         }
@@ -993,9 +1021,9 @@ impl HandSelection {
                 | Self::PutCreatureOrSpacecraftWithLandCounters
                 | Self::DiscardAll
                 | Self::PutCardBack { .. }
-                | Self::BottomThenDraw { .. }
+                | Self::BottomThenDraw { .. } | Self::ShuffleSelectedThenDraw
                 | Self::PutCardToLibraryTop { .. }
-                | Self::PutCard { .. }
+                | Self::PutCard { .. } | Self::PutAttacking { .. }
         )
     }
 
@@ -1015,9 +1043,10 @@ impl HandSelection {
             | Self::PutCreatureAndLand => (0, eligible.min(2), false),
             Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters
                 | Self::PutLandCountBoundedPermanentTapped | Self::PutLandWithSubtypeLife { .. }
-                | Self::PutCard { .. } => {
+                | Self::PutCard { .. } | Self::PutAttacking { .. } => {
                 (0, eligible.min(1), false)
             }
+            Self::ShuffleSelectedThenDraw => (0, eligible, false),
             Self::BottomThenDraw { all, .. } => {
                 (if *all { eligible } else { 0 }, eligible, eligible > 1)
             }
@@ -1037,6 +1066,10 @@ impl HandSelection {
                 validate_positive_u16(*count, "hand discard count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::ShuffleSelectedThenDraw | Self::PutAttacking { filter:HandAttackerFilter::AttackingCreatureCount } => Ok(()),
+            Self::PutAttacking {filter:HandAttackerFilter::Subtype {subtype}} if
+                crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_ok() => Ok(()),
+            Self::PutAttacking { .. } => Err(invalid_artifact("attacking hand entry needs a known creature type")),
             Self::BottomThenDraw { all, event_player, draw_offset } => {
                 if matches!((*all, *event_player, *draw_offset), (true, _, 0) | (false, false, 1)) {
                     Ok(())
@@ -1172,6 +1205,9 @@ pub enum ApnapAction {
     DiscardDrawCount,
     DiscardGreatestLifeLoss,
     KeepThreeSacrificeRest,
+    KeepUpToThenSacrifice,
+    SacrificeLandLeaders,
+    SacrificeForSourceCounters,
     KeepByType { mode: KeepPermanentTypes, chooser: KeepChoiceActor },
     CounterAttackChoice { goad: bool },
     Discard,
@@ -1232,6 +1268,60 @@ pub struct ApnapSelection {
 }
 
 impl ApnapSelection {
+    pub fn controller_blight_one() -> Self {
+        use super::instruction::CounterKind;
+        use super::object_predicate::ControllerRelation;
+        Self {
+            players: RecipientRef::Controller,
+            zone: ApnapZone::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            count: 1,
+            count_expr: None,
+            alternative_discard: None,
+            minimum: Some(1),
+            hidden: false,
+            action: ApnapAction::PlaceCounters { kind: CounterKind::MinusOneMinusOne, amount: 1 },
+        }
+    }
+
+    pub fn announced_x_damage_target_discard() -> Self {
+        use super::quantity::BoundAmountRef;
+        Self {
+            players: RecipientRef::TargetController { slot: 0 },
+            zone: ApnapZone::Hand,
+            predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+            count: 1,
+            count_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+            alternative_discard: None,
+            minimum: None,
+            hidden: true,
+            action: ApnapAction::Discard,
+        }
+    }
+
+    pub(crate) fn is_announced_x_damage_target_discard(&self) -> bool {
+        self.players == (RecipientRef::TargetController { slot: 0 })
+            && *self == Self::announced_x_damage_target_discard()
+    }
+
+    pub fn soot_counter_quantity() -> AmountExpr {
+        use super::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+
+        AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter: super::instruction::CounterKind::Soot },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        }
+    }
+
     pub(crate) fn requires_v6(&self) -> bool {
         self.players != RecipientRef::Controller
             || self.players.requires_v6()
@@ -1321,7 +1411,7 @@ impl ApnapSelection {
             let valid = match (&self.players, kind, amount, self.minimum) {
                 (RecipientRef::Controller, CounterKind::PlusOnePlusOne, 1, Some(1))
                 | (RecipientRef::Controller, CounterKind::PlusOnePlusOne, 2, Some(0 | 1))
-                | (RecipientRef::Controller, CounterKind::Shield, 1, Some(1))
+                | (RecipientRef::Controller, CounterKind::Shield | CounterKind::MinusOneMinusOne, 1, Some(1))
                 | (RecipientRef::Controller, CounterKind::Keyword(CounterKeyword::Vigilance | CounterKeyword::Menace), 1, Some(1))
                 | (RecipientRef::AnnouncedTarget { slot: 0 }, CounterKind::Keyword(CounterKeyword::Deathtouch), 1, Some(1)) => true,
                 _ => false,
@@ -1358,8 +1448,9 @@ impl ApnapSelection {
                 Ok(())
             }
             (_, ApnapAction::SacrificeForLife { target_gains, opponent_only }) => {
-                if self.players != (RecipientRef::AnnouncedTarget { slot: 0 })
-                    || self.zone != ApnapZone::Battlefield
+                let chooser = self.players == (RecipientRef::AnnouncedTarget { slot: 0 })
+                    || (self.players == RecipientRef::Controller && !target_gains && !opponent_only);
+                if !chooser || self.zone != ApnapZone::Battlefield
                     || self.count != 1 || self.count_expr.is_some() || self.minimum.is_some()
                     || self.alternative_discard.is_some() || self.hidden || (target_gains && opponent_only)
                     || self.predicate != (ObjectPredicate {
@@ -1423,6 +1514,31 @@ impl ApnapSelection {
                     || self.predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
                 {
                     return Err(invalid_artifact("permanent type choices require their exact battlefield scope"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::SacrificeForSourceCounters) => {
+                if self.players != RecipientRef::ContextPlayer || self.zone != ApnapZone::Battlefield
+                    || self.hidden || self.count != 1 || self.minimum.is_some() || self.alternative_discard.is_some()
+                    || self.predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
+                    || self.count_expr != Some(Self::soot_counter_quantity())
+                {
+                    return Err(invalid_artifact("source counter sacrifice requires the affected player and soot counters"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::KeepUpToThenSacrifice | ApnapAction::SacrificeLandLeaders) => {
+                let (players, card_type, minimum) = match self.action {
+                    ApnapAction::KeepUpToThenSacrifice => (RecipientRef::ContextPlayer, CardType::Creature, Some(0)),
+                    _ => (RecipientRef::AllPlayers, CardType::Land, None),
+                };
+                if self.players != players || self.zone != ApnapZone::Battlefield || self.hidden
+                    || self.count != 2 || self.minimum != minimum || self.count_expr.is_some()
+                    || self.alternative_discard.is_some() || self.predicate != (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![card_type], ..Default::default()
+                    })
+                {
+                    return Err(invalid_artifact("invalid keep or land-leader sacrifice domain"));
                 }
                 Ok(())
             }

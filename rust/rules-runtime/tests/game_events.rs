@@ -1448,7 +1448,7 @@ mod stateful_receipts {
         }).expect("actual shield prevention").id;
         assert!(events::events_after(state, prevention).iter().any(|row| {
             row.cause == Some(prevention) && matches!(&row.kind,
-                EventKind::CounterRemoved { subject, counter, amount: 1, payment: None }
+                EventKind::CounterRemoved { subject, counter, amount: 1, payment: None, .. }
                     if *subject == duelist && counter == "shield")
         }));
         let outcome = events::damage_outcome(state, first).expect("verified damage outcome");
@@ -1891,6 +1891,8 @@ mod v6_event_witnesses {
                         _np_rules_native::game::artifacts::instruction::DelayedScheduleTiming::LinkedReturnNextEndStep
                         | _np_rules_native::game::artifacts::instruction::DelayedScheduleTiming::LinkedReturnNextCombat, .. }
                     | Operation::ReturnDelayedLinkedCohort { .. }
+                    | Operation::ExtraTurnWithEndStepLoss { .. }
+                    | Operation::LoseControllerAtGrantedEndStep
                 ));
                 slots.push(json!({
                     "key": ability.id,
@@ -1905,6 +1907,32 @@ mod v6_event_witnesses {
                         "wire_sha256": canonical_sha256(raw_ability, "")
                     }
                 }));
+            }
+            if let Some(face) = &card.secondary_face {
+                let abilities = raw_card["secondary_face"]["abilities"].as_array().unwrap();
+                for (ability, raw_ability) in face.abilities.iter().zip(abilities) {
+                    slots.push(json!({
+                        "key":ability.id,"face_id":face.face_id,"source_line":null,
+                        "representation":{
+                            "kind":"ability","keywords":[],"equip":false,"scry":false,
+                            "cycling":matches!(&ability.kind,AbilityKind::Activated {activation}
+                                if activation.access==ActivationAccess::CyclingHand),
+                            "wire_sha256":canonical_sha256(raw_ability,"")
+                        }
+                    }));
+                }
+                let equip = face.abilities.iter().any(is_ordinary_equip);
+                if !face.keywords.is_empty() || equip {
+                    slots.push(json!({
+                        "key":format!("{}:keywords:{}",card.id,face.face_id),
+                        "face_id":face.face_id,"source_line":null,
+                        "representation":{"kind":"printed_keywords","keywords":face.keywords,"equip":equip}
+                    }));
+                }
+                if let Some(aura) = &face.aura_enchant {
+                    slots.push(json!({"key":aura.ability,"face_id":face.face_id,"source_line":null,
+                        "representation":{"kind":"aura_enchant"}}));
+                }
             }
             let has_equip = card.abilities.iter().any(is_ordinary_equip);
             if !card.keywords.is_empty() || has_equip {
@@ -2239,6 +2267,12 @@ mod v6_event_witnesses {
             .reference()
     }
 
+    include!("game_events/damage_and_prevention.rs");
+
+
+
+    include!("game_events/stack_effects.rs");
+
     fn resolve_stack(game: &mut Game) {
         for _ in 0..16 {
             if scheduler::stack(game.trusted_state()).is_empty() {
@@ -2458,6 +2492,10 @@ mod v6_event_witnesses {
             assert_eq!(find_ref(&game, B, Zone::Battlefield, CREATURE_A), opponent);
         }
     }
+
+    include!("game_events/combat_occurrences.rs");
+
+    include!("game_events/scheduled_choices.rs");
 
     #[test]
     fn entrant_linked_exile_requires_two_other_creatures_and_returns_on_departure() {
@@ -3384,6 +3422,11 @@ mod v6_event_witnesses {
         }
     }
 
+
+
+
+
+
     #[test]
     fn entrant_sacrifice_choice_belongs_to_the_entering_creatures_controller() {
         use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone, RecipientRef};
@@ -4019,6 +4062,13 @@ mod v6_event_witnesses {
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 1);
     }
 
+    include!("game_events/resolution_casts.rs");
+
+
+
+
+
+
     fn red_untargeted_instant(generic: u16) -> CardDefinition {
         let mut spell = creature_def(INSTANT_SPELL, "Red instant", &[], 1, 1, ManaColor::Red, vec![], vec![]);
         spell.card_types = vec![CardType::Instant];
@@ -4030,6 +4080,23 @@ mod v6_event_witnesses {
         spell.mana_cost.as_mut().unwrap().generic = generic;
         spell
     }
+
+    include!("game_events/library_choices.rs");
+
+
+
+
+
+
+    include!("game_events/keyword_actions.rs");
+
+
+
+
+
+
+
+
 
     fn fund_red_casts(game: &mut Game, count: usize) {
         let lands = game.trusted_state().cards().filter_map(|card| {
@@ -4170,6 +4237,10 @@ mod v6_event_witnesses {
         assert!(birds.iter().all(|bird| bird.controller == A));
     }
 
+    include!("game_events/graveyard_arrivals.rs");
+
+
+
     #[test]
     fn saga_announces_one_nonsaga_per_player_and_returns_them_after_its_departure() {
         use _np_rules_native::game::artifacts::action_targets::TargetGroup;
@@ -4290,6 +4361,7 @@ mod v6_event_witnesses {
         program.targets.clear();
         program.instructions = vec![Operation::Sequence { body: vec![
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power:None, base_toughness:None, card_types:None, colors:Some(vec![ManaColor::Red]),
                 subtypes:None, keywords:vec![], retain_types:false, retain_creature_subtypes:false,
                 remove_all_abilities:false, persistent:false,
@@ -4325,6 +4397,9 @@ mod v6_event_witnesses {
         let after = current_characteristics(game.trusted_state(), &catalog, source).unwrap().unwrap();
         assert_eq!((after.power, after.toughness, after.colors), (Some(3),Some(3),vec![ManaColor::Red]));
     }
+
+
+
 
     #[test]
     fn attached_cast_restriction_applies_to_opponents_only_after_equip_resolves() {
@@ -4371,6 +4446,13 @@ mod v6_event_witnesses {
         assert!(!game.observe(Viewer::Seat(B)).unwrap().decision.unwrap().offers.iter()
             .any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == answer)));
     }
+
+
+
+
+
+
+
 
     #[test]
     fn nonland_recycle_gains_life_from_the_committed_library_arrivals() {
@@ -5139,6 +5221,8 @@ mod v6_event_witnesses {
         }
     }
 
+
+
     #[test]
     fn attached_player_attack_token_offers_the_choice_to_the_attacker_after_restore() {
         use _np_rules_native::game::artifacts::attachment::{AuraEnchant, PlayerEnchant};
@@ -5249,6 +5333,7 @@ mod v6_event_witnesses {
             }
         }
     }
+
 
     #[test]
     fn self_attack_power_condition_reads_the_declared_sources_live_power() {
@@ -5660,6 +5745,10 @@ mod v6_event_witnesses {
                 from: Some(previous), origin: Zone::Stack, destination: Zone::Graveyard, ..
             }) if *previous == copy_source));
     }
+
+
+    include!("game_events/continuous_characteristics.rs");
+
 
 
     #[test]
@@ -6074,86 +6163,21 @@ mod v6_event_witnesses {
         }
     }
 
+
+
+
+
+
+
+
+
+
     #[test]
     fn attack_or_spell_target_trigger_has_independent_canonical_receipts() {
-        use _np_rules_native::game::events::{AttackSubject, BecameTargetSubject, StackKindFilter};
-
-        let subscription = |timing| Subscription {
-            source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
-            limit: None, intervening: None,
-        };
-        let attack = subscription(Timing::Attack { subject: AttackSubject::Source });
-        let targeted = subscription(Timing::BecameTarget {
-            subject: BecameTargetSubject::Source, stack_controller: PlayerRelation::Any,
-            stack_kinds: vec![StackKindFilter::Spell, StackKindFilter::SpellCopy],
-            first_time_each_turn: false,
-        });
-        let mut trigger = triggered_ability(WATCHER, "attack_or_spell_target", attack.clone(),
-            vec![Operation::Draw { amount: 1 }]);
-        trigger.kind = AbilityKind::Triggered {
-            event: TriggerEvent::Subscriptions(vec![attack, targeted]),
-        };
-        let watcher = creature_def(WATCHER, "Attack or Target Observer", &[], 3, 4,
-            ManaColor::Red, vec![Keyword::Haste], vec![trigger]);
-        let mut instant = creature_def(INSTANT_SPELL, "Target Spell", &[], 1, 1,
-            ManaColor::Red, Vec::new(), Vec::new());
-        instant.card_types = vec![CardType::Instant];
-        instant.power = None;
-        instant.toughness = None;
-        instant.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
-        instant.abilities = vec![spell_ability(INSTANT_SPELL, vec![TargetRequirement::AnyTarget],
-            vec![Operation::Damage { target: 0, amount: 1 }])];
-        let catalog = fixture_catalog_v6(vec![
-            watcher, instant, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
-        ]);
-        let mut game = game_with(catalog.clone(), vec![
-            fixture_card(WATCHER, A, Zone::Battlefield),
-            fixture_card(INSTANT_SPELL, A, Zone::Hand), fixture_card(INSTANT_SPELL, A, Zone::Hand),
-            fixture_card(MOUNTAIN, A, Zone::Library), fixture_card(MOUNTAIN, A, Zone::Library),
-        ]);
-        let watcher = find_ref(&game, A, Zone::Battlefield, WATCHER);
-        for _ in 0..10 {
-            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
-            pass_round(&mut game, [A, B]);
-        }
-        let attack = submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
-            slot: declaration_slot_id(watcher),
-            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
-        }]);
-        let attack_receipt = attack.events.iter().find_map(|row| match &row.kind {
-            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
-        }).unwrap();
-        assert!(matches!(attack_receipt.context, TriggerContext::Attack { .. }));
-        events::validate_trigger_receipt(game.trusted_state(), &catalog, attack_receipt).unwrap();
-        let instant = find_ref(&game, A, Zone::Hand, INSTANT_SPELL);
-        let cast = submit_matching(&mut game,
-            |action| matches!(action, Action::Cast { source, .. } if *source == instant),
-            vec![ChoiceInput { slot: "target_0".into(),
-                values: vec![ChoiceValue::Target { target: Target::Object { object: watcher } }] }]);
-        let target_receipt = cast.events.iter().find_map(|row| match &row.kind {
-            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
-        }).unwrap();
-        assert_eq!(target_receipt.source, Some(watcher));
-        assert_ne!(target_receipt.cause, attack_receipt.cause);
-        events::validate_trigger_receipt(game.trusted_state(), &catalog, target_receipt).unwrap();
-        let mut substituted = target_receipt.clone();
-        substituted.cause = attack_receipt.cause;
-        assert!(events::validate_trigger_receipt(game.trusted_state(), &catalog, &substituted).is_err());
-        let before = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
-        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
-        resolve_stack(&mut game);
-        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, before + 2);
-
-        let instant = find_ref(&game, A, Zone::Hand, INSTANT_SPELL);
-        let other_target = submit_matching(&mut game,
-            |action| matches!(action, Action::Cast { source, .. } if *source == instant),
-            vec![ChoiceInput {
-                slot: "target_0".into(),
-                values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
-            }]);
-        assert!(other_target.events.iter().all(|row| !matches!(&row.kind,
-            EventKind::TriggerDiscovered { occurrence } if occurrence.source == Some(watcher))));
+        assert_attack_or_spell_target_receipts(false);
     }
+
+
 
     #[test]
     fn block_pair_results_resolve_distinct_roles_without_repeating_attacker() {

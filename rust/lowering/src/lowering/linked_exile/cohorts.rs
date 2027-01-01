@@ -108,10 +108,71 @@ pub(in crate::lowering) fn nonsaga_nonland_group(
     Ok(Some(TargetGroup::nonsaga_nonlands_per_controller()))
 }
 
+pub(in crate::lowering) fn opponent_graveyard_group(
+    ctx: &LoweringContext<'_>, schema: &Value,
+) -> LoweringResult<TargetGroup> {
+    let invalid = || err("per-opponent reanimation requires its exact mandatory entry and optional graveyard roles");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if ctx.schema_version != 6 || ctx.has_instruction_children() || ability.requires_arbiter
+        || ability.trust_level != "trusted" || !ability.handlers.is_empty() || !ability.modes.is_empty()
+        || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("opponent-graveyard-targeted-entry-v1")
+        || ability.event_condition.is_some() || ability.trigger_limit.is_some() || ability.cost_schema.is_some()
+        || !["target.revalidate_resolution","target.set.one_per_player","trigger.event.normalized_zone_change",
+            "trigger.placement.apnap","zone.change.destination_replacement","zone.move.fixed_public_set",
+            "zone.reanimate.opponent_graveyard_target_groups"].iter().all(|cap| ability.has_capability(cap))
+        || ability.effects.as_slice() != [json!({"op":"choose_option","cards":"$targets","player":"$controller",
+            "opponent_graveyard_trigger_return":1})]
+        || *schema != json!({"globally_distinct":true,"opponent_graveyard_target_groups":true,"groups":[{
+            "categories":["card"],"id":"opponent_graveyard","min":0,"max":1,"owner_relation":"opponent",
+            "token":false,"types_any":["creature"],"zones":["graveyard"]
+        }]})
+    {
+        return Err(invalid());
+    }
+    Ok(TargetGroup::opposing_graveyard_creatures_per_owner())
+}
+
+pub(in crate::lowering) fn damaged_death_reanimation(
+    schema_version: u16, ability: &AbilityIR,
+) -> LoweringResult<bool> {
+    const CAP: &str = "trigger.dies.dread_slaver_reanimate_black_zombie";
+    if !ability.has_capability(CAP) {
+        return Ok(false);
+    }
+    if schema_version != 6 || ability.event != "dies" || ability.active_zone != "battlefield"
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ability.template_id() != Some("p2-b6-50-dread-slaver-v1")
+        || !ability.handlers.is_empty() || !ability.modes.is_empty() || ability.destination.is_some()
+        || ability.target_schema.is_some() || ability.event_condition.is_some()
+        || ability.cost_schema.is_some() || ability.trigger_limit.is_some()
+        || ability.effects.as_slice() != [json!({"op":"p2_b6_50_dread_slaver",
+            "p2_b6_50_version":1,"player":"$controller"})]
+    {
+        return Err(err("damaged creature return needs the exact source damage and death producer"));
+    }
+    Ok(true)
+}
+
 pub(in crate::lowering) fn graveyard_exchange(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<Vec<Operation>>> {
+    if damaged_death_reanimation(ctx.schema_version, ability)? {
+        return Ok(Some(vec![Operation::ReanimateObservedDeathWithForm {
+            form: _np_rules_native::game::artifacts::instruction::ReanimatedForm::BlackZombie,
+        }]));
+    }
+    if ability.effects.iter().any(|effect| effect.get("opponent_graveyard_trigger_return").is_some()) {
+        let schema = ability.target_schema.as_ref().ok_or_else(|| err("per-opponent return needs its target groups"))?;
+        opponent_graveyard_group(ctx, schema)?;
+        return Ok(Some(vec![Operation::ReanimateOpposingGraveyardCohort]));
+    }
+    if ability.effects.iter().any(|effect| {
+        effect.get("op").and_then(Value::as_str) == Some("sacrifice_other_creatures_then_return_prior_graveyard")
+    }) {
+        return lower_cast_entry_graveyard_exchange(ctx, ability).map(Some);
+    }
     if !ability
         .effects
         .iter()
@@ -154,10 +215,81 @@ pub(in crate::lowering) fn graveyard_exchange(
     ]))
 }
 
+fn lower_cast_entry_graveyard_exchange(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Vec<Operation>> {
+    if ctx.schema_version != 6 || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ability.template_id() != Some("cast-entry-sacrifice-others-return-prior-graveyard-v1")
+        || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty() || !ability.handlers.is_empty() || ability.destination.is_some()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some() || ability.trigger_limit.is_some()
+        || !ability.has_coverage("intervening_condition")
+        || !["trigger.condition.source_entry_cast", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap", "zone.change.destination_replacement",
+            "zone.reanimate.all_non_sacrificed_after_mass_sacrifice",
+        ].iter().all(|capability| ability.has_capability(capability))
+        || ability.event_condition.as_ref() != Some(&json!({
+            "field":"source_entry_cast_by_controller", "op":"eq", "value":true,
+        }))
+        || ability.effects.as_slice() != [json!({
+            "op":"sacrifice_other_creatures_then_return_prior_graveyard", "source":"$source",
+        })]
+    {
+        return Err(err("cast entry graveyard exchange requires its exact cast and sacrifice clauses"));
+    }
+    Ok(vec![
+        Operation::SacrificeOtherBattlefieldCreatures,
+        Operation::ReturnGraveyardCreaturesExceptSacrificed,
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord};
+
+    #[test]
+    fn damaged_death_return_requires_the_pinned_observer_body() {
+        let mut ability = AbilityIR {
+            event:"dies".into(), active_zone:"battlefield".into(), trust_level:"trusted".into(),
+            provenance:json!({"template_id":"p2-b6-50-dread-slaver-v1"}),
+            capability_dependencies:vec!["trigger.dies.dread_slaver_reanimate_black_zombie".into()],
+            effects:vec![json!({"op":"p2_b6_50_dread_slaver","p2_b6_50_version":1,"player":"$controller"})],
+            ..Default::default()
+        };
+        assert_eq!(damaged_death_reanimation(6, &ability).unwrap(), true);
+        ability.effects[0]["player"] = json!("$owner");
+        assert!(damaged_death_reanimation(6, &ability).is_err());
+    }
+
+    #[test]
+    fn graveyard_exchange_requires_cast_entry_and_unmodified_source() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = AbilityIR {
+            event: "permanent.enter.self".into(), active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            provenance: json!({"template_id":"cast-entry-sacrifice-others-return-prior-graveyard-v1"}),
+            capability_dependencies: ["trigger.condition.source_entry_cast", "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap", "zone.change.destination_replacement",
+                "zone.reanimate.all_non_sacrificed_after_mass_sacrifice"].map(str::to_owned).to_vec(),
+            coverage: vec!["intervening_condition".into()],
+            event_condition: Some(json!({"field":"source_entry_cast_by_controller", "op":"eq", "value":true})),
+            effects: vec![json!({"op":"sacrifice_other_creatures_then_return_prior_graveyard", "source":"$source"})],
+            ..Default::default()
+        };
+        assert_eq!(graveyard_exchange(&ctx, &ability).unwrap().unwrap(), [
+            Operation::SacrificeOtherBattlefieldCreatures,
+            Operation::ReturnGraveyardCreaturesExceptSacrificed,
+        ]);
+        let mut narrowed = ability.clone();
+        narrowed.event_condition.as_mut().unwrap()["origin"] = json!("hand");
+        assert!(graveyard_exchange(&ctx, &narrowed).is_err());
+        ability.effects[0]["source"] = json!("$context.card");
+        assert!(graveyard_exchange(&ctx, &ability).is_err());
+    }
 
     #[test]
     fn saga_exile_cohort_keeps_all_players_and_excludes_other_sagas() {

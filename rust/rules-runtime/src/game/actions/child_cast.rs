@@ -1,4 +1,4 @@
-pub(crate) use super::cast_paths::resolution_spell_faces;
+pub(crate) use super::cast_paths::{resolution_paid_spell_faces, resolution_spell_faces};
 use super::*;
 use crate::game::artifacts::{AbilityDefinition, CardLayout, CardType};
 use crate::game::scheduler::child_cast::{ChildMana, ChildQuote, ChildSelections};
@@ -12,6 +12,7 @@ pub(crate) struct Proposal {
     pub targets: Vec<Target>,
     pub announced_x: Option<u32>,
     pub selections: ChildSelections,
+    pub default_destination: Option<Zone>,
 }
 
 struct Candidate<'a> {
@@ -25,7 +26,16 @@ fn unsupported(reason: &str) -> Error {
 }
 
 pub(crate) fn supports_declarations(ability: &AbilityDefinition) -> bool {
-    !ability.has_mode_shape() && ability.target_groups.is_empty() && supports_price(ability, false)
+    use crate::game::artifacts::target_plan::is_distinct_tap_state_pair;
+    use crate::game::artifacts::{Operation, TargetGroup};
+
+    let cipher_pair = ability.targets.is_empty()
+        && ability.target_groups.as_slice() == TargetGroup::distinct_permanent_pair().as_slice()
+        && matches!(ability.instructions.last(), Some(Operation::EncodeCipher))
+        && is_distinct_tap_state_pair(&ability.instructions);
+    !ability.has_mode_shape()
+        && (ability.target_groups.is_empty() || cipher_pair)
+        && supports_price(ability, false)
 }
 
 pub(crate) fn supports_miracle_declarations(ability: &AbilityDefinition) -> bool {
@@ -72,6 +82,56 @@ fn supports_price(ability: &AbilityDefinition, ordinary_mana_choices: bool) -> b
     })
 }
 
+pub(crate) fn runestone_symbols(
+    ability: &AbilityDefinition,
+    method: CastMethod,
+) -> Result<Vec<Option<crate::game::artifacts::cost::PrintedSymbolPayment>>, Error> {
+    let costs = ability.costs.as_ref();
+    if method != CastMethod::Printed {
+        return Ok(vec![None]);
+    }
+    if costs.and_then(|cost| cost.extended_mana.as_ref()).is_none_or(|mana| mana.is_empty()) {
+        return Ok(vec![None]);
+    }
+    if costs.and_then(|cost| cost.extended_mana.as_ref()).is_some_and(|mana| mana.has_snow()) {
+        return Err(unsupported("Runestone lacks a replayable snow-spend quote"));
+    }
+    super::printed_symbol::branches(costs)
+        .map(|branches| branches.into_iter().map(Some).collect())
+        .ok_or_else(|| unsupported("Runestone needs a replayable printed-symbol payment"))
+}
+
+pub(crate) fn matches_runestone_symbol(
+    offer: &Offer,
+    symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
+) -> bool {
+    super::printed_symbol::matches_offer(offer, symbol)
+}
+
+/// The printed-price child uses ordinary object, Kicker and repeatable-mana
+/// declarations. Complex adjuncts with independent placement are still closed.
+fn supports_runestone_price(ability: &AbilityDefinition) -> bool {
+    let object_receipt = |term: &ObjectCost| matches!(term,
+        ObjectCost::Sacrifice { .. } | ObjectCost::Discard | ObjectCost::DiscardMultiple { .. }
+            | ObjectCost::TapOther { .. } | ObjectCost::TapMultiple { .. }
+            | ObjectCost::ExileFromGraveyard { .. } | ObjectCost::Selected { .. });
+    ability.costs.as_ref().is_none_or(|cost| {
+        cost.objects.iter().all(object_receipt)
+            && cost.kicker_object.as_deref().is_none_or(object_receipt)
+            && cost.random_discard == 0
+            && !cost.announced_x_objects
+            && !cost.has_announced_x_life()
+            && cost.gift.is_none()
+            && cost.conspire.is_empty()
+            && cost.casualty.is_empty()
+            && cost.replicate.is_none()
+            && cost.bargain.is_none()
+            && cost.paid_entry_copy.is_none()
+            && cost.mode_mana_prices.is_none()
+            && cost.escalate.is_none()
+    })
+}
+
 fn candidate<'a>(
     state: &State,
     catalog: &'a Catalog,
@@ -84,7 +144,7 @@ fn candidate<'a>(
     let player = live_player(state, actor)?;
     let card = state.object(source)?;
     let printed = definition(catalog, card)?;
-    if (card.owner != actor && mana != ChildMana::SiegeBack)
+    if (card.owner != actor && !(card.zone == Zone::Exile && mana.permits_foreign_exile()))
         || card.face_down
         || card.phased_out
         || (card.physical.is_none()
@@ -96,7 +156,8 @@ fn candidate<'a>(
     {
         return Ok(None);
     }
-    let declare_free_face = matches!(mana, ChildMana::FreeDeclaration { .. } | ChildMana::SiegeBack);
+    let declare_free_face = matches!(mana, ChildMana::FreeDeclaration { .. } | ChildMana::TopLibraryDeclaration { .. }
+        | ChildMana::ExileCohortDeclaration { .. } | ChildMana::SiegeBack);
     if !mana.is_printed_face()
         && !declare_free_face
         && (printed.layout != CardLayout::Single || printed.secondary_face.is_some())
@@ -143,14 +204,18 @@ fn candidate<'a>(
         {
             return Ok(None);
         }
-        let supported = if mana.is_printed_face() || declare_free_face {
+        let supported = if mana.is_printed_face() {
+            supports_runestone_price(quote.ability.as_ref())
+        } else if declare_free_face {
             supports_price(quote.ability.as_ref(), true)
         } else {
             supports_miracle_declarations(quote.ability.as_ref())
         };
+        let unsupported_buyback = cast_costs::buyback_price(catalog.schema_version(), printed, quote.path.face)
+            .is_some_and(|price| !mana.is_printed_face() || price.life() != 0
+                || !price.object_spec().objects.is_empty() || price.object_spec().random_discard != 0);
         if !supported
-            || cast_costs::buyback_price(catalog.schema_version(), printed, quote.path.face)
-                .is_some()
+            || unsupported_buyback
             || !splice::offer_splice_slots(&frame, actor, source, printed, quote.path.face)?
                 .slots
                 .is_empty()
@@ -220,20 +285,11 @@ fn candidate<'a>(
     let modifiers = quote.payment_modifiers(state, actor);
     let modifier_slots = object_payment::offer_modifier_slots(&frame, actor, source, &modifiers)?;
     let generic_capacity = max_modifier_generic_discount(&modifier_slots);
-    let Some(prices) = declaration::offer(
-        state,
-        &quote,
-        player,
-        catalog,
-        &funding,
-        ceiling,
-        generic_capacity,
-        false,
-        true,
-    )?
-    else {
-        return Ok(None);
-    };
+    let mut prices = declaration::offer(
+        state, &quote, player, catalog, &funding, ceiling, generic_capacity, false, true,
+    )?;
+    super::convoke::augment_offer(state, catalog, player, &quote, &funding, &modifier_slots, &mut prices)?;
+    let Some(prices) = prices else { return Ok(None); };
     if prices
         .declaration
         .iter()
@@ -342,7 +398,8 @@ fn plan(
     let costs = quote.ability.costs.as_ref();
     if matches!(
         mana,
-        ChildMana::Free | ChildMana::FreeDeclaration { .. }
+        ChildMana::Free | ChildMana::FreeDeclaration { .. } | ChildMana::TopLibraryDeclaration { .. }
+        | ChildMana::ExileCohortDeclaration { .. }
     ) && costs.is_some_and(|cost| cost.x_units > 0)
     {
         selection.choices.push(ChoiceInput {
@@ -364,11 +421,8 @@ fn plan(
         terms.entwine_paid,
         &selection,
     )?;
-    let mut declaration = CostDeclaration {
-        kicker_paid: terms.kicker_paid,
-        entwine_paid: terms.entwine_paid,
-        ..Default::default()
-    };
+    let mut declaration = object_payment::declare(&frame, actor, source, costs, &selection, terms)?;
+    declaration.printed_symbol = quote.printed_symbol;
     modal_targets::record_modes(&mut declaration, quote.ability.as_ref(), modes);
     if let Some(groups) = groups {
         declaration.target_groups = groups.groups;
@@ -397,7 +451,20 @@ fn plan(
     let modifiers = quote.payment_modifiers(state, actor);
     let payments = read_modifier_payments(&frame, actor, source, &modifiers, &selection)?;
     let life = super::colored_life::Plan::read(state, catalog, actor, &quote, &selection)?;
-    let price = terms.checked_price_with_life_reductions(&quote, &[], &payments.discount, life.reductions())?;
+    let buyback = declaration::read_buyback(
+        cast_costs::buyback_price(catalog.schema_version(), printed, quote.path.face)
+            .filter(|price| price.for_quote(&quote) && offer.choices.iter().any(|slot| slot.id == declaration::BUYBACK_SLOT)),
+        &selection,
+    )?;
+    let destination = if buyback.is_some() && quote.default_destination == Zone::Graveyard {
+        Zone::Hand
+    } else {
+        quote.default_destination
+    };
+    let mut extra = Vec::new();
+    extra.extend(object_payment::additional_mana(quote.ability.costs.as_ref(), &selection)?);
+    extra.extend(buyback.map(|price| price.mana));
+    let price = terms.checked_price_with_life_reductions(&quote, &extra, &payments.discount, life.reductions())?;
     if price.snow() != 0 {
         return Err(unsupported(
             "child cast lacks a replayable snow-spend quote",
@@ -426,6 +493,7 @@ fn plan(
         targets,
         announced_x,
         selections: ChildSelections::from_declaration(&declaration),
+        default_destination: mana.is_printed_face().then_some(destination),
     }))
 }
 

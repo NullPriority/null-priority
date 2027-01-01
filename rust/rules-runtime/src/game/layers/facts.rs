@@ -145,68 +145,39 @@ fn assemble_characteristics(
     }
 }
 
-fn mana_cost_value(cost: Option<ManaCost>) -> u32 {
-    cost.map_or(0, |cost| {
-        u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
-    })
+fn face_mana_value(cost: Option<ManaCost>, ordinary_spell: Option<&crate::game::artifacts::AbilityDefinition>) -> u32 {
+    let Some(base) = cost else { return 0 };
+    let extended = ordinary_spell.and_then(|ability| ability.costs.as_ref())
+        .and_then(|cost| cost.extended_mana.as_ref());
+    // Catalog validation checks this sum for the exact ordinary face price.
+    crate::game::artifacts::cost::checked_mana_cost_total_value(base, extended).unwrap_or(u32::MAX)
 }
 
-/// Printed mana symbols, with X equal to zero for this printed-card read.
+/// Primary printed mana value with X equal to zero.
 pub fn printed_mana_value(definition: &CardDefinition) -> u32 {
-    mana_cost_value(definition.mana_cost)
+    face_mana_value(definition.mana_cost, definition.spell_ability())
 }
 
-/// Layout-aware printed mana value for a card face in a given zone.
-///
-/// - `Transform` / `Flip` back face uses the front face's mana value (CR 712.8e / CR 709.4).
-/// - `ModalDfc` back face uses the secondary face's mana value.
-/// - `Adventure` back face uses the secondary face's mana value on the stack only (CR 715.4).
-/// - `Split` off the stack sums front and secondary face mana values (CR 709.4b);
-///   on the stack it uses the chosen face's mana value.
+/// Layout-aware printed mana value. X is zero here and is bound by the stack
+/// occurrence. A split card outside the stack contributes both faces.
 pub fn printed_mana_value_for_face(def: &CardDefinition, face: FaceState, zone: Zone) -> u32 {
-    let front_mv = mana_cost_value(def.mana_cost);
+    let front_mv = printed_mana_value(def);
     let secondary_mv = || {
-        def.secondary_face
-            .as_ref()
-            .map_or(front_mv, |secondary| {
-                let printed = mana_cost_value(secondary.mana_cost);
-                if def.layout == CardLayout::Prepare {
-                    printed.saturating_add(secondary.abilities.iter().find_map(|spell|
-                        spell.costs.as_ref().and_then(|cost| cost.extended_mana.as_ref()))
-                        .map_or(0, |cost| cost.symbols.iter().map(|symbol| symbol.mana_value()).sum()))
-                } else {
-                    printed
-                }
-            })
+        def.secondary_face.as_ref().map_or(front_mv, |secondary| {
+            let spell = secondary.abilities.iter().find(|ability|
+                ability.kind == crate::game::artifacts::AbilityKind::Spell);
+            face_mana_value(secondary.mana_cost, spell)
+        })
     };
     match def.layout {
         CardLayout::Transform | CardLayout::Flip => front_mv,
-        CardLayout::ModalDfc => match face {
-            FaceState::Front => front_mv,
-            FaceState::Back => secondary_mv(),
-        },
-        CardLayout::Adventure | CardLayout::Prepare => {
-            if face == FaceState::Back && zone == Zone::Stack {
-                secondary_mv()
-            } else {
-                front_mv
-            }
-        }
-        CardLayout::Split => {
-            if zone == Zone::Stack {
-                match face {
-                    FaceState::Front => front_mv,
-                    FaceState::Back => secondary_mv(),
-                }
-            } else {
-                front_mv
-                    + def
-                        .secondary_face
-                        .as_ref()
-                        .map_or(0, |secondary| mana_cost_value(secondary.mana_cost))
-            }
-        }
-        CardLayout::Single => front_mv,
+        CardLayout::ModalDfc if face == FaceState::Back => secondary_mv(),
+        CardLayout::Adventure | CardLayout::Prepare if face == FaceState::Back && zone == Zone::Stack =>
+            secondary_mv(),
+        CardLayout::Split if zone == Zone::Stack && face == FaceState::Back => secondary_mv(),
+        CardLayout::Split if zone != Zone::Stack && def.secondary_face.is_some() =>
+            front_mv.saturating_add(secondary_mv()),
+        _ => front_mv,
     }
 }
 
@@ -282,6 +253,9 @@ impl<'a> CharacteristicRead<'a> {
         {
             super::keyword_order::grant_keywords(&mut values.keywords, &[Keyword::Flash]);
         }
+        if card.zone == Zone::Stack && modifiers::suspended_spell_has_haste(self.state, target) {
+            super::keyword_order::grant_keywords(&mut values.keywords, &[Keyword::Haste]);
+        }
         Ok(Some(assemble_characteristics(
             card,
             early,
@@ -291,17 +265,34 @@ impl<'a> CharacteristicRead<'a> {
         )))
     }
 
+    pub(crate) fn power_above_base(&self, target: ObjectRef) -> Result<u32, Error> {
+        let Some(card) = battlefield_card(self.state, target)? else {
+            return Ok(0);
+        };
+        let early = early_facts(self.state, self.catalog, card)?;
+        let (values, base_power) = modifiers::current_values_with_base_power(
+            self.state, card, &early, self.static_sources()?, None,
+        )?;
+        match (values.power, base_power) {
+            (Some(current), Some(base)) if i64::from(current) > base =>
+                u32::try_from(i64::from(current) - base)
+                    .map_err(|_| Error::new(ErrorCode::InvalidState, "power above base exceeds counter range")),
+            _ => Ok(0),
+        }
+    }
+
     pub(crate) fn protection_for_existing_attachment(
         &self,
         target: ObjectRef,
-        aura: ObjectRef,
+        attachment: ObjectRef,
+        is_aura_or_equipment: bool,
     ) -> Result<Option<Vec<ProtectionQuality>>, Error> {
         let Some(card) = battlefield_card(self.state, target)? else {
             return Ok(None);
         };
         let early = early_facts(self.state, self.catalog, card)?;
         let values = modifiers::current_values_for_attachment(
-            self.state, card, &early, self.static_sources()?, Some(aura),
+            self.state, card, &early, self.static_sources()?, Some((attachment, is_aura_or_equipment)),
         )?;
         Ok(Some(values.protection))
     }
@@ -454,6 +445,23 @@ pub(crate) fn active_granted_abilities(
         ));
     }
     Ok(values.granted_abilities)
+}
+
+pub(crate) fn player_has_protection_from_opponents(
+    read: &CharacteristicRead<'_>, player: SeatId,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::PlayerTargetProtection;
+    if read.catalog.schema_version() != 6 { return Ok(false); }
+    for provider in read.state.battlefield().filter(|permanent| permanent.controller == player) {
+        if active_source_abilities(read, provider.reference())?.is_some_and(|active|
+            active.programs.iter().any(|ability| matches!(ability.kind, AbilityKind::ControllerPlayerTargetProtection {
+                protection: PlayerTargetProtection::ProtectionFromOpponents,
+            })))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Current Ward instances also include intrinsic face-down and external grants.

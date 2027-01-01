@@ -27,6 +27,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     super::cascade::validate_history(state, catalog)?;
     super::child_cast::validate_history(state, catalog)?;
     super::runestone::validate_history(state, catalog)?;
+    super::top_library_cast::validate_history(state, catalog)?;
     effects::temporary_activation::validate_journal(state, catalog)?;
     let scheduler = &state.scheduler;
     state.scheduler.validate(|seat| state.player(seat).is_ok())?;
@@ -88,7 +89,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         return Err(invalid_state("Saved decision lacks its issuance revision"));
     }
     validate_pending_header(state, pending)?;
-    if !matches!(pending.kind, PendingKind::Runestone(_))
+    if !matches!(pending.kind, PendingKind::Runestone(_) | PendingKind::TopLibraryCast(_))
         && stack(state).iter().any(|entry| entry.targets_checked)
         && (!matches!(
             pending.kind,
@@ -148,6 +149,9 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
                 return Err(invalid_state("Effect request changed"));
             }
             effects::validate_continuation(state, catalog, entry, continuation)?;
+        }
+        PendingKind::TopLibraryCast(window) => {
+            super::top_library_cast::offers(state, catalog, window, pending.actor)?;
         }
         PendingKind::Runestone(window) => {
             super::runestone::offers(state, catalog, window, pending.actor)?;
@@ -216,6 +220,9 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
                 &apnap_order(state),
                 continuation,
             )?;
+        }
+        PendingKind::ManaRetention(request) => {
+            super::mana_retention::offers(catalog, state, pending.actor, request)?;
         }
         PendingKind::CombatReplacement(continuation) => {
             if turn.step != Step::CombatDamage || continuation.choice().actor != pending.actor {
@@ -424,7 +431,9 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     card.live_face_abilities(source).iter().find(|ability| ability.id == *id)
                 } else {
                     card.all_face_abilities().find(|ability| ability.id == *id)
-                }.or_else(|| {
+                }.or_else(|| catalog.reanimation_companion(&object.program.card, id))
+                .or_else(|| placement::granted_stack_program(catalog, state, entry))
+                .or_else(|| {
                     if object.kind == StackKind::ActivatedAbility {
                         effects::temporary_activation::definition(catalog, id)
                     } else { None }
@@ -514,7 +523,13 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         bound.target_groups[0].count = TargetCount::Range { minimum: 0, maximum };
                         crate::game::actions::validate_stack_declaration(catalog, entry, &bound)?
                     } else {
-                        crate::game::actions::validate_stack_declaration(catalog, entry, ability)?
+                        if entry.is_copy && entry.object.kind == StackKind::Spell {
+                            crate::game::actions::validate_stack_declaration_with_x(
+                                catalog, entry, ability, super::copied_choices::announced_x(catalog, state, entry),
+                            )?
+                        } else {
+                            crate::game::actions::validate_stack_declaration(catalog, entry, ability)?
+                        }
                     };
                     let parts = crate::game::actions::bound_mode_parts_for_entry(ability, entry)?;
                     let source_damage = parts
@@ -731,7 +746,7 @@ fn validate_paid_action(
         Some(crate::game::actions::harmonize::priced_spell(definition, ability, !paid.objects.is_empty())?)
     } else if matches!(
         paid.declaration.cast_method,
-        CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Evoke
+        CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::GraveyardPaid | CastMethod::JumpStart | CastMethod::Evoke
             | CastMethod::Offering | CastMethod::Sneak | CastMethod::AlternativeFixedMana
     ) {
         let definition = catalog.card(&entry.object.program.card)
@@ -1053,6 +1068,7 @@ fn validate_paid_action(
                         counter,
                         amount,
                         payment: Some(actual_cause),
+                        actor: None,
                     }) if *subject == choice.object && *amount > 0 && actual_cause == &cause
                         && (!*include_suspended_exile
                             || (*amount == 1 && counter == events::counter_name(crate::game::artifacts::CounterKind::Time))) => {
@@ -1084,7 +1100,7 @@ fn validate_paid_action(
                         counter,
                         amount: placed,
                         actor,
-                        was_creature: _,
+                        ..
                     }) if *subject == choice.object
                         && *actor == Some(paid.payer)
                         && counter == "-1/-1"
@@ -1572,6 +1588,7 @@ mod tests {
             id: EventId(41), cause: None,
             kind: EventKind::CounterPlaced {
                 subject: source, counter: "-1/-1".into(), amount: 1, actor: Some(SeatId(0)), was_creature: Some(true),
+                recipient_controller: None,
             },
         };
         let accepts = |event: &Event, object, actor, id| {
@@ -1585,7 +1602,7 @@ mod tests {
             ("+1/+1", 1, Some(SeatId(0))), ("-1/-1", 2, Some(SeatId(0))), ("-1/-1", 1, None),
         ] {
             let mut bad = row.clone();
-            bad.kind = EventKind::CounterPlaced { subject: source, counter: counter.into(), amount, actor, was_creature: Some(true) };
+            bad.kind = EventKind::CounterPlaced { subject: source, counter: counter.into(), amount, actor, was_creature: Some(true), recipient_controller: None, };
             assert!(!accepts(&bad, source, 0, 42));
         }
         assert!(!super::has_source_counter_placement(&[], EventId(42), source, SeatId(0)));

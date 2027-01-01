@@ -822,7 +822,8 @@ fn destruction_destination_for_object(state: &State, subject: ObjectRef) -> Zone
     let death_exile_marked =
         has_death_exile_mark(&state.death_exile_marks, subject, state.turn_sequence());
     destruction_destination(
-        state.has_finality_counter(subject) || unearthed || death_exile_marked,
+        state.has_finality_counter(subject) || unearthed || death_exile_marked
+            || super::has_leave_to_exile(state, subject),
     )
 }
 
@@ -1238,7 +1239,7 @@ pub fn commit_destructions_with_demands(
                     subject,
                     counter: CounterKind::Shield.name().into(),
                     amount: 1,
-                    payment: None,
+                    payment: None, actor: None,
                 }
             }
         };

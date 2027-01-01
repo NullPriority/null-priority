@@ -115,8 +115,9 @@ pub(crate) fn schedule_extra_turn(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<bool, Error> {
-    let source = resolving_turn_source(state, entry, path)?;
-    let Some(player) = effects::extra_turn_beneficiary(state, catalog, entry, path)? else {
+    let author = entry;
+    let source = resolving_turn_source(state, author, path)?;
+    let Some(player) = effects::extra_turn_beneficiary(state, catalog, author, path)? else {
         return Ok(false);
     };
     if !live(state, player) {
@@ -132,6 +133,16 @@ pub(crate) fn schedule_extra_turn(
         }),
     )?;
     active_agenda(state)?.commit_extra(entry, event)?;
+    if let crate::game::artifacts::Operation::ExtraTurnWithEndStepLoss { ability_id } =
+        effects::authored_turn_operation(catalog, author, path)?
+    {
+        use crate::game::events::{DelayClock, DelayRepetition, DelayedRegistration, TriggerSpec};
+        events::schedule_registered_trigger(state, catalog, DelayClock::EndStep { turn: sequence },
+            TriggerSpec { source: None, controller: player, card: author.object.program.card.clone(),
+                ability: ability_id.clone() },
+            event, DelayedRegistration { repetition: DelayRepetition::Once, expires_turn: None, referred: vec![] },
+        )?;
+    }
     Ok(true)
 }
 

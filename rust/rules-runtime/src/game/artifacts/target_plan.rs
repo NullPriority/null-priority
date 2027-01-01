@@ -7,6 +7,97 @@ use super::library::{LibraryInstruction, MillPlayer};
 use super::quantity::{AmountExpr, BoundAmountRef};
 use super::{Operation, RecipientRef, TargetRequirement};
 
+pub fn optional_destroy_player_mill_groups(
+    targets: &[TargetRequirement], groups: &[super::action_targets::TargetGroup],
+) -> bool {
+    use super::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use super::{CardType, ObjectPredicate};
+    use crate::game::state::Zone;
+    let [creature, player] = groups else { return false; };
+    let creature_domain = TargetRequirement::Object { predicate: ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+        ..Default::default()
+    }};
+    targets.is_empty()
+        && matches!(creature.count, TargetCount::UpTo(1) | TargetCount::Range { minimum: 0, maximum: 1 })
+        && (creature.requirement == TargetRequirement::Creature || creature.requirement == creature_domain)
+        && *creature == TargetGroup::new(TargetGroupId(0), creature.requirement.clone(), creature.count)
+        && matches!(player.count, TargetCount::Fixed(1) | TargetCount::Range { minimum: 1, maximum: 1 })
+        && *player == TargetGroup::new(TargetGroupId(1), TargetRequirement::Player, player.count)
+}
+
+pub fn optional_destroy_player_mill_body(count: u16) -> [Operation; 2] {
+    [
+        Operation::Destroy { target: 0 },
+        Operation::Library { instruction: LibraryInstruction::Mill {
+            count, player: MillPlayer::TargetGroup { group: 1 },
+        }},
+    ]
+}
+
+pub(crate) fn admits_optional_destroy_player_mill(
+    ability: &super::AbilityDefinition, targets: &[TargetRequirement],
+    groups: &[super::action_targets::TargetGroup],
+) -> bool {
+    let [_, Operation::Library { instruction: LibraryInstruction::Mill {
+        count, player: MillPlayer::TargetGroup { group: 1 },
+    }}] = ability.instructions.as_slice() else { return false; };
+    *count > 0 && is_self_entry(ability) && !ability.has_mode_shape()
+        && optional_destroy_player_mill_groups(targets, groups)
+        && ability.instructions == optional_destroy_player_mill_body(*count)
+}
+
+pub fn optional_exile_power_life_groups(
+    targets: &[TargetRequirement], groups: &[super::action_targets::TargetGroup],
+) -> bool {
+    use super::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use super::{CardType, ObjectPredicate};
+    use crate::game::state::Zone;
+    let [group] = groups else { return false; };
+    targets.is_empty()
+        && matches!(group.count, TargetCount::UpTo(1) | TargetCount::Range { minimum: 0, maximum: 1 })
+        && *group == TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                exclude_source: true, ..Default::default()
+            },
+        }, group.count)
+}
+
+pub fn optional_exile_power_life_body() -> [Operation; 2] {
+    use super::quantity::EffectiveStat;
+    [
+        Operation::Exile { target: 0 },
+        Operation::GainLifeAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+                slot: 0, characteristic: EffectiveStat::Power,
+            }),
+            recipient: RecipientRef::TargetController { slot: 0 },
+        },
+    ]
+}
+
+pub(crate) fn admits_optional_exile_power_life(
+    ability: &super::AbilityDefinition, targets: &[TargetRequirement],
+    groups: &[super::action_targets::TargetGroup],
+) -> bool {
+    is_self_entry(ability) && !ability.has_mode_shape() && optional_exile_power_life_groups(targets, groups)
+        && ability.instructions == optional_exile_power_life_body()
+}
+
+fn is_self_entry(ability: &super::AbilityDefinition) -> bool {
+    use super::{AbilityKind, TriggerEvent};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    let AbilityKind::Triggered { event } = &ability.kind else { return false; };
+    matches!(event, TriggerEvent::SelfEnteredBattlefield)
+        || matches!(event.subscriptions(), [sub]
+            if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                && sub.limit.is_none() && sub.intervening.is_none()
+                && matches!(sub.timing, Timing::Zone {
+                    transition: ZoneTiming::Enter, subject: SubjectRelation::Source, ..
+                }))
+}
+
 const MAX_MULTI_TARGET_DEPTH: u8 = 1;
 const MAX_SIMPLE_MULTI_TARGETS: usize = 4;
 const MAX_DESTRUCTION_BATCH_TARGETS: usize = 6;
@@ -32,7 +123,7 @@ fn is_v6_creature_power_damage_prelude_op(operation: &Operation) -> bool {
         | Operation::ModifyTargetDynamic { target: 0, .. }
         | Operation::ModifySelection { .. }
         | Operation::AddCounters { target: 0, .. }
-        | Operation::Proliferate => true,
+        | Operation::Proliferate | Operation::ProliferateForCreatureArrivals => true,
         Operation::Conditional {
             then_body,
             else_body,
@@ -455,6 +546,32 @@ pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Op
                 || is_v6_prelude_creature_power_damage_pair(instructions, version))
             .then_some(2)
         })
+    })
+}
+
+pub(crate) fn is_tap_state_choice(slot: u8, options: &[Vec<Operation>]) -> bool {
+    matches!(options, [tap, untap, decline] if decline.is_empty()
+        && tap == &[Operation::TapTarget { target: slot }]
+        && untap == &[Operation::UntapTarget { target: slot }])
+}
+
+pub(crate) fn has_tap_state_choice(instructions: &[Operation]) -> bool {
+    instructions.iter().any(|operation| {
+        matches!(operation, Operation::ChooseOption { target: Some(_), options, .. }
+            if options.iter().flatten().any(|op| matches!(op, Operation::TapTarget { .. }))
+            && options.iter().flatten().any(|op| matches!(op, Operation::UntapTarget { .. })))
+    })
+}
+
+pub(crate) fn is_distinct_tap_state_pair(instructions: &[Operation]) -> bool {
+    let (first, second) = match instructions {
+        [first, second] | [first, second, Operation::EncodeCipher] => (first, second),
+        _ => return false,
+    };
+    [first, second].into_iter().zip([0, 1]).all(|(operation, slot)| {
+        matches!(operation, Operation::ChooseOption {
+            player: RecipientRef::Controller, target: Some(target), options,
+        } if *target == slot && is_tap_state_choice(slot, options))
     })
 }
 

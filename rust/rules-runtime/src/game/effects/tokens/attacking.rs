@@ -6,7 +6,7 @@ use crate::game::artifacts::instruction::{
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{CardType, Catalog, Operation};
 use crate::game::combat::{self, AttackRecipient, AttackedPermanentKind};
-use crate::game::effects::amounts::attacking_token_magnitude;
+use crate::game::effects::amounts::magnitude_with_source_counter_lki;
 use crate::game::effects::bindings::current_bound_target;
 use crate::game::effects::{
     EffectProgress, PendingInstruction, completed, effect_error, invalid_state, pending_effect,
@@ -259,7 +259,7 @@ fn prepare_plan(
             (Some(target_obj), can_attack)
         }
     };
-    let count_per_group = attacking_token_magnitude(state, catalog, entry, spec.amount)?;
+    let count_per_group = magnitude_with_source_counter_lki(state, catalog, entry, spec.amount)?;
     let count_per_group = match (spec.source, spec.cleanup) {
         (AttackingTokenSource::Fixed { token }, Some(TokenCleanup::SacrificeCreatedGroupAtEndStep)) =>
             super::resolve_grouped_attack_token_count(state, catalog, entry, token, count_per_group)?,

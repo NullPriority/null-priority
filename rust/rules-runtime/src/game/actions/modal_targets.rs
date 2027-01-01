@@ -1695,8 +1695,14 @@ pub(crate) fn validate_stack_declaration(
     entry: &StackEntry,
     ability: &AbilityDefinition,
 ) -> Result<usize, Error> {
+    validate_stack_declaration_with_x(catalog, entry, ability, bound_target_x(entry))
+}
+
+pub(crate) fn validate_stack_declaration_with_x(
+    catalog: &Catalog, entry: &StackEntry, ability: &AbilityDefinition, announced_x: Option<u32>,
+) -> Result<usize, Error> {
     if ability.all_targets().any(TargetRequirement::uses_announced_x_bound)
-        && bound_target_x(entry).is_none()
+        && announced_x.is_none()
     {
         return Err(saved("Mana value target lost its paid X declaration"));
     }
@@ -1792,10 +1798,6 @@ pub(crate) fn validate_stack_declaration(
         let selected = shares
             .get(share_cursor..share_end)
             .ok_or_else(|| saved("Saved damage allocation range changed"))?;
-        let announced_x = entry
-            .paid_cost
-            .as_ref()
-            .and_then(|paid| paid.declaration.announced_x);
         grouped_targets::validate_locked_groups_with_x(
             body.target_groups,
             declared,

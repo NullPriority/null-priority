@@ -30,6 +30,66 @@ fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> 
 /// where `N` is a positive `u32` and `(card, player)` is either:
 /// - `("$source", "$source.connive_controller")`, or
 /// - `("$target.0", "$target.current_controller.0")` with 1 permanent target.
+pub(crate) fn lower_equipped_combat_connive(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::AbilityKind;
+    use _np_rules_native::game::events::Timing;
+    let invalid = || err("Equipped combat connive must use the exact wearer and committed damage");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || !targets.is_empty() || ability.effects.len() != 1
+        || !["attachment.reference.current_or_lki", "hand.connive.fixed_count",
+            "quantity_expression.scalar_effect_amount", "trigger.event.normalized_damage"]
+            .iter().all(|capability| ctx.has_capability(capability))
+        || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+            Some(AbilityKind::Triggered { event }) if matches!(event.subscriptions(), [sub]
+                if sub.timing == Timing::EquippedCombatDamageToPlayer))
+        || serde_json::json!({
+            "amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+                      "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1},
+            "card":"$event.source_object","controller":"$controller","equipped_combat_damage_connive_x_version":1,
+            "op":"equipped_combat_damage_connive_x"
+        }).as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::Connive {
+        card: ConniveCardRef::EquippedCombatDealer,
+        player: ConnivePlayerRef::SourceConniveController,
+        count: 1,
+    })
+}
+
+pub(crate) fn lower_first_surveil_damage_and_life(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{AbilityKind, RecipientRef, quantity::AmountExpr,
+        recipient::DamageBatch};
+    use _np_rules_native::game::events::{LibraryTiming, Timing};
+    let invalid = || err("First surveil damage and life requires the exact resolving controller occurrence");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if ctx.instruction_child_depth != 0 || ctx.current_mode.is_some() || !targets.is_empty()
+        || !ctx.has_capability("trigger.surveil.first_each_turn_drain_opponents")
+        || !matches!(crate::lowering::lower_library_action_trigger(ctx.schema_version, ability)?,
+            AbilityKind::Triggered { event } if matches!(event.subscriptions(), [sub]
+                if matches!(sub.timing, Timing::Library { action: LibraryTiming::FirstSurveilPlayer, .. })))
+        || ability.effects.len() != 1
+        || serde_json::json!({"damage":1,"life":1,"op":"p2_b2_07_whispering_snitch_first_surveil_drain",
+            "p2_b2_07_version":1}).as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::Sequence { body: vec![
+        Operation::DamageBatch { batch: DamageBatch {
+            amount: AmountExpr::Fixed(1), recipients: vec![RecipientRef::Opponents],
+        }},
+        Operation::GainLife { amount: 1 },
+    ]})
+}
+
 pub(crate) fn lower_connive(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

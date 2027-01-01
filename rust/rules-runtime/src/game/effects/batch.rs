@@ -790,7 +790,7 @@ impl<'a> Binding<'a> {
                     .collect())
             }
             RecipientRef::ContextPlayer => self.context_player(),
-            RecipientRef::OccurrenceOwner => Ok(
+            RecipientRef::OccurrenceOwner | RecipientRef::AttackingPlayer => Ok(
                 bindings::bound_player_set(self.state, self.entry, recipient)?
                     .into_iter().map(Recipient::Player).collect(),
             ),

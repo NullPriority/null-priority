@@ -1748,7 +1748,7 @@ pub(crate) fn try_lower_target_predicate_native(
                 PermanentOrSuspendedKind::PermanentOrSuspendedCard => Branch::AnyPermanent,
                 PermanentOrSuspendedKind::PermanentWithTimeCounterOrSuspendedCard => Branch::PermanentWithTimeCounter,
                 PermanentOrSuspendedKind::NonlandPermanentOrSuspendedCard => Branch::NonlandPermanent,
-                PermanentOrSuspendedKind::ControlledPermanentOrOwnedSuspendedCard => return Ok(None),
+                PermanentOrSuspendedKind::ControlledPermanentOrOwnedSuspendedCard => Branch::ControlledPermanentOrOwnedSuspended,
             };
             return Ok(Some(TargetRequirement::PermanentOrSuspended { battlefield }));
         }
@@ -2636,7 +2636,10 @@ mod tests {
                 ..
             })
         ));
-        assert!(try_lower_target_predicate_native(&spec).unwrap().is_none());
+        assert_eq!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::PermanentOrSuspended {
+                battlefield:Branch::ControlledPermanentOrOwnedSuspended,
+            }));
     }
 
     #[test]

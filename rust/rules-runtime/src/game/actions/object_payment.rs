@@ -827,13 +827,20 @@ fn index(value: usize) -> Result<CostSlotId, Error> {
     })
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum LifeCostOrigin<'a> {
+    Battlefield,
+    FixedAlternate(&'a crate::game::artifacts::cast_permissions::FixedAlternatePayment),
+    PaidGraveyard,
+}
+
 fn can_pay_object_life_cost(
     frame: &CharacteristicRead<'_>,
     actor: SeatId,
     source: ObjectRef,
     spec: &CostSpec,
     total_life: u32,
-    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
+    life_origin: LifeCostOrigin<'_>,
 ) -> Result<bool, Error> {
     if frame.catalog().schema_version() < 6 {
         return Ok(false);
@@ -841,10 +848,12 @@ fn can_pay_object_life_cost(
     let Ok(card) = frame.state().object(source) else {
         return Ok(false);
     };
-    let valid_source = if let Some(payment) = fixed_alternate {
-        card.zone == Zone::Hand && card.owner == actor && spec == &payment.cost_spec()
-    } else {
-        card.zone == Zone::Battlefield && card.controller == actor
+    let valid_source = match life_origin {
+        LifeCostOrigin::Battlefield => card.zone == Zone::Battlefield && card.controller == actor,
+        LifeCostOrigin::FixedAlternate(payment) =>
+            card.zone == Zone::Hand && card.owner == actor && spec == &payment.cost_spec(),
+        LifeCostOrigin::PaidGraveyard =>
+            card.zone == Zone::Graveyard && card.owner == actor && card.physical.is_some() && !card.face_down,
     };
     if !valid_source {
         return Ok(false);
@@ -974,12 +983,12 @@ pub(super) fn offer_slots(
     source: ObjectRef,
     spec: &CostSpec,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    offer_slots_with_fixed_alternate(frame, actor, source, spec, None)
+    offer_slots_with_life_origin(frame, actor, source, spec, LifeCostOrigin::Battlefield)
 }
 
-pub(super) fn offer_slots_with_fixed_alternate(
+pub(super) fn offer_slots_with_life_origin(
     frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, spec: &CostSpec,
-    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
+    life_origin: LifeCostOrigin<'_>,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     if spec.random_discard > 0 {
         let hand = random_discard_hand_candidates(frame.state(), actor, source)?;
@@ -988,7 +997,7 @@ pub(super) fn offer_slots_with_fixed_alternate(
         }
     }
     let life_total = spec.checked_life_payment_total()?;
-    if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, fixed_alternate)? {
+    if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, life_origin)? {
         return Ok(None);
     }
     let mut slots = Vec::with_capacity(spec.objects.len());
@@ -1212,13 +1221,13 @@ pub(super) fn declare(
     selection: &Selection,
     terms: super::declaration::Terms,
 ) -> Result<CostDeclaration, Error> {
-    declare_with_fixed_alternate(frame, actor, source, spec, selection, terms, None)
+    declare_with_life_origin(frame, actor, source, spec, selection, terms, LifeCostOrigin::Battlefield)
 }
 
-pub(super) fn declare_with_fixed_alternate(
+pub(super) fn declare_with_life_origin(
     frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, spec: Option<&CostSpec>,
     selection: &Selection, terms: super::declaration::Terms,
-    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
+    life_origin: LifeCostOrigin<'_>,
 ) -> Result<CostDeclaration, Error> {
     let mut declaration = CostDeclaration {
         announced_x: terms.announced_x,
@@ -1246,7 +1255,7 @@ pub(super) fn declare_with_fixed_alternate(
             }
         }
         let life_total = spec.checked_life_payment_total()?;
-        if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, fixed_alternate)? {
+        if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, life_origin)? {
             return Err(reject("Insufficient life to pay the additional cost"));
         }
         let mut total_life = life_total;
@@ -2361,7 +2370,7 @@ pub(super) fn offer_modifier_slots(
     };
 
     if has_convoke {
-        let options = collect_battlefield(CardType::Creature)?;
+        let mut options = collect_battlefield(CardType::Creature)?;
         if !options.is_empty() {
             let max = u16::try_from(options.len()).map_err(|_| {
                 Error::new(
@@ -2369,6 +2378,15 @@ pub(super) fn offer_modifier_slots(
                     "Too many simultaneous Convoke candidates",
                 )
             })?;
+            let mut colored = Vec::new();
+            for choice in &options {
+                let ChoiceValue::CostObject { object } = choice else { continue; };
+                let Some(facts) = frame.current(*object)? else { continue; };
+                colored.extend(facts.colors.iter().copied()
+                    .filter(|color| *color != ManaColor::Colorless)
+                    .map(|color| super::convoke::colored_choice(*object, color)));
+            }
+            options.extend(colored);
             slots.push(ChoiceSlot {
                 id: CONVOKE_SLOT.into(),
                 min: 0,
@@ -3264,6 +3282,7 @@ mod tests {
         let bargain_spec = CostSpec {
             bargain: Some(BargainCostSpec {
                 instance_id: "front:bargain:1".into(),
+                generic_reduction: 0,
             }),
             ..CostSpec::default()
         };
@@ -4351,6 +4370,7 @@ mod tests {
                 amount: 2,
                 actor: Some(SeatId(0)),
                 was_creature: Some(true),
+                ..
             }) if *subject == blight_src && counter == "-1/-1"
         ));
         assert_eq!(state.object(blight_src).unwrap().counters.get("-1/-1"), Some(&2));

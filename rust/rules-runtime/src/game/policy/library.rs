@@ -62,6 +62,11 @@ pub(super) fn selection(
             Some(draw_card_value(entry, hand_lands, lands, true))
         };
         let choices = match &advice.kind {
+            LibraryInstruction::RevealCreatureOtherwiseMayBottom => {
+                let [top, bottom] = offer.choices.as_slice() else { return None; };
+                if top.options.len() != 1 || advice.options.len() != 1 { return None; }
+                scry(top, bottom, score_candidate)?.to_vec()
+            }
             LibraryInstruction::Scry { count } => {
                 let [top, bottom] = offer.choices.as_slice() else {
                     return None;
@@ -217,7 +222,7 @@ pub(super) fn private_selection(
                 PrivateOperand::SearchPartition(_) | PrivateOperand::SearchDepartedName => return None,
                 PrivateOperand::Hand(HandSelection::PutCreatures { .. }
                     | HandSelection::PutFilteredCards { .. } | HandSelection::PutUpToTwoLandsTapped
-                    | HandSelection::PutCreatureAndLand | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
+                    | HandSelection::PutCreatureAndLand | HandSelection::PutCreatureOrSpacecraftWithLandCounters | HandSelection::PutAttacking { .. }) => return None,
                 PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
                 | PrivateOperand::Hand(HandSelection::Discard { .. }) => {
                     -draw_card_value(row, hand_lands, board_lands, false)
@@ -254,14 +259,14 @@ pub(super) fn private_selection(
                         | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
                         | LibrarySelection::TopToHandAndTop { .. }
                         | LibrarySelection::TopLandTapped | LibrarySelection::TopLand
-                        | LibrarySelection::TopLandTappedOtherwiseHand
+                        | LibrarySelection::TopLandTappedOtherwiseHand | LibrarySelection::TopLandTappedOrBottom
                         | LibrarySelection::TopOptionalGraveyard { .. }
                         | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard
                         | LibrarySelection::SearchLibrary { .. }
                         | LibrarySelection::SearchTargetedLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
-                    HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. }
+                    HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. } | HandSelection::ShuffleSelectedThenDraw
                         | HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
                 ) => -draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::VariableSelection { .. } => {
@@ -298,11 +303,11 @@ pub(super) fn private_selection(
         PrivateOperand::Hand(HandSelection::PutCreatures { .. }
             | HandSelection::PutFilteredCards { .. }
             | HandSelection::PutUpToTwoLandsTapped | HandSelection::PutCreatureAndLand
-            | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
+            | HandSelection::PutCreatureOrSpacecraftWithLandCounters | HandSelection::PutAttacking { .. }) => return None,
         PrivateOperand::Hand(HandSelection::Discard { .. })
         | PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
         | PrivateOperand::Hand(HandSelection::DiscardAll)
-        | PrivateOperand::Hand(HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. })
+        | PrivateOperand::Hand(HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. } | HandSelection::ShuffleSelectedThenDraw)
         | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { .. }) => usize::from(slot.min),
         PrivateOperand::Hand(
             HandSelection::PutLand
@@ -333,6 +338,7 @@ pub(super) fn private_selection(
         }
         PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand
             | LibrarySelection::TopLandTappedOtherwiseHand) => usize::from(slot.max),
+        PrivateOperand::Library(LibrarySelection::TopLandTappedOrBottom) => return None,
         PrivateOperand::VariableSelection { .. } => usize::from(slot.min),
     };
     if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()

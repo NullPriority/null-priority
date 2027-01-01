@@ -110,6 +110,8 @@ struct TributeOption {
 struct ReadAheadOption {
     ability: AbilityId,
     chapters: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider: Option<ObjectRef>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -344,7 +346,7 @@ pub(super) fn prepare_entry_plan(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
 ) -> Result<Option<EntryPlan>, EventError> {
-    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false, false, false, None)
+    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false, false, false, false, None, None)
 }
 
 /// CR 712.14a: Prepare battlefield entry replacements for either the primary
@@ -360,7 +362,9 @@ pub(super) fn prepare_entry_plan_for_face(
     distinct_land_entry: bool,
     throne_entry: bool,
     face_down: bool,
+    enchantment_return: bool,
     fixed_entry_counter: Option<crate::game::artifacts::instruction::LinkedEntryCounter>,
+    reanimated_form: Option<crate::game::artifacts::instruction::ReanimatedForm>,
 ) -> Result<Option<EntryPlan>, EventError> {
     if proposal.destination != Zone::Battlefield || before.origin == Zone::Battlefield {
         return Ok(None);
@@ -458,6 +462,23 @@ pub(super) fn prepare_entry_plan_for_face(
         };
         &back_land_preview
     } else { definition };
+    let enchantment_preview;
+    let definition = if enchantment_return {
+        if face_down || uses_back {
+            return Err(EventError::Invalid("conflicting enchantment return entry form"));
+        }
+        enchantment_preview = {
+            let mut form = definition.clone();
+            form.card_types = vec![CardType::Enchantment];
+            form.subtypes.retain(|subtype| crate::game::layers::is_enchantment_subtype(subtype));
+            form.power = None;
+            form.toughness = None;
+            form
+        };
+        &enchantment_preview
+    } else {
+        definition
+    };
     let controller = destination_controller(proposal, before);
     let mut plan = EntryPlan {
         subject: proposal.object,
@@ -1056,9 +1077,14 @@ pub(super) fn prepare_entry_plan_for_face(
                     ));
                 }
                 plan.extended = true;
+                let options = if options.is_empty() && super::chosen_type::requires_receipt(definition) {
+                    crate::game::effects::CREATURE_SUBTYPES.iter().map(|name| (*name).to_owned()).collect()
+                } else {
+                    options.clone()
+                };
                 plan.creature_type = Some(CreatureTypeOption {
                     ability: ability.id.clone(),
-                    options: options.clone(),
+                    options,
                 });
             }
             EntryRule::ChoosePlayer { count } => {
@@ -1148,7 +1174,7 @@ pub(super) fn prepare_entry_plan_for_face(
                 // Graveyard exile and noncast entry exile replacements apply in
                 // events/zone.rs, not battlefield entry precommit.
             }
-            EntryRule::DrawReplacement { .. } | EntryRule::DrawLimit { .. } => {
+            EntryRule::DrawReplacement { .. } | EntryRule::DrawLimit { .. } | EntryRule::RevealFirstDraw => {
                 // Draw replacements apply to draw events via draw_progress.rs,
                 // not battlefield entry precommit.
             }
@@ -1176,6 +1202,7 @@ pub(super) fn prepare_entry_plan_for_face(
                 plan.read_ahead = Some(ReadAheadOption {
                     ability: ability.id.clone(),
                     chapters: chapters.clone(),
+                    provider: None,
                 });
             }
         }
@@ -1230,6 +1257,42 @@ pub(super) fn prepare_entry_plan_for_face(
             }
         }
     }
+    if catalog.schema_version() == 6 && plan.read_ahead.is_none()
+        && let Some(last) = transformed_face.map_or(definition.saga_final_chapter, |face| face.saga_final_chapter)
+    {
+        plan.read_ahead = granted_read_ahead(state, catalog, proposal.object, controller, last)?;
+        plan.extended |= plan.read_ahead.is_some();
+    }
+    let form_preview;
+    let definition = if let Some(form) = reanimated_form {
+        use crate::game::artifacts::instruction::ReanimatedForm;
+        form_preview = {
+            let mut prospective = definition.clone();
+            if (form == ReanimatedForm::FlyingSpiritCreature || prospective.has_type(CardType::Creature)
+                || prospective.has_type(CardType::Kindred))
+                && !prospective.subtypes.iter().any(|kind| kind == form.subtype())
+            {
+                prospective.subtypes.push(form.subtype().into());
+            }
+            if form == ReanimatedForm::BlackZombie && !prospective.colors.contains(&ManaColor::Black) {
+                prospective.colors.push(ManaColor::Black);
+            }
+            if form == ReanimatedForm::FlyingSpiritCreature {
+                if !prospective.card_types.contains(&CardType::Creature) {
+                    prospective.card_types.push(CardType::Creature);
+                }
+                if !prospective.keywords.contains(&Keyword::Flying) {
+                    prospective.keywords.push(Keyword::Flying);
+                }
+                prospective.power = Some(1);
+                prospective.toughness = Some(1);
+            }
+            prospective
+        };
+        &form_preview
+    } else {
+        definition
+    };
     apply_battlefield_external_entry_tapped(
         state,
         catalog,
@@ -1255,6 +1318,10 @@ pub(super) fn prepare_entry_plan_for_face(
         definition,
         &mut plan,
     )?;
+    if reanimated_form == Some(crate::game::artifacts::instruction::ReanimatedForm::FlyingSpiritCreature) {
+        push_planned_counter(&mut plan, EntryCounters { kind: CounterKind::Finality, amount: 1 })?;
+        plan.extended = true;
+    }
     if counterless_stun_return {
         // Installed as part of entry, before replacement modifiers and before
         // the public arrival. This is independent of the resulting card types.
@@ -2314,7 +2381,8 @@ fn apply_battlefield_external_entry_counters(
             if *nontoken_only && entering_is_token {
                 continue;
             }
-            if *amount_source == ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn
+            if matches!(amount_source, ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn
+                | ExternalEntryCounterAmount::FixedOneCreature)
                 && !entering_definition.has_type(CardType::Creature)
             {
                 continue;
@@ -2335,7 +2403,11 @@ fn apply_battlefield_external_entry_counters(
                 ));
             }
             let (kind, amount) = match amount_source {
-                ExternalEntryCounterAmount::FixedOne => (CounterKind::PlusOnePlusOne, 1u32),
+                ExternalEntryCounterAmount::FixedOne | ExternalEntryCounterAmount::FixedOneCreature =>
+                    (CounterKind::PlusOnePlusOne, 1u32),
+                // This condition needs the actual successor's type, after that
+                // object's own as-enters designation has been installed.
+                ExternalEntryCounterAmount::SourceChosenCreatureType => continue,
                 ExternalEntryCounterAmount::FixedTwo => (CounterKind::PlusOnePlusOne, 2u32),
                 ExternalEntryCounterAmount::FixedOneLoyalty => (CounterKind::Loyalty, 1u32),
                 ExternalEntryCounterAmount::SourcePower => {
@@ -2436,6 +2508,67 @@ fn apply_battlefield_external_entry_counters(
         plan.extended = true;
     }
     Ok(())
+}
+
+/// Snapshot each live replacement's chosen subtype before a cohort moves.
+pub(super) fn chosen_subtype_counter_sources(
+    state: &State,
+    catalog: &Catalog,
+    excluded: &[ObjectRef],
+) -> Result<Vec<(SeatId, String)>, EventError> {
+    let mut sources = Vec::new();
+    if catalog.schema_version() < 6 {
+        return Ok(sources);
+    }
+    for source in state.battlefield() {
+        let reference = source.reference();
+        if source.phased_out || excluded.contains(&reference)
+            || !state.player(source.controller)?.in_game
+        {
+            continue;
+        }
+        let Some(chosen) = state.chosen_creature_type(reference) else { continue };
+        let definition_id = state.copied_token_form(reference)
+            .map_or(&source.definition, |form| &form.definition);
+        let definition = catalog.card(definition_id).ok_or(EventError::Invalid(
+            "chosen subtype counter source has no loaded definition",
+        ))?;
+        for ability in definition.live_programs(source) {
+            if crate::game::layers::component_ability_active(state, source, definition, &ability.id)
+                && matches!(&ability.kind, AbilityKind::Entry {
+                rule: EntryRule::ExternalEntryCounters {
+                    amount_source: ExternalEntryCounterAmount::SourceChosenCreatureType, ..
+                },
+            }) {
+                sources.push((source.controller, chosen.to_owned()));
+            }
+        }
+    }
+    Ok(sources)
+}
+
+pub(super) fn chosen_subtype_entry_counters(
+    state: &State,
+    catalog: &Catalog,
+    subject: ObjectRef,
+    sources: &[(SeatId, String)],
+) -> Result<Option<EntryCounters>, EventError> {
+    if sources.is_empty() {
+        return Ok(None);
+    }
+    let Some(facts) = current_characteristics(state, catalog, subject)
+        .map_err(EventError::Dependency)?
+    else { return Ok(None) };
+    if facts.zone != Zone::Battlefield || !facts.has_type(CardType::Creature) {
+        return Ok(None);
+    }
+    let count = sources.iter().filter(|(controller, subtype)|
+        *controller == facts.controller
+            && (facts.all_creature_types || has_subtype_label(&facts.subtypes, subtype))
+    ).count();
+    let amount = u32::try_from(count)
+        .map_err(|_| EventError::Invalid("chosen subtype entry counter count overflow"))?;
+    Ok((amount != 0).then_some(EntryCounters { kind: CounterKind::PlusOnePlusOne, amount }))
 }
 
 fn apply_battlefield_entry_counter_modifiers(
@@ -2787,6 +2920,34 @@ pub(super) fn apply_choose_color_excluding(
 /// against the Saga's authored chapter list and return the exact initial lore
 /// counter count to place on entry (hidden-info safe: depends only on public
 /// chapter bounds and the controller's declared choice).
+fn granted_read_ahead(
+    state: &State, catalog: &Catalog, entrant: ObjectRef, controller: SeatId, last: u32,
+) -> Result<Option<ReadAheadOption>, EventError> {
+    use crate::game::artifacts::continuous::GrantedAbility;
+    use crate::game::layers::{CharacteristicRead, active_source_abilities};
+
+    let read = CharacteristicRead::new(state, catalog);
+    for provider in state.battlefield() {
+        let object = provider.reference();
+        if provider.controller != controller || object == entrant || provider.phased_out || provider.face_down {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&read, object).map_err(EventError::Dependency)?
+            else { continue; };
+        if let Some(grant) = active.programs.iter().find(|ability| matches!(&ability.kind,
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.granted_abilities == [GrantedAbility::SagaReadAhead]))
+        {
+            let last = u8::try_from(last).ok().filter(|&last| last > 0)
+                .ok_or(EventError::Invalid("read ahead needs the Saga's bounded final chapter"))?;
+            return Ok(Some(ReadAheadOption {
+                ability: grant.id.clone(), chapters: (1..=last).collect(), provider: Some(object),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn validate_read_ahead_choice(chapters: &[u8], chosen: u8) -> Result<u32, EventError> {
     if chapters.is_empty()
         || chapters[0] == 0
@@ -5463,6 +5624,7 @@ mod tests {
             amount: 1,
         });
         plan.read_ahead = Some(ReadAheadOption {
+            provider: None,
             ability: AbilityId::from("static:front:read-ahead"),
             chapters: vec![1, 2, 3],
         });
@@ -5986,7 +6148,7 @@ mod tests {
                 &state, reference, Zone::Battlefield, Some(prior.owner),
             ).unwrap();
             prepare_entry_plan_for_face(
-                &state, &catalog, &proposal, &prior, false, false, false, false, false, true, None,
+                &state, &catalog, &proposal, &prior, false, false, false, false, false, true, false, None, None,
             ).unwrap().unwrap()
         };
         assert!(masked(opp_basic).tapped);

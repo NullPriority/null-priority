@@ -25,6 +25,7 @@ pub(super) fn record_entry_counters(
             amount,
             actor,
             was_creature: None,
+            recipient_controller: None,
         },
     )?;
     Ok(())
@@ -63,6 +64,7 @@ pub(super) fn record_entry_counters_with_catalog(
             amount,
             actor,
             was_creature,
+            recipient_controller: actor,
         },
     )?;
     super::occurrences::discover_counter_placed(state, catalog, placed, arrived, name, amount)?;

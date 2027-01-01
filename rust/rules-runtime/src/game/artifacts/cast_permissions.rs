@@ -665,6 +665,13 @@ pub enum CastPermission {
     GraveyardIf { condition: Box<super::quantity::PublicCondition> },
     GraveyardAfterDifferentNameDeath,
     GraveyardDiscard { count: u16 },
+    GraveyardPaid {
+        mana: Option<ManaCost>,
+        life: u32,
+        selected: Option<SelectedCost>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        creature_surcharge: bool,
+    },
     PrintedPublicZones {
         zones: Vec<Zone>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -872,7 +879,7 @@ impl CastPermission {
                 ..
             }
             | Self::SourceOnceOwnTurn { .. } => None,
-            Self::Mayhem { mana } | Self::CastFromExile { mana, .. } => *mana,
+            Self::Mayhem { mana } | Self::CastFromExile { mana, .. } | Self::GraveyardPaid { mana, .. } => *mana,
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
             | Self::ClassicFlashCleanup
@@ -1007,6 +1014,7 @@ impl CastPermission {
     pub fn cast_method(&self) -> Option<CastMethod> {
         match self {
             Self::GraveyardDiscard { .. } => Some(CastMethod::GraveyardDiscard),
+            Self::GraveyardPaid { .. } => Some(CastMethod::GraveyardPaid),
             Self::JumpStart => Some(CastMethod::JumpStart),
             Self::Aftermath => Some(CastMethod::Aftermath),
             Self::Harmonize { .. } => Some(CastMethod::Harmonize),
@@ -1076,6 +1084,7 @@ impl CastPermission {
             Self::GraveyardIf { .. }
                 | Self::GraveyardAfterDifferentNameDeath
                 | Self::GraveyardDiscard { .. }
+                | Self::GraveyardPaid { .. }
                 | Self::Flashback { .. }
                 | Self::CommanderFlashback { .. }
                 | Self::Escape { .. }
@@ -1301,6 +1310,7 @@ impl CastPermission {
             | Self::AlternativeFixedPayment { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::GraveyardDiscard { .. }
+            | Self::GraveyardPaid { .. }
             | Self::FlashIf { .. }
             | Self::GraveyardIf { .. }
             | Self::GraveyardAfterDifferentNameDeath
@@ -1317,6 +1327,7 @@ impl CastPermission {
             Self::PrintedPublicZones { zones, .. } => zones.contains(&zone),
             Self::PlayFromTopOfLibrary { .. } => zone == Zone::Library,
             Self::GraveyardDiscard { .. }
+            | Self::GraveyardPaid { .. }
             | Self::Flashback { .. }
             | Self::CommanderFlashback { .. }
             | Self::Escape { .. }
@@ -1393,7 +1404,7 @@ impl CastPermission {
             | Self::PrintedPublicZones { .. } => false,
             Self::FlashIf { .. } | Self::GraveyardIf { .. }
             | Self::GraveyardAfterDifferentNameDeath => true,
-            Self::GraveyardDiscard { .. } => true,
+            Self::GraveyardDiscard { .. } | Self::GraveyardPaid { .. } => true,
             Self::Flashback { life_payment, .. } => *life_payment > 0,
             Self::CommanderFlashback { .. } => true,
             Self::FlashWithCondition { .. }
@@ -1516,6 +1527,21 @@ impl CastPermission {
             Self::FlashIf { condition } => validate_cast_condition(condition, true),
             Self::GraveyardIf { condition } => validate_cast_condition(condition, false),
             Self::GraveyardAfterDifferentNameDeath => Ok(()),
+            Self::GraveyardPaid { mana, life, selected, creature_surcharge }
+                if mana.is_some() || *life > 0 || selected.is_some() || *creature_surcharge => {
+                if *life > i32::MAX as u32
+                    || *creature_surcharge && (mana.is_some() || *life != 0 || selected.is_some())
+                    || selected.as_ref().is_some_and(|term|
+                        term.source_relation != SourceRelation::Another
+                        || !matches!(term.operation, SelectedOperation::Sacrifice
+                            | SelectedOperation::Discard | SelectedOperation::Exile)
+                        || term.validate().is_err())
+                {
+                    return Err("Invalid selected graveyard payment");
+                }
+                Ok(())
+            }
+            Self::GraveyardPaid { .. } => Err("Missing graveyard payment"),
             Self::GraveyardDiscard { count: 1 | 2 } => Ok(()),
             Self::GraveyardDiscard { .. } => Err("Graveyard discard requires one or two cards"),
             Self::AlternativeFixedMana { condition, .. } => condition.validate(),
@@ -1817,6 +1843,7 @@ pub enum CastMethod {
     AlternativeFixedMana,
     WebSlinging,
     GraveyardDiscard,
+    GraveyardPaid,
     JumpStart,
     Aftermath,
     Harmonize,
@@ -1942,8 +1969,28 @@ impl super::CardDefinition {
     }
 }
 
+/// Locate the unique printed graveyard permission for this spell.
+pub(crate) fn graveyard_payment<'a>(
+    definition: &'a super::CardDefinition,
+    spell: &super::AbilityDefinition,
+) -> Option<(Option<ManaCost>, u32, Option<&'a SelectedCost>, bool)> {
+    if definition.token || definition.layout != super::CardLayout::Single
+        || definition.secondary_face.is_some() || spell.costs.is_some()
+        || definition.spell_ability().is_none_or(|printed| printed.id != spell.id)
+    {
+        return None;
+    }
+    let mut permissions = definition.abilities.iter().filter_map(|ability| match &ability.kind {
+        super::AbilityKind::CastPermission {
+            permission: CastPermission::GraveyardPaid { mana, life, selected, creature_surcharge },
+        } => Some((*mana, *life, selected.as_ref(), *creature_surcharge)),
+        _ => None,
+    });
+    let payment = permissions.next()?;
+    permissions.next().is_none().then_some(payment)
+}
+
 /// Use the same method-specific spell costs for the offer, payment and restore.
-/// Never add the alternative's object choice to the printed route.
 pub(crate) fn priced_spell<'a>(
     definition: &super::CardDefinition,
     ability: &'a super::AbilityDefinition,
@@ -1989,6 +2036,23 @@ pub(crate) fn priced_spell<'a>(
     } else {
         None
     };
+    if method == CastMethod::GraveyardPaid {
+        let (_, life, selected, _) = graveyard_payment(definition, ability).ok_or_else(invalid)?;
+        if life == 0 && selected.is_none() {
+            return Ok(std::borrow::Cow::Borrowed(ability));
+        }
+        let mut spec = super::cost::CostSpec::default();
+        if life > 0 {
+            spec.objects.push(ObjectCost::LifePayment { amount: life });
+        }
+        if let Some(term) = selected {
+            spec.objects.push(ObjectCost::Selected { term: term.clone() });
+        }
+        spec.validate()?;
+        let mut priced = ability.clone();
+        priced.costs = Some(spec);
+        return Ok(std::borrow::Cow::Owned(priced));
+    }
     if !matches!(
         method,
         CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Evoke | CastMethod::Offering | CastMethod::Sneak
@@ -2080,7 +2144,7 @@ impl CastMethod {
 
     /// True for any printed fixed-mana alternate cost method.
     pub fn is_alternate_mana(&self) -> bool {
-        (self.is_printed_permission_method() && !matches!(*self, Self::GraveyardDiscard | Self::JumpStart | Self::Aftermath | Self::Offering))
+        (self.is_printed_permission_method() && !matches!(*self, Self::GraveyardDiscard | Self::GraveyardPaid | Self::JumpStart | Self::Aftermath | Self::Offering))
             || matches!(*self, Self::GrantedFlashback | Self::Overload | Self::Cleave | Self::Awaken)
     }
 
@@ -2102,6 +2166,7 @@ impl CastMethod {
                 | Self::AlternativeFixedMana
                 | Self::WebSlinging
                 | Self::GraveyardDiscard
+                | Self::GraveyardPaid
                 | Self::JumpStart
                 | Self::Aftermath
                 | Self::Harmonize

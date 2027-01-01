@@ -26,6 +26,62 @@ use super::top_order::{
     as_positive_u16, parse_count_or_dynamic_gap, require_exact_keys, require_library_event_zone,
 };
 
+const FILTERED_LOOK_OPCODE: &str = "p2_b6_02_recruitment_officer";
+const FILTERED_LOOK_LINE: &str = concat!(
+    "{3}{W}: Look at the top four cards of your library. You may reveal a creature card with ",
+    "mana value 3 or less from among them and put it into your hand. Put the rest on the bottom ",
+    "of your library in a random order."
+);
+
+/// Exact legacy activation body and same-face print evidence. The pinned
+/// activation catalog supplies payment when its duplicate declaration is absent.
+pub(crate) fn printed_paid_library_lookup(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    ctx.schema_version == 6
+        && ability.event == "activate" && ability.active_zone == "battlefield"
+        && ability.cost_schema.is_none() && ability.target_schema.is_none()
+        && ability.modes.is_empty() && !ability.requires_arbiter && ability.trust_level == "trusted"
+        && ability.has_capability("activated.recruitment_officer.look_four_reveal_creature_mv_le_3_to_hand")
+        && ability.effects == [serde_json::json!({
+            "op": FILTERED_LOOK_OPCODE, "p2_b6_02_version": 1, "player": "$controller"
+        })]
+        && ctx.is_current_face(ability)
+        && ctx.face.is_some_and(|face| ability.source_line()
+            .and_then(|line| line.checked_sub(1))
+            .and_then(|line| face.oracle_text.lines().nth(line as usize)) == Some(FILTERED_LOOK_LINE))
+}
+
+pub(crate) fn lower_printed_paid_library_lookup(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("missing filtered library activation"))?;
+    if !printed_paid_library_lookup(ctx, ability) || !targets.is_empty()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || ability.effects.first().and_then(Value::as_object) != Some(map)
+    {
+        return Err(err("filtered library activation requires its exact untargeted lookup"));
+    }
+    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::TopFilteredToHandAndRest {
+                look_count: 4, minimum: 0, maximum: 1,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Library], types_all: vec![CardType::Creature],
+                    mana_value: Some(ManaValueFilter::AtMost(3)), ..ObjectPredicate::default()
+                },
+                rest: LibraryRestDestination::Bottom, random_remainder: true,
+                selected_reveal: true, public_reveal: false,
+            },
+        },
+    })
+}
+
 /// Any player may sacrifice a land, in turn order, to put the source on top.
 pub(crate) fn lower_any_player_land_sacrifice(
     ctx: &LoweringContext<'_>,
@@ -65,6 +121,48 @@ pub(crate) fn lower_any_player_land_sacrifice(
     };
     selection.validate().map_err(|error| err(error.detail))?;
     Ok(Operation::ChooseCardsApnap { selection })
+}
+
+pub(in crate::lowering::instructions) fn lower_artifact_scaled_library_selection(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
+    use _np_rules_native::game::artifacts::{ControllerRelation};
+    use _np_rules_native::game::artifacts::quantity::QueryReduction;
+    let ability = ctx.current_ability.ok_or_else(|| err("missing library selection source"))?;
+    let raw = serde_json::json!({"op":"p2_b3_30_muzzio_look_x","p2_b3_30_version":1,"player":"$controller"});
+    if !matches_printed_legacy_activation(ctx, ability, &raw, "activation.muzzio.look_x_put_artifact")
+        || !ability.has_capability("permanent.tap.effect") || Some(map) != raw.as_object()
+        || !targets.is_empty() || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || printed_activation_line(ctx, ability) != Some(concat!(
+            "{3}{U}, {T}: Look at the top X cards of your library, where X is the greatest mana value among artifacts you control. ",
+            "You may put an artifact card from among them onto the battlefield. Put the rest on the bottom of your library in any order."))
+    {
+        return Err(err("artifact-scaled private selection requires its exact printed activation"));
+    }
+    let instruction = LibraryInstruction::VariableSelection {
+        look_count: AmountExpr::PublicQuery { read: ObjectRead::Current, quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::MaximumManaValue,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact], ..ObjectPredicate::default()
+            },
+        }},
+        minimum: 0, maximum: LibrarySelectionMax::Fixed(1),
+        predicate_groups: vec![vec![ObjectPredicate {
+            zones: vec![Zone::Library], types_all: vec![CardType::Artifact], ..ObjectPredicate::default()
+        }]],
+        selection_policy: VariableSelectionPolicy::UpToMatching,
+        selected_destination: VariableSelectedDestination::Battlefield,
+        entry_tapped: false, public_reveal: false, selected_reveal: false,
+        remainder_destination: LibraryRestDestination::Bottom,
+        remainder_order: RemainderOrder::ControllerChosen,
+    };
+    instruction.clone().validate().map_err(|error| err(error.detail))?;
+    Ok(Operation::Library { instruction })
 }
 
 const FIXED_LIBRARY_SELECTION_KEYS: &[&str] = &[
@@ -300,6 +398,33 @@ pub(crate) fn lower_fixed_library_selection(
         }
         return Ok(Operation::Library { instruction: LibraryInstruction::Selection {
             selection: LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard,
+        }});
+    }
+    if map.get("schema_version").and_then(Value::as_u64) == Some(8)
+        && str_field(map,"remainder_destination") == Some("optional_bottom")
+    {
+        let exact = serde_json::json!({
+            "entry_tapped":true,"look_count":1,"maximum":1,"minimum":0,"op":"fixed_library_selection",
+            "player":"$controller","predicate_groups":[[{"colors_all":[],"colors_any":[],"controller":null,
+                "exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                "types_all":["land"],"types_any":[],"zones":["library"]}]],
+            "public_reveal":false,"remainder_destination":"optional_bottom","remainder_order":"chosen",
+            "schema_version":8,"selected_destination":"battlefield","selected_reveal":false,
+            "selection_policy":"up_to_matching"
+        });
+        if ctx.schema_version < 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+            || ctx.current_mode.is_some() || exact.as_object() != Some(map)
+            || !ctx.has_capability("library.select.battlefield_controller")
+            || !ctx.has_capability("library.select.fixed_controller") || !ctx.has_capability("zone.entry.tapped_state")
+            || !ctx.current_ability.is_some_and(|ability| ability.event == "activate"
+                && ability.active_zone == "battlefield" && ability.target_schema.is_none()
+                && ability.effects.as_slice() == [exact])
+        {
+            return Err(err("private top land or bottom requires the exact battlefield activation"));
+        }
+        return Ok(Operation::Library { instruction:LibraryInstruction::Selection {
+            selection:LibrarySelection::TopLandTappedOrBottom,
         }});
     }
     // Fail closed with explicit gap messages on known extended corpus fields.
@@ -871,6 +996,72 @@ pub(crate) fn lower_exile_top(
     Err(err(format!(
         "opcode `{op}` is unrepresented: requires schema version 6+ and LibraryInstruction::ExileTop"
     )))
+}
+
+pub(crate) fn lower_upkeep_impulse_with_source_power(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("source-power impulse lacks its granted upkeep"))?;
+    let condition = serde_json::json!({"all":[
+        {"field":"player","op":"eq","value":"$source.controller"},
+        {"field":"step","op":"eq","value":"upkeep"}
+    ]});
+    let envelope = serde_json::json!({
+        "op":"fixed_impulse_access","player":"$controller","duration":"until_end_of_turn",
+        "count":1,"schema_version":22
+    });
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || !ability.has_coverage("granted_triggered_ability")
+        || ability.event_condition.as_ref() != Some(&condition)
+        || ability.target_schema.as_ref().is_some_and(|target| !target.is_null())
+        || envelope.as_object() != Some(map)
+        || !matches!(ability.effects.as_slice(), [only] if *only == envelope)
+        || ![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.impulse_access.fixed"
+        ].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("source-power impulse requires its exact granted controller-upkeep body"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::ExileTopGrantPlayAndModifySourcePower })
+}
+
+pub(crate) fn lower_upkeep_reveal_mana_value(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("cohort reveal lacks its upkeep source"))?;
+    let condition = serde_json::json!({"all":[
+        {"field":"player","op":"eq","value":"$source.controller"},
+        {"field":"step","op":"eq","value":"upkeep"}
+    ]});
+    let envelope = serde_json::json!({
+        "op":"each_player_reveal_mv_loss", "each_player_reveal_mv_loss_version":1,
+        "each_player_reveal_mv_loss":{
+            "controller":"$controller","destination":"hand","order":"apnap","public_reveal":true
+        }
+    });
+    if ctx.schema_version < 6 || !targets.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.target_schema.as_ref().is_some_and(|schema| !schema.is_null())
+        || ability.event_condition.as_ref() != Some(&condition)
+        || !matches!(ability.effects.as_slice(), [only] if *only == envelope)
+        || envelope.as_object() != Some(map)
+        || ![
+            "life.change.effect", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "trigger.upkeep.each_player_reveal_top_mv_life_loss_to_hand", "zone.change.destination_replacement",
+        ].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("cohort reveal requires the exact controller upkeep and mana-value life loss"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::EachPlayerRevealTopLoseManaValueToHand })
 }
 
 /// Lower `exile_each_opponent_library_top`.
@@ -1588,6 +1779,33 @@ pub(crate) fn lower_discover(
             tapped_treasure_difference: None,
         }),
         DiscoverAmountSpec::Dynamic(dyn_spec) => {
+            use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+            if dyn_spec.kind == "scalar_effect_amount" && dyn_spec.schema_version == 1
+                && dyn_spec.payload.get("origin").and_then(Value::as_str) == Some("source_characteristic")
+                && dyn_spec.payload.get("characteristic").and_then(Value::as_str) == Some("toughness")
+            {
+                let expected = AmountExpr::SourceStat {
+                    characteristic: EffectiveStat::Toughness, read: ObjectRead::CurrentOrDeparture,
+                };
+                if ctx.instruction_child_depth != 1 || !targets.is_empty() || ctx.current_mode.is_some()
+                    || !["effect.choice.optional_fixed", "library.discover.controller",
+                        "quantity_expression.declared_effect_amount", "quantity_expression.scalar_effect_amount",
+                        "trigger.event.normalized_zone_change", "trigger.placement.apnap"]
+                        .iter().all(|capability| ctx.has_capability(capability))
+                    || !ctx.current_ability.is_some_and(|ability|
+                        ability.event == "creature.dies.self" && ability.active_zone == "battlefield"
+                            && ability.event_condition.as_ref().is_none_or(Value::is_null)
+                            && ability.target_schema.is_none() && ability.modes.is_empty()
+                            && ability.effects.as_slice() == [serde_json::json!({
+                                "op":"offer_optional_effect","player":"$controller","effects":[map]
+                            })])
+                    || crate::lowering::quantities::amount_binding_id(&dyn_spec.payload)?.is_none()
+                    || crate::lowering::quantities::lower_amount(&dyn_spec.payload, ctx.schema_version)? != expected
+                {
+                    return Err(err("Discover toughness requires its exact optional source death occurrence"));
+                }
+                return Ok(Operation::Discover { amount: expected, tapped_treasure_difference: None });
+            }
             if dyn_spec.kind == "scalar_effect_amount" && dyn_spec.schema_version == 8 {
                 let amount = crate::lowering::quantities::lower_amount(
                     &dyn_spec.payload,

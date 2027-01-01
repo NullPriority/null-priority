@@ -11,7 +11,7 @@ use crate::game::artifacts::{CardId, Catalog, ManaColor};
 use crate::game::attachments::{PreparedAuraAttachment, validate_prepared_aura_attachment};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{
-    CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, SiegeMode, State, Zone,
+    CommanderDesignationId, LibraryPosition, ObjectRef, PhysicalCardId, SeatId, SiegeMode, State, Zone,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -703,7 +703,7 @@ fn matches_graveyard_exile_replacement(
 fn matches_noncast_creature_entry_exile(
     state: &State, catalog: &Catalog, proposal: &ZoneProposal,
 ) -> Result<bool, EventError> {
-    matches_noncast_entry_exile_for_form(state, catalog, proposal, false, false)
+    matches_noncast_entry_exile_for_form(state, catalog, proposal, false, false, false, false)
 }
 
 fn matches_noncast_entry_exile_for_form(
@@ -712,12 +712,14 @@ fn matches_noncast_entry_exile_for_form(
     proposal: &ZoneProposal,
     face_down: bool,
     declared_back_land: bool,
+    enchantment_return: bool,
+    becomes_creature: bool,
 ) -> Result<bool, EventError> {
     use crate::game::artifacts::entry::EntryRule;
     use crate::game::artifacts::{AbilityKind, CardType};
     use crate::game::layers::current_characteristics;
 
-    if proposal.destination != Zone::Battlefield || proposal.origin == Zone::Stack {
+    if proposal.destination != Zone::Battlefield || proposal.origin == Zone::Stack || enchantment_return {
         return Ok(false);
     }
     let subject = state.object(proposal.object)?;
@@ -728,7 +730,7 @@ fn matches_noncast_entry_exile_for_form(
     let subject_definition = catalog.card(subject_definition_id).ok_or(EventError::Invalid(
         "zone proposal object has no loaded definition",
     ))?;
-    let is_creature = face_down || if declared_back_land {
+    let is_creature = face_down || becomes_creature || if declared_back_land {
         subject_definition.secondary_face.as_ref().ok_or(EventError::Invalid(
             "declared land lost its prospective face",
         ))?.card_types.contains(&CardType::Creature)
@@ -877,12 +879,11 @@ impl ZoneBasis {
             if proposal.is_finality_candidate() && state.has_finality_counter(proposal.object) {
                 finality_exile.push(proposal.object);
             }
-            // CR 702.84a: unearthed permanents leaving the battlefield are exiled instead.
+            // Unearth and reanimation both replace any non-exile battlefield departure.
             if proposal.origin == Zone::Battlefield
                 && proposal.destination != Zone::Exile
-                && state
-                    .object(proposal.object)
-                    .is_ok_and(|card| card.permanent_statuses().unearthed)
+                && (state.object(proposal.object).is_ok_and(|card| card.permanent_statuses().unearthed)
+                    || super::has_leave_to_exile(state, proposal.object))
             {
                 unearth_exile.push(proposal.object);
             }
@@ -956,17 +957,20 @@ impl ZoneBasis {
                 }
             }
             let declared_back_land = options.declared_back_land == Some(proposal.object);
+            let enchantment_return = options.enchantment_return.is_some();
             // CR 614.1c / CR 614.12: exile non-cast entering creatures instead of entering.
             if proposal.destination == Zone::Battlefield
                 && proposal.origin != Zone::Stack
-                && matches_noncast_entry_exile_for_form(state, catalog, proposal, face_down, declared_back_land)?
+                && matches_noncast_entry_exile_for_form(state, catalog, proposal, face_down, declared_back_land, enchantment_return,
+                    options.reanimated_form == Some((proposal.object,
+                        crate::game::artifacts::instruction::ReanimatedForm::FlyingSpiritCreature)))?
             {
                 noncast_entry_exile.push(proposal.object);
                 continue;
             }
             // The anonymous creature has no printed land sacrifice rule.
             // External entry replacements still apply to its masked characteristics.
-            if !face_down && let Some(rule) = land_entry_sacrifice(state, catalog, proposal, before, declared_back_land)? {
+            if !face_down && !enchantment_return && let Some(rule) = land_entry_sacrifice(state, catalog, proposal, before, declared_back_land)? {
                 if proposals.len() != 1 || !options.enters_transformed.is_empty() {
                     return Err(EventError::Unsupported("simultaneous land sacrifice replacements require ordering"));
                 }
@@ -988,8 +992,11 @@ impl ZoneBasis {
                 options.distinct_land_entry == Some(proposal.object),
                 options.throne_entry == Some(proposal.object),
                 face_down,
+                enchantment_return,
                 options.fixed_entry_counter.and_then(|(subject, counter)|
                     (subject == proposal.object).then_some(counter)),
+                options.reanimated_form.and_then(|(subject, form)|
+                    (subject == proposal.object).then_some(form)),
             )? {
                 if entry.extended {
                     entries.push(entry);
@@ -1238,10 +1245,15 @@ impl ZoneContinuation {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) attacking_hand_entry: Option<AttackingHandEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enters_tapped: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enters_transformed: Vec<ObjectRef>,
+    /// Exact death event authorizing a single enchantment-form return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enchantment_return: Option<EventId>,
     /// The exact exiled modal land played using its printed back face.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_back_land: Option<ObjectRef>,
@@ -1255,6 +1267,8 @@ pub struct ZoneOptions {
     /// One counter placement bound to its exact returning incarnation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_entry_counter: Option<(ObjectRef, crate::game::artifacts::instruction::LinkedEntryCounter)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reanimated_form: Option<(ObjectRef, crate::game::artifacts::instruction::ReanimatedForm)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_counters: Vec<ConditionalEntryCounter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1263,6 +1277,16 @@ pub struct ZoneOptions {
     pub cause: Option<EventId>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub milled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AttackingHandEntry {
+    pub previous:ObjectRef,
+    pub actor:SeatId,
+    pub combat:EventId,
+    pub aim:crate::game::combat::AttackRecipient,
+    pub receipt:EventId,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1294,13 +1318,16 @@ fn is_proposed_battlefield_entry(proposals: &[ZoneProposal], object: ObjectRef) 
 
 impl ZoneOptions {
     fn is_empty(&self) -> bool {
-        self.enters_tapped.is_empty()
+        self.attacking_hand_entry.is_none()
+            && self.enters_tapped.is_empty()
             && self.enters_transformed.is_empty()
+            && self.enchantment_return.is_none()
             && self.declared_back_land.is_none()
             && self.counterless_stun_return.is_none()
             && self.distinct_land_entry.is_none()
             && self.throne_entry.is_none()
             && self.fixed_entry_counter.is_none()
+            && self.reanimated_form.is_none()
             && self.cause.is_none()
             && self.entry_counters.is_empty()
             && self.library_positions.is_empty()
@@ -1313,6 +1340,32 @@ impl ZoneOptions {
         catalog: &Catalog,
         proposals: &[ZoneProposal],
     ) -> Result<(), EventError> {
+        if let Some(request)=self.attacking_hand_entry {
+            let valid=catalog.schema_version()==6
+                && matches!(proposals,[proposal] if proposal.object==request.previous
+                    && proposal.origin==Zone::Hand && proposal.destination==Zone::Battlefield)
+                && self.enters_tapped==[request.previous]
+                && super::event_at(state,request.receipt).is_some_and(|row| row.cause==self.cause
+                    && matches!(row.kind,super::EventKind::Scheduler(
+                        crate::game::scheduler::SchedulerEvent::EnteringAttackChosen {actor,object,combat,aim,..})
+                        if (actor,object,combat,aim)==(request.actor,request.previous,request.combat,request.aim)));
+            if !valid {return Err(EventError::Invalid("attacking hand entry lost its exact choice and proposal"));}
+        }
+        if let Some(death) = self.enchantment_return {
+            let valid = catalog.schema_version() >= 6
+                && matches!(proposals, [proposal] if proposal.origin == Zone::Graveyard
+                    && proposal.destination == Zone::Battlefield
+                    && proposal.controller == Some(proposal.owner)
+                    && super::enchantment_return_authorized(state, catalog, self.cause, death, proposal.object))
+                && self.enters_tapped.is_empty() && self.enters_transformed.is_empty()
+                && self.declared_back_land.is_none() && self.counterless_stun_return.is_none()
+                && self.distinct_land_entry.is_none() && self.throne_entry.is_none()
+                && self.fixed_entry_counter.is_none() && self.entry_counters.is_empty()
+                && self.library_positions.is_empty() && !self.milled;
+            if !valid {
+                return Err(EventError::Invalid("enchantment return needs its authorized death and graveyard object"));
+            }
+        }
         if let Some(source) = self.declared_back_land {
             let valid = catalog.schema_version() >= 6
                 && matches!(proposals, [proposal] if proposal.object == source
@@ -1402,6 +1455,16 @@ impl ZoneOptions {
                     && proposal.origin == Zone::Graveyard && proposal.destination == Zone::Battlefield))
         {
             return Err(EventError::Invalid("fixed return counter requires its exact sourced battlefield arrival"));
+        }
+        if let Some((subject, _)) = self.reanimated_form
+            && (catalog.schema_version() != 6 || self.enters_transformed.contains(&subject)
+                || self.declared_back_land.is_some() || self.counterless_stun_return.is_some()
+                || self.distinct_land_entry.is_some() || self.throne_entry.is_some()
+                || self.fixed_entry_counter.is_some()
+                || !matches!(proposals, [proposal] if proposal.object == subject
+                    && proposal.origin == Zone::Graveyard && proposal.destination == Zone::Battlefield))
+        {
+            return Err(EventError::Invalid("reanimation form requires its exact public graveyard entry"));
         }
         let mut conditional = BTreeSet::new();
         if !self.entry_counters.is_empty()
@@ -1495,6 +1558,14 @@ pub struct ZoneDraft {
 }
 
 impl ZoneDraft {
+    pub(crate) fn single_battlefield_arrival_controller(
+        &self, source: ObjectRef, owner: SeatId,
+    ) -> Option<SeatId> {
+        let [movement] = self.resolved.movements() else { return None; };
+        (movement.reference() == source && movement.destination() == Zone::Battlefield)
+            .then(|| movement.controller().unwrap_or(owner))
+    }
+
     /// Physical battlefield objects whose actual replacement-aware destination is exile.
     pub(crate) fn physical_battlefield_exile_departures(&self) -> impl Iterator<Item = ObjectRef> + '_ {
         self.resolved.movements().iter().zip(&self.basis.prior)
@@ -1503,27 +1574,28 @@ impl ZoneDraft {
             .map(|(_, before)| before.object)
     }
 
-    pub(crate) fn authorize_siege_cast(
+    pub(crate) fn authorize_resolving_exile_cast(
         &mut self,
         state: &State,
         catalog: &Catalog,
         quote: &crate::game::scheduler::child_cast::ChildQuote,
     ) -> Result<(), EventError> {
         let [movement] = self.resolved.0.as_mut_slice() else {
-            return Err(EventError::Invalid("Siege cast requires one exact move"));
+            return Err(EventError::Invalid("Resolving exile cast requires one exact move"));
         };
         if movement.origin() != Zone::Exile
             || movement.destination() != Zone::Stack
-            || self.cast_back != Some(movement.reference())
+            || self.cast_back != (quote.mana().face() == crate::game::state::FaceState::Back)
+                .then_some(movement.reference())
             || !movement.controller().is_some_and(|actor| {
-                quote.permits_siege_placement(state, catalog, movement.reference(), actor)
+                quote.permits_foreign_exile_placement(state, catalog, movement.reference(), actor)
             })
         {
             return Err(EventError::Invalid(
-                "Siege cast changed its authorized exile departure",
+                "Resolving cast changed its authorized exile departure",
             ));
         }
-        movement.siege_cast = true;
+        movement.resolving_exile_cast = true;
         Ok(())
     }
 
@@ -1591,6 +1663,11 @@ impl ZoneDraft {
         Ok(self)
     }
 
+    pub(crate) fn enters_battlefield(&self, object: ObjectRef) -> bool {
+        self.resolved.movements().iter().any(|movement|
+            movement.reference() == object && movement.destination() == Zone::Battlefield)
+    }
+
     pub(super) fn is_single_hand_arrival(&self, object: ObjectRef) -> bool {
         matches!(self.resolved.movements(), [movement]
             if movement.reference() == object && movement.destination() == Zone::Hand)
@@ -1656,7 +1733,7 @@ pub(crate) struct ResolvedZoneMove {
     destination: Zone,
     library_position: crate::game::state::LibraryPosition,
     play_permission: Option<crate::game::state::ConsumedPlayPermission>,
-    siege_cast: bool,
+    resolving_exile_cast: bool,
 }
 
 impl ResolvedZoneMove {
@@ -1689,8 +1766,8 @@ impl ResolvedZoneMove {
         self.play_permission.as_ref()
     }
 
-    pub(crate) fn is_siege_cast(&self) -> bool {
-        self.siege_cast
+    pub(crate) fn is_resolving_exile_cast(&self) -> bool {
+        self.resolving_exile_cast
     }
 
     pub(crate) fn controller(&self) -> Option<SeatId> {
@@ -1775,7 +1852,7 @@ fn progress(
                     destination,
                     library_position,
                     play_permission: None,
-                    siege_cast: false,
+                    resolving_exile_cast: false,
                 }
             })
             .collect(),
@@ -2099,6 +2176,10 @@ impl ZonePublication {
                 sacrificed: self.sacrificed && public_object_zone(self.origin),
                 entered_face_down,
                 entered_tapped,
+                chosen_entry_type: (self.destination == Zone::Battlefield
+                    && super::has_event_time(state)
+                    && catalog.card(&self.definition).is_some_and(super::chosen_type::requires_receipt))
+                    .then(|| state.chosen_creature_type(to).map(str::to_owned)).flatten(),
                 milled: self.milled
                     && self.origin == Zone::Library
                     && self.destination == Zone::Graveyard,
@@ -2458,6 +2539,13 @@ fn dies_observer_demands(
                         demands.damage_source = true;
                         demands.attacking = true;
                     }
+                    if zone == Zone::Battlefield && matches!(&ability.kind, AbilityKind::Triggered { event }
+                        if event.subscriptions().iter().any(|sub|
+                            matches!(sub.timing, super::Timing::OwnedAttackingSubtypeDeath { .. })))
+                    {
+                        demands.effective = true;
+                        demands.attacking = true;
+                    }
                     if demands.effective && demands.counters && demands.modified && demands.damage_source && demands.attacking {
                         return Ok(demands);
                     }
@@ -2564,28 +2652,28 @@ fn commit_zone_transaction(
     let mut publications = Vec::with_capacity(draft.basis.prior.len());
     for (movement, before) in draft.resolved.movements().iter().zip(&draft.basis.prior) {
         let destination = movement.destination();
+        let proposal = ZoneProposal { destination, ..movement.proposal };
+        let enters_transformed = siege_spell_enters_transformed(state, catalog, &proposal)
+            || draft.options.enters_transformed.contains(&before.object)
+            || crate::game::effects::day_night::enters_on_night_face(
+                state, catalog, &before.definition, draft.face_down.is_some());
         if destination == Zone::Battlefield
             && draft.face_down.is_none()
             && attachment.is_none()
+            && draft.options.enchantment_return.is_none()
             && draft.options.declared_back_land != Some(before.object)
-            && catalog
-                .card(&before.definition)
-                .is_some_and(|card| state.object(before.object).is_ok_and(|source| {
-                    card.live_aura_enchant(source).is_some()
-                }))
+            && catalog.card(&before.definition).is_some_and(|card| {
+                if enters_transformed {
+                    card.secondary_face.as_ref().is_some_and(|face| face.aura_enchant.is_some())
+                } else {
+                    state.object(before.object).is_ok_and(|source| card.live_aura_enchant(source).is_some())
+                }
+            })
         {
             return Err(EventError::Unsupported(
                 "Aura requires exact precommit attachment",
             ));
         }
-        let proposal = ZoneProposal {
-            destination,
-            ..movement.proposal
-        };
-        let enters_transformed = siege_spell_enters_transformed(state, catalog, &proposal)
-            || draft.options.enters_transformed.contains(&proposal.object)
-            || crate::game::effects::day_night::enters_on_night_face(
-                state, catalog, &before.definition, draft.face_down.is_some());
         let mut plan = prepare_entry_plan_for_face(
             state,
             catalog,
@@ -2597,8 +2685,11 @@ fn commit_zone_transaction(
             draft.options.distinct_land_entry == Some(proposal.object),
             draft.options.throne_entry == Some(proposal.object),
             draft.face_down.is_some(),
+            draft.options.enchantment_return.is_some(),
             draft.options.fixed_entry_counter.and_then(|(subject, counter)|
                 (subject == proposal.object).then_some(counter)),
+            draft.options.reanimated_form.and_then(|(subject, form)|
+                (subject == proposal.object).then_some(form)),
         )?;
         let mut result = if let Some(plan) = &plan {
             plan.result(draft.accepted.iter().filter_map(|receipt| {
@@ -2695,6 +2786,26 @@ fn commit_zone_transaction(
                 .1.counters = true;
         }
     }
+    if catalog.schema_version() >= 6 {
+        use crate::game::artifacts::instruction::PublicDrawCount;
+        use crate::game::artifacts::Operation;
+        let mut departures = draft.resolved.movements().iter().zip(&draft.basis.prior)
+            .filter(|(movement, before)| before.origin == Zone::Battlefield
+                && movement.destination() != Zone::Battlefield
+                && state.object(before.object).is_ok_and(|card| card.kind.is_token()))
+            .peekable();
+        if departures.peek().is_some()
+            && catalog.cards().any(|card| card.all_face_abilities().any(|ability|
+                ability.instructions == [Operation::DrawByPublicCount { quantity: PublicDrawCount::DepartingCreatureToken }]))
+        {
+            for (_, before) in departures {
+                let demand = &mut requests.entry(before.object)
+                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default())).1;
+                demand.attacking = true;
+                demand.effective = true;
+            }
+        }
+    }
     if catalog.schema_version() >= 6
         && draft
             .resolved
@@ -2715,10 +2826,11 @@ fn commit_zone_transaction(
         }
         let retain_history = super::occurrences::catalog_counts_filtered_deaths(catalog);
         let observer_demands = dies_observer_demands(state, catalog)?;
-        let read = if observer_demands.counters {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        let counter_read = if observer_demands.counters {
             None
         } else {
-            Some(crate::game::layers::CharacteristicRead::new(state, catalog))
+            Some(&read)
         };
         for (movement, before) in draft.resolved.movements().iter().zip(&draft.basis.prior) {
             if before.origin != Zone::Battlefield || movement.destination() != Zone::Graveyard {
@@ -2729,7 +2841,7 @@ fn commit_zone_transaction(
             }
             let self_needs_counters = if observer_demands.counters {
                 true
-            } else if let (Some(read), Some(card)) = (read.as_ref(), state.object(before.object).ok()) {
+            } else if let (Some(read), Some(card)) = (counter_read, state.object(before.object).ok()) {
                 super::occurrences::source_programs(read, catalog, card)?
                     .is_some_and(|(_def, programs)| {
                         programs.iter().any(|ability| {
@@ -2753,12 +2865,20 @@ fn commit_zone_transaction(
             } else {
                 false
             };
-            if observer_demands.effective || self_needs_counters || observer_demands.modified || observer_demands.attacking {
+            let enchantment_return_death = state.object(before.object).is_ok_and(|card| !card.face_down)
+                && super::occurrences::source_programs(&read, catalog, state.object(before.object)?)?
+                    .is_some_and(|(_, programs)| programs.iter().any(|ability| ability.instructions.iter().any(|operation|
+                        matches!(operation, crate::game::artifacts::instruction::Operation::ReanimateContextCardLki {
+                            return_as_enchantment: true, ..
+                        }))));
+            if observer_demands.effective || enchantment_return_death || self_needs_counters
+                || observer_demands.modified || observer_demands.attacking
+            {
                 let demand = &mut requests
                     .entry(before.object)
                     .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
                     .1;
-                if observer_demands.effective {
+                if observer_demands.effective || enchantment_return_death {
                     demand.effective = true;
                 }
                 if observer_demands.damage_source {
@@ -2827,6 +2947,13 @@ fn commit_zone_transaction(
             && !(movement.origin() == Zone::Stack && movement.destination() == Zone::Battlefield))
             .then(|| (object, (card.owner, super::ExileFace { object, definition: card.definition.clone() })))
     }).collect::<BTreeMap<_, _>>();
+    let subtype_counter_sources = if draft.resolved.movements().iter().any(|movement|
+        movement.destination() == Zone::Battlefield && movement.origin() != Zone::Battlefield
+    ) {
+        super::entry_precommit::chosen_subtype_counter_sources(state, catalog, &[])?
+    } else {
+        Vec::new()
+    };
     let arrived = state.commit_resolved_zone_moves(&draft.resolved)?;
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
@@ -2889,8 +3016,27 @@ fn commit_zone_transaction(
         {
             state.install_transformed_entry(catalog, object)?;
         }
+        if movement.destination() == Zone::Battlefield
+            && let Some(death) = draft.options.enchantment_return
+        {
+            state.install_enchantment_return(object, death)?;
+        }
         if movement.origin() == Zone::Stack && movement.destination() == Zone::Battlefield {
             crate::game::layers::carry_stack_spell_color(state, movement.reference(), object);
+            let controller = state.object(object)?.controller;
+            let spell = crate::game::scheduler::stack(state).last()
+                .filter(|entry| entry.object.source == Some(movement.reference()));
+            if spell.is_some_and(|entry| entry.object.controller == controller) {
+                crate::game::layers::carry_suspend_haste(state, movement.reference(), object, controller)
+                    .map_err(EventError::Dependency)?;
+            }
+        }
+        if movement.destination() == Zone::Battlefield
+            && let Some((subject, form)) = draft.options.reanimated_form
+            && subject == movement.reference()
+        {
+            crate::game::layers::install_reanimated_form(state, catalog, object, form)
+                .map_err(EventError::Dependency)?;
         }
         if entry.tapped
             || entry_requirement == super::EntryRequirement::Tapped
@@ -2945,6 +3091,14 @@ fn commit_zone_transaction(
             hand_card.revealed_to.extend(live_opponents);
         }
         let mut placed = Vec::with_capacity(3);
+        if movement.destination() == Zone::Battlefield
+            && movement.origin() != Zone::Battlefield
+            && let Some(counters) = super::entry_precommit::chosen_subtype_entry_counters(
+                state, catalog, object, &subtype_counter_sources,
+            )?
+        {
+            merge_entry_counters(&mut placed, counters)?;
+        }
         if let Some(counters) = entry.counters {
             merge_entry_counters(&mut placed, counters)?;
         }
@@ -3152,6 +3306,18 @@ fn commit_zone_transaction(
             },
         ).map_err(EventError::Dependency)?;
     }
+    if let Some(request)=draft.options.attacking_hand_entry
+        && let [arrival]=results.as_slice() && arrival.previous==request.previous
+        && arrival.destination==Zone::Battlefield && state.object(arrival.object)?.controller==request.actor
+    {
+        crate::game::combat::commit_attacking_entry(state,catalog,crate::game::combat::EnteringAttack {
+            controller:request.actor,arrival:arrival.object,arrival_event:arrival.event,combat:request.combat,
+            aim:crate::game::combat::EntryAim::Chosen(request.aim),
+        }).map_err(EventError::Dependency)?;
+    }
+    crate::game::effects::gain_control::reconcile_departed_attachment_control(
+        state, catalog, &results,
+    ).map_err(EventError::Dependency)?;
     let events: Vec<_> = results.iter().map(|arrival| arrival.event).collect();
     publish_zone_subscriptions(state, catalog, observations, &events)?;
     if catalog.schema_version() >= 6 {
@@ -3437,6 +3603,16 @@ pub fn move_stack_spell_zone(
     entry: &crate::game::scheduler::StackEntry,
     proposal: ZoneProposal,
 ) -> Result<ZoneArrival, EventError> {
+    move_stack_spell_zone_positioned(state, catalog, entry, proposal, None)
+}
+
+pub(crate) fn move_stack_spell_zone_positioned(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    proposal: ZoneProposal,
+    position: Option<LibraryPosition>,
+) -> Result<ZoneArrival, EventError> {
     use crate::game::scheduler::{StackKind, stack};
     if entry.object.kind != StackKind::Spell
         || entry.object.source != Some(proposal.object)
@@ -3468,12 +3644,16 @@ pub fn move_stack_spell_zone(
     } else {
         None
     };
+    let library_positions = position.filter(|_| proposal.destination == Zone::Library)
+        .map(|position| LibraryPlacement { object: proposal.object, position })
+        .into_iter().collect();
     let ZoneProgress::Complete(draft) = prepare_zone_with_options(
         state,
         catalog,
         vec![proposal],
         ZoneOptions {
             cause,
+            library_positions,
             ..ZoneOptions::default()
         },
     )?
@@ -3490,10 +3670,17 @@ pub fn move_stack_spell_zone(
 }
 
 pub(crate) fn commit_stack_spell_zone(
+    state: &mut State, catalog: &Catalog, entry: &crate::game::scheduler::StackEntry, draft: ZoneDraft,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    commit_stack_spell_zone_with_attachment(state, catalog, entry, draft, None)
+}
+
+pub(crate) fn commit_stack_spell_zone_with_attachment(
     state: &mut State,
     catalog: &Catalog,
     entry: &crate::game::scheduler::StackEntry,
     mut draft: ZoneDraft,
+    attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
 ) -> Result<Vec<ZoneArrival>, EventError> {
     use crate::game::scheduler::{StackKind, stack};
     let [movement] = draft.resolved.movements() else {
@@ -3645,7 +3832,11 @@ pub(crate) fn commit_stack_spell_zone(
             }
         }
     }
-    commit_zone_change(state, catalog, draft)
+    if let Some((enchant, prepared)) = attachment {
+        Ok(vec![commit_zone_change_attached(state, catalog, draft, enchant, prepared)?])
+    } else {
+        commit_zone_change(state, catalog, draft)
+    }
 }
 
 fn publish_external_arrivals(
@@ -3654,6 +3845,7 @@ fn publish_external_arrivals(
     arrivals: &[ObjectRef],
     publications: Vec<ZonePublication>,
     record_creation: bool,
+    entry_counters: &[Option<super::entry_precommit::EntryCounters>],
 ) -> Result<Vec<EventId>, EventError> {
     reserve_publications(state, &publications)?;
     let observations = capture_zone_before(state, catalog, &[])?;
@@ -3661,7 +3853,16 @@ fn publish_external_arrivals(
         .iter()
         .copied()
         .zip(publications)
-        .map(|(reference, publication)| publication.publish(state, catalog, reference, None))
+        .enumerate()
+        .map(|(index, (reference, publication))| {
+            let arrival = publication.publish(state, catalog, reference, None)?;
+            if let Some(Some(counters)) = entry_counters.get(index) {
+                super::entry::record_entry_counters_with_catalog(
+                    state, catalog, reference, arrival, counters.kind, counters.amount,
+                )?;
+            }
+            Ok::<_, EventError>(arrival)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     if record_creation {
         let mut start = 0;
@@ -3707,7 +3908,7 @@ fn publish_existing_arrival(
         &card.definition,
         !card.face_down && !card.phased_out,
     )?;
-    publish_external_arrivals(state, catalog, &[to], vec![publication], false)?
+    publish_external_arrivals(state, catalog, &[to], vec![publication], false, &[])?
         .pop()
         .ok_or(EventError::Invalid("zone arrival has no actual event"))
 }
@@ -3790,7 +3991,17 @@ fn publish_token_entries_with_creator(
             !card.face_down && !card.phased_out,
         )?);
     }
-    publish_external_arrivals(state, catalog, arrivals, publications, record_creation)
+    let sources = super::entry_precommit::chosen_subtype_counter_sources(state, catalog, arrivals)?;
+    let counter_batches = arrivals.iter().map(|&object| {
+        super::entry_precommit::chosen_subtype_entry_counters(state, catalog, object, &sources)
+    }).collect::<Result<Vec<_>, _>>()?;
+    for (&object, counters) in arrivals.iter().zip(&counter_batches) {
+        if let Some(counters) = counters {
+            let updates = build_entry_counter_updates(state, object, &[*counters])?;
+            state.commit_counter_amounts(&updates)?;
+        }
+    }
+    publish_external_arrivals(state, catalog, arrivals, publications, record_creation, &counter_batches)
 }
 
 #[cfg(test)]

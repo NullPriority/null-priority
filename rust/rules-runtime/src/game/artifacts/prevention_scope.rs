@@ -206,6 +206,11 @@ fn matches_characteristics(
 }
 
 impl DamagePreventionScope {
+    /// Match damage from the resolving ability's exact source incarnation.
+    pub fn only_source() -> Self {
+        Self { source_ref: Some(ScopeObjectRef::Source), ..Self::default() }
+    }
+
     /// All `DamagePreventionScope` filters require artifact schema version 6+.
     pub const fn requires_v6(&self) -> bool {
         true

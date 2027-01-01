@@ -28,6 +28,7 @@ pub enum RecipientRef {
     TargetController { slot: u8 },
     TargetOwner { slot: u8 },
     DeclaredAttack,
+    AttackingPlayer,
     ContextPlayer,
     OccurrenceController,
     OccurrenceOwner,
@@ -162,6 +163,7 @@ impl RecipientRef {
                 | Self::BattlefieldExpandIfKicked { .. }
                 | Self::BattlefieldRelativePower { .. }
                 | Self::ContextPlayer
+                | Self::AttackingPlayer
                 | Self::UniquePlayerMaximum { .. }
                 | Self::OccurrenceOwner
                 | Self::OccurrenceController
@@ -488,9 +490,24 @@ impl OptionalControlled {
         ])
     }
 
+    pub(crate) fn optional_single_clue_candidate(&self) -> Option<&str> {
+        if self.actor != RecipientRef::Controller {
+            return None;
+        }
+        let [Operation::InvestigateSequential {
+            clue_token, count: super::instruction::InvestigateCount::Amount {
+                expr: super::quantity::AmountExpr::Fixed(1),
+            },
+        }] = self.body.as_slice() else { return None; };
+        Some(clue_token.as_str())
+    }
+
     /// These V6 branches resolve under one controller approval. A later
     /// instruction outside the branch still runs when the player declines.
     pub(crate) fn has_controller_trigger_body(&self) -> bool {
+        if self.optional_single_clue_candidate().is_some() {
+            return true;
+        }
         if self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
             [Operation::DamageFromBlockedAttacker { target: 0 }, Operation::SuppressOccurrenceCombatDamage]
             | [Operation::Draw { amount: 1 }, Operation::SuppressOccurrenceCombatDamage],
@@ -506,6 +523,13 @@ impl OptionalControlled {
             return false;
         }
         match self.body.as_slice() {
+            [Operation::Discover {
+                amount: AmountExpr::SourceStat {
+                    characteristic: super::quantity::EffectiveStat::Toughness,
+                    read: super::quantity::ObjectRead::CurrentOrDeparture,
+                },
+                tapped_treasure_difference: None,
+            }] => true,
             [Operation::FlipSourcePermanent | Operation::AttachTargetEquipment { to_source: false }] => true,
             [Operation::ApplyDelayedReferredObject {
                 action: super::instruction::DelayedFixedObjectAction::ReturnWhileSourcePresent,
@@ -578,6 +602,42 @@ impl OptionalControlled {
         ] if *counter == crate::game::state::PlayerCounterName::rad())
     }
 
+    pub(crate) fn has_optional_occurrence_result(&self) -> bool {
+        use super::entry::BasicLandType;
+        use super::instruction::DestroyAllFollowup;
+        use super::object_predicate::CombatStateFilter;
+        use super::quantity::{EffectiveStat, ObjectRead};
+        use crate::game::layers::Duration;
+        use crate::game::state::Zone;
+
+        self.actor == RecipientRef::Controller && match self.body.as_slice() {
+            [Operation::DestroyForControllerTokens {
+                destroyed_only: true, graveyard_only: true, ..
+            }] => true,
+            [Operation::DestroyAllWithFollowup { batch, scope,
+                followup: DestroyAllFollowup::GainLifeEqualToDestroyedCreatureToughness,
+            }] => batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 })
+                && batch.regeneration == RegenerationPolicy::Allowed
+                && *scope == (ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: vec![super::CardType::Creature],
+                    ..Default::default()
+                }),
+            [Operation::SetTargetBasicLandType {
+                target: 0, basic: BasicLandType::Plains, duration: Duration::UntilSourceBattlefieldExit,
+            }] => true,
+            [Operation::ModifySelectionDynamic {
+                predicate,
+                amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Power, read: ObjectRead::CurrentOrDeparture },
+                keywords,
+            }] => keywords.is_empty() && *predicate == (ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![super::CardType::Creature],
+                combat_state: Some(CombatStateFilter::Attacking), exclude_source: true,
+                ..Default::default()
+            }),
+            _ => false,
+        }
+    }
+
     pub fn has_closed_body(&self) -> bool {
         if self.is_optional_controller_rad() {
             return true;
@@ -620,6 +680,13 @@ impl OptionalControlled {
             || self.is_optional_current_turn_creature_return()
             || self.is_optional_creature_reveal_draw()
             || self.is_optional_entry_creature_bounce()
+            || self.has_optional_occurrence_result()
+            || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
+                [Operation::ReturnGraveyardAuraAttached { minimum_mana_value: 1.. }]))
+            || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
+                [Operation::ExileGraveyardGroupWithLife {
+                    outcome: super::instruction::GraveyardExileLife::GainTwoIfCreatureOtherwiseBoostSource,
+                }]))
             || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
                 [Operation::RemoveChosenCounters { target: 0, up_to_three: false }]))
             || matches!(
@@ -794,6 +861,14 @@ impl OptionalControlled {
                         amount,
                         AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
                     ),
+                    [Operation::PlaceCountersOnSetAmount { predicate, kind: super::CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) }] =>
+                        *predicate == (super::ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Battlefield],
+                            controller: super::ControllerRelation::ContextController,
+                            types_all: vec![super::CardType::Creature],
+                            ..Default::default()
+                        }),
                     [Operation::ModifySelection { modifier, .. }] => modifier.is_valid(),
                     [Operation::ReanimateTargets { targets, .. }] => {
                         !targets.is_empty()

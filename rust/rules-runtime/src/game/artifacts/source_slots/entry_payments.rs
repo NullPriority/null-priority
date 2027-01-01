@@ -85,3 +85,48 @@ pub(super) fn has_bargained_role_entry(card: &CardDefinition, instance: &str) ->
             && matches!(entry.instructions.as_slice(), [Operation::CreateAttachedRoleToken { target: 0, .. }])
     })
 }
+
+/// Kicker has two closed targeted arrival results whose source must be
+/// represented by its own triggered-ability slot beside the payment.
+pub(in crate::game::artifacts) fn is_kicked_targeted_entry_result(ability: &AbilityDefinition) -> bool {
+    use super::super::entry::BasicLandType;
+    use super::super::instruction::{
+        ReanimateDelayedDeparture, ReanimateDeparture, ReanimateEndStep, ReanimateFollowup,
+        ReanimateHasteDuration,
+    };
+    use super::super::{AbilityKind, ObjectPredicate, Operation, TargetRequirement, TriggerEvent};
+    use crate::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use crate::game::layers::Duration;
+    use crate::game::state::Zone;
+
+    if ability.costs.is_some() || ability.has_mode_shape() || !ability.target_groups.is_empty()
+        || !matches!(&ability.kind, AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, timing: Timing::KickedEntry,
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }),
+        })
+    {
+        return false;
+    }
+    match (ability.targets.as_slice(), ability.instructions.as_slice()) {
+        ([TargetRequirement::Object { predicate }], [Operation::SetTargetBasicLandType {
+            target: 0, basic: BasicLandType::Island, duration: Duration::UntilSourceLeaves,
+        }]) => *predicate == (ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Land], ..Default::default()
+        }),
+        ([TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }],
+            [Operation::ReanimateWithFollowup { target: 0, tapped: false, entry_counter: None, followup }]
+        ) => *predicate == (ObjectPredicate {
+            zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature], ..Default::default()
+        }) && **followup == (ReanimateFollowup {
+            delayed_departure: Some(ReanimateDelayedDeparture {
+                departure: ReanimateDeparture::Sacrifice, end_step: ReanimateEndStep::Next,
+                exile_on_leave: false,
+            }),
+            haste_duration: Some(ReanimateHasteDuration::ZoneObject),
+            ..Default::default()
+        }),
+        _ => false,
+    }
+}

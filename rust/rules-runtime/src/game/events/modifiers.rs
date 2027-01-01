@@ -350,7 +350,7 @@ fn matches_damage_source(
             state, catalog, source, colors, &remaining, context, false, false, false,
         );
     }
-    if crate::game::artifacts::damage_rules::prevention_reads_departed_creature(predicate) {
+    if crate::game::artifacts::damage_rules::prevention_reads_departed_source(predicate) {
         let requires_enchanted = predicate.state_predicate.as_ref().is_some_and(|state|
             state.enchanted == Some(true));
         let live = current_characteristics(state, catalog, object).map_err(EventError::Dependency)?;

@@ -1750,6 +1750,7 @@ fn keyword_wire_name(keyword: Keyword) -> &'static str {
         Keyword::Infect => "infect",
         Keyword::Intimidate => "intimidate",
         Keyword::Islandwalk => "islandwalk",
+        Keyword::ArtifactLandwalk => "artifact_landwalk",
         Keyword::LegendaryLandwalk => "legendary_landwalk",
         Keyword::Desertwalk => "desertwalk",
         Keyword::NonbasicLandwalk => "nonbasic_landwalk",

@@ -97,6 +97,8 @@ pub(crate) struct CopyRetargetRequest {
     any_stack_item: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rewrite_original: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_directed: Option<bool>,
 }
 
 impl CopyRetargetRequest {
@@ -106,6 +108,11 @@ impl CopyRetargetRequest {
         entry: &StackEntry,
         operation: &Operation,
     ) -> Result<bool, Error> {
+        if let Some(optional) = self.source_directed {
+            return Ok(operation == &Operation::RedirectStackTargetToSource { optional }
+                && entry.object.targets == [Target::Stack { stack: self.original }]
+                && self.change_from.is_none() && !self.rewrite_original && !self.any_stack_item);
+        }
         if self.rewrite_original {
             return Ok(*operation == Operation::ChooseNewStackTargets
                 && self.change_from.is_none() && !self.any_stack_item);
@@ -132,7 +139,7 @@ impl CopyRetargetRequest {
         let [old] = spell.object.targets.as_slice() else { return Ok(None) };
         let request = Self {
             stack: entry.id, actor: entry.object.controller,
-            original, change_from: Some(*old), any_stack_item, rewrite_original: false,
+            original, change_from: Some(*old), any_stack_item, rewrite_original: false, source_directed: None,
         };
         if request.mandatory_options(state, catalog, entry)?.is_empty() { return Ok(None); }
         Ok(Some(request))
@@ -225,6 +232,7 @@ impl CopyRetargetRequest {
             change_from: None,
             any_stack_item: false,
             rewrite_original: false,
+            source_directed: None,
         }))
     }
 
@@ -238,9 +246,48 @@ impl CopyRetargetRequest {
             return Ok(None);
         }
         let request = Self { stack: entry.id, actor: entry.object.controller, original,
-            change_from: None, any_stack_item: false, rewrite_original: true };
+            change_from: None, any_stack_item: false, rewrite_original: true, source_directed: None };
         request.validate(state, catalog, entry)?;
         Ok(Some(request))
+    }
+
+    pub(super) fn prepare_source_redirect(
+        state: &State, catalog: &Catalog, entry: &StackEntry, original: StackId, optional: bool,
+    ) -> Result<Option<Self>, Error> {
+        let request = Self {
+            stack: entry.id, actor: entry.object.controller, original, source_directed: Some(optional),
+            change_from: None, any_stack_item: false, rewrite_original: false,
+        };
+        if request.source_redirect_options(state, catalog, entry)?.is_empty() {
+            return Ok(None);
+        }
+        request.validate(state, catalog, entry)?;
+        Ok(Some(request))
+    }
+
+    fn source_redirect_options(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+    ) -> Result<Vec<ChoiceValue>, Error> {
+        let Some(source) = super::bindings::live_battlefield_source(state, entry) else {
+            return Ok(Vec::new());
+        };
+        let Some(original) = scheduler::stack(state).iter().find(|item| item.id == self.original) else {
+            return Ok(Vec::new());
+        };
+        if original.targets_checked || original.id == entry.id { return Ok(Vec::new()); }
+        let replacement = Target::Object { object: source };
+        let mut options = Vec::new();
+        for (index, &old) in original.object.targets.iter().enumerate() {
+            if old == replacement { continue; }
+            let mut changed = original.object.targets.clone();
+            changed[index] = replacement;
+            match super::original_retarget::validate_replacements(state, catalog, original, &changed) {
+                Ok(_) => options.push(ChoiceValue::Option { id: format!("occurrence_{index}") }),
+                Err(error) if error.code == ErrorCode::InvalidSelection => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(options)
     }
 
     pub(crate) fn actor(&self) -> SeatId {
@@ -273,6 +320,15 @@ impl CopyRetargetRequest {
                 "copy retarget prompt lost its original stack item",
             ));
         };
+        if self.source_directed.is_some() {
+            if entry.object.targets != [Target::Stack { stack: self.original }]
+                || self.change_from.is_some() || self.any_stack_item || self.rewrite_original
+                || self.source_redirect_options(state, catalog, entry)?.is_empty()
+            {
+                return Err(invalid_state("Source target change lost its checked source or legal occurrence"));
+            }
+            return Ok(());
+        }
         if self.rewrite_original {
             if self.change_from.is_some() || self.any_stack_item || orig.targets_checked
                 || entry.id == orig.id || entry.object.targets != [Target::Stack { stack: orig.id }]
@@ -299,6 +355,12 @@ impl CopyRetargetRequest {
         entry: &StackEntry,
     ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, catalog, entry)?;
+        if let Some(optional) = self.source_directed {
+            return Ok(vec![ChoiceSlot {
+                id: SOURCE_REDIRECT_SLOT.into(), min: u16::from(!optional), max: 1,
+                options: self.source_redirect_options(state, catalog, entry)?,
+            }]);
+        }
         if self.rewrite_original {
             let original = scheduler::stack(state).iter().find(|item| item.id == self.original)
                 .ok_or_else(|| invalid_state("Optional target change lost its stack item"))?;
@@ -363,6 +425,28 @@ impl CopyRetargetRequest {
             .iter()
             .find(|e| e.id == self.original)
             .ok_or_else(|| invalid_state("copy retarget prompt lost its original stack item"))?;
+        if let Some(optional) = self.source_directed {
+            if optional && selection.choices.iter().all(|slot| slot.slot == SOURCE_REDIRECT_SLOT && slot.values.is_empty()) {
+                return Ok(false);
+            }
+            let options = self.source_redirect_options(state, catalog, entry)?;
+            let [slot] = selection.choices.as_slice() else {
+                return Err(slot_error(SOURCE_REDIRECT_SLOT, "Pick one announced target occurrence"));
+            };
+            let [option @ ChoiceValue::Option { id }] = slot.values.as_slice() else {
+                return Err(slot_error(SOURCE_REDIRECT_SLOT, "Pick one announced target occurrence"));
+            };
+            if slot.slot != SOURCE_REDIRECT_SLOT || !options.contains(option) {
+                return Err(slot_error(SOURCE_REDIRECT_SLOT, "Target occurrence was not offered"));
+            }
+            let index = id.strip_prefix("occurrence_").and_then(|raw| raw.parse::<usize>().ok())
+                .ok_or_else(|| invalid_state("Source redirect lost its issued target index"))?;
+            let source = super::bindings::live_battlefield_source(state, entry)
+                .ok_or_else(|| invalid_state("Source redirect lost its source incarnation"))?;
+            let mut targets = orig.object.targets.clone();
+            targets[index] = Target::Object { object: source };
+            return scheduler::change_stack_targets(state, catalog, entry, self.original, targets);
+        }
         if self.rewrite_original {
             let changed = super::original_retarget::read_selection(state, catalog, orig, selection)?;
             return scheduler::change_stack_targets(state, catalog, entry, self.original, changed);
@@ -439,6 +523,13 @@ impl CopyRetargetRequest {
             }
         }
 
+        if let Some(ability) = super::resolution_ability(catalog, orig)? {
+            let mut declared = orig.clone();
+            declared.object.targets.clone_from(&chosen);
+            let x = orig.paid_cost.as_ref().and_then(|paid| paid.declaration.announced_x)
+                .or_else(|| scheduler::copied_choices::announced_x(catalog, state, orig));
+            actions::validate_stack_declaration_with_x(catalog, &declared, ability, x)?;
+        }
         let copied = scheduler::copy_stack_item_during_resolution(
             catalog, state, entry, self.original, Some(chosen),
         )?;
@@ -447,6 +538,7 @@ impl CopyRetargetRequest {
 }
 
 const CHANGE_SLOT: &str = "change_spell_target";
+const SOURCE_REDIRECT_SLOT: &str = "source_redirect_occurrence";
 
 fn decode_change(selection: &Selection, choices: &[Target]) -> Result<Target, Error> {
     if let [input] = selection.choices.as_slice()
@@ -558,38 +650,18 @@ fn resolve_requirements<'a>(
     if let Some(requirement) = super::bestow_resolution_target(state, catalog, orig)? {
         return Ok(std::borrow::Cow::Owned(vec![requirement]));
     }
-    if !orig.triggered_target_groups.is_empty() {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "copy_stack_item retargeting for grouped targets is unsupported",
-        ));
-    }
-    let card = catalog
-        .card(&orig.object.program.card)
-        .ok_or_else(|| invalid_state("copied stack item definition is missing from catalog"))?;
-    let Some(ability_id) = orig.object.program.ability.as_deref() else {
-        return Err(invalid_state("copied stack item lacks an ability id"));
-    };
-    let ability = card
-        .abilities
-        .iter()
-        .find(|candidate| candidate.id == ability_id)
-        .ok_or_else(|| invalid_state("copied stack item ability is missing from catalog"))?;
-    if ability.targets.len() == orig.object.targets.len() {
-        return Ok(std::borrow::Cow::Borrowed(&ability.targets));
-    }
-    if ability.targets.is_empty() && orig.triggered_modes.len() == 1 {
-        let mode_id = orig.triggered_modes[0];
-        if let Some(mode) = ability.modes.iter().find(|m| m.id == mode_id)
-            && mode.targets.len() == orig.object.targets.len()
-        {
-            return Ok(std::borrow::Cow::Borrowed(&mode.targets));
+    let ability = super::resolution_ability(catalog, orig)?;
+    let requirements = super::target_bindings(catalog, ability, orig)?;
+    let x = orig.paid_cost.as_ref().and_then(|paid| paid.declaration.announced_x)
+        .or_else(|| scheduler::copied_choices::announced_x(catalog, state, orig));
+    let bound = requirements.into_iter().map(|requirement| {
+        if !requirement.uses_announced_x_bound() {
+            return Ok(requirement.clone());
         }
-    }
-    Err(Error::new(
-        ErrorCode::UnsupportedCapability,
-        "copy_stack_item retargeting for multi-mode or mismatched target layouts is unsupported",
-    ))
+        let x = x.ok_or_else(|| invalid_state("copied operand lacks the original X"))?;
+        Ok(actions::bind_copy_announced_target(requirement, x))
+    }).collect::<Result<Vec<_>, Error>>()?;
+    Ok(std::borrow::Cow::Owned(bound))
 }
 
 fn slot_error(slot: &str, detail: &'static str) -> Error {

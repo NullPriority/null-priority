@@ -252,6 +252,8 @@ pub(super) fn begin(
                     Ok(LibraryProgress::Complete)
                 }
                 RemainderOrder::Chosen => unreachable!("chosen orders handled before movement"),
+                RemainderOrder::ControllerChosen =>
+                    Err(invalid_state("reveal-until does not take a simultaneous private order")),
             }
         }
     }
@@ -372,7 +374,7 @@ pub(super) fn resolve_prefix(
     }
 }
 
-pub(super) fn decode_remainder_order(
+pub(crate) fn decode_remainder_order(
     slot: &str,
     selection: &Selection,
     expected: &[ObjectRef],

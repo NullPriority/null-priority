@@ -123,6 +123,40 @@ pub(super) fn increment_target_counter_kinds(
     )?))
 }
 
+/// A live resolving instruction has a stable arrival count. Every accepted
+/// reply, including an empty one, consumes one step of this exact instruction.
+pub(super) fn remaining_for_creature_arrivals(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<(crate::game::artifacts::InstructionPath, usize), Error> {
+    use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
+    use crate::game::layers::{MatchContext, ReadStage, read_quantity_wide};
+    use crate::game::scheduler::SchedulerEvent;
+    let path = crate::game::artifacts::InstructionPath::flat(entry.instruction)
+        .ok_or_else(|| invalid_state("Repeated proliferate lost its instruction path"))?;
+    let quantity = QueryQuantity {
+        domain: QueryDomain::TurnHistory(TurnMetric::ControlledNontokenCreaturesEntered),
+        predicate: Default::default(), reduction: QueryReduction::Count,
+    };
+    let actor = entry.object.controller;
+    let total = read_quantity_wide(state, catalog, &quantity, MatchContext {
+        controller: actor, source: entry.object.source,
+    }, ReadStage::StablePublic)?.ok_or_else(|| invalid_state("Missing arrival count for proliferate"))?;
+    let cause = super::cause(entry).ok_or_else(|| invalid_state("Repeated proliferate lacks an announcement"))?;
+    let mut accepted = BTreeSet::new();
+    for row in events::events_after(state, cause) {
+        if let events::EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
+            actor: owner, decision, stack, path: accepted_path, ..
+        }) = &row.kind && *stack == entry.id && *accepted_path == path
+            && (*owner != actor || !accepted.insert(*decision))
+        {
+            return Err(invalid_state("Repeated proliferate has inconsistent choice history"));
+        }
+    }
+    let remaining = usize::try_from(total).ok().and_then(|total| total.checked_sub(accepted.len()))
+        .ok_or_else(|| invalid_state("Repeated proliferate exceeded its arrival count"))?;
+    Ok((path, remaining))
+}
+
 pub(super) const PROLIFERATE_SLOT: &str = "proliferate_subjects";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

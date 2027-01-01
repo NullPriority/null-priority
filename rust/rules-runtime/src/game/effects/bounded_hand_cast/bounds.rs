@@ -7,7 +7,27 @@ use crate::game::events::{self, DamageTarget, EventId, EventKind, Timing};
 use crate::game::scheduler::{SchedulerEvent, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 
+fn is_unbounded_instant_or_sorcery(operation: &Operation) -> bool {
+    use crate::game::artifacts::CardType;
+    matches!(operation, Operation::BoundedHandCast {
+        origin: crate::game::artifacts::instruction::BoundedHandCastOrigin::ControllerHand,
+        limit: BoundedHandCastLimit::None,
+        types_any, exclude_land: true, or_put_land_onto_battlefield: false,
+    } if *types_any == [CardType::Instant, CardType::Sorcery])
+}
+
 pub(crate) fn admits_parent(operation: &Operation, ability: &AbilityDefinition) -> bool {
+    if is_unbounded_instant_or_sorcery(operation) {
+        return matches!(&ability.kind, AbilityKind::Triggered { event }
+            if matches!(event.subscriptions(), [sub]
+                if sub.source == events::SourceRoster::Battlefield
+                    && sub.cardinality == events::Cardinality::EachMember
+                    && sub.limit.is_none() && sub.intervening.is_none()
+                    && matches!(sub.timing, Timing::Attack { subject: events::AttackSubject::Source })))
+            && ability.targets.is_empty() && ability.target_groups.is_empty()
+            && !ability.has_mode_shape()
+            && ability.instructions.as_slice() == std::slice::from_ref(operation);
+    }
     let Some(origin) = operation.bounded_cast_origin() else {
         return false;
     };
@@ -63,6 +83,19 @@ pub(super) fn announced_bound(
     operation: &Operation,
 ) -> Option<(Zone, u32)> {
     let origin = operation.bounded_cast_origin()?;
+    if is_unbounded_instant_or_sorcery(operation) {
+        let parent = events::event_at(state, announcement)?;
+        let EventKind::Scheduler(SchedulerEvent::StackAdded {
+            controller, disclosure: Some(source), ..
+        }) = &parent.kind else { return None };
+        let cause = events::event_at(state, parent.cause?)?;
+        let EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+            declaration: Some(batch), ..
+        }) = &cause.kind else { return None };
+        return batch.members.iter().any(|row| {
+            row.facts.reference == source.source && row.facts.controller == *controller
+        }).then_some((origin, u32::MAX));
+    }
     if let Some(limit) = operation.bounded_hand_cast_limit() {
         return Some((origin, limit));
     }
@@ -151,6 +184,25 @@ pub(super) fn live_bound(
     operation: &Operation,
 ) -> Option<(Zone, u32)> {
     let bound = announced_bound(state, entry.public_announcement?, operation)?;
+    if is_unbounded_instant_or_sorcery(operation) {
+        let events::TriggerContext::Attack { declaration, member, attacker, recipient } =
+            entry.trigger_context else { return None };
+        if entry.object.source != Some(attacker)
+            || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == declaration)
+        {
+            return None;
+        }
+        let cause = events::event_at(state, declaration)?;
+        let EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+            declaration: Some(batch), ..
+        }) = &cause.kind else { return None };
+        let row = batch.members.get(member as usize)?;
+        if row.facts.reference != attacker || row.recipient != recipient
+            || row.facts.controller != entry.object.controller
+        {
+            return None;
+        }
+    }
     if let Operation::BoundedHandCast {
         limit: BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
         ..

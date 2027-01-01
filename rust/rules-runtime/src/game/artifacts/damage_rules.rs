@@ -440,8 +440,16 @@ fn validate_damage_source_predicate(predicate: &ObjectPredicate) -> Result<(), E
     predicate.validate()
 }
 
-pub(crate) fn prevention_reads_departed_creature(predicate: &ObjectPredicate) -> bool {
+pub(crate) fn prevention_reads_departed_source(predicate: &ObjectPredicate) -> bool {
     use super::{Keyword, ObjectStatePredicate};
+    if predicate.subtypes_any.len() == 1
+        && *predicate == (ObjectPredicate {
+            zones: vec![Zone::Battlefield], subtypes_any: predicate.subtypes_any.clone(),
+            ..ObjectPredicate::default()
+        })
+    {
+        return true;
+    }
     let creature = ObjectPredicate {
         zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
         ..Default::default()
@@ -459,10 +467,17 @@ fn invalid_rule(message: &str) -> Error {
 }
 
 impl DamageRule {
+    pub fn is_unconditional_self_prevention(&self) -> bool {
+        matches!(self, Self::PreventAll {
+            source, recipient: DamageRecipientPredicate::SelfSource, combat: None,
+            source_controller_turn_only: false, application_group: None
+        } if *source == ObjectPredicate::default())
+    }
+
     pub(crate) fn reads_departed_source_characteristics(&self) -> bool {
         matches!(self, Self::DoubleControlledChosenTypeDamage)
             || matches!(self, Self::PreventAll { source, recipient: DamageRecipientPredicate::SelfSource, .. }
-                if prevention_reads_departed_creature(source))
+                if prevention_reads_departed_source(source))
     }
 
     pub fn requires_v6(&self) -> bool {
@@ -543,7 +558,7 @@ impl DamageRule {
                     ));
                 }
                 if source.state_predicate.as_ref().is_some_and(|state| state.enchanted.is_some())
-                    && !prevention_reads_departed_creature(source)
+                    && !prevention_reads_departed_source(source)
                 {
                     return Err(invalid_rule("enchanted damage source requires the exact creature predicate"));
                 }

@@ -305,7 +305,9 @@ pub(super) fn lower_counter_removed_subscription(
         && let Some(exile_spec) = parse_counter_removed_exile_condition(cond)
     {
         if schema_version < 6 || ability.active_zone != "exile" || exile_spec.counter != "time"
-            || exile_spec.owner_only || limit.is_some() || !ability.modes.is_empty()
+            || limit.is_some() || !ability.modes.is_empty()
+            || (exile_spec.owner_only
+                && !super::entry_and_zone::counters::exile_owner_time_surveil(ability))
             || !ability.has_capability("trigger.event.normalized_counter_removal")
             || !ability.has_capability("trigger.placement.apnap")
         {
@@ -314,6 +316,7 @@ pub(super) fn lower_counter_removed_subscription(
         return build_subscription(
             SourceRoster::Exile,
             Timing::CounterRemoved {
+                owner_only: exile_spec.owner_only,
                 subject: SubjectRelation::Source,
                 predicate: ObjectPredicate { zones: vec![Zone::Exile], ..Default::default() },
                 counter: Some(exile_spec.counter),
@@ -410,7 +413,7 @@ pub(super) fn lower_counter_removed_subscription(
             predicate: acc.predicate,
             counter,
             last_only,
-            exile_source: false,
+            exile_source: false, owner_only: false,
         },
         false,
         limit,
@@ -794,6 +797,11 @@ fn lower_turned_face_up_subscription(
             return Ok(None);
         }
     }
+    if schema_version >= 6 && crate::lowering::instructions::modifiers_keywords::stat_changes::
+        is_turned_face_up_creature_growth(ability)
+    {
+        acc.predicate.types_all.push(CardType::Creature);
+    }
     let subscription = Subscription {
         source: SourceRoster::Battlefield,
         timing: Timing::TurnedFaceUp {
@@ -818,17 +826,28 @@ fn lower_sacrificed_subscription(
     if ability.event == "permanent.sacrificed.self" {
         if schema_version < 6 || ability.has_coverage(COVERAGE_BATCH) || ability.has_coverage(COVERAGE_INTERVENING)
             || non_null_opt(&ability.trigger_limit).is_some()
-            || condition_opt(ability) != Some(&json!({"field":"subtypes","op":"contains_any","value":["aura"]}))
             || !ability.has_capability("trigger.effect.fixed_event")
             || !ability.has_capability("trigger.event.normalized_zone_change")
         {
             return Ok(None);
         }
+        let condition = condition_opt(ability);
+        let (kind, subtypes) = if condition == Some(&json!({"field":"subtypes","op":"contains_any","value":["aura"]})) {
+            (CardType::Enchantment, vec!["aura".into()])
+        } else if condition == Some(&json!({"field":"types","op":"contains_any","value":["creature"]}))
+            && ability.target_schema.is_none()
+            && ability.has_capability("resolution.effect_program.bound_references")
+            && ability.has_capability("resolution.effect_program.closed_components")
+        {
+            (CardType::Creature, vec![])
+        } else {
+            return Ok(None);
+        };
         return build_subscription(SourceRoster::Battlefield, Timing::Sacrificed {
             subject: SubjectRelation::Source,
             predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment],
-                subtypes_all: vec!["aura".into()], ..ObjectPredicate::default()
+                zones: vec![Zone::Battlefield], types_all: vec![kind],
+                subtypes_all: subtypes, ..ObjectPredicate::default()
             },
             previous_controller: PlayerRelation::Controller, token: None, during_own_turn: false,
         }, false, None, None).map(Some);
@@ -913,6 +932,35 @@ fn lower_sacrificed_subscription(
         None,
     )
     .map(Some)
+}
+
+fn lower_graveyard_clue_sacrifice(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 || !ability.modes.is_empty() || ability.target_schema.is_some()
+        || ability.cost_schema.is_some() || non_null_opt(&ability.trigger_limit).is_some()
+        || condition_opt(ability) != Some(&json!({"all":[
+            {"field":"previous_controller","op":"eq","value":"$source.owner"},
+            {"field":"subtypes","op":"contains_any","value":["clue"]}
+        ]}))
+        || ability.effects != [json!({"op":"self_zone_move","origin":"graveyard","destination":"hand",
+            "source_form":"card","tapped":false,"triggered_graveyard_hand_version":1})]
+        || !["trigger.effect.fixed_event", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap", "zone.return.triggered_self_graveyard_hand", "zone.self_move.activated"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+    {
+        return Ok(None);
+    }
+    build_subscription(SourceRoster::Graveyard, Timing::Sacrificed {
+        subject: SubjectRelation::Any,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], subtypes_any: vec!["clue".into()],
+            ..ObjectPredicate::default()
+        },
+        previous_controller: PlayerRelation::Controller,
+        token: None, during_own_turn: false,
+    }, false, None, None).map(Some)
 }
 
 fn lower_graveyard_permanent_enter_subscription(
@@ -1312,6 +1360,7 @@ pub(super) fn lower_v6_event_subscription(
             }
             "spell.cast" => lower_graveyard_spell_cast_subscription(schema_version, ability),
             "creature.attacks" => lower_v6_attack_subscription(schema_version, ability),
+            "permanent.sacrificed" => lower_graveyard_clue_sacrifice(schema_version, ability),
             _ => Ok(None),
         };
     }

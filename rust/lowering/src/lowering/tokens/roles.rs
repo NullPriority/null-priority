@@ -12,6 +12,8 @@ pub(crate) fn role_creation(parent: &AbilityIR, mode: Option<usize>, root: usize
         let name = format!("mode_{}", mode.checked_add(1)?);
         parent.target_schema.as_ref()?.get("modes")?.get(name.as_str())?
             .get("effects")?.as_array()?.get(root)
+    } else if has_control_then_wicked_role(parent) && root == 1 {
+        parent.effects.get(3)
     } else {
         parent.effects.get(root)
     }
@@ -48,7 +50,8 @@ pub(crate) fn role_child_parent<'a>(
         (spec.aura_target_ref == "$target.0" || (self_entry && !is_trigger)
             || (grouped && spec.role == RoleTokenKind::Wicked
             && spec.aura_target_ref == "$target_group.clause_1.0"))
-            && matches!(spec.role, RoleTokenKind::Monster | RoleTokenKind::Royal | RoleTokenKind::Wicked | RoleTokenKind::Cursed)
+            && matches!(spec.role, RoleTokenKind::Monster | RoleTokenKind::Royal | RoleTokenKind::Wicked
+                | RoleTokenKind::Cursed | RoleTokenKind::Virtuous)
             && if is_trigger {
                 spec.wicked_trigger_semantic_key.as_ref() == Some(&child.key)
                     && spec.wicked_trigger_ability_id.as_ref() == Some(&child.ability_id)
@@ -83,7 +86,23 @@ pub(crate) fn role_child_parent<'a>(
 fn is_role_creator(parent: &AbilityIR) -> bool {
     parent.has_capability("token.creation.predefined_role")
         && (parent.event == "resolve" && parent.active_zone == "stack"
-            || parent.event == "permanent.enter.self" && parent.active_zone == "battlefield")
+            || parent.event == "permanent.enter.self" && parent.active_zone == "battlefield"
+            || is_self_entry_or_attack_creator(parent))
+}
+
+fn is_self_entry_or_attack_creator(parent: &AbilityIR) -> bool {
+    parent.event == "permanent.enter" && parent.active_zone == "battlefield"
+        && parent.has_capability("trigger.subscription.fixed_multi_event")
+        && parent.modes.is_empty() && parent.cost_schema.is_none()
+        && matches!(parent.effects.as_slice(), [effect] if
+            effect["op"] == "create_role_token" && effect["name"] == "Virtuous"
+                && effect["aura_target_ref"] == "$target.0")
+        && parent.event_condition.as_ref() == Some(&serde_json::json!({
+            "event_subscriptions": [
+                {"event":"permanent.enter","condition":{"field":"card","op":"eq","value":"$source.ref"}},
+                {"event":"creature.attacks","condition":{"field":"card","op":"eq","value":"$source.ref"}}
+            ]
+        }))
 }
 
 fn is_cursed_self_entry(parent: &AbilityIR, effect: &Value) -> bool {
@@ -108,7 +127,7 @@ fn role_child_span_matches(parent: &AbilityIR, child: &AbilityIR) -> bool {
         if !has_grouped_wicked_role(parent) {
             return false;
         }
-    } else if has_optional_wicked_role(parent) {
+    } else if has_optional_wicked_role(parent) || has_control_then_wicked_role(parent) {
         if parent.source_line().and_then(|line| line.checked_add(1)) != child.source_line() {
             return false;
         }
@@ -132,9 +151,29 @@ pub(crate) fn has_grouped_wicked_role(parent: &AbilityIR) -> bool {
         && matches!(parent.target_schema.as_ref().and_then(|schema| schema["groups"].as_array())
             .map(Vec::as_slice), Some([required, optional])
             if required["id"] == "clause_0" && optional["id"] == "clause_1")
-        && matches!(parent.effects.as_slice(), [_, role]
-            if role["op"] == "create_role_token" && role["name"] == "Wicked"
-                && role["aura_target_ref"] == "$target_group.clause_1.0")
+        && (matches!(parent.effects.as_slice(), [_, role] if grouped_wicked_role_node(role))
+            || has_control_then_wicked_role(parent))
+}
+
+fn grouped_wicked_role_node(role: &Value) -> bool {
+    role["op"] == "create_role_token" && role["name"] == "Wicked"
+        && role["aura_target_ref"] == "$target_group.clause_1.0"
+}
+
+pub(crate) fn has_control_then_wicked_role(parent: &AbilityIR) -> bool {
+    use serde_json::json;
+    is_role_creator(parent) && parent.event == "resolve"
+        && parent.modes.is_empty() && parent.cost_schema.is_none()
+        && ["continuous.control.fixed_resolution", "permanent.untap.effect",
+            "combat.attack.haste", "target.revalidate_resolution"]
+            .iter().all(|cap| parent.has_capability(cap))
+        && matches!(parent.effects.as_slice(), [control, untap, haste, role]
+            if *control == json!({"card":"$target_group.clause_0.0","controller":"$controller",
+                "duration":"until_end_of_turn","op":"gain_control","source":"$source"})
+                && *untap == json!({"card":"$target_group.clause_0.0","op":"untap"})
+                && *haste == json!({"card":"$target_group.clause_0.0","keyword":"Haste",
+                    "op":"grant_keyword_until_end_of_turn"})
+                && grouped_wicked_role_node(role))
 }
 
 /// Role attachment is independent of the preceding optional discard and draw.
@@ -194,9 +233,11 @@ pub(crate) fn lower_grouped_wicked_role(
 ) -> LoweringResult<Operation> {
     let invalid = || err("Grouped Wicked Role needs one exact mandatory result and a separate optional controlled creature");
     let parent = ctx.current_ability.filter(|parent| has_grouped_wicked_role(parent)).ok_or_else(invalid)?;
-    let [first, role] = parent.effects.as_slice() else { return Err(invalid()) };
+    let first = parent.effects.first().ok_or_else(invalid)?;
+    let role = role_creation(parent, None, 1).ok_or_else(invalid)?;
     let leading = TargetGroup::wicked_role_leading_effect(groups).ok_or_else(invalid)?;
     let leading_ok = match &leading {
+        Operation::GainControlAnnouncedCreatures => has_control_then_wicked_role(parent),
         Operation::Destroy { target: 0 } => parent.has_capability("permanent.destroy.effect")
             && *first == serde_json::json!({"op":"destroy","card":"$target_group.clause_0.0"}),
         Operation::ChooseCardsApnap { selection } => {
@@ -269,7 +310,8 @@ fn lower_role_token(
         _ => false,
     };
     if !target_ok
-        || !matches!(spec.role, RoleTokenKind::Monster | RoleTokenKind::Royal | RoleTokenKind::Wicked | RoleTokenKind::Cursed)
+        || !matches!(spec.role, RoleTokenKind::Monster | RoleTokenKind::Royal | RoleTokenKind::Wicked
+                | RoleTokenKind::Cursed | RoleTokenKind::Virtuous)
         || !is_role_creator(parent) || ctx.has_instruction_children()
         || role_creation(parent, ctx.current_mode.map(usize::from),
             ctx.current_instruction_index.ok_or_else(invalid)?) != Some(&raw)
@@ -289,7 +331,8 @@ fn lower_role_token(
         || !child.has_capability(match spec.role {
             RoleTokenKind::Royal => "trigger.keyword.ward.fixed_generic",
             RoleTokenKind::Monster => "combat.damage.assignment.trample",
-            RoleTokenKind::Wicked | RoleTokenKind::Cursed => "continuous.attached.fixed_characteristics",
+            RoleTokenKind::Wicked | RoleTokenKind::Cursed | RoleTokenKind::Virtuous =>
+                "continuous.attached.fixed_characteristics",
             _ => return Err(invalid()),
         })
     {

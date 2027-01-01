@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub enum TriggerEvent {
     Subscription(crate::game::events::Subscription),
     Subscriptions(Vec<crate::game::events::Subscription>),
+    FirstDrawRevealed { basic_land: bool },
     /// An intrinsic command-zone ability of the supplemental dungeon.
     DungeonRoom { room: crate::game::effects::dungeon::DungeonRoomRef },
     /// Catalog-owned source-less rules for the initiative designation.
@@ -24,6 +25,8 @@ pub enum TriggerEvent {
     SelfSpellCast,
     /// This exact spell was cast after another spell by the same caster this turn.
     SelfSpellCastAfterPriorCast,
+    SelfKickedSpellCast,
+    ControllerCastTargetingPermanent,
     SelfAttacked,
     Attacked {
         predicate: ObjectPredicate,
@@ -297,7 +300,8 @@ impl TriggerEvent {
             | Self::SpellCast { predicate }
             | Self::Attacked { predicate } => predicate.requires_v6(),
             // These variants are v6-only regardless of whether their optional predicate requires v6.
-            Self::SelfSpellCast | Self::SelfSpellCastAfterPriorCast
+            Self::SelfSpellCast | Self::SelfSpellCastAfterPriorCast | Self::SelfKickedSpellCast
+            | Self::ControllerCastTargetingPermanent
             | Self::CardDiscarded { .. }
             | Self::LifeGained { .. }
             | Self::LifeLost { .. }
@@ -314,6 +318,7 @@ impl TriggerEvent {
             | Self::SelfCardDiscarded
             | Self::SagaChapter { .. }
             | Self::DungeonRoom { .. }
+            | Self::FirstDrawRevealed { .. }
             | Self::Initiative { .. }
             | Self::HauntedPermanentDied
             | Self::DelayedBoundary
@@ -362,7 +367,7 @@ impl TriggerEvent {
             |predicate: &ObjectPredicate| predicate.zones == [Zone::Battlefield] && predicate.validate().is_ok();
         match self {
             Self::DungeonRoom { room } => room.validate().is_ok(),
-            Self::Initiative { .. } => true,
+            Self::Initiative { .. } | Self::FirstDrawRevealed { .. } => true,
             Self::Subscription(subscription) => subscription.validate().is_ok(),
             Self::Subscriptions(subscriptions) => {
                 use crate::game::events::{Cardinality, SubjectRelation, Timing, ZoneTiming};
@@ -413,7 +418,7 @@ impl TriggerEvent {
                             Timing::Block { .. } => (3, 0),
                             Timing::BecomesBlocked { .. } => (3, 1),
                             Timing::BecomesBlockedBy { .. } => (3, 2),
-                            Timing::FaceDownEntry { .. } => (0, 2),
+                            Timing::FaceDownEntry { .. } | Timing::ChosenTypeEntry { .. } => (0, 2),
                             Timing::TurnedFaceUp { .. } => (4, 0),
                             Timing::SelfCombatDamage { .. } => (5, 0),
                             Timing::ControlledCombatDamageToPlayer { .. } => (5, 1),
@@ -423,7 +428,8 @@ impl TriggerEvent {
                             Timing::CommittedCrime { .. } => (8, 1),
                             // Increment needs a single unambiguous cast receipt at resolution.
                             Timing::SpellCast { increment_paid_mana_exceeds_source_size: true, .. } => return false,
-                            Timing::SpellCast { .. } => (9, 0),
+                            Timing::SpellCast { .. } | Timing::CastOutsideOwnHand | Timing::CastFromExile => (9, 0),
+                            Timing::LandEnteredOutsideOwnHand => (0, 3),
                             Timing::Life { .. } => (10, 0),
                             Timing::Step { step, .. } => (11, step.phase_index()),
                             Timing::Draw { .. } => (12, 0),

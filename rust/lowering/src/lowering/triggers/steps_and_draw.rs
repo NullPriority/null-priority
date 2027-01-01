@@ -2036,3 +2036,34 @@ mod tests {
         assert_eq!(run_lower(5, &opp_max_life_lost).unwrap(), None);
     }
 }
+
+/// The actual draw's player differs from both the observer and the turn's active player.
+pub(super) fn lower_off_turn_draw_result(
+    version: u16,
+    ability: &crate::lowering::input::AbilityIR,
+) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+    use _np_rules_native::game::events::{SourceRoster, Timing, UsageLimit};
+    use serde_json::json;
+    if version != 6 || ability.event != "card.drawn" || ability.active_zone != "battlefield"
+        || ability.target_schema.is_some() || !ability.modes.is_empty()
+        || !ability.has_coverage("fixed_opponent_off_turn_draw")
+        || !["trigger.condition.opponent_off_turn_draw","trigger.effect.fixed_event",
+            "trigger.event.normalized_card_draw","trigger.placement.apnap","trigger.usage.once_per_turn",
+            "token.creation.fixed_definition","mana.activated.fixed_output"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+        || ability.trigger_limit.as_ref() != Some(&json!({"kind":"once_per_turn","schema_version":1}))
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"player","op":"ne","value":"$source.controller"},
+            {"field":"draw_recipient_is_not_active_player","op":"truthy","value":true}
+        ]}))
+        || ability.effects != [json!({"op":"create_token","controller":"$controller",
+            "name":"Treasure Token","quantity":1,"tapped":true,
+            "characteristics":{"activated_ability_profile":"tap_sac_any_color_mana_v1",
+                "display_text":"{T}, Sacrifice this token: Add one mana of any color.",
+                "literal_token_name_version":1,"type_line":"Token Artifact — Treasure"}})]
+    {
+        return Ok(None);
+    }
+    super::common::build_subscription(SourceRoster::Battlefield, Timing::OpponentOffTurnDraw,
+        false, Some(UsageLimit::OncePerTurnLiveIncarnation), None).map(Some)
+}

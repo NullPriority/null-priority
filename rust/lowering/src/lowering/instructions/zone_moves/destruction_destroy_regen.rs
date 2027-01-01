@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+use crate::lowering::context::LoweringContext;
+use _np_rules_native::game::artifacts::TargetRequirement;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -1049,4 +1051,159 @@ mod tests {
             parse_destroy_spec(with_followup.as_object().unwrap(), 6).unwrap();
         assert!(lower_destroy_event_object(&with_followup_spec).is_err());
     }
+}
+
+
+pub(crate) fn optional_destroy_player_mill_shape(effects: &[Value]) -> bool {
+    matches!(effects, [destroy, mill] if destroy["op"] == "destroy_targets"
+        && destroy["cards"] == "$target_group.clause_0" && mill["op"] == "mill"
+        && mill["player"] == "$target_group.clause_1.0")
+}
+
+pub(crate) fn lower_optional_destroy_player_mill(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{
+        optional_destroy_player_mill_body, optional_destroy_player_mill_groups,
+    };
+    let fail = || crate::lowering::context::err("entry destruction and mill require separate optional creature and required player groups");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let [destroy, mill] = ability.effects.as_slice() else { return Err(fail()); };
+    let count = mill.get("count").and_then(Value::as_u64)
+        .and_then(|n| u16::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(fail)?;
+    let names = ability.target_schema.as_ref().and_then(|schema| schema["groups"].as_array())
+        .ok_or_else(fail)?;
+    if ctx.schema_version != 6 || ctx.has_instruction_children()
+        || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty() || !optional_destroy_player_mill_groups(targets, groups)
+        || names.len() != 2 || names[0]["id"] != "clause_0" || names[1]["id"] != "clause_1"
+        || *destroy != serde_json::json!({
+            "cards":"$target_group.clause_0","maximum_targets":1,"op":"destroy_targets",
+        })
+        || *mill != serde_json::json!({"count":count,"op":"mill","player":"$target_group.clause_1.0"})
+        || !["permanent.destroy.effect","zone.mill.fixed","target.revalidate_resolution",
+            "resolution.effect_program.closed_components"].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(fail());
+    }
+    let index = ctx.current_instruction_index.ok_or_else(fail)?;
+    if ability.effects.get(index) != Some(effect) { return Err(fail()); }
+    optional_destroy_player_mill_body(count).get(index).cloned().ok_or_else(fail)
+}
+
+pub(super) fn lower_destroyed_creature_toughness_life(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
+    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    let effect = serde_json::json!({
+        "op":"destroy","card":"$target.0","followup":{"kind":"destroyed_creature_toughness_life","schema_version":1},
+    });
+    let scope = ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+    };
+    if ctx.schema_version != 6 || effect.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self"
+            && ability.active_zone == "battlefield" && ability.modes.is_empty()
+            && ability.effects == [serde_json::json!({
+                "op":"offer_optional_effect","player":"$controller","effects":[effect],
+            })])
+        || !matches!(targets, [TargetRequirement::Object { predicate }]
+            if *predicate == (ObjectPredicate { exclude_source: true, ..scope.clone() }))
+        || !["effect.choice.optional_fixed","permanent.destroy.effect","permanent.destroy.result_quantity",
+            "life.change.effect","target.revalidate_resolution"]
+            .iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(crate::lowering::context::err("destruction toughness requires its optional self-entry destruction of another creature"));
+    }
+    Ok(Operation::DestroyAllWithFollowup {
+        batch: DestructionBatch {
+            recipients: RecipientRef::AnnouncedTarget { slot: 0 }, regeneration: RegenerationPolicy::Allowed,
+        },
+        scope,
+        followup: DestroyAllFollowup::GainLifeEqualToDestroyedCreatureToughness,
+    })
+}
+
+/// The normal destruction batch and its separate subtype-qualified life result.
+pub(in crate::lowering) fn lower_destroy_then_subtype_life(
+    ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
+) -> LoweringResult<Option<[Operation; 2]>> {
+    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    let Some(followup) = node.get("followup") else { return Ok(None); };
+    if followup["kind"] != "destroy_subtype_toughness_life" {
+        return Ok(None);
+    }
+    let exact = serde_json::json!({"op":"destroy","card":"$target.0","followup":{
+        "kind":"destroy_subtype_toughness_life","schema_version":1,"subtype":"human"
+    }});
+    let valid_target = matches!(targets, [TargetRequirement::Creature])
+        || matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                && predicate.types_any == [_np_rules_native::game::artifacts::CardType::Creature]);
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx) || !valid_target
+        || ctx.current_mode.is_some() || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || *node != exact || !ctx.current_ability.is_some_and(|ability| ability.effects == [exact])
+        || !["permanent.destroy.effect","permanent.destroy.result_quantity","life.change.effect","target.revalidate_resolution"]
+            .iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(crate::lowering::context::err("subtype destruction result requires the exact creature spell"));
+    }
+    Ok(Some([
+        Operation::DestructionBatch { batch: DestructionBatch {
+            recipients: RecipientRef::AnnouncedTarget { slot:0 }, regeneration: RegenerationPolicy::Allowed,
+        }},
+        Operation::GainLifeFromDestroyTargetSubtype { subtype: "human".into() },
+    ]))
+}
+
+
+pub(in crate::lowering) fn lower_destroy_then_event_result(
+    ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
+) -> LoweringResult<Option<[Operation; 2]>> {
+    use _np_rules_native::game::artifacts::{
+        CardType, ObjectPredicate, instruction::DrawResultSource,
+        recipient::{DestructionBatch, RecipientRef, RegenerationPolicy},
+    };
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+    let bad = || crate::lowering::context::err("destruction followup needs the exact spell and target role");
+    let Some(followup) = node.get("followup") else { return Ok(None); };
+    let (expected, result, caps, target_matches) = match followup["kind"].as_str() {
+        Some("destroy_other_died_draw") => (
+            json!({"kind":"destroy_other_died_draw","schema_version":1}),
+            Operation::DrawFromResult { result:DrawResultSource::OtherCreatureDiedThisTurn },
+            &["zone.draw.library_to_hand"][..],
+            targets == [TargetRequirement::Creature] || matches!(targets,[TargetRequirement::Object { predicate }]
+                if *predicate == (ObjectPredicate {zones:vec![Zone::Battlefield],
+                    types_any:vec![CardType::Creature],..Default::default()})),
+        ),
+        Some("destroy_nonbasic_land_damage") => (
+            json!({"amount":2,"kind":"destroy_nonbasic_land_damage","schema_version":1}),
+            Operation::DamageNonbasicDestroyTargetController { amount:2 },
+            &["damage.amount.positive","damage.result.player_life","damage.source.stack_current_or_lki"][..],
+            targets == [TargetRequirement::Object { predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield],types_any:vec![CardType::Land],subtypes_none:vec!["swamp".into()],
+                ..Default::default()
+            }}],
+        ),
+        _ => return Ok(None),
+    };
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || !target_matches || *node != json!({"card":"$target.0","op":"destroy","followup":expected})
+        || !ctx.current_ability.is_some_and(|ability| ability.effects.as_slice()==std::slice::from_ref(node))
+        || !caps.iter().chain(["permanent.destroy.effect","permanent.destroy.result_quantity","target.revalidate_resolution"].iter())
+            .all(|cap|ctx.has_capability(cap))
+    {
+        return Err(bad());
+    }
+    Ok(Some([
+        Operation::DestructionBatch { batch:DestructionBatch {
+            recipients:RecipientRef::AnnouncedTarget {slot:0},regeneration:RegenerationPolicy::Allowed,
+        }},result,
+    ]))
 }

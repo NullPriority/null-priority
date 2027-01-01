@@ -9,10 +9,46 @@ pub(crate) fn lower_single_change(
     node: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if node.contains_key("source_directed_redirect_version") {
+        use serde_json::Value;
+        let version = node["source_directed_redirect_version"].as_u64();
+        let optional = node["optional"].as_bool();
+        let raw = Value::Object(node.clone());
+        if ctx.schema_version >= 6 && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+            && ctx.has_capability("stack.target.change.source_directed")
+            && ctx.has_capability("target.revalidate_resolution")
+            && ctx.has_capability("trigger.event.normalized_target_announcement")
+            && ctx.current_ability.is_some_and(|ability| ability.active_zone == "battlefield"
+                && ability.effects.as_slice() == [raw.clone()] && match optional {
+                    Some(true) => ability.event == "permanent.enter.self",
+                    Some(false) => ability.event == "activate",
+                    None => false,
+                })
+            && raw == json!({"op":"retarget_stack_item","optional":optional,
+                "recipient":"$source.zone_object","source_directed_redirect_version":version,"stack":"$target.0"})
+            && (matches!(version, Some(1)) && matches!(targets, [TargetRequirement::StackSpellOrAbility {
+                exclude_self: true, predicate: None,
+            }]) || version == Some(2) && optional == Some(true)
+                && targets == [TargetRequirement::single_target_instant_or_sorcery()])
+        {
+            return Ok(Operation::RedirectStackTargetToSource { optional: optional.unwrap() });
+        }
+        return Err(err("source-directed retarget requires its exact entry or activated stack role"));
+    }
     if node.contains_key("optional_stack_target_change") {
-        return Err(err(
-            "optional stack target change requires replayable coupled target groups",
-        ));
+        let exact = json!({"op":"retarget_stack_item","stack":"$target.0","optional_stack_target_change":1});
+        if ctx.schema_version >= 6 && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+            && exact.as_object() == Some(node)
+            && ctx.has_capability("target.revalidate_resolution")
+            && ctx.has_capability("trigger.event.normalized_target_announcement")
+            && ctx.current_ability.is_some_and(|ability| ability.event == "resolve"
+                && ability.active_zone == "stack" && ability.effects == [exact])
+            && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }
+                | TargetRequirement::StackSpellOrAbility { exclude_self: true, predicate: None }])
+        {
+            return Ok(Operation::ChooseNewStackTargets);
+        }
+        return Err(err("optional stack target change requires one exact other stack item"));
     }
     let captured = |field: &str| {
         json!({
@@ -125,7 +161,40 @@ mod tests {
     }
 
     #[test]
-    fn optional_stack_retarget_waits_for_coupled_group_support() {
+    fn source_directed_retarget_binds_the_source_and_exact_stack_role() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        for (event, version, optional, target) in [
+            ("permanent.enter.self", 1, true, TargetRequirement::StackSpellOrAbility {
+                exclude_self: true, predicate: None,
+            }),
+            ("activate", 1, false, TargetRequirement::StackSpellOrAbility {
+                exclude_self: true, predicate: None,
+            }),
+            ("permanent.enter.self", 2, true, TargetRequirement::single_target_instant_or_sorcery()),
+        ] {
+            let raw = json!({"op":"retarget_stack_item","optional":optional,
+                "recipient":"$source.zone_object","source_directed_redirect_version":version,"stack":"$target.0"});
+            let mut ability = AbilityIR {
+                event: event.into(), active_zone: "battlefield".into(),
+                effects: vec![raw],
+                capability_dependencies: ["stack.target.change.source_directed", "target.revalidate_resolution",
+                    "trigger.event.normalized_target_announcement"].into_iter().map(str::to_owned).collect(),
+                ..Default::default()
+            };
+            let lower = |ability: &AbilityIR| {
+                let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+                ctx.current_ability = Some(ability);
+                lower_single_change(&ctx, ability.effects[0].as_object().unwrap(), std::slice::from_ref(&target))
+            };
+            assert_eq!(lower(&ability).unwrap(), Operation::RedirectStackTargetToSource { optional });
+            ability.effects[0]["recipient"] = json!("$controller");
+            assert!(lower(&ability).is_err());
+        }
+    }
+
+    #[test]
+    fn optional_stack_retarget_admits_exact_spell_and_ability_roles() {
         let record = CardRecord::default();
         let program = CardProgram::default();
         let target = |categories: &[&str], types: &[&str]| {
@@ -157,7 +226,12 @@ mod tests {
             let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
             ctx.current_ability = Some(&ability);
             let targets = lower_targets(&ctx, &schema).unwrap();
-            assert!(lower_single_change(&ctx, node.as_object().unwrap(), &targets).is_err());
+            let lowered = lower_single_change(&ctx, node.as_object().unwrap(), &targets);
+            if copy {
+                assert!(lowered.is_err());
+            } else {
+                assert_eq!(lowered.unwrap(), Operation::ChooseNewStackTargets);
+            }
         }
     }
 }

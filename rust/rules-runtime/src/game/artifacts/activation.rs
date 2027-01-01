@@ -508,6 +508,8 @@ pub enum ScalarManaAmount {
         quantity: QueryQuantity,
     },
     BasicLandTypeCombination,
+    ControlledDefenderCombination,
+    SourcePowerCombination,
     PaidSacrificeManaValue,
     PublicBoard(BoardManaAmount),
 }
@@ -756,6 +758,17 @@ impl ActivationSpec {
             && !self.cost.exile_source && !self.cost.discard_source
             && !self.cost.costs_mana() && !self.cost.has_non_mana_payment()
             && self.requirements.is_empty()
+    }
+
+    pub(crate) fn live_allocation(&self) -> Option<(&ScalarManaAmount, &[ManaColor])> {
+        match &self.result {
+            ActivationResult::Mana(ManaOutput::Scalar {
+                amount: amount @ (ScalarManaAmount::ControlledDefenderCombination | ScalarManaAmount::SourcePowerCombination),
+                domain: ManaColorDomain::FixedColors(colors),
+                ..
+            }) => Some((amount, colors)),
+            _ => None,
+        }
     }
 
     pub(crate) fn allocated_storage_colors(&self) -> Option<&[ManaColor]> {
@@ -1085,6 +1098,30 @@ impl ActivationSpec {
         self.requirements
             .validate()
             .map_err(|_| "invalid activation requirements")?;
+        if let Some((amount, _)) = self.live_allocation() {
+            use super::activation_requirements::ActivationUseLimit;
+            let shape_ok = match amount {
+                ScalarManaAmount::ControlledDefenderCombination =>
+                    self.cost.tap_source && self.requirements.is_empty(),
+                ScalarManaAmount::SourcePowerCombination => !self.cost.tap_source
+                    && self.requirements == (ActivationRequirements {
+                        limit: Some(ActivationUseLimit::YourTurnOnly),
+                        extra_limits: vec![ActivationUseLimit::OncePerTurn],
+                        ..ActivationRequirements::default()
+                    }),
+                _ => false,
+            };
+            if version != 6 || supplemental.is_some()
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || self.cost.untap_source || self.cost.sacrifice_source
+                || self.cost.discard_source || self.cost.exile_source || self.cost.costs_mana()
+                || self.cost.has_non_mana_payment() || self.spend_restriction.is_some()
+                || !shape_ok
+            {
+                return Err("live mana distribution requires its exact battlefield payment and timing");
+            }
+        }
         if let Some(rider) = self.requirements.mana_aftermath
             && (version < 6 || supplemental.is_some()
                 || self.access != ActivationAccess::BattlefieldController
@@ -1158,7 +1195,12 @@ impl ActivationSpec {
         }
         if let Some(generic) = self.requirements.waterbend {
             use super::activation_requirements::ActivationUseLimit;
-            if version < 6 || !(2..=6).contains(&generic) || self.cost.mana.generic != generic
+            let limit = match self.requirements.limit {
+                None | Some(ActivationUseLimit::YourTurnOnly) => (2..=6).contains(&generic),
+                Some(ActivationUseLimit::ExhaustOnce) => generic == 20 && !self.cost.tap_source,
+                _ => false,
+            };
+            if version < 6 || !limit || self.cost.mana.generic != generic
                 || self.cost.mana.colored != [0; 6]
                 || self.timing != ActivationTiming::Priority
                 || self.access != ActivationAccess::BattlefieldController
@@ -1166,7 +1208,6 @@ impl ActivationSpec {
                 || self.cost.untap_source || self.cost.sacrifice_source
                 || self.cost.discard_source || self.cost.exile_source || self.cost.has_non_mana_payment()
                 || self.spend_restriction.is_some() || supplemental.is_some()
-                || !matches!(self.requirements.limit, None | Some(ActivationUseLimit::YourTurnOnly))
                 || self.requirements != (ActivationRequirements {
                     waterbend: Some(generic),
                     limit: self.requirements.limit,
@@ -1421,6 +1462,10 @@ impl ActivationSpec {
             ActivationResult::Stack => {
                 self.validate_stack_result_for_version(supplemental, version)
             }
+            // The live-allocation branch above already verifies the version,
+            // timing, complete price and exact use limits. Ordinary priced
+            // mana validation has no tap-free scalar result path.
+            ActivationResult::Mana(output) if self.live_allocation().is_some() => output.validate(),
             ActivationResult::Mana(output) => {
                 self.validate_mana_result_with_supplemental(output, supplemental)
             }
@@ -1560,7 +1605,8 @@ impl ManaOutput {
             | Self::LandPlayThisTurn { .. }
             | Self::Scalar {
                 amount: ScalarManaAmount::PaidSacrificeManaValue
-                    | ScalarManaAmount::BasicLandTypeCombination | ScalarManaAmount::PublicBoard(_),
+                    | ScalarManaAmount::BasicLandTypeCombination | ScalarManaAmount::ControlledDefenderCombination
+                    | ScalarManaAmount::SourcePowerCombination | ScalarManaAmount::PublicBoard(_),
                 ..
             } => None,
         }
@@ -1813,11 +1859,18 @@ impl ManaOutput {
                     return Err("scalar mana multiplier must be positive");
                 }
                 domain.validate()?;
-                if matches!(amount, ScalarManaAmount::BasicLandTypeCombination)
+                if matches!(amount, ScalarManaAmount::BasicLandTypeCombination
+                    | ScalarManaAmount::ControlledDefenderCombination)
                     && (*per_unit != 1 || !matches!(domain, ManaColorDomain::FixedColors(colors)
                         if colors.as_slice() == &ManaColor::ALL[..5]))
                 {
                     return Err("domain combinations require one unit and all five colors");
+                }
+                if matches!(amount, ScalarManaAmount::SourcePowerCombination)
+                    && (*per_unit != 1 || !matches!(domain, ManaColorDomain::FixedColors(colors)
+                        if colors.as_slice() == [ManaColor::Blue, ManaColor::Red]))
+                {
+                    return Err("source-power mana distribution requires exactly the blue and red lanes");
                 }
                 if let ScalarManaAmount::PublicBoard(board) = amount {
                     board.validate(domain, *per_unit)?;

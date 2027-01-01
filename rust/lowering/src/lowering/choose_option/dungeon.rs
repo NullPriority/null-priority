@@ -13,6 +13,7 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 
 use crate::lowering::choose_option::modes_emblems_choice::parse_choose_option_venture;
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
+use crate::lowering::input::AbilityIR;
 use crate::lowering::instructions::control_stack_turns::initiative::lower_take_initiative_instruction;
 
 /// Lower `{"op": "choose_option", "player": "$controller", "venture": {"mode": "ordinary", "schema_version": 1}}`
@@ -24,9 +25,17 @@ pub(crate) fn lower_choose_option_venture(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let _spec = parse_choose_option_venture(ctx.schema_version, map)?;
-    if !targets.is_empty() {
+    if !targets.is_empty()
+        && !ctx.current_ability.is_some_and(|source| {
+            ctx.instruction_child_depth == 0 && ctx.current_mode.is_none()
+                && source.event == "resolve" && source.active_zone == "stack"
+                && source.effects.len() == 2 && ctx.current_instruction_index == Some(1)
+                && matches!(source.effects[0].get("op").and_then(Value::as_str),
+                    Some("counter_stack_target" | "return_graveyard_targets_to_owner_hand"))
+        })
+    {
         return Err(LoweringError::native(
-            "choose_option `venture` does not accept target slots",
+            "choose_option `venture` does not accept unrelated target slots",
         ));
     }
     Ok(Operation::VentureIntoDungeon)
@@ -49,11 +58,53 @@ pub(crate) fn lower_choose_option_take_initiative(
     Ok(Operation::TakeInitiative)
 }
 
+/// The optional target belongs to the earlier return clause, not to Venture.
+pub(in crate::lowering) fn has_optional_creature_return_and_venture(source: &AbilityIR) -> bool {
+    source.event == "resolve" && source.active_zone == "stack"
+        && source.has_capability("card.return.own_graveyard_to_owner_hand")
+        && source.has_capability("target.revalidate_resolution")
+        && source.has_capability("variant.dungeon.venture")
+        && source.target_schema.as_ref() == Some(&serde_json::json!({
+            "categories":["card"], "owner_relation":"you", "types_any":["creature"],
+            "up_to":1,"zones":["graveyard"],
+        }))
+        && matches!(source.effects.as_slice(), [head, tail]
+            if *head == serde_json::json!({"op":"return_graveyard_targets_to_owner_hand","cards":"$targets","maximum_targets":1})
+                && tail.as_object().is_some_and(|node| parse_choose_option_venture(6, node).is_ok()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    #[test]
+    fn optional_creature_return_and_venture_requires_its_exact_own_graveyard_group() {
+        let mut source = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(),
+            capability_dependencies: vec![
+                "card.return.own_graveyard_to_owner_hand".into(),
+                "target.revalidate_resolution".into(),
+                "variant.dungeon.venture".into(),
+            ],
+            target_schema: Some(json!({
+                "categories":["card"], "owner_relation":"you", "types_any":["creature"],
+                "up_to":1, "zones":["graveyard"],
+            })),
+            effects: vec![
+                json!({"op":"return_graveyard_targets_to_owner_hand","cards":"$targets","maximum_targets":1}),
+                json!({"op":"choose_option","player":"$controller","venture":{"mode":"ordinary","schema_version":1}}),
+            ],
+            ..Default::default()
+        };
+        assert!(has_optional_creature_return_and_venture(&source));
+        source.target_schema.as_mut().unwrap()["owner_relation"] = json!("any");
+        assert!(!has_optional_creature_return_and_venture(&source));
+        source.target_schema.as_mut().unwrap()["owner_relation"] = json!("you");
+        source.effects[1]["player"] = json!("$opponent");
+        assert!(!has_optional_creature_return_and_venture(&source));
+    }
 
     fn make_ctx_data(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
         let ability = AbilityIR {

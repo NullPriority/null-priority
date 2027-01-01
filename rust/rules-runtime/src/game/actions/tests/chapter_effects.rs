@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn granted_read_ahead_offers_only_to_the_saga_controller_and_replays_the_selected_chapter() {
+    use crate::game::artifacts::{CounterKind, QualifiedContinuousModifier, TriggerEvent, fixture_ability};
+    use crate::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
+    use serde_json::json;
+
+    const PROVIDER: &str = "a725db14-23f3-4c51-af79-3d21fdee5306";
+    const SAGA: &str = "a725db14-23f3-4c51-af79-3d21fdee5307";
+    for provider in [A,B] {
+        let mut teacher = card(PROVIDER,"Read ahead grant fixture",CardType::Creature,ManaColor::White);
+        let kind = serde_json::from_value(json!({"kind":"qualified_continuous","modifier":{
+            "base":{"recipients":{"kind":"battlefield","predicate":QualifiedContinuousModifier::read_ahead_saga_predicate()},
+                "modifier":{"power":0,"toughness":0}},
+            "granted_abilities":[{"kind":"saga_read_ahead"}]
+        }})).unwrap();
+        teacher.abilities.push(fixture_ability(format!("{PROVIDER}:static:front:n1"),kind,vec![],vec![]));
+        let mut saga = v6_card(SAGA,"Saga fixture",CardType::Enchantment,ManaColor::White,Some(fixed_cost(0)));
+        saga.subtypes = vec!["saga".into()];
+        saga.saga_final_chapter = Some(3);
+        saga.abilities.push(fixture_ability(format!("{SAGA}:entry:lore"),AbilityKind::Entry {
+            rule:EntryRule::IntrinsicCounter {counter:CounterKind::Lore,amount:1,required_type:Some(IntrinsicCounterType::Saga)},
+        },vec![],vec![]));
+        for chapter in 1..=3 {
+            saga.abilities.push(fixture_ability(format!("{SAGA}:trigger:front:n{chapter}"),AbilityKind::Triggered {
+                event:TriggerEvent::SagaChapter {chapter},
+            },vec![],vec![Operation::GainLife {amount:u32::from(chapter)}]));
+        }
+        let mut game=v6_game(vec![teacher,saga],vec![
+            fixture_card(PROVIDER,provider,Zone::Battlefield),fixture_card(SAGA,A,Zone::Hand),
+        ]);
+        let cast=command(&game,A,|action|matches!(action,Action::Cast {..}),vec![]);
+        game.submit(&cast).unwrap();
+        pass(&mut game,A);
+        pass(&mut game,B);
+        if provider == B {
+            let saga=stable_object(&game,SAGA);
+            assert_eq!(game.state.counter_count(saga,"lore").unwrap(),1);
+            assert!(!decision(&game,A).offers.iter().any(|offer|offer.action==Action::Choose));
+            continue;
+        }
+        let choose=|id:&str|command(&game,A,|action|*action==Action::Choose,
+            vec![choice("entry_read_ahead",vec![ChoiceValue::Option {id:id.into()}])]);
+        let wrong=choose("4");
+        let right=choose("2");
+        let before=snapshot(&game);
+        assert!(game.submit(&wrong).is_err());
+        assert_eq!(snapshot(&game),before);
+        let mut restored=Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+        assert_eq!(game.submit(&right).unwrap().events,restored.submit(&right).unwrap().events);
+        assert_eq!(snapshot(&game),snapshot(&restored));
+        let object=stable_object(&restored,SAGA);
+        assert_eq!(restored.state.counter_count(object,"lore").unwrap(),2);
+        let stack=crate::game::scheduler::stack(&restored.state);
+        assert_eq!(stack.len(),1);
+        assert!(stack[0].object.program.ability.as_ref().unwrap().ends_with(":n2"));
+    }
+}
+
+#[test]
 fn saga_damage_uses_only_other_controlled_permanents_mana_values() {
     use crate::game::artifacts::quantity::{
         AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,

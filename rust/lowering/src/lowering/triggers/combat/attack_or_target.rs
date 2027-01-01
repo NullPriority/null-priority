@@ -4,11 +4,18 @@ use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
 use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
 use _np_rules_native::game::events::{
-    AttackSubject, Cardinality, SourceRoster, Subscription, Timing,
+    AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
 };
 use serde_json::json;
 
-pub(super) fn lower_self_attack_or_spell_target(
+pub(crate) fn attacks_blocks_spell_target_damage() -> serde_json::Value {
+    json!({
+        "op":"creature_power_damage", "kind":"source_power_opponents", "schema_version":7,
+        "source":"$source", "source_lki":"$context.creature_power_damage_source_lki",
+    })
+}
+
+pub(crate) fn lower_self_attack_or_spell_target(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<TriggerEvent>> {
@@ -17,6 +24,12 @@ pub(super) fn lower_self_attack_or_spell_target(
         source,
         {"field": "stack_kind", "op": "in", "value": ["spell", "spell_copy"]},
     ]});
+    let with_blocks = ability.event_condition.as_ref() == Some(&json!({"event_subscriptions":[
+        {"event":"creature.attacks", "condition":source},
+        {"event":"creature.blocks", "condition":source},
+        {"event":"object.became_target", "condition":target_condition},
+    ]})) && ability.effects.as_slice() == [attacks_blocks_spell_target_damage()]
+        && ability.has_capability("damage.creature_power.source_opponents");
     if schema_version < 6
         || ability.event != "creature.attacks"
         || ability.active_zone != "battlefield"
@@ -36,11 +49,11 @@ pub(super) fn lower_self_attack_or_spell_target(
         ]
         .iter()
         .all(|cap| ability.has_capability(cap))
-        || ability.event_condition.as_ref()
+        || (!with_blocks && ability.event_condition.as_ref()
             != Some(&json!({"event_subscriptions": [
                 {"event": "creature.attacks", "condition": source},
                 {"event": "object.became_target", "condition": target_condition},
-            ]}))
+            ]})))
     {
         return Ok(None);
     }
@@ -53,18 +66,19 @@ pub(super) fn lower_self_attack_or_spell_target(
     else {
         return Ok(None);
     };
-    let event = TriggerEvent::Subscriptions(vec![
-        Subscription {
-            source: SourceRoster::Battlefield,
-            timing: Timing::Attack {
-                subject: AttackSubject::Source,
-            },
-            cardinality: Cardinality::EachMember,
-            limit: None,
-            intervening: None,
-        },
-        target,
-    ]);
+    let subscription = |timing| Subscription {
+        source: SourceRoster::Battlefield,
+        timing,
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    let mut subscriptions = vec![subscription(Timing::Attack { subject: AttackSubject::Source })];
+    if with_blocks {
+        subscriptions.push(subscription(Timing::Block { subject: BlockSubject::Source }));
+    }
+    subscriptions.push(target);
+    let event = TriggerEvent::Subscriptions(subscriptions);
     Ok(event.is_closed().then_some(event))
 }
 

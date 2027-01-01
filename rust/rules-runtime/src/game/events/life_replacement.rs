@@ -127,11 +127,13 @@ impl LifeReplacementRule {
 pub(super) struct TurnGainProhibition {
     turn: u64,
     players: BTreeSet<SeatId>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    locked_totals: BTreeSet<SeatId>,
 }
 
 impl TurnGainProhibition {
     pub(super) fn valid_for_turn(&self, turn: u64) -> bool {
-        self.turn == turn && !self.players.is_empty()
+        self.turn == turn && !self.players.is_empty() && self.locked_totals.is_subset(&self.players)
     }
 }
 
@@ -143,9 +145,23 @@ pub(crate) fn prohibit_life_gain_this_turn(state: &mut State, actor: SeatId, opp
         return;
     }
     let rule = state.events.life_gain_prohibition.get_or_insert_with(|| TurnGainProhibition {
-        turn, players: BTreeSet::new(),
+        turn, players: BTreeSet::new(), locked_totals: BTreeSet::new(),
     });
     rule.players.extend(players);
+}
+
+pub(crate) fn lock_life_total_this_turn(state: &mut State, seat: SeatId) {
+    let turn = state.turn_sequence();
+    let rule = state.events.life_gain_prohibition.get_or_insert_with(|| TurnGainProhibition {
+        turn, players: BTreeSet::new(), locked_totals: BTreeSet::new(),
+    });
+    rule.players.insert(seat);
+    rule.locked_totals.insert(seat);
+}
+
+fn turn_locks_life_total(state: &State, seat: SeatId) -> bool {
+    state.events.life_gain_prohibition.as_ref().is_some_and(|rule|
+        rule.turn == state.turn_sequence() && rule.locked_totals.contains(&seat))
 }
 
 pub(crate) fn expire_life_gain_prohibitions(state: &mut State) {
@@ -398,6 +414,9 @@ pub fn is_life_total_locked(
     catalog: &Catalog,
     seat: SeatId,
 ) -> Result<bool, EventError> {
+    if turn_locks_life_total(state, seat) {
+        return Ok(true);
+    }
     let rules = collect_active_life_rules(state, catalog)?;
     Ok(rules.iter().any(|entry| {
         matches!(
@@ -427,7 +446,7 @@ pub fn resolve_life_loss(
     amount: u32,
     is_radiation: bool,
 ) -> Result<LifeChangeResolution, EventError> {
-    if amount == 0 {
+    if amount == 0 || turn_locks_life_total(state, seat) {
         return Ok(LifeChangeResolution::default());
     }
     let rules = collect_active_life_rules(state, catalog)?;

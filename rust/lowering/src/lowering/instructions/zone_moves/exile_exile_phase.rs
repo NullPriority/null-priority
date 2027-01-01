@@ -194,6 +194,48 @@ fn fail_missing(op: &str, variant: &str) -> LoweringResult<Operation> {
 /// `selected_target_count`), partial `target_roles` slot counts, and extension
 /// fields (`announced_target_count`, `followup`, `opponent_exile_draw_version`,
 /// `exile_land_search_version`).
+pub(crate) fn lower_optional_exile_power_life(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::{
+        optional_exile_power_life_body, optional_exile_power_life_groups,
+    };
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if !matches!(ability.effects.as_slice(), [exile, life]
+        if exile["op"] == "exile_permanent_targets" && life["op"] == "life"
+            && life.get("optional_target_result").is_some())
+    {
+        return Ok(None);
+    }
+    let expected = [
+        serde_json::json!({"op":"exile_permanent_targets","cards":"$targets","maximum_targets":1}),
+        serde_json::json!({
+            "op":"life", "optional_target_result":{"index":0,"schema_version":1},
+            "player":{"index":0,"kind":"target_controller_information","schema_version":1},
+            "delta":{"binding_id":null,"characteristic":"power","coefficient":1,
+                "history_fact":null,"kind":"scalar_effect_amount","origin":"target_characteristic",
+                "schema_version":1},
+        }),
+    ];
+    let fail = || err("optional exile life requires its exact other creature and controller power result");
+    if ctx.schema_version != 6 || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield" || ctx.has_instruction_children()
+        || !ability.modes.is_empty()
+        || !ctx.has_capability("resolution.effect_program.optional_target_result")
+        || !ctx.has_capability("resolution.target_controller_information")
+        || !ctx.has_capability("permanent.exile.effect") || !ctx.has_capability("life.change.effect")
+        || !ctx.has_capability("target.revalidate_resolution")
+        || !optional_exile_power_life_groups(targets, groups)
+        || ability.effects != expected
+    {
+        return Err(fail());
+    }
+    let index = ctx.current_instruction_index.ok_or_else(fail)?;
+    if expected.get(index) != Some(effect) { return Err(fail()); }
+    optional_exile_power_life_body().get(index).cloned().map(Some).ok_or_else(fail)
+}
+
 pub(crate) fn lower_exile_permanent_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -779,6 +821,30 @@ pub(crate) fn lower_exile_public_graveyard_card_branch(
                 else_body: vec![Operation::Draw { amount: 1 }],
             },
         ]});
+    }
+    if str_field(result, "recipe") == Some("optional_creature_life_or_source_boost")
+        && ctx.current_mode.is_none()
+        && ctx.instruction_child_depth == 1
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.active_zone == "battlefield"
+                && ability.event == "permanent.enter"
+                && ability.effects == [serde_json::json!({
+                    "op": "offer_optional_effect", "player": "$controller",
+                    "effects": [Value::Object(map.clone())],
+                })]
+                && ability.target_schema.as_ref() == Some(&serde_json::json!({
+                    "categories":["card"],"count":1,"owner_relation":"any","zones":["graveyard"]
+                }))
+                && ["card.exile.public_graveyard", "card.exile.public_graveyard_exclusive_outcome",
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "life.change.effect", "effect.choice.optional_fixed",
+                    "target.revalidate_resolution", "trigger.subscription.fixed_multi_event"]
+                    .into_iter().all(|capability| ability.has_capability(capability))
+        })
+    {
+        return Ok(Operation::ExileGraveyardGroupWithLife {
+            outcome: _np_rules_native::game::artifacts::instruction::GraveyardExileLife::GainTwoIfCreatureOtherwiseBoostSource,
+        });
     }
     fail_missing(
         "exile_public_graveyard_card_branch",

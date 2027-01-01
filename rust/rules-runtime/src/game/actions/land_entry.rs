@@ -151,12 +151,15 @@ fn has_battlefield_top_library_land_permission(
                 card,
                 active.registry_owner,
                 &program.id,
-            ) && matches!(
-                &program.kind,
+            ) && match &program.kind {
                 AbilityKind::CastPermission {
-                    permission: CastPermission::PlayFromTopOfLibrary { filter }
-                } if top_of_library_filter_allows_land(filter)
-            )
+                    permission: CastPermission::PlayFromTopOfLibrary { filter },
+                } => top_of_library_filter_allows_land(filter),
+                AbilityKind::StaticActionPermission {
+                    permission: StaticActionPermission::LookAndPlayOwnLibraryTopLands,
+                } => true,
+                _ => false,
+            }
         }) {
             return Ok(true);
         }
@@ -334,7 +337,9 @@ pub(super) fn eligible_land_play_with_catalog(
     let source = card.reference();
     if card.zone == Zone::Graveyard && card.owner == actor {
         let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
-        if (catalog.schema_version() >= 6 && state.can_play_from_graveyard_this_turn(actor, source, printed))
+        if (catalog.schema_version() >= 6
+            && crate::game::effects::static_permissions::may_play_own_discarded_land(state,printed,actor,source))
+            || (catalog.schema_version() >= 6 && state.can_play_from_graveyard_this_turn(actor, source, printed))
             || can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions)
             || can_play_forest_from_own_graveyard(state, catalog, actor, source)?
             || state

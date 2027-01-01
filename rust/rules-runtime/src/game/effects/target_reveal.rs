@@ -206,6 +206,24 @@ pub(super) fn begin_controller_reveal(
     }))
 }
 
+pub(super) fn reveal_creature_otherwise_may_bottom(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, path: InstructionPath,
+) -> Result<EffectProgress, Error> {
+    let owner = entry.object.controller;
+    let Some(receipt) = events::reveal_public_library_top_caused(state, owner, super::cause(entry))
+        .map_err(|error| effect_error(entry, error))?
+    else {
+        return Ok(completed(false));
+    };
+    let instruction = LibraryInstruction::RevealCreatureOtherwiseMayBottom;
+    if controller_reveal_destination(catalog, &receipt, &instruction)? == Zone::Library {
+        return super::library::offer_keep_or_bottom(state, entry, path, receipt.object());
+    }
+    let proposal = ZoneProposal::for_object(state, receipt.object(), Zone::Battlefield, Some(owner))
+        .map_err(|error| effect_error(entry, error))?;
+    prepare_revealed_entry(state, catalog, entry, RevealedTop { receipt, proposal: Some(proposal) })
+}
+
 pub(super) fn begin_defending_reveal(
     state: &mut State, catalog: &Catalog, entry: &StackEntry,
 ) -> Result<Option<RevealedTop>, Error> {
@@ -292,6 +310,7 @@ pub(crate) fn validate_revealed_entry(
         Operation::Library {
             instruction: instruction @ (LibraryInstruction::RevealLandOrHand
                 | LibraryInstruction::RevealCreatureOrGraveyard
+                | LibraryInstruction::RevealCreatureOtherwiseMayBottom
                 | LibraryInstruction::RevealLandTappedOtherwiseDraw
                 | LibraryInstruction::RevealTopToHandLoseManaValue
                 | LibraryInstruction::RevealTopToHandLife { .. }),
@@ -444,7 +463,8 @@ pub(crate) fn validate_aura_choice(
     let (owner, cause, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
         Operation::Library {
             instruction: instruction @ (LibraryInstruction::RevealLandOrHand
-                | LibraryInstruction::RevealCreatureOrGraveyard),
+                | LibraryInstruction::RevealCreatureOrGraveyard
+                | LibraryInstruction::RevealCreatureOtherwiseMayBottom),
         } => {
             if controller_reveal_destination(catalog, receipt, instruction)? != Zone::Battlefield {
                 return Err(invalid_state("held Aura does not qualify for entry"));
@@ -603,6 +623,26 @@ fn finish_revealed_life(
     let LibraryInstruction::RevealTopToHandLife { result } = instruction else {
         return Err(invalid_state("revealed card lost its typed life result"));
     };
+    if *result == RevealedTopLife::SaddledOpponentsOtherwiseControllerLoses {
+        let object = entry.object.source.ok_or_else(|| invalid_state("saddled reveal lacks its source"))?;
+        let at_attack = events::occurrences::saddled_at_source_attack(state, &entry.trigger_context, object)
+            .map_err(|error| effect_error(entry, error))?;
+        let saddled = if state.object(object).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+            state.is_saddled(object)
+        } else {
+            at_attack
+        };
+        let losses = if saddled {
+            crate::game::scheduler::apnap_order(state).into_iter()
+                .filter(|seat| *seat != owner).map(|seat| (seat, amount)).collect()
+        } else {
+            vec![(owner, amount)]
+        };
+        events::apply_life_batch(state, catalog, events::LifeBatch {
+            losses, gain: events::LifeGainPlan::None, source, cause,
+        }).map_err(|error| effect_error(entry, error))?;
+        return Ok(());
+    }
     let losses = if *result == RevealedTopLife::ControllerGain {
         Vec::new()
     } else {
@@ -635,6 +675,7 @@ fn controller_reveal_destination(
         LibraryInstruction::RevealTopToHandLoseManaValue | LibraryInstruction::RevealTopToHandLife { .. } => return Ok(Zone::Hand),
         LibraryInstruction::RevealLandOrHand => (CardType::Land, Zone::Hand),
         LibraryInstruction::RevealCreatureOrGraveyard => (CardType::Creature, Zone::Graveyard),
+        LibraryInstruction::RevealCreatureOtherwiseMayBottom => (CardType::Creature, Zone::Library),
         _ => return Err(invalid_state("unrecognized controller reveal instruction")),
     };
     Ok(if revealed.has_type(required) {

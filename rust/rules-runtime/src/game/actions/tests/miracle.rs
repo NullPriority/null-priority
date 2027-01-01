@@ -7,6 +7,12 @@ const ID: &str = "46000000-0000-0000-0000-000000000098";
 const DRAW: &str = "46000000-0000-0000-0000-000000000099";
 
 fn fixture(x: bool, effect_draw: bool) -> Game {
+    fixture_with_draw(x, effect_draw, Operation::Draw { amount: 2 }, vec![])
+}
+
+fn fixture_with_draw(
+    x: bool, effect_draw: bool, operation: Operation, targets: Vec<TargetRequirement>,
+) -> Game {
     let mut spell = card(ID, "Miracle fixture", CardType::Sorcery, ManaColor::Red);
     spell.mana_cost.as_mut().unwrap().generic = 5;
     spell.abilities[0].targets = vec![TargetRequirement::OpponentPlayer];
@@ -39,7 +45,8 @@ fn fixture(x: bool, effect_draw: bool) -> Game {
         generic: 0,
         colored: [0; 6],
     });
-    draw.abilities[0].instructions = vec![Operation::Draw { amount: 2 }];
+    draw.abilities[0].targets = targets;
+    draw.abilities[0].instructions = vec![operation];
     let actor = if effect_draw { A } else { B };
     let mut cards = vec![
         fixture_card(MOUNTAIN, actor, Zone::Battlefield),
@@ -222,6 +229,39 @@ fn miracle_reveal_interrupts_the_first_draw_of_a_multi_draw_effect() {
             .is_none()
     );
     assert!(scheduler::stack(&game.state).is_empty());
+}
+
+#[test]
+fn public_half_library_draw_retains_original_count_through_miracle_restore() {
+    use crate::game::artifacts::instruction::PublicDrawCount;
+    let mut game = fixture_with_draw(false, true,
+        Operation::DrawByPublicCount { quantity: PublicDrawCount::TargetHalfLibraryThenHalfLife },
+        vec![TargetRequirement::Player],
+    );
+    let land = stable_object(&game, MOUNTAIN);
+    let invalid = command(&game, A, |action| matches!(action, Action::Cast { .. }),
+        vec![choice("target_0", vec![ChoiceValue::Target { target: Target::Object { object: land } }])]);
+    let before = snapshot(&game);
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(snapshot(&game), before);
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }),
+        vec![choice("target_0", vec![ChoiceValue::Target { target: Target::Player { seat: A } }])]);
+    game.submit(&cast).unwrap();
+    advance_until(&mut game, |game| has_slot(game, A, miracle::REVEAL));
+    let unrevealed = draw_source(&game, A);
+    assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 1);
+    assert_eq!(game.state.objects_in(A, Zone::Library).len(), 2);
+    assert_eq!(game.state.player(A).unwrap().life, 40);
+    assert!(game.observe(Viewer::Seat(B)).unwrap().visible_card(unrevealed).is_none());
+    let decline = command(&game, A, |action| *action == Action::Choose,
+        option(miracle::REVEAL, "decline"));
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&decline).unwrap().events, restored.submit(&decline).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&restored));
+    assert_eq!(restored.state.objects_in(A, Zone::Hand).len(), 2);
+    assert_eq!(restored.state.player(A).unwrap().life, 20);
+    assert_eq!(restored.state.player(B).unwrap().life, 40);
+    assert!(scheduler::stack(&restored.state).is_empty());
 }
 
 #[test]

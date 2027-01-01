@@ -1091,3 +1091,31 @@ mod tests {
         );
     }
 }
+
+
+pub(crate) fn lower_dungeon_creature_untap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version != 6 || !targets.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.instruction_child_depth != 0
+        || ctx.current_mode.is_some()
+        || !ctx.current_ability.is_some_and(|source| {
+            source.event == "step.begin" && source.active_zone == "battlefield"
+                && source.effects.len() == 1 && source.target_schema.is_none()
+                && source.has_capability("permanent.untap.opponent_upkeep_dungeon")
+                && source.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                    {"field":"step","op":"eq","value":"upkeep"},
+                    {"field":"player","op":"ne","value":"$source.controller"},
+                ]}))
+        })
+        || Value::Object(map.clone()) != serde_json::json!({
+            "op": "choose_untap_creature", "player": "$controller", "upkeep_dungeon_untap_version": 1,
+        })
+    {
+        return Err(err("dungeon creature untap requires its exact untargeted upkeep clause"));
+    }
+    Ok(Operation::UntapControlledCreaturesAfterDungeon)
+}

@@ -723,6 +723,74 @@ impl DelayedTrigger {
         })
     }
 
+    fn matches_active_step(&self, state: &State, event: EventId) -> bool {
+        if matches!(events::event_at(state, self.cause).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { .. })))
+        {
+            let Some(time) = events::event_time(state, event) else { return false; };
+            return time.step == Step::End && time.active_player == Some(self.spec.controller)
+                && events::journal(state).iter().rev().find(|row| row.id < event
+                    && matches!(row.kind, EventKind::Scheduler(SchedulerEvent::TurnEntryBegan { .. })))
+                    .is_some_and(|row| matches!(&row.kind,
+                        EventKind::Scheduler(SchedulerEvent::TurnEntryBegan { entry, number })
+                        if *number == time.turn_sequence && entry.grant_event == Some(self.cause)
+                            && entry.player == self.spec.controller));
+        }
+        let controllers_next = events::event_at(state, self.cause).is_some_and(|row| matches!(
+            row.kind, EventKind::Scheduler(SchedulerEvent::ReanimationDepartureRegistered {
+                controllers_next: true, ..
+            })
+        ));
+        !controllers_next || events::event_time(state, event)
+            .is_some_and(|stamp| stamp.active_player == Some(self.spec.controller))
+    }
+
+    pub(crate) fn granted_turn_can_no_longer_end(&self, state: &State, boundary: EventId) -> bool {
+        if !matches!(events::event_at(state, self.cause).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { .. })))
+        {
+            return false;
+        }
+        let Some(time) = events::event_time(state, boundary) else { return false; };
+        events::events_after(state, self.cause).iter().take_while(|row| row.id < boundary).any(|row| {
+            match &row.kind {
+                EventKind::Scheduler(SchedulerEvent::TurnSkipped { entry, .. }
+                    | SchedulerEvent::ExtraTurnDeparted { entry }) => entry.grant_event == Some(self.cause),
+                EventKind::Scheduler(SchedulerEvent::TurnEntryBegan { entry, number }) =>
+                    entry.grant_event == Some(self.cause) && *number < time.turn_sequence,
+                _ => false,
+            }
+        })
+    }
+
+    pub(crate) fn exact_reanimation_registration(&self) -> bool {
+        self.registration.as_ref().is_some_and(|r|
+            r.created_turn == self.clock.first_turn() && r.created_after == self.cause
+            && r.repetition == DelayRepetition::Once && r.expiration.is_none() && r.referred.len() == 1)
+            && !self.requires_live_source
+    }
+
+    pub(crate) fn valid_reanimation_cut(&self, state: &State) -> bool {
+        let Some(registration) = &self.registration else { return false; };
+        let first = events::events_after(state, registration.created_after).iter()
+            .find(|row| matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::End, .. }))
+                && self.matches_active_step(state, row.id)
+                && events::event_time(state, row.id).is_some_and(|stamp| stamp.turn_sequence >= self.clock.first_turn()));
+        match registration.status {
+            DelayStatus::Waiting => first.is_none(),
+            DelayStatus::Fired { boundary } => first.is_some_and(|row| row.id == boundary)
+                && events::events_after(state, boundary).iter().any(|row| matches!(row.kind,
+                    EventKind::DelayedTriggerFired { trigger, boundary: Some(cut), .. }
+                    if trigger == self.id && cut == boundary)),
+            DelayStatus::Expired { boundary } => first.is_none_or(|row| row.id >= boundary)
+                && events::journal(state).iter().take_while(|row| row.id < boundary).any(|row|
+                    matches!(row.kind, EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat })
+                        if seat == self.spec.controller))
+                && events::event_at(state, boundary).is_some_and(|row| matches!(row.kind,
+                    EventKind::Scheduler(SchedulerEvent::StepBegan { .. }))),
+        }
+    }
+
     pub(crate) fn repeats(&self) -> bool {
         self.registration.as_ref().is_some_and(|registration| registration.repetition == DelayRepetition::EachBoundary)
     }
@@ -750,7 +818,7 @@ impl DelayedTrigger {
         spec: TriggerSpec,
         cause: EventId,
         registration: DelayedRegistration,
-        linked_source_history: bool,
+        committed_source_history: bool,
     ) -> Result<Self, EventError> {
         let created_after =
             events::journal(state)
@@ -761,7 +829,7 @@ impl DelayedTrigger {
                 ))?;
         let created_turn = state.turn_sequence();
         if let Some(source) = spec.source {
-            if !linked_source_history && !valid_created_token_group(state, &spec, cause, &registration.referred) {
+            if !committed_source_history && !valid_created_token_group(state, &spec, cause, &registration.referred) {
                 let card = state.object(source)?;
                 if card.definition != spec.card {
                     return Err(EventError::Invalid("delayed source differs from its registered program"));
@@ -927,7 +995,9 @@ impl DelayedTrigger {
         let Some(registration) = &self.registration else {
             return false;
         };
-        if !registration.anchors_boundary(boundary) || !self.clock.is_due(clock) {
+        if !registration.anchors_boundary(boundary) || !self.clock.is_due(clock)
+            || !self.matches_active_step(state, boundary)
+        {
             return false;
         }
         let Some(time) = events::event_time(state, boundary) else {
@@ -962,9 +1032,11 @@ impl DelayedTrigger {
             return false;
         }
         if matches!(events::event_at(state, self.cause).map(|row| &row.kind),
-            Some(EventKind::Scheduler(SchedulerEvent::CreatedTokenGroupCleanup { .. })))
+            Some(EventKind::Scheduler(SchedulerEvent::CreatedTokenGroupCleanup { .. }
+                | SchedulerEvent::ReanimationDepartureRegistered { .. })))
             && events::events_after(state, registration.created_after).iter().take_while(|row| row.id < boundary)
-                .any(|row| matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::End, .. })))
+                .any(|row| matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::End, .. }))
+                    && self.matches_active_step(state, row.id))
         {
             return false;
         }
@@ -1141,7 +1213,8 @@ pub(crate) fn prepare_cut(
         let mut updated = delay.clone();
         let due = boundary
             .clock
-            .is_some_and(|clock| delay.clock.is_due(clock));
+            .is_some_and(|clock| delay.clock.is_due(clock))
+            && boundary.actual.is_none_or(|actual| delay.matches_active_step(state, actual.event));
         let controller_active = state.player(delay.spec.controller)?.in_game;
         let Some(registration) = &mut updated.registration else {
             if due {
@@ -1173,7 +1246,9 @@ pub(crate) fn prepare_cut(
             } else {
                 actual
             };
-            if missing_source || !controller_active || registration.is_expired(expiry_boundary) {
+            if missing_source || !controller_active || registration.is_expired(expiry_boundary)
+                || delay.granted_turn_can_no_longer_end(state, actual.event)
+            {
                 registration.status = DelayStatus::Expired {
                     boundary: actual.event,
                 };

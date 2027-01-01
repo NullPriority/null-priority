@@ -64,6 +64,10 @@ pub(crate) fn lower_choose_option_w7(
 
 /// Wrapper around `crate::lowering::choose_option::lower_controlled_return` that reports
 /// exact missing runtime variants for known `choose_objects` marker subsystems.
+#[path = "public_object.rs"]
+mod public_object;
+pub(super) use public_object::lower_equipped_tap_state;
+
 pub(crate) fn lower_choose_objects_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -102,6 +106,10 @@ pub(crate) fn lower_choose_objects_w7(
             "Operation::EmpowerPlaneswalkerToken",
         );
     }
+    if map.contains_key("colored_hand_reveal_shrink_version") {
+        return crate::lowering::instructions::library_hand::selection_hand_inspection::
+            lower_optional_colored_hand_shrink(ctx, map, targets);
+    }
     if map.contains_key("landfall_resolution_ordinal") {
         return super::lower_landfall_ordinal(ctx, map, targets, derivatives);
     }
@@ -132,17 +140,13 @@ pub(crate) fn lower_choose_objects_w7(
             "Operation::ChooseExiledVoidCounterCard",
         );
     }
-    if map.contains_key("opponent_greatest_power_exile") {
-        return missing_variant(
-            "choose_objects `opponent_greatest_power_exile`",
-            "Operation::OpponentGreatestPowerExile",
-        );
-    }
-    if map.contains_key("opponent_greatest_power_destruction") {
-        return missing_variant(
-            "choose_objects `opponent_greatest_power_destruction`",
-            "Operation::OpponentGreatestPowerDestruction",
-        );
+    if map.contains_key("opponent_greatest_power_exile")
+        || map.contains_key("opponent_greatest_power_destruction")
+        || map.contains_key("owned_face_up_artifact_exile_return")
+        || map.contains_key("controlled_creature_protection_choice")
+        || map.contains_key("controller_damage_redirection_choice")
+    {
+        return public_object::lower(ctx, map, targets);
     }
     if map.contains_key("bounce_power_counters") {
         if ctx.schema_version < 6 || !targets.is_empty() || serde_json::json!({
@@ -173,21 +177,12 @@ pub(crate) fn lower_choose_objects_w7(
         );
     }
     if map.contains_key("free_hand_spell_attack") {
-        return missing_variant(
-            "choose_objects `free_hand_spell_attack`",
-            "Operation::FreeHandSpellAttack",
-        );
+        return super::bounded_hand_cast::lower_attacking_instant_or_sorcery(ctx, map, targets);
     }
     if map.contains_key("owned_silver_exile_return") {
         return missing_variant(
             "choose_objects `owned_silver_exile_return`",
             "Operation::OwnedSilverExileReturn",
-        );
-    }
-    if map.contains_key("owned_face_up_artifact_exile_return") {
-        return missing_variant(
-            "choose_objects `owned_face_up_artifact_exile_return`",
-            "Operation::OwnedFaceUpArtifactExileReturn",
         );
     }
     crate::lowering::choose_option::lower_controlled_return(ctx, map, targets, derivatives)

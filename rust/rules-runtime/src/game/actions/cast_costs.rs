@@ -44,6 +44,17 @@ pub(super) struct CastQuote<'a> {
 }
 
 impl CastQuote<'_> {
+    /// Only an admitted selected sacrifice can activate its cast-price term.
+    pub(super) fn with_bargain_reduction(mut self, selected: bool) -> Self {
+        let amount = self.ability.costs.as_ref().and_then(|cost| cost.bargain.as_ref())
+            .map_or(0, |bargain| bargain.generic_reduction);
+        if selected && amount != 0 {
+            self.reduction = self.reduction.saturating_add(i64::from(amount));
+            self.price = self.adjust_total(self.before_reduction);
+        }
+        self
+    }
+
     /// All mana additions supplied to this quote precede the fixed source floor.
     pub(super) fn adjust_total(&self, base: Price) -> Price {
         self.adjust_total_with_life_reductions(base, [0; 5])
@@ -229,8 +240,30 @@ pub(super) fn quotes_for_window<'a>(
         {
             reduction.saturating_add(i64::from(super::commander_flashback::reduction(state, catalog, player.id)?))
         } else { reduction };
+        let before_increase = if path.method == super::CastMethod::GraveyardPaid
+            && crate::game::artifacts::cast_permissions::graveyard_payment(printed, ability)
+                .is_some_and(|(_, _, _, creature_surcharge)| creature_surcharge)
+        {
+            let mut surcharge = 0i64;
+            for &id in state.objects_in(player.id, Zone::Graveyard) {
+                if id == card.reference().id {
+                    continue;
+                }
+                let other = state.card(id)
+                    .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Missing graveyard price operand"))?;
+                if other.physical.is_some()
+                    && crate::game::layers::current_characteristics(state, catalog, other.reference())?
+                        .is_some_and(|facts| facts.has_type(CardType::Creature))
+                {
+                    surcharge += 1;
+                }
+            }
+            increase + surcharge
+        } else {
+            increase
+        };
         let (before_reduction, _) =
-            quoted_prices(&path.base, prior, increase, reduction, permission);
+            quoted_prices(&path.base, prior, before_increase, reduction, permission);
         let spend_scope = match (card.zone, permission) {
             (Zone::Exile, Some(PermittedPlayPrice::PrintedAnyColor)) =>
                 SpendScope::ExiledSpellAnyColor(spend_scope.context()),
@@ -313,13 +346,17 @@ pub(super) fn quotes_for_window<'a>(
                 static_payments,
                 printed_symbol: None,
             };
-            if resolving.is_none() && !path.prepared()
+            if (resolving.is_none() || resolving.is_some_and(|mana| mana.is_printed_face()))
+                && !path.prepared()
                 && path.method == crate::game::artifacts::CastMethod::Printed
                 && catalog.schema_version() >= 6
                 && super::uses_native_prepayment_placement(state)
                 && let Some(payments) = super::printed_symbol::branches(quote.ability.costs.as_ref())
             {
                 for payment in payments {
+                    if resolving.is_some_and(|mana| mana.printed_symbol() != Some(payment)) {
+                        continue;
+                    }
                     if !crate::game::events::can_pay_life_with_catalog(
                         state, catalog, player.id, super::printed_symbol::life_cost(Some(payment)),
                     )? {

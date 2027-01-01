@@ -1542,10 +1542,34 @@ pub(crate) fn lower_damage_received_filter(
     let Some(condition) = condition_opt(ability) else {
         return Ok(None);
     };
+    if is_soulbond_damage_observer(ability) {
+        return Ok(Some(DamageDealtFilter { recipient: DamageRecipientFilter::SourceOrSoulbondPartner,
+            ..DamageDealtFilter::default() }));
+    }
     if let Some(filter) = lower_attached_creature_damage_received(ability, condition)? {
         return Ok(Some(filter));
     }
     lower_damage_dealt_condition(condition).map(Some)
+}
+
+pub(crate) fn is_soulbond_damage_observer(ability: &AbilityIR) -> bool {
+    use serde_json::json;
+    ability.event == "damage.received" && ability.active_zone == "battlefield"
+        && ability.trigger_limit.is_none() && ability.modes.is_empty() && ability.handlers.is_empty()
+        && ["pairing.soulbond","trigger.event.normalized_received_damage","quantity_expression.scalar_effect_amount",
+            "damage.source.stack_current_or_lki","target.revalidate_resolution"].into_iter().all(|cap| ability.has_capability(cap))
+        && ability.event_condition.as_ref() == Some(&json!({"all":[
+            {"field":"target_kind","op":"eq","value":"permanent"},{"any":[
+                {"field":"target_logical_object_id","op":"eq","value":"$source.logical_object_id"},
+                {"field":"target_logical_object_id","op":"eq","value":"$source.soulbond_partner_logical_object_id"}
+            ]}
+        ]}))
+        && ability.effects == [json!({"op":"damage","source":"$source","target":"$target.0",
+            "amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+                "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1}
+        })]
+        && ability.target_schema.as_ref() == Some(&json!({"categories":["player"],
+            "count":1,"player_relation":"opponent","zones":["player"]}))
 }
 
 pub(crate) fn is_exact_attached_creature_damage_received(
@@ -1637,6 +1661,35 @@ pub(crate) fn lower_damage_dealt_filter_allowing_batch(
 /// or `event` is not a supported closed alias (including events whose semantics
 /// require state not present in `DamageDealtFilter`, such as `was_monarch`,
 /// blocking-creature status, base power 0, or graveyard active zone).
+pub(crate) fn lower_self_combat_return(
+    version: u16, ability: &crate::lowering::input::AbilityIR,
+) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    if ability.event != "combat_damage_dealt" { return Ok(None); }
+    if !is_self_combat_return(version, ability) {
+        return Err(err("self combat return requires its exact source damage event and return effect"));
+    }
+    let event = TriggerEvent::DamageDealtFiltered {
+        filter: DamageDealtFilter { combat_only: Some(true), source_relation: DamageSourceRelation::Source,
+            ..DamageDealtFilter::default() },
+        batch: true, limit: None, intervening: None,
+    };
+    if !event.is_closed() { return Err(err("self combat return could not seal its damage event")); }
+    Ok(Some(AbilityKind::Triggered { event }))
+}
+
+pub(crate) fn is_self_combat_return(version: u16, ability: &crate::lowering::input::AbilityIR) -> bool {
+    version >= 6 && ability.event == "combat_damage_dealt" && ability.active_zone == "battlefield"
+        && ability.trust_level == "trusted" && !ability.requires_arbiter
+        && ability.has_capability("trigger.combat_damage.return_self_to_owners_hand")
+        && ability.target_schema.is_none() && ability.cost_schema.is_none()
+        && ability.destination.is_none() && ability.modes.is_empty()
+        && ability.event_condition.is_none() && ability.trigger_limit.is_none() && ability.handlers.is_empty()
+        && ability.effects == [serde_json::json!({
+            "op":"leyline_phantom_combat_damage_return_to_hand", "player":"$controller", "version":1,
+        })]
+}
+
 pub(crate) fn lower_specialized_damage_event_parts(
     schema_version: u16,
     event: &str,
@@ -3181,4 +3234,21 @@ mod tests {
             ]
         })).is_err());
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn soulbond_damage_filter_requires_the_exact_bound_pair_disjunction() {
+    let mut ability = AbilityIR {
+        event: "damage.received".into(), active_zone: "battlefield".into(),
+        event_condition: Some(serde_json::json!({"all":[{"field":"target_kind","op":"eq","value":"permanent"},{"any":[{"field":"target_logical_object_id","op":"eq","value":"$source.logical_object_id"},{"field":"target_logical_object_id","op":"eq","value":"$source.soulbond_partner_logical_object_id"}]}]})),
+        target_schema: Some(serde_json::json!({"categories":["player"],"count":1,"player_relation":"opponent","zones":["player"]})),
+        effects: vec![serde_json::json!({"amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,"kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1},"op":"damage","source":"$source","target":"$target.0"})],
+        capability_dependencies: ["damage.amount.positive","damage.result.player_life","damage.source.stack_current_or_lki","pairing.soulbond","quantity_expression.scalar_effect_amount","target.revalidate_resolution","trigger.effect.fixed_event","trigger.event.normalized_damage","trigger.event.normalized_received_damage","trigger.placement.apnap"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    assert!(is_soulbond_damage_observer(&ability));
+    ability.event_condition.as_mut().unwrap()["all"][1]["any"][1]["value"] = serde_json::json!("$source.attached_object");
+    assert!(!is_soulbond_damage_observer(&ability));
 }

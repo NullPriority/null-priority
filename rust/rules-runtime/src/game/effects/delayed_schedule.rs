@@ -456,6 +456,45 @@ pub(crate) fn execute_schedule_delayed_trigger(
     Ok(true)
 }
 
+pub(super) fn register_reanimation_departure(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    arrival: &events::ZoneArrival,
+    departure: &crate::game::artifacts::instruction::ReanimateDelayedDeparture,
+) -> Result<(), Error> {
+    events::register_departure(state, catalog, entry, path, arrival, *departure)
+        .map_err(|problem| effect_error(entry, problem))
+}
+
+pub(super) fn is_reanimation_departure(catalog: &Catalog, entry: &StackEntry) -> bool {
+    entry.object.program.ability.as_deref().is_some_and(|id|
+        catalog.reanimation_companion(&entry.object.program.card, id).is_some())
+}
+
+pub(super) fn reanimation_departure_proposals(
+    state: &State, catalog: &Catalog, entry: &StackEntry, action: DelayedFixedObjectAction,
+) -> Result<Vec<events::ZoneProposal>, Error> {
+    let object = events::bound_departure(state, catalog, entry, action)
+        .map_err(|problem| effect_error(entry, problem))?;
+    let Ok(card) = state.object(object) else { return Ok(vec![]); };
+    if card.zone != Zone::Battlefield || card.phased_out
+        || (action == DelayedFixedObjectAction::Sacrifice && card.controller != entry.object.controller)
+    {
+        return Ok(vec![]);
+    }
+    let destination = match action {
+        DelayedFixedObjectAction::Exile => Zone::Exile,
+        DelayedFixedObjectAction::ReturnToOwnerHand => Zone::Hand,
+        DelayedFixedObjectAction::Sacrifice => Zone::Graveyard,
+        _ => return Err(invalid_state("reanimation companion has an invalid departure action")),
+    };
+    let proposal = events::ZoneProposal::for_object(state, object, destination, None)
+        .map_err(|problem| effect_error(entry, problem))?;
+    Ok(vec![proposal])
+}
+
 /// Execute `Operation::ApplyDelayedReferredObject` for a fired `DelayedBoundary`
 /// companion ability.
 ///
@@ -802,6 +841,40 @@ mod tests {
                 .unwrap();
         }
         events::publish_step(state, catalog, number, active, step).unwrap()
+    }
+
+    #[test]
+    fn reanimation_end_step_clock_waits_for_the_actual_controller_boundary() {
+        use crate::game::effects::delayed::{DelayBoundary, DelayedTrigger, DelayedTriggerId, prepare_cut};
+        // This unit exercises boundary selection without executing the delayed body.
+        let catalog = fixture_catalog(DelayedScheduleTiming::NextEndStep, vec![Operation::Draw { amount: 1 }]);
+        let (mut state, entry, resolution) = setup_state(&catalog, Step::End);
+        let cause = events::emit_caused(&mut state, resolution, EventKind::Scheduler(
+            SchedulerEvent::ReanimationDepartureRegistered {
+                stack: entry.id,
+                resolution,
+                path: InstructionPath::flat(0).unwrap(),
+                controllers_next: true,
+                exile_on_leave: false,
+            },
+        )).unwrap();
+        let delay = DelayedTrigger::registered(&state, DelayedTriggerId(1), DelayClock::EndStep { turn: 1 },
+            TriggerSpec { source: entry.object.source, controller: CASTER, card: SPELL.into(), ability: DELAYED_ABILITY.into() },
+            cause, DelayedRegistration { repetition: DelayRepetition::Once, expires_turn: None,
+                referred: vec![entry.object.source.unwrap()] }, true).unwrap();
+        let current_end = DelayBoundary::actual(&state, resolution).unwrap();
+        let cut = prepare_cut(&state, &[delay], current_end).unwrap();
+        assert!(cut.fired.is_empty());
+        let opponent_end = advance_step(&mut state, &catalog, 2, OPPONENT, Step::End);
+        let cut = prepare_cut(&state, &cut.rows, DelayBoundary::actual(&state, opponent_end).unwrap()).unwrap();
+        assert!(cut.fired.is_empty());
+        let own_end = advance_step(&mut state, &catalog, 3, CASTER, Step::End);
+        let cut = prepare_cut(&state, &cut.rows, DelayBoundary::actual(&state, own_end).unwrap()).unwrap();
+        assert_eq!(cut.fired.len(), 1);
+        assert!(cut.fired[0].proves_firing(&state, own_end, DelayClock::EndStep { turn: 3 }));
+        let extra_end = advance_step(&mut state, &catalog, 4, CASTER, Step::End);
+        let cut = prepare_cut(&state, &cut.rows, DelayBoundary::actual(&state, extra_end).unwrap()).unwrap();
+        assert!(cut.fired.is_empty());
     }
 
     fn fired_events(state: &State) -> Vec<(SeatId, DelayClock, Option<EventId>, Option<EventId>)> {

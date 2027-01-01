@@ -90,10 +90,35 @@ fn matches_dread_source(source: &AbilityIR, native: &AbilityDefinition) -> Optio
             event: _np_rules_native::game::artifacts::TriggerEvent::SelfRoomUnlocked { door: Some(_) },
         });
     let mut present = matches_dread_body(&source.effects, &native.instructions, counters)?;
-    for mode in &native.modes {
-        let key = format!("mode_{}", mode.id.0);
-        let effects = source.target_schema.as_ref()?.get("modes")?.get(key.as_str())?.get("effects")?.as_array()?;
-        present |= matches_dread_body(effects, &mode.instructions, counters)?;
+    if !native.modes.is_empty() {
+        let authored = source.target_schema.as_ref()?.get("modes")?.as_object()?;
+        if authored.len() != native.modes.len()
+            || (!source.modes.is_empty() && source.modes.len() != authored.len())
+        {
+            return None;
+        }
+        for (index, mode) in native.modes.iter().enumerate() {
+            // The schema uses one-based names while lower_mode_entry assigns
+            // zero-based ModeId values in the same printed order.
+            let ordinal = usize::from(mode.id.0).checked_add(1)?;
+            if ordinal != index + 1 {
+                return None;
+            }
+            let key = format!("mode_{ordinal}");
+            let body = authored.get(&key)?;
+            if !source.modes.is_empty() {
+                let mut mirrors = source.modes.iter().filter(|row| row["mode_id"].as_str() == Some(key.as_str()));
+                let mirror = mirrors.next()?;
+                if mirrors.next().is_some() || mirror.get("definition") != Some(body) {
+                    return None;
+                }
+            }
+            let owns_dread = matches_dread_body(body.get("effects")?.as_array()?, &mode.instructions, counters)?;
+            if owns_dread && (!mode.targets.is_empty() || !mode.target_groups.is_empty()) {
+                return None;
+            }
+            present |= owns_dread;
+        }
     }
     Some(present)
 }
@@ -457,15 +482,27 @@ mod tests {
             key: key.into(),
             face_id: Some("front".into()),
             capability_dependencies: vec![MANIFEST_CAPABILITY.into(), DREAD_CAPABILITY.into()],
-            target_schema: Some(json!({"modes": {"mode_2": {"effects": [dread.clone()]}}})),
+            target_schema: Some(json!({"modes": {
+                "mode_1": {"effects": [{"op":"counter_stack_target","stack":"$target.0"}]},
+                "mode_2": {"effects": [dread.clone()]}
+            }})),
             ..Default::default()
         };
         let mut native = AbilityDefinition {
             id: key.into(), kind: AbilityKind::Spell, targets: vec![], instructions: vec![],
-            costs: None, modes: vec![ModeDefinition {
-                id: ModeId(2), targets: vec![], instructions: vec![Operation::ManifestDread],
-                target_groups: vec![], distinct_this_turn: false,
-            }],
+            costs: None, modes: vec![
+                ModeDefinition {
+                    id: ModeId(0), targets: vec![TargetRequirement::StackSpell {
+                        exclude_self: true, predicate: None,
+                    }], instructions: vec![Operation::CounterStackTarget {
+                        target: 0, destination: _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+                    }], target_groups: vec![], distinct_this_turn: false,
+                },
+                ModeDefinition {
+                    id: ModeId(1), targets: vec![], instructions: vec![Operation::ManifestDread],
+                    target_groups: vec![], distinct_this_turn: false,
+                },
+            ],
             mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
             target_groups: vec![],
         };
@@ -479,8 +516,24 @@ mod tests {
         };
         assert_eq!(check(&source, &native, true), BTreeSet::from(["manifest".into(), "manifest dread".into()]));
         assert!(check(&source, &native, false).is_empty());
-        native.modes[0].id = ModeId(1);
+        let authored = source.target_schema.as_ref().unwrap()["modes"].clone();
+        source.modes = vec![
+            json!({"mode_id":"mode_1","definition":authored["mode_1"]}),
+            json!({"mode_id":"mode_2","definition":authored["mode_2"]}),
+        ];
+        assert_eq!(check(&source, &native, true).len(), 2);
+        source.modes[1]["mode_id"] = json!("mode_1");
         assert!(check(&source, &native, true).is_empty());
+        source.modes[1]["mode_id"] = json!("mode_2");
+        native.modes[1].targets.push(TargetRequirement::Creature);
+        assert!(check(&source, &native, true).is_empty());
+        native.modes[1].targets.clear();
+        native.modes[1].id = ModeId(2);
+        assert!(check(&source, &native, true).is_empty());
+        native.modes[1].id = ModeId(1);
+        native.modes.swap(0, 1);
+        assert!(check(&source, &native, true).is_empty());
+        source.modes.clear();
         native.modes.clear();
         native.instructions = vec![Operation::ManifestDread, Operation::ManifestDread];
         source.effects = vec![dread.clone()];

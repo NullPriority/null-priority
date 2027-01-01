@@ -6,6 +6,7 @@
 //! Ported from `scripts/native_pack/cast_permissions.py` and the closed
 //! casting-keyword / lifecycle / face-down specifications in `quorune/`.
 
+mod top_library_land;
 pub(crate) mod cascade_grants;
 pub(crate) mod cipher;
 pub(crate) mod destination;
@@ -89,6 +90,7 @@ const SACRIFICE_FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-creature-s
 const SACRIFICE_FLASHBACK_CAPABILITY: &str = "casting.flashback.fixed_creature_sacrifice";
 const TAP_FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-tap-creatures.v1";
 
+const GRAVEYARD_PAID_HANDLER: &str = "permission.cast.self-graveyard-fixed-payment.v1";
 const GRAVEYARD_DISCARD_HANDLER: &str = "permission.cast.self-graveyard-discard.v1";
 const GRAVEYARD_DISCARD_CAPS: &[&str] = &[
     "casting.additional_cost.zone_change.fixed_discard",
@@ -232,6 +234,7 @@ const STATIC_ACTION_PERMISSION_HANDLERS: &[&str] = &[
 
 const CAST_PERMISSION_HANDLERS: &[&str] = &[
     GRAVEYARD_DISCARD_HANDLER,
+    GRAVEYARD_PAID_HANDLER,
     FLASH_CAST_PERMISSION_HANDLER_ID,
     CONDITIONAL_FLASH_PERMISSION_HANDLER_ID,
     CLASSIC_FLASH_CLEANUP_HANDLER_ID,
@@ -675,6 +678,7 @@ pub fn lower_cast_permission(
         }
         BESTOW_HANDLER_ID => lower_bestow_permission(ctx, ability, raw),
         GRAVEYARD_DISCARD_HANDLER => lower_graveyard_discard(ctx, ability),
+        GRAVEYARD_PAID_HANDLER => lower_graveyard_paid(ctx, ability),
         FIXED_PUBLIC_ALT_COST_HANDLER_ID => lower_alternative_fixed_mana(ctx, ability, raw),
         FIXED_BATTLEFIELD_GRANT_HANDLER_ID => {
             let spec = parse_fixed_battlefield_grant_spec(ctx, ability)?;
@@ -766,7 +770,13 @@ pub fn lower_cast_permission(
             super::face_down::lower_any_face_down_permission(ability)
         }
         TOP_OF_LIBRARY_HANDLER_ID => lower_top_of_library(ability),
-        LIBRARY_TOP_ACTION_HANDLER_ID => lower_library_top_action(ability),
+        LIBRARY_TOP_ACTION_HANDLER_ID => {
+            if let Some(permission) = top_library_land::lower_combined(ctx, ability)? {
+                Ok(Some(AbilityKind::StaticActionPermission { permission }))
+            } else {
+                lower_library_top_action(ability)
+            }
+        }
         DECLARE_ATTACKERS_RESTRICTION_HANDLER_ID => lower_declare_attackers_restriction(ability),
         SELF_CAST_RESTRICTION_HANDLER_ID => lower_self_cast_restriction(ability),
         CAST_FROM_EXILE_HANDLER_ID => lower_cast_from_exile(ability),
@@ -791,6 +801,9 @@ pub fn lower_static_action_permission(
 ) -> LoweringResult<Option<StaticActionPermission>> {
     if ctx.schema_version < 6 {
         return Ok(None);
+    }
+    if let Some(permission) = top_library_land::lower_combined(ctx, ability)? {
+        return wrap_static_action_permission(permission);
     }
     let matching: Vec<&Value> = ability
         .handlers
@@ -2031,6 +2044,176 @@ fn lower_tap_flashback(
 // ---------------------------------------------------------------------------
 // Public zones, top of library, cast from exile
 // ---------------------------------------------------------------------------
+
+fn lower_graveyard_paid(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    use serde_json::json;
+    let mut caps = vec![
+        "casting.zone.self_graveyard.fixed_payment",
+        "casting.zone.self_public_repeatable",
+    ];
+    let Some(raw) = closed_carrier(
+        ability, &[GRAVEYARD_PAID_HANDLER], Some(SELF_PUBLIC_ZONE_CAST_EVENT), Some("all"), &caps,
+    )? else {
+        return Ok(None);
+    };
+    let label = "Graveyard fixed payment";
+    validate_complete_card_carrier(
+        raw,
+        &["handler_id", "event", "schema_version", "source_zone", "payment",
+          REQUIRES_COMPLETE_CARD_PROGRAM_FIELD],
+        GRAVEYARD_PAID_HANDLER, SELF_PUBLIC_ZONE_CAST_EVENT, label,
+    )?;
+    let invalid = || LoweringError::native("Invalid graveyard fixed payment or printed source");
+    if ability.template_id() != Some("self-graveyard-fixed-payment-v1") {
+        return Err(invalid());
+    }
+    let (start, end, line) = source_span(ability).ok_or_else(invalid)?;
+    let text = verified_front_text(ctx, ability, label)?;
+    let printed = char_slice(text, start, end).ok_or_else(invalid)?;
+    verify_front_source_line(ctx, ability, line, printed, label)?;
+    if printed == "You may cast this creature from your graveyard if you pay {1} more to cast it for each other creature card in your graveyard." {
+        caps.push("casting.zone.self_graveyard.creature_count_surcharge");
+        if raw["source_zone"] != "graveyard"
+            || !require_exact_capability_set(ability, &caps)
+            || raw["payment"] != json!({
+                "kind": "self_graveyard_fixed_payment", "schema_version": 2,
+                "mana_cost": null, "additional_costs": [], "generic_per_other_creature_card": 1,
+            })
+        {
+            return Err(invalid());
+        }
+        return wrap_permission(CastPermission::GraveyardPaid {
+            mana: None, life: 0, selected: None, creature_surcharge: true,
+        });
+    }
+    let action = printed.strip_prefix("Sarcophagus — ").unwrap_or(printed);
+    let (is_creature, cost) = if let Some(cost) = action.strip_prefix(
+        "You may cast this card from your graveyard by ",
+    ) {
+        (false, cost)
+    } else if let Some(cost) = action.strip_prefix(
+        "You may cast this creature from your graveyard by ",
+    ) {
+        (true, cost)
+    } else {
+        return Err(invalid());
+    };
+    let mut additional = Vec::new();
+    let mut life = 0;
+    let mut printed_mana = None;
+    let mut selected = None;
+    if let Some(terms) = cost.strip_suffix(" in addition to paying its other costs.") {
+        let zone_terms = if let Some(terms) = terms.strip_prefix("paying ") {
+            let (amount, rest) = terms.split_once(" life and ").ok_or_else(invalid)?;
+            life = amount.parse::<u32>().map_err(|_| invalid())?;
+            if life == 0 || life > i32::MAX as u32 || amount != life.to_string() {
+                return Err(invalid());
+            }
+            caps.extend(["casting.additional_cost.fixed_life_payment", "casting.additional_cost.fixed_life_zone"]);
+            additional.push(json!({"kind": "fixed_life_payment", "schema_version": 1, "amount": life}));
+            rest
+        } else {
+            terms
+        };
+        selected = Some(match zone_terms {
+            "discarding a card" => SelectedCost {
+                operation: SelectedOperation::Discard,
+                access: PayerAccess::OwnHand,
+                source_relation: SourceRelation::Another,
+                count: 1,
+                predicate: None,
+            },
+            "exiling another creature card from your graveyard" => SelectedCost {
+                operation: SelectedOperation::Exile,
+                access: PayerAccess::OwnGraveyard,
+                source_relation: SourceRelation::Another,
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Graveyard], types_all: vec![CardType::Creature],
+                    ..Default::default()
+                }),
+            },
+            "sacrificing an artifact or creature" => SelectedCost::sacrifice(
+                1, SourceRelation::Another, Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Artifact, CardType::Creature],
+                    ..Default::default()
+                }),
+            ),
+            _ => return Err(invalid()),
+        });
+    } else if let Some(terms) = cost.strip_prefix("paying ")
+        .and_then(|text| text.strip_suffix(" rather than paying its mana cost."))
+    {
+        let (mana, sacrifice) = match terms.split_once(" and ") {
+            None => (terms, false),
+            Some((mana, "sacrificing two creatures")) if is_creature => (mana, true),
+            Some(_) => return Err(invalid()),
+        };
+        printed_mana = Some(mana);
+        if sacrifice {
+            selected = Some(SelectedCost::sacrifice(
+                2, SourceRelation::Another, Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    ..Default::default()
+                }),
+            ));
+        }
+    } else {
+        return Err(invalid());
+    }
+    if let Some(term) = &selected {
+        let (operation, choice_field, zone, cap) = match term.operation {
+            SelectedOperation::Discard => ("discard_one", "discard_cards", "hand",
+                "casting.additional_cost.zone_change.fixed_discard"),
+            SelectedOperation::Exile => ("exile_one_from_graveyard", "exile_cards", "graveyard",
+                "casting.additional_cost.zone_change.fixed_exile"),
+            SelectedOperation::Sacrifice => ("sacrifice_one", "sacrifice_cards", "battlefield",
+                "casting.additional_cost.fixed_sacrifice"),
+            _ => return Err(invalid()),
+        };
+        let controller = (term.access == PayerAccess::ControlledBattlefield).then_some("$actor");
+        let owner = controller.is_none().then_some("$actor");
+        let types_all = if matches!(term.operation, SelectedOperation::Exile) || term.count == 2 {
+            vec!["creature"]
+        } else { vec![] };
+        let types_any = if term.operation == SelectedOperation::Sacrifice && term.count == 1 {
+            vec!["artifact", "creature"]
+        } else { vec![] };
+        caps.push(cap);
+        additional.push(json!({
+            "kind": "zone_change", "schema_version": 1, "operation": operation,
+            "choice_field": choice_field, "count": term.count,
+            "predicate": {
+                "colors_all": [], "colors_any": [], "controller": controller, "exclude_ref": null,
+                "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                "known_to_actor": true, "owner": owner, "subtypes_all": [], "supertypes_all": [],
+                "tapped": null, "token": null, "types_all": types_all, "types_any": types_any,
+                "zones": [zone]
+            }
+        }));
+    }
+    if raw["source_zone"] != "graveyard"
+        || !require_exact_capability_set(ability, &caps)
+        || raw["payment"] != json!({
+            "kind": "self_graveyard_fixed_payment", "schema_version": 1,
+            "mana_cost": printed_mana, "additional_costs": additional,
+        })
+    {
+        return Err(invalid());
+    }
+    let mana = if let Some(text) = printed_mana {
+        let (mana, complex) = parse_printed_mana_cost(Some(text))?;
+        if !complex.is_empty() { return Err(invalid()); }
+        Some(mana)
+    } else {
+        None
+    };
+    wrap_permission(CastPermission::GraveyardPaid { mana, life, selected, creature_surcharge: false })
+}
 
 fn lower_graveyard_discard(
     ctx: &LoweringContext<'_>,
@@ -3591,9 +3774,12 @@ fn lower_fixed_lifecycle(
                 .split(|c: char| !c.is_ascii_alphabetic())
                 .any(|tok| tok == "land")
         }) {
-            return Err(LoweringError::native(
-                "mayhem on land cards requires land-play-from-graveyard admission (unsupported by validation.rs)",
-            ));
+            if !lifecycle["cost_text"].is_null() || !lifecycle["mana_cost"].is_null() {
+                return Err(LoweringError::native("land Mayhem cannot carry a spell price"));
+            }
+            return Ok(Some(AbilityKind::StaticActionPermission {
+                permission: StaticActionPermission::MayhemOwnLand,
+            }));
         }
         let mana = match (&lifecycle["cost_text"], &lifecycle["mana_cost"]) {
             (Value::Null, Value::Null) => None,
@@ -7820,6 +8006,70 @@ Whenever you cast a spell, you lose life equal to its mana value."##,
             }),
         );
         assert!(lower_cast_permission(&evoked_ctx, &bad_evoke_line).is_err());
+    }
+
+    #[test]
+    fn graveyard_fixed_payment_binds_pinned_terms_to_the_printed_source() {
+        let witnesses: &[(&str, u64, u64, u64, &[&str], &str)] = &[
+        (
+            r#"Enchant creature
+Enchanted creature gets +3/+1, has flying, and is a Demon in addition to its other types.
+You may cast this card from your graveyard by paying 3 life and discarding a card in addition to paying its other costs."#, 3, 107, 227,
+            &["casting.additional_cost.fixed_life_payment", "casting.additional_cost.fixed_life_zone", "casting.additional_cost.zone_change.fixed_discard", "casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[{"amount":3,"kind":"fixed_life_payment","schema_version":1},{"choice_field":"discard_cards","count":1,"kind":"zone_change","operation":"discard_one","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":"$actor","subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["hand"]},"schema_version":1}],"kind":"self_graveyard_fixed_payment","mana_cost":null,"schema_version":1},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        (
+            r#"Haste
+Sarcophagus — You may cast this card from your graveyard by exiling another creature card from your graveyard in addition to paying its other costs."#, 2, 6, 154,
+            &["casting.additional_cost.zone_change.fixed_exile", "casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[{"choice_field":"exile_cards","count":1,"kind":"zone_change","operation":"exile_one_from_graveyard","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":"$actor","subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["graveyard"]},"schema_version":1}],"kind":"self_graveyard_fixed_payment","mana_cost":null,"schema_version":1},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        (
+            r#"Enchant creature
+Enchanted creature gets +1/+1.
+You may cast this card from your graveyard by paying {2}{W} rather than paying its mana cost."#, 3, 48, 141,
+            &["casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[],"kind":"self_graveyard_fixed_payment","mana_cost":"{2}{W}","schema_version":1},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        (
+            r#"This creature can't block.
+Other Zombie creatures you control get +1/+1.
+You may cast this creature from your graveyard if you pay {1} more to cast it for each other creature card in your graveyard."#, 3, 73, 198,
+            &["casting.zone.self_graveyard.creature_count_surcharge", "casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[],"generic_per_other_creature_card":1,"kind":"self_graveyard_fixed_payment","mana_cost":null,"schema_version":2},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        (
+            r#"Flying
+You may cast this creature from your graveyard by paying {B}{B} and sacrificing two creatures rather than paying its mana cost."#, 2, 7, 134,
+            &["casting.additional_cost.fixed_sacrifice", "casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[{"choice_field":"sacrifice_cards","count":2,"kind":"zone_change","operation":"sacrifice_one","predicate":{"colors_all":[],"colors_any":[],"controller":"$actor","exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1}],"kind":"self_graveyard_fixed_payment","mana_cost":"{B}{B}","schema_version":1},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        (
+            r#"You may cast this card from your graveyard by paying 2 life and sacrificing an artifact or creature in addition to paying its other costs."#, 1, 0, 138,
+            &["casting.additional_cost.fixed_life_payment", "casting.additional_cost.fixed_life_zone", "casting.additional_cost.fixed_sacrifice", "casting.zone.self_graveyard.fixed_payment", "casting.zone.self_public_repeatable"],
+            r#"{"event":"cast.zone.permission","handler_id":"permission.cast.self-graveyard-fixed-payment.v1","payment":{"additional_costs":[{"amount":2,"kind":"fixed_life_payment","schema_version":1},{"choice_field":"sacrifice_cards","count":1,"kind":"zone_change","operation":"sacrifice_one","predicate":{"colors_all":[],"colors_any":[],"controller":"$actor","exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":["artifact","creature"],"zones":["battlefield"]},"schema_version":1}],"kind":"self_graveyard_fixed_payment","mana_cost":null,"schema_version":1},"requires_complete_card_program":true,"schema_version":1,"source_zone":"graveyard"}"#,
+        ),
+        ];
+        for &(text, line, start, end, caps, handler) in witnesses {
+            let rec = base_record("oid", text);
+            let prog = base_program("oid", text, vec![]);
+            let ctx = LoweringContext::new(&rec, &prog, 6);
+            let mut ability = static_ability(
+                &format!("static:front:n{line}"), SELF_PUBLIC_ZONE_CAST_EVENT, "all",
+                Some("self-graveyard-fixed-payment-v1"), line, start, end, caps, serde_json::from_str(handler).unwrap(),
+            );
+            assert!(matches!(lower_cast_permission(&ctx, &ability).unwrap(),
+                Some(AbilityKind::CastPermission { permission: CastPermission::GraveyardPaid { .. } })));
+            let prior = ability.handlers[0].clone();
+            ability.handlers[0]["source_zone"] = json!("exile");
+            assert!(lower_cast_permission(&ctx, &ability).is_err());
+            ability.handlers[0] = prior;
+            ability.handlers[0]["payment"]["mana_cost"] = json!("{7}");
+            assert!(lower_cast_permission(&ctx, &ability).is_err());
+            ability.handlers[0] = serde_json::from_str(handler).unwrap();
+            ability.provenance["source_span"]["end"] = json!(end - 1);
+            assert!(lower_cast_permission(&ctx, &ability).is_err());
+        }
     }
 
     #[test]

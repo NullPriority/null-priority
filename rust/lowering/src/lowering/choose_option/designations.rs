@@ -662,7 +662,7 @@ pub(crate) fn lower_choose_creature_type(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let spec = parse_choose_creature_type(ctx.schema_version, map)?;
     let requires_target_0 = matches!(
@@ -804,9 +804,27 @@ pub(crate) fn lower_choose_creature_type(
                     ChosenCreatureTypeResult::OwnGraveyardCreatureReturn
                 }
                 ChosenCreatureTypeResultKind::ControlledCreatureTreasure => {
-                    return Err(LoweringError::native(
-                        "ControlledCreatureTreasure is excluded from runtime admission pending typechoice result executor",
-                    ));
+                    let expected = serde_json::json!({"all":[
+                        {"field":"source_attachment_target_ref","op":"eq","value":"$context.source"},
+                        {"field":"target_kind","op":"eq","value":"player"},
+                        {"field":"combat","op":"truthy","value":true}
+                    ]});
+                    if target_player_target0 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+                        || !ctx.current_ability.is_some_and(|ability|
+                            ability.event == "damage.dealt" && ability.active_zone == "battlefield"
+                                && ability.event_condition.as_ref() == Some(&expected)
+                                && ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+                                && ability.target_schema.is_none() && ability.modes.is_empty())
+                        || !["choice.creature_type.controlled_creature_treasure",
+                            "choice.creature_type.fixed_battlefield_result", "token.creation.fixed_definition",
+                            "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
+                            "trigger.placement.apnap"].iter().all(|capability| ctx.has_capability(capability))
+                    {
+                        return Err(LoweringError::native("chosen-type Treasure requires its exact equipped combat hit"));
+                    }
+                    let token = crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
+                    return Ok(Operation::ChooseCreatureType { excluded:None,
+                        effect:CreatureTypeChoiceEffect::TreasureForControlledCreatures { token } });
                 }
                 ChosenCreatureTypeResultKind::OtherControlledPermanentProtection => {
                     ChosenCreatureTypeResult::OtherControlledPermanentProtection

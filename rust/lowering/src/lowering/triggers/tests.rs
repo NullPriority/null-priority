@@ -61,6 +61,77 @@ fn exile_counter_dispatch_accepts_only_its_proved_time_counter_source() {
 }
 
 #[test]
+fn exile_owner_time_removal_surveil_requires_its_source_actor_and_exact_body() {
+    let effect = json!({"op":"surveil","count":1,"player":"$controller"});
+    let mut ability = make_ability("counter.removed", "exile", Some(json!({"all":[
+        {"field":"card","op":"eq","value":"$source.ref"},
+        {"field":"zone","op":"eq","value":"exile"},
+        {"field":"counter","op":"eq","value":"time"},
+        {"field":"removing_player","op":"eq","value":"$source.owner"}
+    ]})), &[]);
+    ability.capability_dependencies = [
+        "trigger.event.normalized_counter_removal", "trigger.placement.apnap",
+        "trigger.exile_time_removed_by_owner.surveil_1", "library.surveil.fixed_controller",
+    ].into_iter().map(str::to_string).collect();
+    ability.effects = vec![effect];
+    assert!(matches!(run_lower(6, &ability).unwrap(), Some(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Exile,
+            timing: Timing::CounterRemoved { owner_only: true, .. },
+            ..
+        }),
+    })));
+    let owner = ability.event_condition.clone();
+    ability.event_condition.as_mut().unwrap()["all"][3]["value"] = json!("$source.controller");
+    assert!(run_lower(6, &ability).unwrap().is_none());
+    ability.event_condition = owner;
+    ability.effects[0]["count"] = json!(2);
+    assert!(run_lower(6, &ability).unwrap().is_none());
+}
+
+#[test]
+fn event_counter_results_require_committed_amount_and_their_exact_observer() {
+    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+    use crate::lowering::triggers::entry_and_zone::counters::{event_counter_quantity, optional_event_result};
+    let mut ability = make_ability("counter.put", "battlefield", Some(json!({"all":[
+        {"field":"placing_player","op":"eq","value":"$source.controller"},
+        {"field":"counter","op":"eq","value":"+1/+1"},
+        {"field":"card","op":"eq","value":"$source.ref"},
+        {"field":"amount","op":"gte","value":1},
+    ]})), &[super::COVERAGE_FRAGMENT]);
+    ability.trigger_limit = Some(json!({"kind":"optional_result_once_per_turn","schema_version":3}));
+    ability.capability_dependencies = [
+        "effect.choice.optional_fixed", "quantity_expression.scalar_effect_amount",
+        "quantity_expression.declared_effect_amount", "trigger.effect.fixed_event",
+        "trigger.placement.apnap", "trigger.usage.once_per_turn_optional_result",
+        "trigger.event.normalized_counter_placement", "zone.draw.library_to_hand",
+    ].into_iter().map(str::to_string).collect();
+    ability.effects = vec![json!({"op":"offer_optional_effect","player":"$controller","effects":[{
+        "op":"draw","player":"$controller","private":true,"count":{"kind":"scalar_effect_amount",
+            "schema_version":1,"origin":"committed_event_amount","coefficient":1,
+            "characteristic":null,"binding_id":null,"history_fact":null},
+    }]})];
+    assert!(optional_event_result(6, &ability).is_some());
+    assert!(optional_event_result(5, &ability).is_none());
+    ability.effects[0]["effects"][0]["count"]["coefficient"] = json!(2);
+    assert!(optional_event_result(6, &ability).is_none());
+
+    let mut cast = make_ability("spell.cast", "battlefield",
+        Some(json!({"field":"controller","op":"eq","value":"$source.controller"})),
+        &[super::COVERAGE_FRAGMENT]);
+    cast.capability_dependencies = [
+        "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
+        "counter.producer.current_or_last_known_cast_spell_colors",
+        "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+    ].into_iter().map(str::to_string).collect();
+    cast.effects = vec![json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+        "counter":"+1/+1","amount":1,"cast_spell_color_counter_version":1})];
+    assert!(matches!(event_counter_quantity(6,&cast), Some((_, EventPlusOneCounterAmount::CastSpellColors))));
+    cast.event_condition.as_mut().unwrap()["op"] = json!("ne");
+    assert!(event_counter_quantity(6,&cast).is_none());
+}
+
+#[test]
 fn permanent_activation_matches_public_types_and_exact_effect() {
     let mut ability = make_ability("ability.nonmana.activated", "battlefield",
         Some(json!({"all":[
@@ -4323,7 +4394,7 @@ fn wave7o_tapped_self_enter_targeted_intervening_counter_removed_and_damage_rece
                     predicate: battlefield_predicate(),
                     counter: Some("time".to_string()),
                     last_only: true,
-                    exile_source: false,
+                    exile_source: false, owner_only: false,
                 },
                 cardinality: Cardinality::EachMember,
                 limit: None,
@@ -4356,7 +4427,7 @@ fn wave7o_tapped_self_enter_targeted_intervening_counter_removed_and_damage_rece
                     predicate: battlefield_predicate(),
                     counter: Some("time".to_string()),
                     last_only: false,
-                    exile_source: false,
+                    exile_source: false, owner_only: false,
                 },
                 cardinality: Cardinality::EachMember,
                 limit: None,

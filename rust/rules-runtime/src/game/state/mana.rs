@@ -561,6 +561,7 @@ impl State {
             } => (*seat, *provider, *bundle, *snow, None),
             _ => return false,
         };
+        let produced = events::mana_bundle_before(self, id, None, produced);
         actor == seat
             && provider == lot.source
             && snow == lot.snow
@@ -682,7 +683,68 @@ impl State {
         Ok(())
     }
 
+    /// Compute the otherwise-lost balance, including unattributed ordinary mana.
+    pub(crate) fn mana_would_empty(
+        &self, seat: SeatId, boundary: ManaClearBoundary, keep: [bool; 6],
+    ) -> Result<bool, StateError> {
+        let player = self.player(seat)?;
+        let mut remaining = player.mana;
+        for lot in player.mana_lots.iter().filter(|lot| lot_retained_at(lot, boundary)) {
+            for (left, retained) in remaining.iter_mut().zip(lot.bundle) {
+                *left = left.checked_sub(retained).ok_or(StateError::InvalidSnapshot("mana retention exceeds the pool"))?;
+            }
+        }
+        Ok(remaining.into_iter().zip(keep).any(|(amount, keep)| amount > 0 && !keep))
+    }
+
+    /// Preserve the color-independent attributes and production identity of every lot.
+    pub(crate) fn convert_mana_loss(
+        &mut self, seat: SeatId, boundary: ManaClearBoundary, keep: [bool; 6],
+        color: crate::game::artifacts::ManaColor,
+    ) -> Result<Vec<ManaConversionLot>, StateError> {
+        let player = self.player_mut(seat)?;
+        let mut ambient = unattributed_mana(player.mana, &player.mana_lots)?;
+        let mut lots = player.mana_lots.clone();
+        let mut converted = Vec::new();
+        recolor_mana(&mut ambient, keep, color)?;
+        let mut balance = ambient;
+        for lot in &mut lots {
+            lot.reversible = None;
+            if !lot_retained_at(lot, boundary) {
+                lot.retain_until = None;
+                let before = lot.bundle;
+                recolor_mana(&mut lot.bundle, keep, color)?;
+                if before != lot.bundle && let Some(production) = lot.production_event {
+                    converted.push(ManaConversionLot { production, before, after: lot.bundle });
+                }
+            }
+            balance = checked_add_mana_pool(balance, lot.bundle, StateError::Limit("converted mana pool"))?;
+        }
+        player.mana = balance;
+        player.mana_lots = lots;
+        Ok(converted)
+    }
+
     pub(super) fn validate_mana_lots(&self, catalog: &super::Catalog) -> Result<(), StateError> {
+        for event in events::journal(self) {
+            if let EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::ManaRecolored {
+                seat, source, ability, color, ..
+            }) = &event.kind {
+                let owner = catalog.card_for_ability(ability);
+                if catalog.schema_version() != 6 || self.player(*seat).is_err()
+                    || !self.recognized_incarnation(*source)
+                    || crate::game::effects::static_payment::controller_at_payment(
+                        self, event.id, *source,
+                    ) != Some(*seat)
+                    || owner.is_none_or(|card| self.retained_object_definition(source.id) != Some(card.id.as_str()))
+                    || !catalog.ability(ability).is_some_and(|registered| matches!(registered.kind,
+                        crate::game::artifacts::AbilityKind::ConvertControllerManaLoss { color: expected }
+                        if expected == *color))
+                {
+                    return Err(StateError::InvalidSnapshot("mana conversion lacks its static authority"));
+                }
+            }
+        }
         for player in &self.players {
             check_total(player.mana, &player.mana_lots)?;
             let mut used = std::collections::BTreeSet::new();
@@ -957,10 +1019,37 @@ fn clear_mana_lots_at_boundary(
     Ok(())
 }
 
-fn check_total<'a>(
-    pool: ManaPool,
-    lots: impl IntoIterator<Item = &'a ManaSourceLot>,
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManaConversionLot {
+    pub production: EventId,
+    pub before: ManaPool,
+    pub after: ManaPool,
+}
+
+fn recolor_mana(
+    bundle: &mut ManaPool, keep: [bool; 6], color: crate::game::artifacts::ManaColor,
 ) -> Result<(), StateError> {
+    let mut moved = 0u32;
+    for (value, keep) in bundle.iter_mut().zip(keep) {
+        if !keep {
+            moved = moved.checked_add(std::mem::take(value)).ok_or(StateError::Limit("converted mana pool"))?;
+        }
+    }
+    let output = &mut bundle[color.index()];
+    *output = output.checked_add(moved).ok_or(StateError::Limit("converted mana pool"))?;
+    Ok(())
+}
+
+fn check_total<'a>(
+    pool: ManaPool, lots: impl IntoIterator<Item = &'a ManaSourceLot>,
+) -> Result<(), StateError> {
+    unattributed_mana(pool, lots).map(|_| ())
+}
+
+fn unattributed_mana<'a>(
+    pool: ManaPool, lots: impl IntoIterator<Item = &'a ManaSourceLot>,
+) -> Result<ManaPool, StateError> {
     let mut remaining = pool;
     for lot in lots {
         for (left, amount) in remaining.iter_mut().zip(lot.bundle) {
@@ -969,12 +1058,39 @@ fn check_total<'a>(
             ))?;
         }
     }
-    Ok(())
+    Ok(remaining)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mana_conversion_changes_only_the_balance_that_would_expire() {
+        use crate::game::{artifacts::ManaColor, state::GameConfig};
+        let seat = SeatId(0);
+        let mut state = State::empty("retention-boundary".into(), 1, seat, GameConfig::default(),
+            [("A".into(), 40), ("B".into(), 40)]).unwrap();
+        let mut timed = test_lot(1, [0, 2, 0, 0, 0, 0], Some(ManaRetention::EndOfCombat));
+        timed.restriction = Some(ManaSpendRestriction::CreatureSpellOnly);
+        let ordinary = test_lot(2, [0, 0, 0, 0, 3, 0], None);
+        let player = state.player_mut(seat).unwrap();
+        player.mana = [0, 2, 0, 1, 3, 0];
+        player.mana_lots = vec![timed, ordinary];
+        let keep_red = [false, false, false, true, false, false];
+        state.convert_mana_loss(seat, ManaClearBoundary::StepEnd, keep_red, ManaColor::Colorless).unwrap();
+        let player = state.player(seat).unwrap();
+        assert_eq!(player.mana, [0, 2, 0, 1, 0, 3]);
+        assert_eq!(player.mana_lots[0].retain_until, Some(ManaRetention::EndOfCombat));
+        state.convert_mana_loss(seat, ManaClearBoundary::EndOfCombat, keep_red, ManaColor::Colorless).unwrap();
+        let player = state.player(seat).unwrap();
+        assert_eq!(player.mana, [0, 0, 0, 1, 0, 5]);
+        assert_eq!(player.mana_lots[0].retain_until, None);
+        assert_eq!(player.mana_lots[0].restriction, Some(ManaSpendRestriction::CreatureSpellOnly));
+        state.clear_mana_at_boundary(ManaClearBoundary::Cleanup, |_| [false; 6]).unwrap();
+        assert_eq!(state.player(seat).unwrap().mana, [0; 6]);
+        assert!(state.player(seat).unwrap().mana_lots.is_empty());
+    }
 
     #[test]
     fn restricted_mana_tiers_default_and_skip_empty_nonartifact_prohibited() {

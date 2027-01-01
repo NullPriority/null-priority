@@ -187,6 +187,7 @@ pub enum AttackDuty {
     AttacksIfAble,
     AttacksPlayerIfAble(SeatId),
     GoadedBy(SeatId),
+    GoadedWithoutGoader,
 }
 
 /// Gather all current attack duties owed by `card` (created-attacker grant + goads).
@@ -210,10 +211,14 @@ pub fn required_attack_duties_with_rules(
     granted: bool,
     declaration_rules: &[DeclarationRestriction],
 ) -> Vec<AttackDuty> {
-    required_attack_duties(
+    let mut duties = required_attack_duties(
         card,
         granted || declaration_rules.contains(&DeclarationRestriction::AttackEachCombatIfAble),
-    )
+    );
+    if declaration_rules.contains(&DeclarationRestriction::GoadedWithoutGoader) {
+        duties.push(AttackDuty::GoadedWithoutGoader);
+    }
+    duties
 }
 
 /// Gather all current attack duties owed by `card`, including
@@ -233,6 +238,9 @@ pub(super) fn required_attack_duties_with_read(
     goaders.extend(card.goad_designations().iter().map(|goad| goad.goader));
     goaders.extend(State::attached_goaders_with_read(read, card)?);
     duties.extend(goaders.into_iter().map(AttackDuty::GoadedBy));
+    if declaration_rules.contains(&DeclarationRestriction::GoadedWithoutGoader) {
+        duties.push(AttackDuty::GoadedWithoutGoader);
+    }
     duties.extend(declaration_rules.iter().filter_map(|rule| match rule {
         DeclarationRestriction::BoundAttackPlayer { defender } => Some(AttackDuty::AttacksPlayerIfAble(*defender)),
         _ => None,
@@ -316,6 +324,11 @@ pub fn attack_objective(
                     .filter(|edge| edge.opponent == AttackRecipient::Player(required))
                     .collect(),
             }),
+            AttackDuty::GoadedWithoutGoader => {
+                result.push(Requirement { acceptable: edges().collect() });
+                result.push(Requirement { acceptable: edges().filter(|edge|
+                    matches!(edge.opponent, AttackRecipient::Player(_))).collect() });
+            }
             AttackDuty::GoadedBy(goader) => {
                 // Each actual goading player contributes the independent
                 // attack and other-player requirements. A protected battle

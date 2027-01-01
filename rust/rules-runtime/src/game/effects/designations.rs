@@ -424,9 +424,26 @@ pub(crate) fn execute_transform_operation(
     {
         return Ok(completed(false));
     }
-    if target_slot.is_none() && entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility {
-        let origin = crate::game::scheduler::original_source_transform_cause(state, entry)?;
-        if transformed_after_trigger(crate::game::events::journal(state), object, origin) {
+    if target_slot.is_none() {
+        use crate::game::events::{self, EventKind};
+        use crate::game::scheduler::{SchedulerEvent, StackKind};
+
+        let origin = match entry.object.kind {
+            StackKind::TriggeredAbility =>
+                Some(crate::game::scheduler::original_source_transform_cause(state, entry)?),
+            StackKind::ActivatedAbility => {
+                let before = events::journal(state).iter().rev().find(|row| matches!(
+                    &row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded {
+                        stack, controller, ..
+                    }) if *stack == entry.id && *controller == entry.object.controller
+                )).ok_or_else(|| invalid_state("self-transform lost its activated stack placement"))?;
+                Some(before.id)
+            }
+            StackKind::Spell => None,
+        };
+        if origin.is_some_and(|origin|
+            transformed_after_trigger(events::journal(state), object, origin))
+        {
             return Ok(completed(false));
         }
     }
@@ -476,6 +493,60 @@ pub(crate) fn execute_transform_operation(
             .map_err(|error| effect_error(entry, error))?;
     }
     Ok(completed(changed))
+}
+
+/// Resolve the subtype selection from the old battlefield and publish
+/// every observer from the new battlefield.
+pub(super) fn execute_transform_subtype_set(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    subtype: &str,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::{AbilityKind, CardLayout};
+    use crate::game::combat::declaration_rules::DeclarationRestriction;
+    use crate::game::layers::{CharacteristicRead, active_source_abilities};
+
+    let read = CharacteristicRead::new(state, catalog);
+    let mut transformations = Vec::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.face_down || card.kind == ObjectKind::Copy {
+            continue;
+        }
+        let object = card.reference();
+        let double_faced = if let Some(form) = state.synthetic_token_form(object) {
+            form.is_double_faced()
+        } else {
+            let definition = state.copied_token_form(object)
+                .map_or(&card.definition, |copy| &copy.definition);
+            catalog.card(definition).is_some_and(|printed|
+                printed.layout == CardLayout::Transform && printed.secondary_face.is_some())
+        };
+        if !double_faced {
+            continue;
+        }
+        let Some(facts) = read.current(object)? else { continue };
+        if !facts.subtypes.iter().any(|actual| actual.eq_ignore_ascii_case(subtype))
+            || facts.declaration_rules.contains(&DeclarationRestriction::CantTransform)
+            || active_source_abilities(&read, object)?.is_some_and(|active| {
+                active.programs.into_iter().any(|ability|
+                    matches!(ability.kind, AbilityKind::Daybound | AbilityKind::Nightbound))
+            })
+        {
+            continue;
+        }
+        transformations.push((object, card.face_state(), facts));
+    }
+    if transformations.is_empty() {
+        return Ok(completed(false));
+    }
+    let members: Vec<_> = transformations.iter().map(|(object, _, _)| *object).collect();
+    state.transform_cohort(catalog, &members)?;
+    for (_, from_face, facts) in transformations {
+        crate::game::events::publish_transformation(state, catalog, facts, from_face, super::cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(completed(true))
 }
 
 /// CR 712.14a: Place a fresh battlefield arrival directly onto its transformed

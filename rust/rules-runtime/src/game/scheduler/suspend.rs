@@ -29,7 +29,8 @@ pub(crate) fn permission<'a>(
     if catalog.schema_version() != 6
         || card.layout != CardLayout::Single
         || card.secondary_face.is_some()
-        || !(card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery))
+        || !(card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery)
+            || card.has_type(CardType::Creature))
         || card
             .spell_ability()
             .is_none_or(|spell| !child_cast::supports_declarations(spell))
@@ -74,6 +75,9 @@ pub(crate) fn hand_timing(
         || object.face_down
         || object.physical.is_none()
         || printed_count(catalog, state, source).is_none()
+        || (catalog.card(&object.definition).is_some_and(|definition| definition.has_type(CardType::Creature))
+            && state.rules_profile().state_modes().control_history
+                != crate::game::state::ControlHistoryMode::Continuity)
     {
         return Ok(false);
     }
@@ -294,7 +298,7 @@ pub(super) fn resolve(
                 let cause = entry
                     .public_announcement
                     .ok_or_else(|| invalid_state("Suspend trigger has no public announcement"))?;
-                let prepared = events::prepare_resolved_counters(
+                let prepared = events::prepare_resolved_counters_with_actor(
                     state,
                     vec![ResolvedCounterLeg {
                         object: source,
@@ -303,6 +307,7 @@ pub(super) fn resolve(
                         amount: 1,
                         cause: Some(cause),
                     }],
+                    Some(actor),
                 )?;
                 events::commit_counters_with_catalog(state, catalog, prepared)?;
             }

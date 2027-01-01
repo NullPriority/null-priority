@@ -521,6 +521,99 @@ pub fn publish_face_up_exile_with_duration(
     publish_exile_for_owner(state, actor, actor, arrivals, cause, price, duration)
 }
 
+/// Issue normal play only for a committed own-graveyard exile tied to the
+/// actual announced target and original self-entry authority.
+pub(crate) fn publish_own_graveyard_permanent_play(
+    state: &mut State, actor: SeatId, arrival: &ZoneArrival,
+) -> Result<FaceUpExileProof, EventError> {
+    if !own_graveyard_play_movement(state, actor, arrival.object, arrival.event) {
+        return Err(EventError::Invalid("graveyard permission lacks its original arrival and discovery"));
+    }
+    publish_exile_for_owner(state, actor, actor, std::slice::from_ref(arrival), Some(arrival.event),
+        PermittedPlayPrice::Printed, PlayPermissionDuration::WhileExiled)
+}
+
+pub(crate) fn own_graveyard_play_declaration(
+    state: &State, entry: &crate::game::scheduler::StackEntry,
+) -> Result<EventId, crate::game::wire::Error> {
+    use crate::game::scheduler::SchedulerEvent;
+    if let Some(declaration) = entry.trigger_declaration {
+        return Ok(declaration);
+    }
+    crate::game::scheduler::placement::original_trigger_cause(state, entry)?;
+    super::journal(state).iter().rev().find(|row| matches!(row.kind,
+        EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { stack, controller, .. })
+            if stack == entry.id && controller == entry.object.controller))
+        .map(|row| row.id).ok_or_else(|| crate::game::wire::Error::new(
+            crate::game::wire::ErrorCode::InvalidState, "graveyard play lost its original copy declaration"))
+}
+
+fn own_graveyard_play_movement(state: &State, actor: SeatId, object: ObjectRef, movement: EventId) -> bool {
+    use crate::game::scheduler::SchedulerEvent;
+    use crate::game::wire::Target;
+    let Some(event) = event_at(state, movement) else { return false; };
+    let EventKind::ZoneChanged { from: Some(previous), to: Some(arrival), origin: Zone::Graveyard,
+        destination: Zone::Exile, .. } = &event.kind else { return false; };
+    if *arrival != object { return false; }
+    let Some(receipt) = departure(state, *previous) else { return false; };
+    if receipt.event != movement || receipt.before.owner != actor || receipt.before.physical.is_none()
+        || receipt.arrival != object || receipt.destination != Zone::Exile
+    {
+        return false;
+    }
+    let Some(declaration) = event.cause.and_then(|id| event_at(state, id)) else { return false; };
+    let (stack, targets) = match &declaration.kind {
+        EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, controller, targets, .. }
+            | SchedulerEvent::TriggerCopyDeclared { stack, controller, targets, .. }) if *controller == actor =>
+            (*stack, targets),
+        _ => return false,
+    };
+    let rows = super::journal(state);
+    let final_target = rows.iter().rev().filter(|row| declaration.id < row.id && row.id < movement)
+        .find_map(|row| match &row.kind {
+            EventKind::Scheduler(SchedulerEvent::StackSingleTargetChanged { stack: changed, replacement, .. })
+                if *changed == stack => Some(std::slice::from_ref(replacement)),
+            EventKind::Scheduler(SchedulerEvent::StackTargetsChanged { stack: changed, replacements, .. })
+                if *changed == stack => Some(replacements.as_slice()),
+            _ => None,
+        }).unwrap_or(targets);
+    if final_target != [Target::Object { object: *previous }] { return false; }
+    let mut original = declaration;
+    loop {
+        match &original.kind {
+            EventKind::Scheduler(SchedulerEvent::TriggerDeclared { occurrence, .. }) => {
+                let Some(discovery) = occurrence.discovery.and_then(|id| event_at(state, id)) else {
+                    return false;
+                };
+                let EventKind::TriggerDiscovered { occurrence: trigger } = &discovery.kind else {
+                    return false;
+                };
+                return discovery.id < original.id
+                    && discovery.cause == Some(occurrence.cause)
+                    && trigger.id == occurrence.id && trigger.discovery == occurrence.discovery
+                    && trigger.cause == occurrence.cause
+                    && event_at(state, occurrence.cause).is_some_and(|arrival|
+                        matches!(&arrival.kind, EventKind::ZoneChanged { to: Some(source), destination: Zone::Battlefield, .. }
+                            if Some(*source) == trigger.source));
+            }
+            EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { original: parent, .. }) => {
+                let Some(placed) = original.cause.and_then(|cause| event_at(state, cause)) else { return false; };
+                if placed.id >= original.id || !matches!(placed.kind,
+                    EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if stack == *parent)
+                {
+                    return false;
+                }
+                let Some(prior) = rows.iter().rev().find(|row| row.id < placed.id && matches!(row.kind,
+                    EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, .. }
+                        | SchedulerEvent::TriggerCopyDeclared { stack, .. }) if stack == *parent))
+                else { return false; };
+                original = prior;
+            }
+            _ => return false,
+        }
+    }
+}
+
 /// Publish the owner-only rule for one actual face-up permanent departure.
 pub(crate) fn publish_airbend_arrival(
     state: &mut State,
@@ -705,6 +798,9 @@ fn publish_exile_for_owner(
             PlayPermissionDuration::WhileExiled => {
                 actual.before.origin == Zone::Library
                     || (actual.before.origin == Zone::Hand && actual.before.owner == actor)
+                    || (price == PermittedPlayPrice::Printed && actual.before.origin == Zone::Graveyard
+                        && cause == Some(arrival.event)
+                        && own_graveyard_play_movement(state, actor, arrival.object, arrival.event))
             }
             PlayPermissionDuration::ThisTurn | PlayPermissionDuration::ThroughEndOfNextTurn => {
                 actual.before.origin == Zone::Library || discarded_graveyard_exile
@@ -784,6 +880,15 @@ pub fn face_up_exile_proof_matches_timing(
     state:&State,event:EventId,actor:SeatId,object:ObjectRef,price:PermittedPlayPrice,
     issued_own_turn:u64,duration:PlayPermissionDuration,issued_turn:Option<u64>,
 ) -> bool {
+    if price == PermittedPlayPrice::Printed && duration == PlayPermissionDuration::WhileExiled
+        && let Some(prior) = object.incarnation.checked_sub(1).and_then(|incarnation|
+            departure(state, ObjectRef { incarnation, ..object }))
+        && prior.before.origin == Zone::Graveyard && prior.destination == Zone::Exile
+        && (!event_at(state, event).is_some_and(|grant| grant.cause == Some(prior.event))
+            || !own_graveyard_play_movement(state, actor, object, prior.event))
+    {
+        return false;
+    }
     if price == PermittedPlayPrice::AirbendTwo {
         let Some(grant) = event_at(state, event) else { return false; };
         let Some(movement) = grant.cause.and_then(|id| event_at(state, id)) else { return false; };

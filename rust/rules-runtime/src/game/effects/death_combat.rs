@@ -139,3 +139,39 @@ pub(super) fn own_death_damage_proposals(
         u32::try_from(power.max(0)).map_err(|_| invalid())?,
     ))
 }
+
+pub(super) fn observed_death_return(
+    state: &crate::game::state::State, entry: &crate::game::scheduler::StackEntry,
+) -> Result<Vec<crate::game::events::ZoneProposal>, crate::game::wire::Error> {
+    use crate::game::events::{self, EventKind, TriggerContext, ZoneProposal};
+    use crate::game::scheduler::{StackKind, placement::original_trigger_cause};
+    use crate::game::state::Zone;
+
+    if entry.object.kind != StackKind::TriggeredAbility || !entry.object.targets.is_empty() {
+        return Err(super::invalid_state("observed death return needs its untargeted trigger"));
+    }
+    let cause = original_trigger_cause(state, entry)?;
+    let Some(EventKind::ZoneChanged { from:Some(dead), to:Some(arrived),
+        origin:Zone::Battlefield, destination:Zone::Graveyard, .. })
+        = events::event_at(state, cause).map(|row| &row.kind)
+    else {
+        return Err(super::invalid_state("observed death return lost its committed departure"));
+    };
+    if !entry.is_copy && entry.trigger_context != (TriggerContext::SubscribedZone { subject:*dead, event:cause }) {
+        return Err(super::invalid_state("observed death return changed its subject"));
+    }
+    let Some(receipt) = events::departure(state, *dead) else {
+        return Err(super::invalid_state("observed death return lost its departure receipt"));
+    };
+    if receipt.event != cause || receipt.arrival != *arrived || !receipt.left_battlefield_to_graveyard() {
+        return Err(super::invalid_state("observed death return changed its graveyard arrival"));
+    }
+    if !receipt.before.is_physical_card()
+        || !state.object(*arrived).is_ok_and(|card| card.zone == Zone::Graveyard
+            && card.owner == receipt.before.owner && state.player(card.owner).is_ok_and(|seat| seat.in_game))
+    {
+        return Ok(Vec::new());
+    }
+    Ok(vec![ZoneProposal::for_object(state, *arrived, Zone::Battlefield, Some(entry.object.controller))
+        .map_err(|error| super::effect_error(entry, error))?])
+}

@@ -196,6 +196,20 @@ fn creature_controller_damage_accepts_only_a_self_dealt_creature_occurrence() {
 }
 
 #[test]
+fn target_players_creature_combat_prevention_rejects_nonopponent_targets() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    let operation = Operation::PreventCombatDamageFromTargetPlayersCreatures;
+    for (target, admitted) in [
+        (TargetRequirement::OpponentPlayer, true),
+        (TargetRequirement::Player, false),
+        (TargetRequirement::Creature, false),
+    ] {
+        assert_eq!(fixture_catalog_v6(vec![spell_card(vec![target], vec![operation.clone()])]).is_ok(), admitted);
+    }
+    assert!(fixture_catalog_v6(vec![spell_card(vec![], vec![operation])]).is_err());
+}
+
+#[test]
 fn temporary_bounce_grant_requires_the_spells_exact_creature_target() {
     let mut card = spell_card(vec![TargetRequirement::Creature], vec![]);
     let spell = &mut card.abilities[0];
@@ -644,6 +658,7 @@ fn base_x_cohort_admission_requires_the_announced_spell_price_and_no_targets() {
     use crate::game::artifacts::cost::CostSpec;
     use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
     let operation = Operation::SetControlledCreatureBaseToX {
+        all_creature_types: false,
         amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
     };
     let mut card = spell_card(vec![], vec![operation.clone()]);
@@ -654,6 +669,7 @@ fn base_x_cohort_admission_requires_the_announced_spell_price_and_no_targets() {
     assert!(fixture_catalog_v6(vec![card.clone()]).is_err());
     card.abilities[0].targets.clear();
     card.abilities[0].instructions = vec![Operation::SetControlledCreatureBaseToX {
+        all_creature_types: false,
         amount: AmountExpr::Fixed(2),
     }];
     assert!(fixture_catalog_v6(vec![card]).is_err());

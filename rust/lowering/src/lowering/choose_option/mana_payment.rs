@@ -9,6 +9,93 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, err};
 
+pub(crate) fn energy_reanimation_group(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
+) -> Option<_np_rules_native::game::artifacts::TargetGroup> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, TargetGroup};
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+    (ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && ability.modes.is_empty()
+        && ability.target_schema == Some(json!({"categories":["card"],"min":0,"max":1,
+            "owner_relation":"you","types_any":["artifact","creature"],"zones":["graveyard"]}))
+        && ability.effects.as_slice() == [
+            json!({"op":"place_player_counters","amount":2,"counter":"energy","source":"$source","subjects":"controller"}),
+            json!({"op":"offer_optional_mana_payment","player":"$controller","schema_version":64,"target_value_energy":"reanimate"}),
+        ]
+        && ["zone.reanimate.fixed_target", "cost.energy.fixed_resolution_payment",
+            "counter.producer.fixed_player_effect", "effect.choice.optional_fixed_mana_payment",
+            "resolution.effect_sequence.fixed_clauses", "target.revalidate_resolution"]
+            .iter().all(|cap| ability.has_capability(cap)))
+        .then(|| TargetGroup::new(TargetGroupId(0), TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate { zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Artifact, CardType::Creature], ..Default::default() },
+            maximum_mana_value: None,
+        }, TargetCount::up_to(1)))
+}
+
+pub(crate) fn lower_target_value_energy_reanimation(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::RecipientRef;
+    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+
+    if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(1) || !ctx.current_ability.is_some_and(|ability| {
+            energy_reanimation_group(ctx, ability).is_some() && ability.effects[1].as_object() == Some(map)
+        })
+    {
+        return Err(err("target-value reanimation needs one optional owned graveyard role"));
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller, cost: OptionalPaymentCost::PayEnergyForTargetManaValue,
+        then_body: vec![Operation::Reanimate { target: 0, entry_counter: None }],
+        else_body: vec![], mandatory: false,
+    })
+}
+
+pub(crate) fn lower_target_value_energy_control(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, RecipientRef};
+    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+    use _np_rules_native::game::layers::Duration;
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+
+    let invalid = || err("target-value energy needs its exact target domain and preceding energy gain");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let subject = matches!(targets, [TargetRequirement::Object { predicate }]
+        if predicate.types_any.len() == 2 && predicate.types_any.contains(&CardType::Artifact)
+            && predicate.types_any.contains(&CardType::Creature) && *predicate == (ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: predicate.types_any.clone(), ..Default::default()
+            }));
+    let gain = json!({"op":"place_player_counters","amount":4,"counter":"energy",
+        "source":"$source","subjects":"controller"});
+    let offer = json!({"op":"offer_optional_mana_payment","player":"$controller",
+        "schema_version":64,"target_value_energy":"gain_control"});
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children() || ctx.current_instruction_index != Some(1)
+        || !ability.modes.is_empty() || !subject || offer.as_object() != Some(map)
+        || ability.effects.as_slice() != [gain, offer]
+        || ability.target_schema != Some(json!({"categories":["permanent"],"count":1,
+            "types_any":["artifact","creature"],"zones":["battlefield"]}))
+        || !["continuous.control.fixed_resolution", "cost.energy.fixed_resolution_payment",
+            "counter.producer.fixed_player_effect", "effect.choice.optional_fixed_mana_payment",
+            "resolution.effect_sequence.fixed_clauses", "target.revalidate_resolution"]
+            .iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller, cost: OptionalPaymentCost::PayEnergyForTargetManaValue,
+        then_body: vec![Operation::GainControl {
+            target: 0, duration: Duration::ZoneObject, source_bound: false,
+        }], else_body: vec![], mandatory: false,
+    })
+}
+
 /// Produce precise fail-closed diagnostics for the blocked `offer_optional_mana_payment`
 /// sub-shapes in Wave 7M (`w7_inst_mana.json`).
 ///

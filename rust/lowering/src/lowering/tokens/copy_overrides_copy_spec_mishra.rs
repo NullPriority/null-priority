@@ -34,7 +34,7 @@ use crate::lowering::context::{
 pub(crate) const SUPPORTED_COPY_SPEC_SCHEMA_VERSIONS: &[u16] = &[1, 6, 9];
 
 /// Closed set of admitted `copy_spec.exception.schema_version` values across the corpus.
-pub(crate) const SUPPORTED_COPY_EXCEPTION_SCHEMA_VERSIONS: &[u16] = &[1, 2, 3, 10];
+pub(crate) const SUPPORTED_COPY_EXCEPTION_SCHEMA_VERSIONS: &[u16] = &[1, 2, 3, 10, 11];
 
 const COPY_SPEC_TOP_KEYS: &[&str] = &[
     "cleanup",
@@ -51,6 +51,7 @@ const COPY_EXCEPTION_ALLOWED_KEYS: &[&str] = &[
     "add_colors",
     "add_keywords",
     "add_subtypes",
+    "add_supertypes",
     "card_types",
     "colors",
     "creature_subtypes",
@@ -192,8 +193,21 @@ fn parse_copy_exception(raw: &Value) -> LoweringResult<TokenCopyException> {
     let exc_sv = exact_u16(exc_sv_raw, "copy_spec.exception.schema_version")?;
     if !SUPPORTED_COPY_EXCEPTION_SCHEMA_VERSIONS.contains(&exc_sv) {
         return Err(err(format!(
-            "copy_spec.exception schema_version {exc_sv} is not supported (expected one of 1, 2, 3, 10)"
+            "copy_spec.exception schema_version {exc_sv} is not supported (expected one of 1, 2, 3, 10, 11)"
         )));
+    }
+
+    let add_legendary = match (exc_sv, exc.get("add_supertypes")) {
+        (11, Some(supertypes)) if supertypes == &serde_json::json!(["legendary"]) => true,
+        (11, _) | (_, Some(_)) => return Err(err("unsupported copy supertype exception")),
+        (_, None) => false,
+    };
+    if add_legendary && raw != &serde_json::json!({
+        "add_ability_fragments":[],"add_card_types":[],"add_keywords":[],"add_subtypes":[],
+        "add_supertypes":["legendary"],"colors":null,"creature_subtypes":null,"power":null,
+        "remove_legendary":false,"schema_version":11,"toughness":null
+    }) {
+        return Err(err("legendary copy requires its sole exact additive exception"));
     }
 
     // Fail closed on unrepresented ability fragments (Phase B follow-up).
@@ -297,6 +311,7 @@ fn parse_copy_exception(raw: &Value) -> LoweringResult<TokenCopyException> {
         power,
         toughness,
         remove_legendary,
+        add_legendary,
         remove_mana_cost,
     })
 }
@@ -863,6 +878,7 @@ mod tests {
                 power: Some(4),
                 toughness: Some(4),
                 remove_legendary: true,
+                add_legendary: false,
                 remove_mana_cost: false,
             }),
             temporary_keywords: vec![Keyword::Haste],
@@ -1038,6 +1054,7 @@ mod tests {
                 power: Some(4),
                 toughness: Some(4),
                 remove_legendary: true,
+                add_legendary: false,
                 remove_mana_cost: false,
             })
         );

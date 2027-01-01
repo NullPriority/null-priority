@@ -636,6 +636,15 @@ fn resolution_slot(
     op: &Operation,
 ) -> Result<Option<(SeatId, ChoiceSlot)>, Error> {
     use crate::game::{combat, scheduler, wire::Target};
+    if let Operation::ChoosePublicObject {
+        choice: crate::game::artifacts::instruction::PublicObjectChoice::OpponentLoneBlocker,
+    } = op {
+        return super::lone_blocker::slot(state, catalog, entry);
+    }
+    if let Operation::ChoosePublicObject { choice } = op {
+        return super::public_object_choice::slot(state, catalog, entry, *choice)
+            .map(|slot| slot.map(|slot| (entry.object.controller, slot)));
+    }
     let mut actor = entry.object.controller;
     let mut min = 1;
     use crate::game::events::{self, EventKind};
@@ -742,6 +751,7 @@ fn is_resolution_choice(op: &Operation) -> bool {
             | Operation::DrawOpponentHandSurplus
             | Operation::ChooseControlRecipient { .. }
             | Operation::SpareBeforeDestruction { .. }
+            | Operation::ChoosePublicObject { .. }
     )
 }
 
@@ -776,6 +786,31 @@ impl ChooseOptionRequest {
         let stack = self.stack;
         let selected = index.and_then(|i| slot.options.get(i));
         match op {
+            Operation::ChoosePublicObject {
+                choice: crate::game::artifacts::instruction::PublicObjectChoice::OpponentLoneBlocker,
+            } => {
+                let Some(ChoiceValue::Target { target: Target::Object { object } }) = selected
+                    else { return Err(invalid_state("Lone blocker reply lacks the chosen creature")); };
+                super::lone_blocker::commit(state, catalog, entry, Some(*object))
+            }
+            Operation::ChoosePublicObject {
+                choice: crate::game::artifacts::instruction::PublicObjectChoice::EquippedCreatureTapState
+            } => super::public_object_choice::apply_equipped_tap_state(
+                state, catalog, entry, selected.ok_or_else(|| invalid_state("Missing equipped tap-state reply"))?,
+            ),
+            Operation::ChoosePublicObject { choice } => {
+                let Some(ChoiceValue::Target { target: Target::Object { object } }) = selected
+                    else { return Ok(completed(false)); };
+                public_choice(state, entry, SchedulerEvent::PublicCardChosen {
+                    actor, stack, object: *object, power: None,
+                })?;
+                if let Some((actor, slot)) = resolution_slot(state, catalog, entry, op)? {
+                    return Ok(super::pending_effect(entry, super::PendingInstruction::ChooseOption {
+                        request: Self { stack, actor, path: self.path.clone(), offered: Some(slot) },
+                    }));
+                }
+                super::public_object_choice::apply(state, catalog, entry, op, *choice, *object, &self.path)
+            }
             Operation::ReanimateAfterMill | Operation::BounceForPowerCounters => {
                 let Some(ChoiceValue::Target { target: Target::Object { object } }) = selected
                     else { return Ok(completed(false)); };
@@ -860,6 +895,19 @@ impl ChooseOptionRequest {
 
     /// Prepare a suspendable prompt for `Operation::ChooseOption`.
     ///
+    fn live_bound_target(
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        slot: u8,
+        options: &[Vec<Operation>],
+    ) -> Result<bool, Error> {
+        if crate::game::artifacts::target_plan::is_tap_state_choice(slot, options) {
+            return Ok(bindings::legal_target_object(state, catalog, entry, usize::from(slot))?.is_some());
+        }
+        Ok(bindings::current_bound_target(state, entry, usize::from(slot))?.is_some())
+    }
+
     /// Returns `Ok(None)` when the single bound chooser is no longer in the
     /// game or when an optional `target` slot no longer refers to a live
     /// object/player/stack item. Fails closed on schema < 6, unchecked
@@ -920,7 +968,7 @@ impl ChooseOptionRequest {
         };
         validate_option_count(options.len())?;
         if let Some(slot) = target
-            && bindings::current_bound_target(state, entry, usize::from(*slot))?.is_none()
+            && !Self::live_bound_target(state, catalog, entry, *slot, options)?
         {
             return Ok(None);
         }
@@ -1013,7 +1061,7 @@ impl ChooseOptionRequest {
         };
         validate_option_count(options.len())?;
         if let Some(slot) = target
-            && bindings::current_bound_target(state, entry, usize::from(*slot))?.is_none()
+            && !Self::live_bound_target(state, catalog, entry, *slot, options)?
         {
             return Err(invalid_state(
                 "choose_option continuation lost its announced target",
@@ -1049,7 +1097,7 @@ impl ChooseOptionRequest {
                 options: ["odd", "even"].into_iter().map(|id| ChoiceValue::Option { id: id.into() }).collect(),
             });
         }
-        if op.is_target_color_choice() {
+        if op.is_target_color_choice() || op.is_announced_x_color_damage_choice() {
             return Ok(ChoiceSlot {
                 id: CHOOSE_OPTION.into(), min: 1, max: 1,
                 options: ["W","U","B","R","G"].into_iter().map(|id| ChoiceValue::Option { id:id.into() }).collect(),
@@ -1124,7 +1172,7 @@ impl ChooseOptionRequest {
                 .ok_or_else(||slot_error("Counter kind is not available"))?;
             return transfer_one(state,catalog,entry,kind);
         }
-        let index = if actual.is_target_color_choice() {
+        let index = if actual.is_target_color_choice() || actual.is_announced_x_color_damage_choice() {
             let index = decode_resolution_choice(&self.slot(state,catalog,entry)?, selection)?
                 .ok_or_else(|| slot_error("Expected one available color"))?;
             u16::try_from(index).map_err(|_| slot_error("Color index exceeds bounds"))?

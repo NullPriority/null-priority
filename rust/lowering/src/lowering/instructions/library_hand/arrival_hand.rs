@@ -10,6 +10,45 @@ pub(super) fn lower(
     effect: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
+    if effect.get("attacking_entry")==Some(&Value::Bool(true))
+        && effect.get("schema_version").and_then(Value::as_u64)==Some(3)
+    {
+        use _np_rules_native::game::artifacts::HandAttackerFilter;
+        let invalid = ||err("attacking hand arrival requires its exact source attack and private filter");
+        let ability=ctx.current_ability.ok_or_else(invalid)?;
+        let query=effect.get("query").ok_or_else(invalid)?;
+        let exact=json!({"op":"put_card_from_hand","player":"$controller","query":query,
+            "attacking_entry":true,"tapped":true,"schema_version":3});
+        if ctx.schema_version!=6 || !targets.is_empty() || ctx.has_instruction_children()
+            || ctx.current_mode.is_some() || ability.active_zone!="battlefield" || ability.event!="creature.attacks"
+            || ability.target_schema.is_some() || !ability.modes.is_empty()
+            || ability.effects.as_slice()!=[exact] || ability.effects[0].as_object()!=Some(effect)
+            || !["combat.entry.selected_card_attacking","trigger.effect.fixed_event",
+                "trigger.event.normalized_self_attack","trigger.placement.apnap",
+                "zone.change.destination_replacement","zone.move.fixed_private_hand_choice"]
+                .iter().all(|cap|ability.has_capability(cap))
+        { return Err(invalid()); }
+        let source=json!({"field":"card","op":"eq","value":"$source.ref"});
+        let test=ability.event_condition.as_ref().ok_or_else(invalid)?;
+        if *test!=source && !(ability.has_capability("trigger.condition.declared_attacker_total_power")
+            && *test==json!({"all":[source.clone(),{"field":"declared_attacker_total_power","op":"gte","value":6}]}))
+        {return Err(invalid());}
+        let filter = if *query==json!({"kind":"controlled_attacking_creature_count_bounded_hand_creature","schema_version":1}) {
+            if !ability.has_capability("state_query.permanent.mana_value_filter") || *test!=source {
+                return Err(invalid());
+            }
+            HandAttackerFilter::AttackingCreatureCount
+        } else {
+            let predicate=crate::lowering::predicates::lower_object_predicate_ext(query,Some(&[Zone::Hand]),
+                None,None,ctx.schema_version,false,false,false)?;
+            let [subtype]=predicate.subtypes_all.as_slice() else {return Err(invalid());};
+            if predicate!=(ObjectPredicate {zones:vec![Zone::Hand],types_all:vec![CardType::Creature],
+                subtypes_all:vec![subtype.clone()],..Default::default()})
+            {return Err(invalid());}
+            HandAttackerFilter::Subtype {subtype:subtype.clone()}
+        };
+        return Ok(Some(Operation::SelectFromHand {instruction:HandSelection::PutAttacking {filter}}));
+    }
     let land_bound = effect
         .get("query")
         .and_then(|v| v.get("kind"))

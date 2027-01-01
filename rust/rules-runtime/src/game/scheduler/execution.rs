@@ -35,7 +35,7 @@ use crate::game::events::{self, DamageProgress, EventKind, Trigger, ZoneArrival,
 use crate::game::layers;
 use crate::game::sba;
 use crate::game::state::{
-    AttachmentTarget, ManaClearBoundary, ObjectRef, SeatId, StackId, State, Zone,
+    AttachmentTarget, ObjectRef, SeatId, StackId, State, Zone,
 };
 use crate::game::wire::{Action, Error, ErrorCode, Offer, Selection};
 use crate::priority::{RoundAdvance, announce_priority_pass, plan_consecutive_pass};
@@ -188,6 +188,9 @@ pub(super) fn run_response(
                 CombatPrompt::Damage => Ok(Work::DamageAssignments),
             }
         }
+        PendingKind::ManaRetention(request) => {
+            super::mana_retention::respond(catalog, state, actor, request, selection)
+        }
         PendingKind::CombatReplacement(continuation) => {
             let selected = decode_damage_replacement(continuation.choice(), selection)?;
             let progress =
@@ -221,6 +224,9 @@ pub(super) fn run_response(
                 return finish_resolution(catalog, state, &entry, true);
             }
             finish_instruction(catalog, state, &entry, progress)
+        }
+        PendingKind::TopLibraryCast(window) => {
+            super::top_library_cast::respond(state, catalog, *window, offer, selection, &grant)
         }
         PendingKind::Runestone(window) => {
             super::runestone::respond(state, catalog, *window, offer, selection, &grant)
@@ -742,45 +748,6 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
     }))
 }
 
-/// CR 106.4. Recompute the applicable static rules at each actual boundary.
-/// A retained balance never confers a permanent retention flag on its lots.
-fn clear_boundary_mana(
-    catalog: &Catalog,
-    state: &mut State,
-    boundary: ManaClearBoundary,
-) -> Result<(), Error> {
-    use crate::game::artifacts::AbilityKind;
-
-    let mut all = false;
-    let mut keep = std::collections::BTreeMap::<SeatId, [bool; 6]>::new();
-    if catalog.schema_version() >= 6 && state.players().iter().any(|player| player.mana != [0; 6]) {
-        let read = layers::CharacteristicRead::new(state, catalog);
-        for card in state.battlefield() {
-            if card.phased_out || card.face_down || !live(state, card.controller) {
-                continue;
-            }
-            let Some(active) = layers::active_source_abilities(&read, card.reference())? else {
-                continue;
-            };
-            for ability in active.programs {
-                match ability.kind {
-                    AbilityKind::RetainAllPlayersMana
-                        if read.ability_available(card.reference(), &ability.id)? => all = true,
-                    AbilityKind::RetainControllerMana { color }
-                        if read.ability_available(card.reference(), &ability.id)? => {
-                            keep.entry(card.controller).or_default()[color.index()] = true;
-                        }
-                    _ => {}
-                }
-            }
-        }
-    }
-    state.clear_mana_at_boundary(boundary, |seat| {
-        if all { [true; 6] } else { keep.get(&seat).copied().unwrap_or_default() }
-    })?;
-    Ok(())
-}
-
 fn advance_step(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
     let step = turn(state).step;
     if step == Step::Upkeep {
@@ -792,6 +759,11 @@ fn advance_step(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
         combat::end_combat(state)?;
         layers::expire_end_of_combat(state);
     }
+    super::mana_retention::begin(catalog, state, super::mana_retention::Resume::Advance)
+}
+
+pub(super) fn advance_after_mana(state: &mut State) -> Result<Work, Error> {
+    let step = turn(state).step;
     let next = match match super::phase_insertion::advance_inserted_extra_combat(state, step)? {
         Some(next) => Some(next),
         None => super::phase_insertion::advance_inserted_beginning(state, step)?,
@@ -806,12 +778,6 @@ fn advance_step(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             }
         },
     };
-    let mana_boundary = if step == Step::EndCombat {
-        ManaClearBoundary::EndOfCombat
-    } else {
-        ManaClearBoundary::StepEnd
-    };
-    clear_boundary_mana(catalog, state, mana_boundary)?;
     Ok(Work::Enter(next))
 }
 
@@ -1384,8 +1350,10 @@ fn untap_condition_holds(
     source: ObjectRef,
     context: layers::predicates::MatchContext,
     condition: &UntapPublicCondition,
+    active: SeatId,
 ) -> Result<bool, Error> {
     match condition {
+        UntapPublicCondition::SubjectControllerNotMonarch => Ok(state.monarch() != Some(active)),
         UntapPublicCondition::MatchingObjectCountAtLeast {
             predicate,
             min_count,
@@ -1531,6 +1499,7 @@ fn apply_untap_step_rules(
                     source,
                     context,
                     condition,
+                    active,
                 )? {
                     for target in untap_subject_refs(
                         state,
@@ -1540,6 +1509,11 @@ fn apply_untap_step_rules(
                         context,
                         subject,
                     )? {
+                        if matches!(condition, UntapPublicCondition::SubjectControllerNotMonarch)
+                            && !state.object(target).is_ok_and(|card| card.controller == active)
+                        {
+                            continue;
+                        }
                         prohibited.insert(target);
                     }
                 }
@@ -1692,10 +1666,7 @@ fn finish_cleanup(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
     crate::game::actions::graveyard_flashback::expire(state)?;
     // A cleanup can repeat within this turn. Only begin_player_turn
     // expires the history of modes chosen this turn.
-    clear_boundary_mana(catalog, state, ManaClearBoundary::Cleanup)?;
-    Ok(Work::Check(AfterChecks::Cleanup {
-        force_priority: false,
-    }))
+    super::mana_retention::begin(catalog, state, super::mana_retention::Resume::Cleanup)
 }
 
 fn zone_refs(state: &State, seat: SeatId, zone: Zone) -> Result<Vec<ObjectRef>, Error> {
@@ -1818,6 +1789,9 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             state.record_ability_resolution(source, ability_id);
         }
     }
+    if let Some(plan) = super::top_library_cast::plan(catalog, &entry) {
+        return super::top_library_cast::begin(state, catalog, &entry, plan);
+    }
     if super::runestone::is_room(catalog, &entry) {
         return super::runestone::begin(state, catalog, &entry);
     }
@@ -1879,16 +1853,23 @@ fn finish_instruction(
         }
         EffectProgress::Complete(InstructionOutcome::ControllerLoses) => {
             let controller = entry.object.controller;
-            if entry.object.kind != StackKind::TriggeredAbility || !live.targets_checked
-                || live.instruction != 0 || live.previous_effect_result.is_some()
-                || !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
-                    .is_some_and(|ability| matches!(ability.instructions.as_slice(),
-                        [payment] if payment.is_upkeep_loss_payment()))
+            let instructions = entry.object.program.ability.as_deref()
+                .and_then(|id| catalog.ability(id)).map(|ability| ability.instructions.as_slice());
+            let upkeep = instructions.is_some_and(|body|
+                matches!(body, [payment] if payment.is_upkeep_loss_payment()));
+            let granted_turn = instructions.is_some_and(|body| matches!(body,
+                [crate::game::artifacts::Operation::LoseControllerAtGrantedEndStep]))
+                && entry.object.targets.is_empty()
+                && events::granted_turn_loss_firing(state, entry);
+            if entry.object.kind != StackKind::TriggeredAbility || !entry.targets_checked
+                || entry.instruction != 0 || entry.previous_effect_result.is_some()
+                || !(upkeep || granted_turn)
             {
-                return Err(invalid_state("unpaid upkeep requires its resolving delayed trigger"));
+                return Err(invalid_state("controller loss requires its exact resolving trigger"));
             }
             let next = finish_resolution(catalog, state, entry, true)?;
-            if eliminate(catalog, state, &[controller])? {
+            let cause = if granted_turn { effects::cause(entry) } else { None };
+            if super::stabilization::eliminate_caused(catalog, state, &[controller], cause)? {
                 Ok(Work::Done)
             } else {
                 Ok(next)
@@ -1946,7 +1927,7 @@ pub(super) fn finish_resolution(
 ) -> Result<Work, Error> {
     if stack(state).last() != Some(entry)
         && !(resolved && (super::child_cast::is_parent(state, entry)
-            || super::child_cast::is_closed_runestone_parent(state, entry)))
+            || super::child_cast::is_closed_cohort_parent(state, entry)))
     {
         return Err(invalid_state("No matching resolving parent"));
     }
@@ -1990,7 +1971,7 @@ pub(super) fn finish_resolution(
             let proposal = spell_proposal(state, entry, destination, controller)?;
             events::resolve_disguised_spell(state, catalog, entry, proposal)?
         } else if permanent && let Some(enchant) = enchant {
-            enter_aura_spell(catalog, state, entry, enchant)?
+            return enter_aura_spell(catalog, state, entry, enchant);
         } else if permanent {
             let proposal = spell_proposal(state, entry, destination, controller)?;
             let options = actions::sneak::resolution_options(state, entry, proposal.object)?;
@@ -2083,9 +2064,9 @@ fn retire_resolved_stack(
 ) -> Result<Work, Error> {
     let index = if stack(state).last() == Some(entry) {
         stack(state).len() - 1
-    } else if resolved && super::child_cast::is_closed_runestone_parent(state, entry) {
+    } else if resolved && super::child_cast::is_closed_cohort_parent(state, entry) {
         stack(state).iter().position(|parent| parent == entry)
-            .ok_or_else(|| invalid_state("Runestone parent disappeared during retirement"))?
+            .ok_or_else(|| invalid_state("Resolving cohort parent disappeared during retirement"))?
     } else if resolved && super::child_cast::is_parent(state, entry) {
         stack(state).len() - 2
     } else {
@@ -2110,7 +2091,7 @@ fn retire_resolved_stack(
     Ok(check_resolution_priority(state, terminal))
 }
 
-fn record_stack_terminal(
+pub(super) fn record_stack_terminal(
     catalog: &Catalog,
     state: &mut State,
     entry: &StackEntry,
@@ -2196,7 +2177,11 @@ fn resume_entry(
                     .filter(|entry| entry.id == stack)
                     .cloned()
                     .ok_or_else(|| invalid_state("Held spell no longer resolves"))?;
-                let arrival = commit_spell_arrival(state, catalog, &entry, draft)?;
+                let arrival = if let Some(enchant) = spell_aura_enchant(catalog, state, &entry) {
+                    commit_aura_spell_arrival(catalog, state, &entry, &enchant, draft)?
+                } else {
+                    commit_spell_arrival(state, catalog, &entry, draft)?
+                };
                 retire_resolved_stack(catalog, state, &entry, Some(&arrival), true)
             }
             EntryResume::TurnDraw { actor, beginning, remaining, .. } => {
@@ -2214,6 +2199,14 @@ fn resume_entry(
 pub(crate) fn return_spell_to_hand(
     catalog: &Catalog, state: &mut State, resolving: &StackEntry, target: StackId,
 ) -> Result<bool, Error> {
+    move_spell_by_effect(catalog, state, resolving, target,
+        crate::game::artifacts::instruction::MixedOwnerDestination::Hand)
+}
+
+pub(crate) fn move_spell_by_effect(
+    catalog: &Catalog, state: &mut State, resolving: &StackEntry, target: StackId,
+    destination: crate::game::artifacts::instruction::MixedOwnerDestination,
+) -> Result<bool, Error> {
     use crate::game::wire::Target;
     if catalog.schema_version() < 6 || target == resolving.id || !resolving.targets_checked
         || stack(state).last() != Some(resolving)
@@ -2229,7 +2222,9 @@ pub(crate) fn return_spell_to_hand(
         return Err(invalid_state("spell return cannot remove an ability"));
     }
     placement::validate_public_announcement(catalog, state, &item)?;
-    let arrival = move_spell_card(catalog, state, &item, Zone::Hand, None)?;
+    let (zone, position) = destination.zone_and_position();
+    let proposal = spell_proposal(state, &item, zone, None)?;
+    let arrival = events::move_stack_spell_zone_positioned(state, catalog, &item, proposal, position)?;
     state.scheduler.stack.remove(index);
     record_stack_terminal(catalog, state, &item, Some(&arrival),
         SchedulerEvent::StackRemovedByEffect { stack: target, by: resolving.id })?;
@@ -2256,7 +2251,7 @@ pub(crate) fn counter_context_stack(
     commit_countered_stack_action(catalog, state, resolving, target)
 }
 
-fn commit_countered_stack_action(
+pub(super) fn commit_countered_stack_action(
     catalog: &Catalog,
     state: &mut State,
     resolving: &StackEntry,
@@ -2331,15 +2326,18 @@ fn spell_proposal(
     Ok(proposal)
 }
 
-fn enter_aura_spell(
-    catalog: &Catalog,
-    state: &mut State,
-    entry: &StackEntry,
-    enchant: &crate::game::artifacts::AuraEnchant,
-) -> Result<ZoneArrival, Error> {
-    use crate::game::attachments::{
-        AuraEntry, AuraEntryFailure, AuraEntryProgress, prepare_aura_entry,
-    };
+pub(super) fn spell_aura_enchant(
+    catalog: &Catalog, state: &State, entry: &StackEntry,
+) -> Option<crate::game::artifacts::AuraEnchant> {
+    let source = state.object(entry.object.source?).ok()?;
+    catalog.card(&entry.object.program.card)?.live_aura_enchant(source).cloned()
+        .or_else(|| crate::game::attachments::bestowed_enchant(catalog, source))
+}
+
+pub(super) fn prepare_aura_spell_placement(
+    catalog: &Catalog, state: &State, entry: &StackEntry, enchant: &crate::game::artifacts::AuraEnchant,
+) -> Result<crate::game::attachments::AuraEntryProgress, Error> {
+    use crate::game::attachments::{AuraEntry, prepare_aura_entry};
     use crate::game::wire::Target;
 
     let source = entry
@@ -2351,29 +2349,50 @@ fn enter_aura_spell(
         [Target::Player { seat }] => AuraEntry::SpellTargetPlayer(*seat),
         _ => return Err(invalid_state("Aura does not bind one chosen recipient")),
     };
-    let controller = entry.object.controller;
-    match prepare_aura_entry(
-        state,
-        catalog,
-        enchant,
-        source,
-        controller,
-        recipient,
-    )? {
-        AuraEntryProgress::Attach(prepared) => {
-            let proposal =
-                ZoneProposal::for_object(state, source, Zone::Battlefield, Some(controller))?;
-            Ok(events::move_zone_attached(
-                state, catalog, proposal, enchant, prepared,
-            )?)
+    prepare_aura_entry(state, catalog, enchant, source, entry.object.controller, recipient)
+}
+
+fn enter_aura_spell(
+    catalog: &Catalog, state: &mut State, entry: &StackEntry, enchant: &crate::game::artifacts::AuraEnchant,
+) -> Result<Work, Error> {
+    use crate::game::attachments::{AuraEntryFailure, AuraEntryProgress};
+
+    match prepare_aura_spell_placement(catalog, state, entry, enchant)? {
+        AuraEntryProgress::Attach(_) => {
+            let proposal = spell_proposal(state, entry, Zone::Battlefield, Some(entry.object.controller))?;
+            match events::prepare_zone_change(state, catalog, vec![proposal])? {
+                ZoneProgress::Complete(draft) => {
+                    let arrival = commit_aura_spell_arrival(catalog, state, entry, enchant, draft)?;
+                    retire_resolved_stack(catalog, state, entry, Some(&arrival), true)
+                }
+                ZoneProgress::Awaiting(zone) => hold_entry(EntryFrame {
+                    resume: EntryResume::Spell { stack: entry.id, source: proposal.object, instruction: entry.instruction },
+                    zone,
+                }),
+            }
         }
         AuraEntryProgress::NoEntry(AuraEntryFailure::StackToOwnersGraveyard) => {
-            move_spell_card(catalog, state, entry, Zone::Graveyard, None)
+            let arrival = move_spell_card(catalog, state, entry, Zone::Graveyard, None)?;
+            retire_resolved_stack(catalog, state, entry, Some(&arrival), true)
         }
-        _ => Err(invalid_state(
-            "A targeted Aura spell cannot open a second entry choice",
-        )),
+        _ => Err(invalid_state("A targeted Aura spell cannot choose an additional attachment")),
     }
+}
+
+fn commit_aura_spell_arrival(
+    catalog: &Catalog, state: &mut State, entry: &StackEntry, enchant: &crate::game::artifacts::AuraEnchant,
+    draft: events::ZoneDraft,
+) -> Result<ZoneArrival, Error> {
+    use crate::game::attachments::AuraEntryProgress;
+    let source = entry.object.source.ok_or_else(|| invalid_state("Aura has no stack incarnation"))?;
+    if draft.single_battlefield_arrival_controller(source, entry.object.controller).is_none() {
+        return commit_spell_arrival(state, catalog, entry, draft);
+    }
+    let AuraEntryProgress::Attach(attachment) = prepare_aura_spell_placement(catalog, state, entry, enchant)?
+        else { return Err(invalid_state("Aura spell entry lost its exact chosen recipient")); };
+    let arrival = events::commit_stack_spell_zone_with_attachment(state, catalog, entry, draft, Some((enchant, attachment)))?
+        .pop().ok_or_else(|| invalid_state("Aura spell entry did not produce its arrival"))?;
+    Ok(arrival)
 }
 
 #[cfg(test)]
@@ -2730,6 +2749,7 @@ mod tests {
                 event: TriggerEvent::Subscription(Subscription {
                     source: SourceRoster::Battlefield,
                     timing: Timing::CounterRemoved {
+                        owner_only: false,
                         subject: SubjectRelation::Source,
                         predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
                         counter: Some("defense".into()), last_only: true, exile_source: false,
@@ -2873,6 +2893,132 @@ mod tests {
         assert_eq!(reverse.face_state(), FaceState::Back);
         assert!(reverse.battle_protector.is_none());
         crate::game::Game::restore(catalog, game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn runestone_reuses_the_phyrexian_choice_and_required_discard_on_restore() {
+        use crate::game::artifacts::cost::{CostSpec, ExtendedManaCost, ObjectCost, PrintedSymbolPayment, SpecialManaSymbol};
+        use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Selection};
+        use std::sync::Arc;
+
+        const SPELL: &str = "46000000-0000-4000-8000-00000000008a";
+        const FODDER: &str = "46000000-0000-4000-8000-00000000008b";
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut child = creature_def(SPELL);
+        child.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        child.colors = vec![ManaColor::Green];
+        child.color_identity = child.colors.clone();
+        child.abilities[0].costs = Some(CostSpec {
+            objects: vec![ObjectCost::Discard],
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Phyrexian { color: ManaColor::Green, life_cost: 2 }],
+                x_count: 0,
+            }),
+            ..Default::default()
+        });
+        let card = |definition: &str, owner, zone| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone,
+            tapped: false, commander: false,
+        };
+        let mut game = room_play_fixture(vec![child, creature_def(FODDER)], vec![
+            card(SPELL, a, Zone::Library), card(FODDER, a, Zone::Hand), card(FODDER, b, Zone::Hand),
+        ], &[Some("mad_mage:0"), None, Some("mad_mage:2"), None, Some("mad_mage:5")], 5);
+        let source = game.state.cards().find(|card| card.definition == SPELL).unwrap().reference();
+        let payment = |owner| game.state.cards().find(|card| card.definition == FODDER && card.owner == owner).unwrap().reference();
+        let (ours, theirs) = (payment(a), payment(b));
+        let selection = |object| Selection { choices: vec![ChoiceInput {
+            slot: "cost_0".into(), values: vec![ChoiceValue::CostObject { object }],
+        }] };
+        let cast = |action: &Action| matches!(action, Action::Cast { source: cast, .. } if *cast == source);
+        let bad = room_reply(&game, cast, selection(theirs));
+        let good = room_reply(&game, cast, selection(ours));
+        let saved = game.snapshot();
+        assert!(game.submit(&bad).is_err());
+        assert_eq!(game.snapshot(), saved);
+        let mut replay = crate::game::Game::restore(Arc::clone(&game.catalog), saved).unwrap();
+        assert_eq!(game.submit(&good).unwrap().events, replay.submit(&good).unwrap().events);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert_eq!(game.state.player(a).unwrap().life, 38);
+        assert_eq!(game.state.object(theirs).unwrap().zone, Zone::Hand);
+        let paid = stack(&game.state).last().unwrap().paid_cost.as_ref().unwrap();
+        assert_eq!(paid.declaration.printed_symbol, Some(PrintedSymbolPayment::Life));
+        assert_eq!(paid.declaration.objects[0].object, ours);
+        crate::game::Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn runestone_offers_the_bound_awaken_program_at_its_alternate_price() {
+        use crate::game::artifacts::{ActivationSpec, CastMethod, Operation, awaken};
+        use crate::game::artifacts::cast_permissions::CastPermission;
+        use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Selection, Target};
+        use std::sync::Arc;
+
+        const SPELL: &str = "46000000-0000-4000-8000-00000000008c";
+        const LAND: &str = "46000000-0000-4000-8000-00000000008d";
+        let a = SeatId(0);
+        let mut child = creature_def(SPELL);
+        child.card_types = vec![CardType::Sorcery];
+        child.power = None;
+        child.toughness = None;
+        child.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        child.abilities[0].id = format!("{SPELL}:spell:front");
+        child.abilities[0].instructions = vec![Operation::GainLife { amount: 2 }];
+        let awakened = format!("{SPELL}:spell:front:awaken");
+        let paid_program = awaken::paid_program(&child.abilities[0], awakened.clone(),
+            ManaCost { generic: 0, colored: [0, 0, 0, 0, 1, 0] }, 2).unwrap();
+        child.abilities.push(paid_program);
+        child.abilities.push(fixture_ability(format!("{SPELL}:buyback"),
+            AbilityKind::CastPermission { permission: CastPermission::Buyback {
+                mana: ManaCost { generic: 1, colored: [0; 6] }, additional_costs: vec![],
+            }}, vec![], vec![]));
+
+        let mut land = creature_def(LAND);
+        land.card_types = vec![CardType::Land];
+        land.subtypes = vec!["forest".into()];
+        land.name = "Forest".into();
+        land.basic = true;
+        land.power = None;
+        land.toughness = None;
+        land.mana_cost = None;
+        land.colors.clear();
+        land.abilities = vec![fixture_ability(format!("{LAND}:mana"), AbilityKind::Activated {
+            activation: ActivationSpec::from_v1(ManaColor::Green),
+        }, vec![], vec![])];
+        let card = |definition: &str, zone| FixtureCard {
+            definition: definition.into(), owner: a, controller: a, zone,
+            tapped: false, commander: false,
+        };
+        let mut game = room_play_fixture(vec![child, land], vec![
+            card(SPELL, Zone::Library), card(LAND, Zone::Battlefield), card(LAND, Zone::Battlefield),
+        ], &[Some("mad_mage:0"), None, Some("mad_mage:2"), None, Some("mad_mage:5")], 5);
+        let land = game.state.cards().find(|card| card.definition == LAND).unwrap().reference();
+        let cast = |action: &Action| matches!(action, Action::Cast { ability, .. } if *ability == awakened);
+        let bad = room_reply(&game, cast, Selection::default());
+        let good = room_reply(&game, cast, Selection { choices: vec![
+            ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target { target: Target::Object { object: land } }],
+            },
+            ChoiceInput {
+                slot: "buyback".into(),
+                values: vec![ChoiceValue::Option { id: "pay".into() }],
+            },
+        ] });
+        let saved = game.snapshot();
+        assert!(game.submit(&bad).is_err());
+        assert_eq!(game.snapshot(), saved);
+        let mut replay = crate::game::Game::restore(Arc::clone(&game.catalog), saved).unwrap();
+        assert_eq!(game.submit(&good).unwrap().events, replay.submit(&good).unwrap().events);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        let entry = stack(&game.state).last().unwrap();
+        assert_eq!(entry.object.program.ability.as_deref(), Some(awakened.as_str()));
+        let paid = entry.paid_cost.as_ref().unwrap();
+        assert_eq!(paid.declaration.cast_method, CastMethod::Awaken);
+        assert_eq!(paid.mana_spent, [0, 0, 0, 0, 2, 0]);
+        assert_eq!(paid.default_destination, Some(Zone::Hand));
+        assert!(game.state.object(land).unwrap().tapped);
+        crate::game::Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
     }
 
     #[test]
@@ -3062,6 +3208,142 @@ mod tests {
         let child = stack(&game.state).last().unwrap();
         assert_eq!(child.object.targets, [Target::Player { seat: SeatId(1) }]);
         assert_eq!(child.paid_cost.as_ref().unwrap().mana_spent, [0; 6]);
+        crate::game::Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn copied_mad_wizard_keeps_each_copiers_draw_and_child_authority_separate() {
+        use crate::game::artifacts::action_targets::StackAbilityKind;
+        use crate::game::artifacts::instruction::{StackCopySource, StackCopyTargetMode};
+        use crate::game::artifacts::{Operation, TargetRequirement};
+        use crate::game::state::Zone;
+        use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Selection, Target, Viewer};
+        use std::sync::Arc;
+
+        const COPY: &str = "46000000-0000-4000-8000-000000000175";
+        const DRAWN: &str = "46000000-0000-4000-8000-000000000176";
+        const ORIGINAL: &str = "46000000-0000-4000-8000-000000000177";
+        let original_controller = SeatId(0);
+        let copier = SeatId(1);
+        let mut copy_spell = creature_def(COPY);
+        copy_spell.card_types = vec![CardType::Instant];
+        copy_spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        copy_spell.power = None;
+        copy_spell.toughness = None;
+        copy_spell.abilities[0].targets = vec![TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Triggered, source_predicate: None,
+        }];
+        copy_spell.abilities[0].instructions = vec![Operation::CopyStackItem {
+            source: StackCopySource::Target { slot: 0 },
+            target_mode: StackCopyTargetMode::RetainTargetsOnly,
+        }];
+
+        let mut drawn = creature_def(DRAWN);
+        drawn.card_types = vec![CardType::Sorcery];
+        drawn.mana_cost = Some(ManaCost { generic: 3, colored: [0; 6] });
+        drawn.power = None;
+        drawn.toughness = None;
+        drawn.abilities[0].targets = vec![TargetRequirement::OpponentPlayer];
+        drawn.abilities[0].instructions = vec![Operation::Damage { target: 0, amount: 1 }];
+        let card = |definition: &str, owner, zone| FixtureCard {
+            definition: definition.into(), owner, controller: owner,
+            zone, tapped: false, commander: false,
+        };
+        let mut cards = vec![card(ORIGINAL, original_controller, Zone::Library),
+            card(COPY, copier, Zone::Hand), card(COPY, copier, Zone::Hand),
+            card(DRAWN, copier, Zone::Hand)];
+        cards.extend((0..6).map(|_| card(DRAWN, copier, Zone::Library)));
+        let mut game = room_stack_fixture(vec![copy_spell, drawn, creature_def(ORIGINAL)], cards,
+            &[Some("mad_mage:0"), None, Some("mad_mage:2"), None, Some("mad_mage:6"), None, None], 8);
+        let original_room = stack(&game.state).last().unwrap().id;
+        let other_hand = game.state.cards().find(|card| card.zone == Zone::Hand && card.definition == DRAWN)
+            .unwrap().reference();
+        drive(&game.catalog, &mut game.state, check_priority(original_controller)).unwrap();
+
+        let pass = |game: &mut crate::game::Game| {
+            let command = room_reply(game, |action| *action == Action::Pass, Selection::default());
+            game.submit(&command).unwrap();
+        };
+        let cast_copy = |game: &mut crate::game::Game, parent| {
+            if game.decision_owner() == Some(original_controller) { pass(game); }
+            assert_eq!(game.decision_owner(), Some(copier));
+            let command = room_reply(game, |action| matches!(action,
+                Action::Cast { source, .. } if game.state.object(*source).unwrap().definition == COPY),
+                Selection { choices: vec![ChoiceInput {
+                    slot: "target_0".into(), values: vec![ChoiceValue::Target {
+                        target: Target::Stack { stack: parent },
+                    }],
+                }] });
+            game.submit(&command).unwrap();
+            pass(game);
+            pass(game);
+            let room = stack(&game.state).last().unwrap();
+            assert!(room.is_copy);
+            assert_eq!(room.object.controller, copier);
+            room.id
+        };
+        let first_copy = cast_copy(&mut game, original_room);
+        let second_copy = cast_copy(&mut game, first_copy);
+        assert_ne!(first_copy, second_copy);
+
+        fn break_copy_link(value: &mut serde_json::Value, stack: &serde_json::Value) -> usize {
+            match value {
+                serde_json::Value::Object(row)
+                    if row.get("kind").and_then(serde_json::Value::as_str) == Some("trigger_copy_declared")
+                        && row.get("stack") == Some(stack) =>
+                {
+                    row.insert("original".into(), stack.clone());
+                    1
+                }
+                serde_json::Value::Object(row) =>
+                    row.values_mut().map(|value| break_copy_link(value, stack)).sum(),
+                serde_json::Value::Array(rows) =>
+                    rows.iter_mut().map(|value| break_copy_link(value, stack)).sum(),
+                _ => 0,
+            }
+        }
+        let mut forged = serde_json::to_value(game.snapshot()).unwrap();
+        assert_eq!(break_copy_link(&mut forged, &serde_json::to_value(second_copy).unwrap()), 1);
+        assert!(crate::game::Game::restore(Arc::clone(&game.catalog),
+            serde_json::from_value(forged).unwrap()).is_err());
+
+        pass(&mut game);
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(copier));
+        assert_eq!(game.state.objects_in(original_controller, Zone::Library).len(), 1);
+        let decision = game.observe(Viewer::Seat(copier)).unwrap().decision.unwrap();
+        let casts: Vec<_> = decision.offers.iter().filter_map(|offer| match &offer.action {
+            Action::Cast { source, .. } => Some(*source),
+            _ => None,
+        }).collect();
+        assert_eq!(casts.len(), 3);
+        assert!(!casts.contains(&other_hand));
+        let cast = |game: &crate::game::Game, seat| room_reply(game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == casts[0]),
+            Selection { choices: vec![ChoiceInput {
+                slot: "target_0".into(), values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat },
+                }],
+            }] });
+        let before = game.snapshot();
+        assert!(game.submit(&cast(&game, copier)).is_err());
+        let reply = cast(&game, original_controller);
+        let mut wrong_pilot = reply.clone();
+        wrong_pilot.pilot = original_controller;
+        assert!(game.submit(&wrong_pilot).is_err());
+        assert_eq!(game.snapshot(), before);
+
+        let mut restored = crate::game::Game::restore(Arc::clone(&game.catalog), before).unwrap();
+        assert_eq!(game.submit(&reply).unwrap().events, restored.submit(&reply).unwrap().events);
+        assert_eq!(game.snapshot(), restored.snapshot());
+        let child = stack(&game.state).last().unwrap();
+        assert_eq!(child.object.controller, copier);
+        let paid = child.paid_cost.as_ref().unwrap();
+        assert_eq!(paid.declaration.resolution_parent, Some(second_copy));
+        assert_eq!(paid.mana_spent, [0; 6]);
+        assert!(stack(&game.state).iter().any(|entry| entry.id == first_copy));
+        assert!(stack(&game.state).iter().any(|entry| entry.id == original_room));
+        assert!(stack(&game.state).iter().all(|entry| entry.id != second_copy));
         crate::game::Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
     }
 
@@ -3344,8 +3626,11 @@ mod tests {
         .unwrap();
         let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
         state.record_distinct_trigger_mode(target, "trigger", ModeId(1));
+        let early = super::super::mana_retention::begin(&catalog, &mut state, super::super::mana_retention::Resume::Cleanup);
+        assert!(matches!(early, Err(Error { code: ErrorCode::InvalidState, .. })));
         for _ in 0..2 {
-            finish_cleanup(&catalog, &mut state).unwrap();
+            assert!(matches!(enter_step(&catalog, &mut state, Step::Cleanup).unwrap(),
+                Work::Check(AfterChecks::Cleanup { force_priority: false })));
             assert!(state.distinct_trigger_modes_used(target, "trigger").contains(&ModeId(1)));
         }
         state.begin_player_turn(b).unwrap();
@@ -3409,7 +3694,8 @@ mod tests {
                 duration_snapshot: None,
             },
         ];
-        finish_cleanup(&catalog, &mut state).unwrap();
+        assert!(matches!(enter_step(&catalog, &mut state, Step::Cleanup).unwrap(),
+            Work::Check(AfterChecks::Cleanup { force_priority: false })));
         assert_eq!(state.object(target).unwrap().controller, a);
         assert!(state.control_effects.is_empty());
     }
@@ -3591,6 +3877,58 @@ mod tests {
         state.detach(source_ref).unwrap();
         untap_battlefield(&catalog, &mut state, b).unwrap();
         assert!(!state.object(target_ref).unwrap().tapped);
+    }
+
+    #[test]
+    fn attached_untap_monarch_exception_uses_the_subject_controller_after_restore() {
+        use crate::game::effects::intrinsic::IntrinsicRule;
+
+        let source_id = "20000000-0000-0000-0000-000000000540";
+        let creature_id = "20000000-0000-0000-0000-000000000541";
+        let mut source = creature_def(source_id);
+        source.card_types = vec![CardType::Artifact];
+        source.subtypes = vec!["equipment".into()];
+        source.power = None;
+        source.toughness = None;
+        source.abilities.push(fixture_ability(
+            format!("{source_id}:untap"),
+            AbilityKind::UntapStepRule {
+                rule: UntapStepRule::new(UntapStepRuleKind::Conditional {
+                    subject: UntapSubject::AttachedObject { filter: Some(crate::game::artifacts::ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+                    }) },
+                    condition: UntapPublicCondition::SubjectControllerNotMonarch,
+                    source_must_be_untapped: false,
+                }),
+            }, vec![], vec![],
+        ));
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![source, creature_def(creature_id)]).unwrap();
+        let (a, b) = (SeatId(0), SeatId(1));
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "monarch-exception-subject".into(), seed: 10, first_player: a,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [(source_id, a), (creature_id, b)].into_iter().map(|(definition, owner)| FixtureCard {
+                definition: definition.into(), owner, controller: owner, zone: Zone::Battlefield,
+                tapped: true, commander: false,
+            }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let source = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let creature = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        state.attach_to_object(source, creature).unwrap();
+        let mut designations = std::mem::take(state.designations_mut());
+        IntrinsicRule::AcquireMonarch { player: a }.execute_monarch(&mut state, &catalog, &mut designations, None).unwrap();
+        *state.designations_mut() = designations;
+        let mut state = state.snapshot(catalog.fingerprint()).restore(&catalog).unwrap();
+
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(state.object(creature).unwrap().tapped);
+        let mut designations = std::mem::take(state.designations_mut());
+        IntrinsicRule::AcquireMonarch { player: b }.execute_monarch(&mut state, &catalog, &mut designations, None).unwrap();
+        *state.designations_mut() = designations;
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(!state.object(creature).unwrap().tapped);
     }
 
     #[test]

@@ -218,6 +218,12 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
     if let Some(ability) = ctx.current_ability
         && ability.event == "spell.cast" && ability.active_zone == "stack"
     {
+        if ctx.schema_version == 6 && ctx.instruction_child_depth == 0
+            && ctx.current_instruction_index == Some(0) && ctx.current_mode.is_none()
+            && crate::lowering::triggers::self_cast_land_search(ability)
+        {
+            return Ok(());
+        }
         let expected = serde_json::json!({
             "op":"offer_optional_effect","player":"$controller","effects":[{
                 "op":"search","zone":"library","count":{"minimum":1,"maximum":1},
@@ -734,6 +740,71 @@ fn lower_sacrifice_bound_search(
 /// Preserves every existing V4/V5/V6 `SearchBasicLand` and `LandSelector` fast path
 /// first, then lowers remaining V6+ restricted untargeted library searches onto
 /// `LibrarySelection::SearchLibrary`.
+fn legendary_permanent_power_search_node() -> Value {
+    serde_json::json!({
+        "op":"search","schema_version":2,"zone":"library","destination":"battlefield",
+        "count":{"minimum":1,"maximum":1},"reveal":false,"shuffle_after":true,
+        "shuffle_before_placement":false,
+        "selector":{"mana_value":{"maximum":0},"supertypes":["legendary"],
+            "types_any":["artifact","battle","creature","enchantment","land","planeswalker"]},
+        "legendary_permanent_source_power_search":{
+            "binding_id":null,"characteristic":"power","coefficient":1,"history_fact":null,
+            "kind":"scalar_effect_amount","origin":"source_characteristic","schema_version":1
+        }
+    })
+}
+
+pub(super) fn lower_legendary_permanent_below_source_power(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let sealed = legendary_permanent_power_search_node();
+    if ctx.schema_version != 6 || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children() || !targets.is_empty()
+        || sealed.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability|
+            ability.event == "activate" && ability.active_zone == "battlefield"
+                && ability.target_schema.is_none() && ability.modes.is_empty()
+                && ability.effects.as_slice() == std::slice::from_ref(&sealed))
+        || !["library.search.fixed_counted","library.search.legendary_permanent_below_source_power",
+            "quantity_expression.scalar_effect_amount"].into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("legendary permanent search requires its exact activated source-power bound"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection {
+        selection: LibrarySearchRule::LegendaryPermanentBelowSourcePower.selection(),
+    }})
+}
+
+#[cfg(test)]
+#[test]
+fn legendary_permanent_power_search_lowers_only_its_exact_pinned_shape() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    let node = legendary_permanent_power_search_node();
+    let ability = AbilityIR {
+        event: "activate".into(), active_zone: "battlefield".into(), face_id: Some("front".into()),
+        capability_dependencies: ["library.search.fixed_counted", "library.search.legendary_permanent_below_source_power",
+            "quantity_expression.scalar_effect_amount"].into_iter().map(str::to_owned).collect(),
+        effects: vec![node], ..AbilityIR::default()
+    };
+    let record = CardRecord::default();
+    let mut program = CardProgram {
+        faces: vec![FaceIR { face_id: "front".into(), ..FaceIR::default() }],
+        abilities: vec![ability], ..CardProgram::default()
+    };
+    let lower = |program: &CardProgram| {
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(ability).unwrap().for_instruction(0);
+        lower_legendary_permanent_below_source_power(&ctx, ability.effects[0].as_object().unwrap(), &[])
+    };
+    assert!(matches!(lower(&program), Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection { selection },
+    }) if selection == LibrarySearchRule::LegendaryPermanentBelowSourcePower.selection()));
+    program.abilities[0].effects[0]["selector"]["mana_value"]["maximum"] = serde_json::json!(3);
+    assert!(lower(&program).is_err());
+}
+
 pub(crate) fn lower_search_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

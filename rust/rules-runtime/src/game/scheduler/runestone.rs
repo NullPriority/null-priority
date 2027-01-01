@@ -66,77 +66,13 @@ fn room_announcement(
     announcement: EventId,
 ) -> Result<(SeatId, ObjectRef, EventId), Error> {
     let bad = || invalid_state("Runestone lost its original room announcement");
-    let row = events::event_at(state, announcement).ok_or_else(bad)?;
-    let EventKind::Scheduler(SchedulerEvent::StackAdded {
-        stack,
-        controller,
-        disclosure: Some(public),
-    }) = &row.kind
-    else {
-        return Err(bad());
-    };
-    if *stack != id || catalog.schema_version() != 6 || !is_program(catalog, &public.program) {
+    let seal = super::dungeon_disclosure::announcement(state, id, ROOM).ok_or_else(bad)?;
+    let EventKind::Scheduler(SchedulerEvent::StackAdded { disclosure: Some(public), .. }) =
+        &events::event_at(state, announcement).ok_or_else(bad)?.kind else { return Err(bad()); };
+    if seal.id != announcement || catalog.schema_version() != 6 || !is_program(catalog, &public.program) {
         return Err(bad());
     }
-    let cause = original_room_cause(state, catalog, row, public.source).ok_or_else(bad)?;
-    Ok((*controller, public.source, cause))
-}
-
-fn original_room_cause<'a>(
-    state: &'a State,
-    catalog: &Catalog,
-    mut placed: &'a events::Event,
-    source: ObjectRef,
-) -> Option<EventId> {
-    loop {
-        let EventKind::Scheduler(SchedulerEvent::StackAdded {
-            stack, controller, disclosure: Some(public),
-        }) = &placed.kind else { return None; };
-        let mut announcements = events::journal(state).iter().filter(|event| matches!(
-            &event.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack: id, .. })
-                if id == stack
-        ));
-        if public.source != source
-            || !is_program(catalog, &public.program)
-            || announcements.next().map(|event| event.id) != Some(placed.id)
-            || announcements.next().is_some()
-        {
-            return None;
-        }
-        if let Some(cause) = placed.cause {
-            return events::event_at(state, cause).filter(|event| matches!(
-                &event.kind,
-                EventKind::DungeonEntered { owner, visit, source: entered, .. }
-                    if owner == controller && *entered == source
-                        && visit.room == ROOM && visit.incarnation > 0
-            )).map(|event| event.id);
-        }
-        placed = copy_predecessor(state, *stack, *controller, Some(placed.id))?;
-    }
-}
-
-fn copy_predecessor(
-    state: &State,
-    copy: StackId,
-    actor: SeatId,
-    before: Option<EventId>,
-) -> Option<&events::Event> {
-    let mut proofs = events::journal(state).iter().filter_map(|row| match &row.kind {
-        EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared {
-            stack, original, controller, targets,
-        }) if *stack == copy && *original < copy && *controller == actor
-            && targets.is_empty() && before.is_none_or(|bound| row.id < bound) =>
-            Some((row, *original)),
-        _ => None,
-    });
-    let (proof, original) = proofs.next()?;
-    if proofs.next().is_some() {
-        return None;
-    }
-    let placed = events::event_at(state, proof.cause?)?;
-    (placed.id < proof.id && matches!(&placed.kind,
-        EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if *stack == original
-    )).then_some(placed)
+    Ok((seal.controller, seal.source, seal.entered))
 }
 
 pub(super) fn disclosed_copy(
@@ -145,9 +81,7 @@ pub(super) fn disclosed_copy(
     entry: &StackEntry,
     source: ObjectRef,
 ) -> bool {
-    entry.is_copy && is_room(catalog, entry)
-        && copy_predecessor(state, entry.id, entry.object.controller, entry.public_announcement)
-            .and_then(|placed| original_room_cause(state, catalog, placed, source)).is_some()
+    is_room(catalog, entry) && super::dungeon_disclosure::disclosed_copy(state, entry, ROOM, source)
 }
 
 fn exact_parent<'a>(
@@ -268,6 +202,8 @@ pub(super) fn printed_cast_price(
     exposure: EventId,
     source: ObjectRef,
     face_state: FaceState,
+    method: crate::game::artifacts::CastMethod,
+    symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
 ) -> Result<ChildMana, Error> {
     let (owner, _, _) = room_announcement(state, catalog, parent, announcement)?;
     let face = exposed(state, catalog, parent, announcement, exposure)?
@@ -282,24 +218,20 @@ pub(super) fn printed_cast_price(
             "Runestone cast differs from the owning room controller",
         ));
     }
-    let (_, spell, base) = actions::child_cast::resolution_spell_faces(card)
-        .into_iter()
-        .find(|(face, _, _)| *face == face_state)
-        .ok_or_else(|| invalid_state("Selected face is not an ordinary spell face"))?;
+    let mut prices = actions::child_cast::resolution_paid_spell_faces(card).into_iter()
+        .filter(|(face, _, _, price_method)| *face == face_state && *price_method == method);
+    let (_, spell, base, _) = prices.next()
+        .ok_or_else(|| invalid_state("Selected face does not carry the declared price"))?;
     let costs = spell.costs.as_ref();
-    if costs.is_some_and(|price| price.extended_mana.is_some()) {
-        return Err(Error::unsupported(
-            "resolution.runestone",
-            "printed price",
-            "requires a replayable quote for the complete printed mana symbols",
-        ));
+    if prices.next().is_some() || !actions::child_cast::runestone_symbols(spell, method)?.contains(&symbol) {
+        return Err(invalid_state("Runestone price differs from the selected face"));
     }
-    let base =
-        base.ok_or_else(|| invalid_state("Exiled face has no payable printed mana price"))?;
     Ok(ChildMana::PrintedFace {
         face: face_state,
         base,
         x_units: costs.map_or(0, |price| price.x_units),
+        method,
+        symbol,
     })
 }
 
@@ -401,12 +333,18 @@ fn continue_exile(
     )
 }
 
-fn child_request(source: ObjectRef, exposure: EventId, face: FaceState) -> ChildRequest {
+fn child_request(
+    source: ObjectRef,
+    exposure: EventId,
+    face: FaceState,
+    method: crate::game::artifacts::CastMethod,
+    symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
+) -> ChildRequest {
     ChildRequest {
         source,
         origin: Zone::Exile,
         limit: u32::MAX,
-        authority: ChildAuthority::Runestone { exposure, face },
+        authority: ChildAuthority::Runestone { exposure, face, method, symbol },
     }
 }
 
@@ -417,6 +355,7 @@ fn declared_child(
     exposure: EventId,
     source: ObjectRef,
     ability: &str,
+    offer: &Offer,
 ) -> Result<ChildRequest, Error> {
     let card = state.object(source)?;
     let definition = catalog
@@ -429,16 +368,22 @@ fn declared_child(
             "Cast no longer selects its retained Runestone card",
         ));
     }
-    let mut matching = actions::child_cast::resolution_spell_faces(definition)
+    let mut matching = actions::child_cast::resolution_paid_spell_faces(definition)
         .into_iter()
-        .filter(|(_, spell, base)| spell.id == ability && base.is_some());
-    let (face, _, _) = matching
+        .filter(|(_, spell, _, _)| spell.id == ability);
+    let (face, spell, _, method) = matching
         .next()
         .ok_or_else(|| invalid_state("Runestone cast changed its selected face"))?;
     if matching.next().is_some() {
         return Err(invalid_state("Runestone cast face is ambiguous"));
     }
-    Ok(child_request(source, exposure, face))
+    let mut symbols = actions::child_cast::runestone_symbols(spell, method)?.into_iter()
+        .filter(|symbol| actions::child_cast::matches_runestone_symbol(offer, *symbol));
+    let symbol = symbols.next().ok_or_else(|| invalid_state("Runestone offer lost its printed-symbol branch"))?;
+    if symbols.next().is_some() {
+        return Err(invalid_state("Runestone printed-symbol branch is ambiguous"));
+    }
+    Ok(child_request(source, exposure, face, method, symbol))
 }
 
 pub(super) fn unspent(state: &State, exposure: EventId, source: ObjectRef) -> bool {
@@ -605,17 +550,15 @@ pub(super) fn offers(
                         });
                     }
                 }
-                for (spell_face, _, base) in actions::child_cast::resolution_spell_faces(card) {
-                    if base.is_some()
-                        && let Some(mut offered) = child_cast::declare(
-                            state,
-                            catalog,
-                            parent,
-                            child_request(face.object, *exposure, spell_face),
-                        )?
-                    {
-                        offered.offer.id = OfferId(result.len() as u32);
-                        result.push(offered.offer);
+                for (spell_face, spell, _, method) in actions::child_cast::resolution_paid_spell_faces(card) {
+                    for symbol in actions::child_cast::runestone_symbols(spell, method)? {
+                        if let Some(mut offered) = child_cast::declare(
+                            state, catalog, parent,
+                            child_request(face.object, *exposure, spell_face, method, symbol),
+                        )? {
+                            offered.offer.id = OfferId(result.len() as u32);
+                            result.push(offered.offer);
+                        }
                     }
                 }
             }
@@ -677,6 +620,7 @@ pub(super) fn quote_payment(
             *exposure,
             *source,
             ability,
+            offer,
         )?,
         prefix,
     )
@@ -710,6 +654,7 @@ pub(super) fn respond(
                 exposure,
                 *source,
                 ability,
+                offer,
             )?;
             child_cast::cast_declared(state, catalog, &parent, request, selection, grant)?;
             issue(

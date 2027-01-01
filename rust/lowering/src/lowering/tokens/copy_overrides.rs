@@ -543,6 +543,7 @@ pub(crate) fn parse_copy_exception_v6(raw: &Value) -> LoweringResult<Option<Toke
         power,
         toughness,
         remove_legendary,
+        add_legendary: false,
         remove_mana_cost: false,
     };
     parsed.validate().map_err(|e| err(e.to_string()))?;

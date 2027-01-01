@@ -28,7 +28,7 @@ pub use exile_links::{ChampionPairKey, ExileLink, ExileLinkLifetime};
 pub use goad::{GoadDesignation, GoadExpiry};
 pub use links::ObjectLki;
 pub use mana::{
-    ManaClearBoundary, ManaRetention, ManaSourceLot, ReversibleManaStamp, SpentManaPortion,
+    ManaClearBoundary, ManaConversionLot, ManaRetention, ManaSourceLot, ReversibleManaStamp, SpentManaPortion,
 };
 pub use object_forms::{
     CopiedTokenForm, FaceDownForm, FaceState, RoomDoor, RoomDoorTransition, SharedTypeDoors,
@@ -274,6 +274,9 @@ pub struct Card {
     face_state: FaceState,
     #[serde(default, skip_serializing_if = "is_false")]
     flipped: bool,
+    /// Death event that set this battlefield incarnation's entry type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enchantment_return: Option<super::events::EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transformed_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -7,6 +7,8 @@ pub(crate) mod haunt;
 mod entry_cast_population;
 
 pub(crate) mod arrivals;
+mod chosen_type;
+mod attacking_deaths;
 
 pub(crate) mod death;
 pub(crate) mod exploit;
@@ -1396,6 +1398,9 @@ pub(super) fn lower_zone_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(kind) = attacking_deaths::lower(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
     if let Some(kind) = controlled_deaths::lower(schema_version, ability)? {
         return Ok(Some(kind));
     }

@@ -445,6 +445,15 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
                     };
                     GrantedAbility::WardSacrifice { scope }
                 }
+                9 => {
+                    let fields = has_exact_keys(
+                        val, &["schema_version", "discard_cards", "discard_random"], "random discard ward",
+                    )?;
+                    if fields["discard_cards"].as_u64() != Some(1) || fields["discard_random"].as_bool() != Some(true) {
+                        return Err(LoweringError::native("random discard Ward requires exactly one random card"));
+                    }
+                    GrantedAbility::WardDiscardRandom
+                }
                 10 => {
                     let fields = has_exact_keys(val, &["schema_version","collect_evidence_amount"], "ward v10 fragment")?;
                     let minimum = exact_u32(&fields["collect_evidence_amount"], "ward.collect_evidence_amount")?;

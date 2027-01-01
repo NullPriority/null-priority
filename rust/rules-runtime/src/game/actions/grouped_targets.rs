@@ -214,11 +214,19 @@ fn owner(state: &State, target: Target) -> Option<SeatId> {
     state.object(object).ok().map(|card| card.owner)
 }
 
+fn grouped_seat(state: &State, group: &TargetGroup, target: Target) -> Option<SeatId> {
+    if *group == TargetGroup::opposing_graveyard_creatures_per_owner() {
+        owner(state, target)
+    } else {
+        controller(state, target)
+    }
+}
+
 fn capacity(state: &State, group: &TargetGroup, options: &[Target]) -> u16 {
     let capacity = if group.distinct_controllers {
         options
             .iter()
-            .filter_map(|&target| controller(state, target))
+            .filter_map(|&target| grouped_seat(state, group, target))
             .collect::<BTreeSet<_>>()
             .len()
     } else if group.same_owner {
@@ -928,7 +936,7 @@ fn selected_targets(
                 ));
             }
             if group.distinct_controllers
-                && controller(state, *target).is_none_or(|seat| !controllers.insert(seat))
+                && grouped_seat(state, group, *target).is_none_or(|seat| !controllers.insert(seat))
             {
                 return Err(invalid(
                     "This target group requires distinct current controllers",
@@ -1427,8 +1435,8 @@ pub(super) fn announce_groups(
             targets
                 .iter()
                 .map(|&target| {
-                    controller(frame.state(), target)
-                        .ok_or_else(|| invalid("Missing exact target controller role"))
+                    grouped_seat(frame.state(), group, target)
+                        .ok_or_else(|| invalid("Missing exact target seat role"))
                 })
                 .collect::<Result<Vec<_>, _>>()?
         } else {
@@ -1478,6 +1486,77 @@ pub fn bound_group<'a>(
         return Err(invalid("Unbound target occurrences remain"));
     }
     found.ok_or_else(|| invalid("Missing committed target group"))
+}
+
+pub(crate) fn rebind_copy_groups(
+    state: &State, catalog: &Catalog, actor: SeatId, authored: &[TargetGroup],
+    declared: &mut [DeclaredTargetGroup], original: &[Target], copied: &[Target],
+) -> Result<(), Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    for group in authored {
+        let before = bound_group(declared, original, group.id)?;
+        let after = bound_group(declared, copied, group.id)?;
+        if let Some(other) = group.same_player_group {
+            let previous_peer = bound_group(declared, original, other)?;
+            let peer = bound_group(declared, copied, other)?;
+            if (before != after || previous_peer != peer)
+                && (shared_player_seat(state, after).is_none()
+                    || shared_player_seat(state, after) != shared_player_seat(state, peer))
+            {
+                return Err(invalid("Copied target groups must still share one player"));
+            }
+        }
+        if let Some(link) = group.shared_permanent_type_group {
+            let previous_peer = bound_group(declared, original, link.group)?;
+            let peer = bound_group(declared, copied, link.group)?;
+            if before != after || previous_peer != peer {
+                for &target in after {
+                    for &other in peer {
+                        if !targets_share_permanent_type(&frame, link.scope, other, target)? {
+                            return Err(invalid("Copied target groups must still share their permanent type"));
+                        }
+                    }
+                }
+            }
+        }
+        if before == after { continue; }
+        if let Some(comparison) = group.activation_opponent_comparison {
+            for (&old, &new) in before.iter().zip(after) {
+                if old != new {
+                    let Target::Player { seat } = new else { return Err(invalid("Expected a copied player role")); };
+                    if !opponent_matches_comparison(&frame, actor, seat, comparison)? {
+                        return Err(invalid("Copied target no longer meets the opponent comparison"));
+                    }
+                }
+            }
+        }
+        if group.same_owner {
+            let owners = after.iter().map(|&target| owner(state, target))
+                .collect::<Option<BTreeSet<_>>>()
+                .ok_or_else(|| invalid("Copied targets lost their exact owners"))?;
+            if owners.len() > 1 { return Err(invalid("Copied targets must still share one owner")); }
+        }
+        if group.distinct_controllers {
+            let bound = declared.iter_mut().find(|row| row.group == group.id)
+                .ok_or_else(|| invalid("Copied targets lost their controller group"))?;
+            let mut controllers = Vec::with_capacity(after.len());
+            for (index, (&new, &old)) in after.iter().zip(before).enumerate() {
+                let seat = if new == old {
+                    bound.controllers.get(index).copied()
+                } else if let Target::Object { object } = new {
+                    frame.current(object)?.map(|facts| facts.controller)
+                } else {
+                    None
+                };
+                controllers.push(seat.ok_or_else(|| invalid("Copied targets lost their controller witnesses"))?);
+            }
+            if controllers.iter().collect::<BTreeSet<_>>().len() != controllers.len() {
+                return Err(invalid("Copied targets must still have distinct controllers"));
+            }
+            bound.controllers = controllers;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate_locked_groups(

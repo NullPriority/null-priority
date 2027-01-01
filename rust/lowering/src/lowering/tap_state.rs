@@ -137,6 +137,39 @@ fn lower_paid_attack_combat(
     })
 }
 
+fn lower_limited_modified_attack_combat(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::AbilityKind;
+    use serde_json::json;
+    let ability = ctx.current_ability.ok_or_else(|| err("extra combat requires its attack trigger"))?;
+    if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || !ability.modes.is_empty() || ability.active_zone != "battlefield"
+        || !["turn.phase.extra_combat_after_limited_modified_attack", "turn.phase.extra_combat_after_current",
+            "trigger.event.qualified_attack_batch", "trigger.usage.once_per_turn", "permanent.tap_state.fixed_set"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || Value::Object(map.clone()) != json!({
+            "op":"set_public_tap_state", "tapped":false,
+            "extra_combat_after_untap":{"controlled_modified_creatures":true, "schema_version":13},
+        })
+        || !matches!(
+            super::triggers::combat::lower_v6_attack_subscription(ctx.schema_version, ability)?,
+            Some(AbilityKind::Triggered { event }) if ExtraCombatPlan::is_limited_modified_attack(&event)
+        )
+    {
+        return Err(err("modified creature untap requires its closed limited attack declaration"));
+    }
+    Ok(Operation::ScheduleExtraCombat { plan: ExtraCombatPlan {
+        untap: ExtraCombatUntapScope::ControlledModifiedCreatures,
+        phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+        rider: ExtraCombatRider::None,
+    }})
+}
+
 fn lower_extra_combat_after_untap(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -415,6 +448,12 @@ pub(super) fn lower_set_public_tap_state(
         return Err(err("set_public_tap_state requires schema-v6"));
     }
 
+    if let Some(operation) = crate::lowering::triggers::combat::player_attacked::attached_player_attack_reward(
+        ctx, map, targets,
+    ) {
+        return Ok(operation);
+    }
+
     if ctx.current_ability.is_some_and(|ability| {
         crate::lowering::triggers::combat::player_hit_results::combat_lands_body(ctx,ability)
     }) {
@@ -427,9 +466,65 @@ pub(super) fn lower_set_public_tap_state(
             .ok_or_else(||err("combat hit land operation changed its clause order"))?;
         return Ok(_np_rules_native::game::artifacts::instruction::Operation::combat_hit_land_tap_body()[index].clone());
     }
+    if let Some(while_tapped) = map.get("while_source_remains_tapped") {
+        use _np_rules_native::game::artifacts::CardType;
+        let invalid = || err("tap cohort while tapped requires the exact untargeted artifact activation");
+        let ability = ctx.current_ability.ok_or_else(invalid)?;
+        let text = super::cast_permissions::verified_front_text(ctx, ability, "Tapped artifact cohort")?;
+        let printed = super::cast_permissions::source_span(ability)
+            .and_then(|(start, end, line)| (line == 1).then_some((start, end)))
+            .and_then(|(start, end)| super::cast_permissions::char_slice(text, start, end));
+        if while_tapped.as_bool() != Some(true) || !targets.is_empty()
+            || ctx.has_instruction_children() || ctx.current_mode.is_some()
+            || ctx.current_instruction_index != Some(0)
+            || !ctx.is_current_face(ability) || ability.event != "activate" || ability.active_zone != "battlefield"
+            || !matches!(ability.effects.as_slice(), [sole] if sole.as_object() == Some(map))
+            || !ability.has_capability("permanent.tap_state.fixed_set")
+            || !ability.has_capability("untap.step.while_source_remains_tapped")
+            || printed != Some(concat!("{2}, {T}: Tap all other artifacts. ",
+                "They don't untap during their controllers' untap steps for as long as this artifact remains tapped."))
+            || printed != Some(text)
+        {
+            return Err(invalid());
+        }
+        let mut ordinary = map.clone();
+        ordinary.remove("while_source_remains_tapped");
+        let Operation::SetPublicTapState { predicate, tapped: true,
+            exclude_source: true, target_player: None }
+            = lower_set_public_tap_state(ctx, &ordinary, targets, _derivatives)?
+        else {
+            return Err(invalid());
+        };
+        // Lowering the ordinary set already includes its source exclusion
+        // in the typed query. Keep it on the predicate used for the snapshot.
+        if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Artifact], exclude_source: true, ..ObjectPredicate::default() })
+        {
+            return Err(invalid());
+        }
+        return Ok(Operation::TapSelectionWhileSourceRemainsTapped { predicate });
+    }
     if map.contains_key("extra_combat_after_untap") {
+        if map["extra_combat_after_untap"]["schema_version"].as_u64() == Some(6) {
+            if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+                || ctx.current_instruction_index != Some(0) || !ctx.current_ability.is_some_and(|ability| {
+                    ability.effects.first().and_then(Value::as_object) == Some(map)
+                        && super::triggers::combat::is_first_most_life_attack_combat(ctx.schema_version, ability)
+                })
+            {
+                return Err(err("extra combat requires the original first attack at a highest-life player"));
+            }
+            return Ok(Operation::ScheduleExtraCombat { plan: ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreaturesAfterFirstMostLifeAttack,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::None,
+            }});
+        }
         if map["extra_combat_after_untap"]["schema_version"].as_u64() == Some(4) {
             return lower_paid_attack_combat(ctx, map, targets);
+        }
+        if map["extra_combat_after_untap"]["schema_version"].as_u64() == Some(13) {
+            return lower_limited_modified_attack_combat(ctx, map, targets);
         }
         return lower_extra_combat_after_untap(map, targets);
     }
@@ -692,6 +787,59 @@ mod tests {
         let map = value.as_object().expect("effect must be an object");
         let mut derivatives = Vec::new();
         lower_set_public_tap_state(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn attached_attack_untap_accepts_captured_empty_filters_and_rejects_changed_cohorts() {
+        use crate::lowering::input::AbilityIR;
+        let (record, program) = make_record();
+        let mut ability = AbilityIR {
+            event: "combat.player_attacked".into(),
+            active_zone: "battlefield".into(),
+            event_condition: Some(json!({
+                "field":"source_attached_player","op":"eq","value":"$context.defender",
+            })),
+            capability_dependencies: [
+                "permanent.tap_state.fixed_set", "trigger.effect.enchanted_player_attack_untap",
+                "trigger.effect.fixed_event", "trigger.event.direct_player_attack",
+                "trigger.event.normalized_public_action", "trigger.placement.apnap",
+            ].into_iter().map(str::to_owned).collect(),
+            effects: vec![
+                json!({"op":"set_public_tap_state","source":"$source","tapped":false,
+                    "set":{"controller_relation":"actor","exclude_source":false,"target_controller":null,
+                        "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                            "excluded_types":["land"],"include_phased_out":false,"keywords_all":[],
+                            "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                            "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]}}}),
+                json!({"op":"set_public_tap_state","enchanted_player_attack_untap_version":1}),
+            ],
+            ..AbilityIR::default()
+        };
+        let lower_clause = |ability: &AbilityIR, index| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(index);
+            ctx.current_ability = Some(ability);
+            lower_set_public_tap_state(&ctx, ability.effects[index].as_object().unwrap(), &[], &mut vec![])
+        };
+        let expected = Operation::attached_player_attack_untap_body();
+        for (index, op) in expected.iter().enumerate() {
+            assert_eq!(&lower_clause(&ability, index).unwrap(), op);
+        }
+
+        // The preceding producers may also serialize an empty subtype filter.
+        ability.effects[0]["set"]["query"]["subtypes_any"] = json!([]);
+        assert_eq!(lower_clause(&ability, 1).unwrap(), expected[1]);
+        for (key, filter) in [
+            ("keywords_all", json!(["flying"])),
+            ("subtypes_any", json!(["food"])),
+            ("excluded_types", json!(["land", "creature"])),
+            ("keywords_all", json!(null)),
+        ] {
+            let mut changed = ability.clone();
+            changed.effects[0]["set"]["query"][key] = filter;
+            assert!(lower_clause(&changed, 1).is_err(), "{key}");
+        }
+        ability.effects.swap(0, 1);
+        assert!(lower_clause(&ability, 0).is_err());
     }
 
     #[test]
@@ -1419,5 +1567,55 @@ mod tests {
             .unwrap()
             .insert("extra".into(), json!(true));
         assert!(lower(6, extra_set_key, &[]).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod tapped_artifact_cohort {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    #[test]
+    fn bounded_tapped_cohort_accepts_hash_only_face_and_rejects_shifted_span() {
+        let text = concat!("{2}, {T}: Tap all other artifacts. ",
+            "They don't untap during their controllers' untap steps for as long as this artifact remains tapped.");
+        let pin = ring::digest::digest(&ring::digest::SHA256, text.as_bytes())
+            .as_ref().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let effect = json!({
+            "op":"set_public_tap_state","source":"$source","tapped":true,"while_source_remains_tapped":true,
+            "set":{"controller_relation":"any","exclude_source":true,"target_controller":null,
+                "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                    "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                    "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                    "types_all":["artifact"],"types_any":[],"zones":["battlefield"]}}
+        });
+        let record = CardRecord { oracle_id:"fixture".into(), layout:"normal".into(), type_line:"Artifact".into(),
+            oracle_text:text.into(), ..Default::default() };
+        let mut program = CardProgram { oracle_id:record.oracle_id.clone(), oracle_source_hash:pin.clone(),
+            faces:vec![FaceIR {face_id:"front".into(), type_line:"Artifact".into(), oracle_text_hash:Some(pin),
+                ..Default::default() }],
+            abilities:vec![AbilityIR {face_id:Some("front".into()), event:"activate".into(), active_zone:"battlefield".into(),
+                capability_dependencies:vec!["permanent.tap_state.fixed_set".into(),"untap.step.while_source_remains_tapped".into()],
+                effects:vec![effect.clone()], provenance:json!({"source_span":{"line":1,"start":0,"end":text.len()}}),
+                ..Default::default() }],
+            ..Default::default()
+        };
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record,program,6).for_ability(ability).unwrap().for_instruction(0);
+            lower_set_public_tap_state(&ctx,ability.effects[0].as_object().unwrap(),&[],&mut vec![])
+        };
+        assert!(matches!(lower(&program).unwrap(), Operation::TapSelectionWhileSourceRemainsTapped { predicate }
+            if predicate.exclude_source && predicate.types_all == [_np_rules_native::game::artifacts::CardType::Artifact]));
+        program.abilities[0].effects[0]["set"]["exclude_source"] = json!(false);
+        assert!(lower(&program).is_err());
+        program.abilities[0].effects[0] = effect;
+        program.abilities[0].provenance["source_span"]["start"] = json!(1);
+        assert!(lower(&program).is_err());
+        program.abilities[0].provenance["source_span"]["start"] = json!(0);
+        program.faces[0].oracle_text_hash = Some("0".repeat(64));
+        assert!(lower(&program).is_err());
     }
 }

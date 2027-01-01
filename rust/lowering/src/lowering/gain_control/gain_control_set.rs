@@ -77,6 +77,62 @@ fn reject_deferred_subfamilies(map: &Map<String, Value>) -> LoweringResult<()> {
     Ok(())
 }
 
+fn lower_announced_creature_control(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::TargetGroup;
+    use serde_json::json;
+
+    let fail = || err("announced creature control requires its complete target set and ordered result");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let effect = json!({
+        "announced_target_count":true,"cards":"$targets","controller":"$controller",
+        "duration":"until_end_of_turn","maximum_targets":{"kind":"selected_target_count","schema_version":1},
+        "op":"gain_control_set","source":"$source","steps":["gain_control","untap","haste"],
+        "targeted_control_set_version":1
+    });
+    let mut target_schema = json!({
+        "categories":["permanent"],"count_parameter":{"parameter":"any_number","schema_version":2,
+            "selection":"up_to"},"types_any":["creature"],"zones":["battlefield"]
+    });
+    let declared = ability.target_schema.as_ref().ok_or_else(fail)?;
+    let opponents = declared.get("controller_relation").and_then(Value::as_str) == Some("opponent");
+    if opponents {
+        target_schema["controller_relation"] = json!("opponent");
+        target_schema["distinct_controllers"] = json!(true);
+        target_schema["retain_controller"] = json!(true);
+    }
+    let body_ok = match (ability.event.as_str(), ability.active_zone.as_str()) {
+        ("resolve", "stack") => ability.effects.as_slice() == [effect.clone()],
+        ("permanent.enter.self", "battlefield") if opponents =>
+            ability.has_capability("trigger.event.normalized_zone_change")
+                && ability.effects.as_slice() == [effect.clone()],
+        (event, "battlefield") if opponents && event.starts_with("saga.chapter.") =>
+            ability.has_capability("counter.producer.saga_lore")
+                && ability.effects.as_slice() == [effect.clone(), json!({
+                    "op":"tempt_with_the_ring","player":"$controller"
+                })],
+        _ => false,
+    };
+    if ctx.schema_version != 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || !body_ok || ability.event_condition.as_ref().is_some_and(|condition| !condition.is_null())
+        || !ability.modes.is_empty()
+        || effect.as_object() != Some(map) || declared != &target_schema
+        || (opponents && !ability.has_capability("target.set.one_per_player"))
+        || !["continuous.control.announced_creature_set", "continuous.control.fixed_resolution",
+            "permanent.untap.effect", "combat.attack.haste", "target.revalidate_resolution"]
+            .iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(fail());
+    }
+    let groups = crate::lowering::targets::lower_target_groups(ctx, declared)?;
+    if TargetGroup::announced_creature_control(&groups) != Some(opponents) {
+        return Err(fail());
+    }
+    Ok(Operation::GainControlAnnouncedCreatures)
+}
+
 /// Lower a predicate-set `gain_control_set` JSON node into [`Operation::GainControlSet`].
 pub(crate) fn lower_gain_control_set(
     ctx: &LoweringContext<'_>,
@@ -92,6 +148,9 @@ pub(crate) fn lower_gain_control_set(
         return Err(err("expected `gain_control_set` opcode"));
     }
 
+    if map.contains_key("targeted_control_set_version") && map.contains_key("cards") {
+        return lower_announced_creature_control(ctx, map, _targets);
+    }
     if map.contains_key("damaged_player_artifact_control_version") {
         use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
         use crate::lowering::triggers::combat::player_hit_results::{gain_hit_players_artifacts,root};

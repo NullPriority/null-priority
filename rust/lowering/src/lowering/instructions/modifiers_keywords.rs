@@ -267,6 +267,18 @@ pub(super) fn lower_target_or_source_modifier(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("turned_face_up_creature_pump") {
+        if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+            || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+            || !ctx.current_ability.is_some_and(|ability| {
+                stat_changes::is_turned_face_up_creature_growth(ability)
+                    && ability.effects[0].as_object() == Some(map)
+            })
+        {
+            return Err(err("face-up creature growth requires its committed creature occurrence"));
+        }
+        return Ok(Operation::ModifyTurnedFaceUpCreature { power: 2, toughness: 2 });
+    }
     if map.get("card").and_then(Value::as_object).and_then(|card| str_field(card,"relation")) == Some("equipped_object")
         && map["power"]["kind"] == "cast_x_effect_amount"
     {
@@ -991,6 +1003,36 @@ pub(super) fn lower_source_modifier(
         && map.get("duration").and_then(Value::as_str) == Some("zone_object")
     {
         return lower_fixed_spell_or_permanent_color(ctx, map, targets);
+    }
+    if map.contains_key("while_source_remains_tapped")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(13)
+        && map.contains_key("predicate")
+    {
+        let invalid = || err("tapped-source cohort modifier needs its exact untargeted activation");
+        let ability = require_ability(ctx)?;
+        let raw = serde_json::json!({
+            "op":"apply_source_characteristics_until_end_of_turn","schema_version":13,
+            "while_source_remains_tapped":true,"characteristics":{"power":2,"toughness":2},
+            "predicate":{"zones":["battlefield"],"types_all":["creature"],"types_any":[],
+                "controller":null,"owner":null,"colors_all":[],"colors_any":[],"excluded_types":[],
+                "subtypes_all":[],"supertypes_all":[],"keywords_all":[],"exclude_ref":null,
+                "include_phased_out":false,"known_to_actor":null,"tapped":null,"token":null}
+        });
+        if ctx.schema_version != 6 || !ctx.is_current_face(ability) || !targets.is_empty()
+            || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+            || !is_event_zone(ctx, "activate", "battlefield")
+            || Some(map) != raw.as_object() || ability.effects != [raw]
+            || !has_all_caps(ctx, &["continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                "continuous.resolution.while_source_remains_tapped"])
+            || crate::lowering::activations::printed_activation_line(ctx, ability) != Some(
+                "{2}, {T}: All creatures get +2/+2 for as long as this artifact remains tapped.")
+        {
+            return Err(invalid());
+        }
+        return Ok(Operation::ModifyCreatureSelectionWhileSourceTapped {
+            modifier: build_modifier(2, 2, Vec::new())?,
+        });
     }
     if map.contains_key("while_source_remains_tapped")
         && map.get("schema_version").and_then(Value::as_u64) == Some(6)
@@ -1807,6 +1849,44 @@ fn lower_source_modifier_base(
             )));
         }
     }
+    if map.get("power").and_then(|amount| amount.get("aggregate"))
+        .and_then(|aggregate| aggregate.get("characteristic"))
+        .and_then(Value::as_str) == Some("power_or_toughness")
+    {
+        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryReduction};
+        use _np_rules_native::game::events::{AttackSubject, BlockSubject, Cardinality, SourceRoster, Timing};
+        let invalid = || err("paired maximum stats require the exact self attack and block trigger");
+        require_exact_keys(map, &["op", "card", "power", "toughness", "keywords", "base_power",
+            "base_toughness", "set_card_types", "set_colors", "set_subtypes"])?;
+        if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+            || ab.active_zone != "battlefield" || ab.target_schema.is_some() || !ab.modes.is_empty()
+            || str_field(map, "card") != Some("$source.zone_object") || map["keywords"] != serde_json::json!([])
+            || !matches!(ab.effects.as_slice(), [only] if only.as_object() == Some(map))
+            || !has_all_caps(ctx, &["continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                "quantity_expression.public_characteristic_aggregate", "quantity_expression.scalar_effect_amount",
+                "trigger.subscription.fixed_multi_event", "trigger.placement.apnap"])
+        {
+            return Err(invalid());
+        }
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) }) =
+            crate::lowering::triggers::lower_trigger(ctx, ab)?
+        else { return Err(invalid()); };
+        if subscriptions.len() != 2 || subscriptions.iter().any(|sub| sub.source != SourceRoster::Battlefield
+            || sub.cardinality != Cardinality::EachMember || sub.limit.is_some() || sub.intervening.is_some())
+            || !subscriptions.iter().any(|sub| matches!(sub.timing, Timing::Attack { subject: AttackSubject::Source }))
+            || !subscriptions.iter().any(|sub| matches!(sub.timing, Timing::Block { subject: BlockSubject::Source }))
+        {
+            return Err(invalid());
+        }
+        let amount = crate::lowering::quantities::lower_paired_stat_aggregate(&map["power"], &map["toughness"], ctx.schema_version)?;
+        if !matches!(&amount, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
+            if quantity.reduction == QueryReduction::MaximumPowerOrToughness)
+        {
+            return Err(invalid());
+        }
+        return Ok(Operation::ModifySourceDynamic { power: amount.clone(), toughness: amount, keywords: vec![] });
+    }
     let paired_creature_modifier = ctx.schema_version >= 6
         && ctx.current_instruction_index == Some(0) && ctx.instruction_child_depth == 0
         && ab.event == "activate" && ab.active_zone == "battlefield"
@@ -1884,12 +1964,153 @@ fn source_modifier_follows_human_return(
         )
 }
 
+pub(crate) fn implicit_blocker_filter_target(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
+    let raw = serde_json::json!({
+        "op":"p2_b5_27_doorman", "p2_b5_27_version":1, "player":"$controller",
+        "max_blocker_power":2,"forbidden_blocker_subtypes":["wall"],
+    });
+    matches_printed_legacy_activation(ctx, ability, &raw,
+        "activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls")
+        && printed_activation_line(ctx, ability) == Some(
+            "{T}: Until end of turn, target creature can't be blocked by creatures with power 2 or less and/or Walls.")
+}
+
+pub(super) fn lower_blocker_filter_activation(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, PowerBound};
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    let ability = require_ability(ctx)?;
+    if !implicit_blocker_filter_target(ctx, ability)
+        || ability.effects[0].as_object() != Some(map)
+        || targets != [TargetRequirement::Creature]
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+    {
+        return Err(err("blocker restriction requires its exact targeted activation"));
+    }
+    let creature = ObjectPredicate { zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature], ..ObjectPredicate::default()
+    };
+    let predicate = ObjectPredicate {
+        any_of: vec![
+            ObjectPredicate { power: Some(PowerBound::AtMost(2)), ..creature.clone() },
+            ObjectPredicate { subtypes_any: vec!["wall".into()], ..creature.clone() },
+        ],
+        ..creature
+    };
+    Ok(Operation::GrantDeclarationRestriction {
+        target: 0, restriction: DeclarationRestriction::CantBeBlockedBy { predicate },
+    })
+}
+
+pub(super) fn lower_named_creature_cohort_pump(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
+    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    let ability = require_ability(ctx)?;
+    let raw = serde_json::json!({
+        "op":"p2_b7_31_pack_mastiff","p2_b7_31_version":1,"player":"$controller",
+    });
+    let name = printed_activation_line(ctx, ability)
+        .and_then(|line| line.strip_prefix("{1}{R}: Each creature you control named "))
+        .and_then(|line| line.strip_suffix(" gets +1/+0 until end of turn."))
+        .filter(|name| !name.is_empty() && name.trim() == *name)
+        .ok_or_else(|| err("named cohort pump lacks its printed permanent name"))?;
+    if !matches_printed_legacy_activation(ctx, ability, &raw,
+        "activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0")
+        || Some(map) != raw.as_object() || !targets.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+    {
+        return Err(err("named cohort pump requires its exact resolving activation"));
+    }
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature], literal_name: Some(name.to_owned()), ..ObjectPredicate::default()
+    };
+    predicate.validate().map_err(|error| err(error.detail))?;
+    Ok(Operation::ModifySelection { predicate, modifier: Modifier { power: 1, ..Modifier::default() } })
+}
+
+fn lower_combat_keyword_sharing(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CombatKeywordSuite;
+    use serde_json::json;
+    let reject = || err("combat keyword sharing requires its fixed step and creature cohort");
+    let (suite, step, proof) = match map["combat_keyword_share_version"].as_u64() {
+        Some(1) => (CombatKeywordSuite::BeginningCombat, "beginning_combat",
+            "continuous.resolution.combat_creature_keyword_share"),
+        Some(2) => (CombatKeywordSuite::Upkeep, "upkeep", "trigger.upkeep.share_keywords_until_eot"),
+        _ => return Err(reject()),
+    };
+    let ability = ctx.current_ability.ok_or_else(reject)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || !ability.modes.is_empty() || ability.trigger_limit.as_ref().is_some_and(|limit| !limit.is_null())
+        || ability.event_condition.as_ref() != Some(&json!({"all":[{"field":"step", "op":"eq", "value":step}]}))
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || ![proof, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.effect.fixed_event", "trigger.placement.apnap"]
+            .iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(reject());
+    }
+    super::helpers::require_exact_keys(map, &["op","predicate","combat_keyword_share_version"])?;
+    let expected = json!({
+        "zones":["battlefield"], "types_all":["creature"], "controller":"$controller",
+        "colors_all":[], "colors_any":[], "exclude_ref":null, "excluded_types":[],
+        "include_phased_out":false, "keywords_all":[], "known_to_actor":null, "owner":null,
+        "subtypes_all":[], "supertypes_all":[], "tapped":null, "token":null, "types_any":[],
+    });
+    if map["predicate"] != expected {
+        return Err(reject());
+    }
+    Ok(Operation::ShareCombatKeywords { suite })
+}
+
 pub(super) fn lower_selection_modifier(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("attack_food_stats_version") {
+        return stat_changes::lower_attackers_with_food_entry_bonus(ctx, map, targets);
+    }
+    if map.contains_key("combat_keyword_share_version") {
+        return lower_combat_keyword_sharing(ctx, map, targets);
+    }
+    if map.contains_key("other_attackers_opponent_bonus_version") {
+        if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || ctx.current_instruction_index != Some(0)
+            || !ctx.current_ability.is_some_and(|ability| {
+                ability.effects.first().and_then(Value::as_object) == Some(map)
+                    && crate::lowering::triggers::combat::is_attached_attack_opponent_modifier(ctx.schema_version, ability)
+            })
+        {
+            return Err(err("other opposing attackers need the closed attached attack modifier"));
+        }
+        return Ok(Operation::ModifyOtherCreaturesAttackingOpponents {
+            modifier: _np_rules_native::game::layers::Modifier { power: 1, toughness: 1, ..Default::default() },
+        });
+    }
+    if map.contains_key("other_attackers_source_power_version") {
+        return stat_changes::lower_other_attacking_creatures_source_power(ctx, map, targets);
+    }
     if map.contains_key("creature_cohort_addendum") {
         let exact = serde_json::json!({
             "op":"modify_all_matching_permanents_until_end_of_turn","creature_cohort_addendum":1
@@ -2376,6 +2597,11 @@ pub(super) fn lower_transform(
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("transform requires schema version 6+"));
+    }
+    if map.contains_key("subtype") || map.contains_key("subtype_transform_version") {
+        return crate::lowering::transform_layouts::transform_copy_clone_phase::lower_subtype_transform(
+            ctx, map, targets,
+        );
     }
     const ALLOWED_KEYS: &[&str] = &["op", "card", "expected_transform_count"];
     for key in map.keys() {

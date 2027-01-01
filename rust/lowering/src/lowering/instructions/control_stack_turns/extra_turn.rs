@@ -44,9 +44,21 @@ pub(crate) fn lower_extra_turn_tail(
         return Err(err("expected opcode `extra_turn`"));
     }
     if map.contains_key("extra_turn_end_step_loss_version") {
-        return Err(err(
-            "extra_turn with `extra_turn_end_step_loss_version` awaits delayed end-step loss hook",
-        ));
+        let ability = ctx.current_ability.ok_or_else(|| err("extra turn loss requires its source spell"))?;
+        let exact = serde_json::json!({"op":"extra_turn","player":"$controller","source":"$source",
+            "extra_turn_end_step_loss_version":1});
+        if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+            || !targets.is_empty() || ability.target_schema.is_some() || !ability.modes.is_empty()
+            || ctx.current_instruction_index != Some(0) || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || exact.as_object() != Some(map) || ability.effects != [exact]
+            || !["game.loss.effect","trigger.placement.apnap","turn.extra.fixed_after_current"]
+                .iter().all(|cap| ability.has_capability(cap))
+        {
+            return Err(err("granted-turn loss requires the exact controller spell"));
+        }
+        return Ok(Operation::ExtraTurnWithEndStepLoss {
+            ability_id: crate::lowering::delayed_trigger::companion_ability_id(ctx)?,
+        });
     }
     if map.contains_key("spell_color_history_version") {
         return lower_opponent_cast_color_turn(ctx, map, targets);
@@ -407,19 +419,45 @@ mod tests {
             .is_err()
         );
 
-        // Extended variants fail closed with explicit diagnostics.
+        // An extension cannot borrow the unrelated plain spell's source frame.
         let end_step_loss = json!({
             "op": "extra_turn",
             "player": "$controller",
             "source": "$source",
             "extra_turn_end_step_loss_version": 1
         });
-        assert!(
+        assert_eq!(
             lower_extra_turn_tail(&ctx, as_map(&end_step_loss), &[], &mut derivs)
-                .unwrap_err()
-                .to_string()
-                .contains("extra_turn_end_step_loss_version")
+                .unwrap_err().message,
+            "granted-turn loss requires the exact controller spell",
         );
+        let (loss_record, mut loss_program) = make_ctx_data(vec![end_step_loss.clone()]);
+        loss_program.abilities[0].capability_dependencies = [
+            "game.loss.effect", "trigger.placement.apnap", "turn.extra.fixed_after_current",
+        ].into_iter().map(str::to_owned).collect();
+        let lower_loss = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&loss_record, program, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            let operation = lower_extra_turn_tail(&ctx, as_map(&ability.effects[0]), &[], &mut vec![])?;
+            let companions = crate::lowering::delayed_trigger::collect_delayed_trigger_companions(
+                &ctx, &ability.effects, &[], &mut vec![],
+            )?;
+            Ok::<_, crate::lowering::context::LoweringError>((operation, companions))
+        };
+        let (operation, companions) = lower_loss(&loss_program).unwrap();
+        let companion_id = format!("{}:delayed:0", loss_program.abilities[0].key);
+        assert_eq!(operation, Operation::ExtraTurnWithEndStepLoss { ability_id: companion_id.clone() });
+        let [companion] = companions.as_slice() else { panic!("expected exactly one loss companion") };
+        assert_eq!(companion.id, companion_id);
+        assert!(matches!(companion.kind, _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            event: _np_rules_native::game::artifacts::TriggerEvent::DelayedBoundary,
+        }));
+        assert_eq!(companion.instructions, [Operation::LoseControllerAtGrantedEndStep]);
+        assert!(companion.targets.is_empty() && companion.target_groups.is_empty());
+        loss_program.abilities[0].effects[0]["extra_turn_end_step_loss_version"] = json!(2);
+        assert_eq!(lower_loss(&loss_program).unwrap_err().message,
+            "granted-turn loss requires the exact controller spell");
 
         let color_history = json!({
             "op": "extra_turn",

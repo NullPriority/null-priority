@@ -12,6 +12,33 @@ use crate::game::scheduler::{StackEntry, StackKind};
 use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
 use crate::game::wire::Error;
 
+pub(super) fn growth_of_turned_face_up_creature(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    power: i32,
+    toughness: i32,
+) -> Result<bool, Error> {
+    let events::TriggerContext::TurnedFaceUp { event, permanent } = entry.trigger_context else {
+        return Err(invalid_state("growth requires the committed face-up occurrence"));
+    };
+    if !matches!(events::event_at(state, event).map(|row| &row.kind),
+        Some(EventKind::TurnedFaceUp { permanent: source, controller, facts, .. })
+            if *source == permanent && *controller == entry.object.controller
+                && facts.has_type(CardType::Creature))
+    {
+        return Err(invalid_state("growth has a mismatched face-up receipt"));
+    }
+    if !state.object(permanent).is_ok_and(|object| object.zone == Zone::Battlefield && !object.phased_out)
+        || !layers::current_characteristics(state, catalog, permanent)?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+    {
+        return Ok(false);
+    }
+    layers::add_until_end_of_turn(state, catalog, permanent, Modifier { power, toughness, ..Default::default() })?;
+    Ok(true)
+}
+
 /// Metadata for a continuous modifier batch registered until end of turn.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(dead_code)]
@@ -157,6 +184,32 @@ fn apply_eot_modifiers(
     payload: EotPayload<'_>,
 ) -> Result<bool, Error> {
     Ok(register_eot_modifiers(state, catalog, entry, recipients, payload)?.is_some())
+}
+
+/// CR 701.10: each doubling is its own until-end-of-turn power modifier.
+pub(super) fn double_target_power_by_announced_x(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let Some(target) = bindings::legal_target_object(state, catalog, entry, 0)? else {
+        return Ok(false);
+    };
+    let announced = bindings::paid_announced_x(state, catalog, entry)?;
+    let mut changed = false;
+    for _ in 0..announced {
+        let power = layers::current_characteristics(state, catalog, target)?
+            .and_then(|facts| facts.power)
+            .ok_or_else(|| invalid_state("doubling target creature lacks current power"))?;
+        if power == 0 {
+            break;
+        }
+        changed |= modify_target(state, catalog, entry, target, &Modifier {
+            power,
+            ..Modifier::default()
+        }, None)?;
+    }
+    Ok(changed)
 }
 
 pub(super) fn modify_target(

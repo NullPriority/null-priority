@@ -3,27 +3,54 @@ mod chapter_effects;
 mod continuous_modifiers;
 mod counter_activations;
 mod food_payments;
+mod token_dice;
+mod hand_transactions;
+mod committed_token_observers;
+mod token_characteristics;
+mod destruction_tokens;
 mod graveyard_results;
 mod payment_choices;
 mod permanent_choices;
 mod player_choices;
+mod unpriced_moves;
 mod stack_choices;
 mod triggered_results;
 
 mod disguise;
 
 mod cascade;
+mod death_discover;
+mod equipped_treasure;
+mod private_land_look;
+mod one_counter_choices;
 mod cipher;
 
 mod sneak;
 
 mod token_promises;
 
+mod aura_restrictions;
+
 mod additional_permissions;
 
 mod conditional_flash;
 
 mod resolved_copy_batches;
+
+mod cast_observers;
+mod characteristic_changes;
+mod combat_restrictions;
+mod counter_results;
+mod creature_control;
+mod creature_type_observers;
+mod damage_and_prevention;
+mod draw_and_redraw;
+mod entry_and_departure_results;
+mod graveyard_payments_and_moves;
+mod library_search_and_order;
+mod mana_production_and_payment;
+mod permanent_and_hand_choices;
+mod upkeep_resolution;
 
 use std::sync::Arc;
 
@@ -1474,6 +1501,7 @@ fn colorless_commander_mode_taps_without_creating_payment() {
     assert!(result.events.iter().any(|event| matches!(event.kind,
         EventKind::ManaProduced { source, bundle: [0, 0, 0, 0, 0, 0], .. } if source == land)));
 }
+
 
 #[test]
 fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() {
@@ -4249,6 +4277,293 @@ fn grouped_draw_loss_and_counter_consumes_the_player_and_optional_creature_indep
         assert_eq!(game.state.object(subject).unwrap().counters.get("+1/+1").copied().unwrap_or(0),
             u32::from(choose_creature));
     }
+}
+
+fn target_result_entry_fixture(
+    id: &str, targets: Vec<TargetRequirement>,
+    groups: Vec<crate::game::artifacts::action_targets::TargetGroup>, instructions: Vec<Operation>,
+) -> CardDefinition {
+    use crate::game::artifacts::{TriggerEvent, fixture_ability};
+    let mut entrant = card(id, "Entry Result Fixture", CardType::Creature, ManaColor::Black);
+    entrant.mana_cost = Some(fixed_cost(0));
+    let mut trigger = fixture_ability(format!("{id}:entry"),
+        AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+        targets, instructions);
+    trigger.target_groups = groups;
+    entrant.abilities.push(trigger);
+    entrant
+}
+
+#[test]
+fn optional_entry_exile_seals_departing_power_and_its_controller_after_restore() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::optional_exile_power_life_body;
+    for take_target in [false, true] {
+        let other = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            exclude_source: true, ..Default::default()
+        }};
+        let card_source = target_result_entry_fixture(ISAMARU, vec![],
+            vec![TargetGroup::new(TargetGroupId(0), other, TargetCount::Range { minimum: 0, maximum: 1 })],
+            optional_exile_power_life_body().to_vec());
+        let mut enemy = card(ELVES, "Power Fixture", CardType::Creature, ManaColor::Green);
+        enemy.power = Some(3);
+        let mut game = v6_game(vec![card_source, enemy], vec![
+            fixture_card(ISAMARU, A, Zone::Hand), fixture_card(ELVES, B, Zone::Battlefield),
+        ]);
+        let model = stable_object(&game, ELVES);
+        let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+        game.submit(&cast).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        let entrant = stable_object(&game, ISAMARU);
+        let choose = |action: &Action| matches!(action, Action::ChooseTriggerTargets { .. });
+        let group = |object| choice("target_group_0",
+            vec![ChoiceValue::Target { target: Target::Object { object } }]);
+        let wrong = command(&game, A, choose, vec![group(entrant)]);
+        let before = snapshot(&game);
+        assert!(game.submit(&wrong).is_err());
+        assert_eq!(snapshot(&game), before);
+        let reply = command(&game, A, choose, if take_target { vec![group(model)] } else { vec![] });
+        game.submit(&reply).unwrap();
+        game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        assert_eq!(game.state.player(B).unwrap().life, if take_target { 43 } else { 40 });
+        assert_eq!(game.state.card(model.id).unwrap().zone,
+            if take_target { Zone::Exile } else { Zone::Battlefield });
+    }
+}
+
+#[test]
+fn optional_destruction_pays_only_committed_creature_toughness_after_restore() {
+    use crate::game::artifacts::{
+        Keyword, instruction::DestroyAllFollowup,
+        recipient::{DestructionBatch, OptionalControlled, RecipientRef, RegenerationPolicy},
+    };
+    for protected in [false, true] {
+        let scope = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+        };
+        let entrant = target_result_entry_fixture(ISAMARU, vec![TargetRequirement::Object {
+            predicate: ObjectPredicate { exclude_source: true, ..scope.clone() },
+        }], vec![], vec![Operation::OptionalControlled { optional: OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch { recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Allowed },
+                scope,
+                followup: DestroyAllFollowup::GainLifeEqualToDestroyedCreatureToughness,
+            }],
+        }}]);
+        let mut wrong_target = entrant.clone();
+        let TargetRequirement::Object { predicate } = &mut wrong_target.abilities[1].targets[0]
+            else { panic!("expected creature predicate"); };
+        predicate.exclude_source = false;
+        assert!(crate::game::artifacts::fixture_catalog_v6(vec![wrong_target]).is_err());
+        let mut enemy = card(ELVES, "Toughness Fixture", CardType::Creature, ManaColor::Green);
+        enemy.toughness = Some(5);
+        if protected { enemy.keywords = vec![Keyword::Indestructible]; }
+        let mut game = v6_game(vec![entrant, enemy], vec![
+            fixture_card(ISAMARU, A, Zone::Hand), fixture_card(ELVES, B, Zone::Battlefield),
+        ]);
+        let subject = stable_object(&game, ELVES);
+        let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+        game.submit(&cast).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        let pick = command(&game, A, |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+            vec![target(Target::Object { object: subject })]);
+        game.submit(&pick).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        let apply = command(&game, A, |action| *action == Action::Choose,
+            vec![choice("optional_effect", vec![ChoiceValue::Option { id: "apply".into() }])]);
+        game.submit(&apply).unwrap();
+        assert_eq!(game.state.player(A).unwrap().life, if protected { 40 } else { 45 });
+        assert_eq!(game.state.card(subject.id).unwrap().zone,
+            if protected { Zone::Battlefield } else { Zone::Graveyard });
+    }
+}
+
+#[test]
+fn optional_entry_turn_history_modifier_uses_zero_or_one_targets() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::quantity::{
+        AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
+        TurnMetric, ZoneScope,
+    };
+    let amount = AmountExpr::Adjusted {
+        expr: Box::new(AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::LifeGained { scope: ZoneScope::Controller }),
+                predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        }),
+        arithmetic: AmountArithmetic { multiplier: -1, ..Default::default() },
+    };
+    for take_target in [false, true] {
+        let entrant = target_result_entry_fixture(ISAMARU, vec![],
+            vec![TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature,
+                TargetCount::Range { minimum: 0, maximum: 1 })],
+            vec![Operation::ModifyTargetDynamic { target: 0, power: amount.clone(),
+                toughness: amount.clone(), keywords: vec![], up_to: Some(1), condition: None }]);
+        let mut heal = card(BOLT, "Life Fixture", CardType::Instant, ManaColor::White);
+        heal.mana_cost = Some(fixed_cost(0));
+        heal.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+        let mut game = v6_game(vec![entrant, heal, card(ELVES, "Target Fixture", CardType::Creature, ManaColor::Green)],
+            vec![fixture_card(ISAMARU, A, Zone::Hand), fixture_card(BOLT, A, Zone::Hand),
+                fixture_card(ELVES, B, Zone::Battlefield)]);
+        for id in [BOLT, ISAMARU] {
+            let original = stable_object(&game, id);
+            let cast = command(&game, A, |action| matches!(action, Action::Cast { source, .. }
+                if *source == original), vec![]);
+            game.submit(&cast).unwrap();
+            pass(&mut game, A);
+            pass(&mut game, B);
+        }
+        let recipient = stable_object(&game, ELVES);
+        let selected = take_target.then(|| choice("target_group_0", vec![
+            ChoiceValue::Target { target: Target::Object { object: recipient } },
+        ])).into_iter().collect();
+        let pick = command(&game, A, |action| matches!(action, Action::ChooseTriggerTargets { .. }), selected);
+        game.submit(&pick).unwrap();
+        game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        let facts = current_characteristics(&game.state, &game.catalog, recipient).unwrap().unwrap();
+        let expected = if take_target { Some(1) } else { Some(2) };
+        assert_eq!((facts.power, facts.toughness), (expected, expected));
+    }
+}
+
+#[test]
+fn independent_entry_mill_target_is_required_even_without_a_creature_target() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::optional_destroy_player_mill_body;
+    for destroy in [false, true] {
+        let entrant = target_result_entry_fixture(ISAMARU, vec![], vec![
+            TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature,
+                TargetCount::Range { minimum: 0, maximum: 1 }),
+            TargetGroup::new(TargetGroupId(1), TargetRequirement::Player,
+                TargetCount::Range { minimum: 1, maximum: 1 }),
+        ], optional_destroy_player_mill_body(3).to_vec());
+        let mut cards = vec![fixture_card(ISAMARU, A, Zone::Hand),
+            fixture_card(ELVES, B, Zone::Battlefield)];
+        cards.extend((0..4).map(|_| fixture_card(FOREST, B, Zone::Library)));
+        let mut game = v6_game(vec![entrant, card(ELVES, "Target Fixture", CardType::Creature, ManaColor::Green),
+            card(FOREST, "Forest", CardType::Land, ManaColor::Green)], cards);
+        let subject = stable_object(&game, ELVES);
+        let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+        game.submit(&cast).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        let nominate = |action: &Action| matches!(action, Action::ChooseTriggerTargets { .. });
+        let before = snapshot(&game);
+        let creature = choice("target_group_0", vec![ChoiceValue::Target {
+            target: Target::Object { object: subject },
+        }]);
+        let missing = command(&game, A, nominate, vec![creature.clone()]);
+        assert!(game.submit(&missing).is_err());
+        assert_eq!(snapshot(&game), before);
+        let mut selected = vec![choice("target_group_1", vec![ChoiceValue::Target {
+            target: Target::Player { seat: B },
+        }])];
+        if destroy { selected.insert(0, creature); }
+        let reply = command(&game, A, nominate, selected);
+        game.submit(&reply).unwrap();
+        game = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        pass(&mut game, A);
+        pass(&mut game, B);
+        assert_eq!(game.state.objects_in(B, Zone::Library).len(), 1);
+        assert_eq!(game.state.card(subject.id).unwrap().zone,
+            if destroy { Zone::Graveyard } else { Zone::Battlefield });
+    }
+}
+
+#[test]
+fn printed_special_costs_keep_mana_value_across_cast_payment_and_restore() {
+    use crate::game::artifacts::cost::{ExtendedManaCost, parse_special_mana_symbol};
+    use crate::game::layers::CharacteristicRead;
+
+    for (printed, forests, mana_value, mana_paid, life_paid) in [
+        ("{G/U}", 1, 1, 1, 0),
+        ("{2/U}", 2, 2, 2, 0),
+        ("{U/P}", 0, 1, 0, 2),
+    ] {
+        let mut source = v6_card(BOLT, "Special price witness", CardType::Creature, ManaColor::Blue, Some(fixed_cost(0)));
+        if printed == "{G/U}" {
+            source.colors = vec![ManaColor::Blue, ManaColor::Green];
+            source.color_identity = source.colors.clone();
+        }
+        source.abilities[0].costs = Some(CostSpec {
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![parse_special_mana_symbol(printed).unwrap()],
+                x_count: 0,
+            }),
+            ..Default::default()
+        });
+        let definitions = vec![source, card(FOREST, "Forest", CardType::Land, ManaColor::Green)];
+        let mut cards = vec![fixture_card(BOLT, A, Zone::Hand)];
+        cards.extend((0..forests).map(|_| fixture_card(FOREST, A, Zone::Battlefield)));
+        let mut game = v6_game(definitions, cards);
+        let origin = stable_object(&game, BOLT);
+        assert_eq!(current_characteristics(&game.state, &game.catalog, origin).unwrap().unwrap().mana_value,
+            Some(mana_value));
+        let life = game.state.player(A).unwrap().life;
+        let cast = command(&game, A, |action| matches!(action, Action::Cast { source, .. }
+            if *source == origin), vec![]);
+        let result = game.submit(&cast).unwrap();
+        assert_eq!(game.state.player(A).unwrap().life, life - life_paid);
+        assert!(result.events.iter().any(|event| matches!(&event.kind,
+            EventKind::SpellCast { spent, facts: Some(facts), .. }
+                if spent.iter().sum::<u32>() == mana_paid && facts.mana_value == Some(mana_value))));
+        let stack = crate::game::scheduler::stack(&game.state);
+        let read = CharacteristicRead::new(&game.state, &game.catalog);
+        assert_eq!(super::stack_spell_mana_value(&read, stack.last().unwrap()).unwrap(), Some(mana_value));
+        let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        for actor in [A, B] {
+            assert_eq!(pass(&mut game, actor).events, pass(&mut replay, actor).events);
+        }
+        assert_eq!(game.snapshot(), replay.snapshot());
+        let permanent = stable_object(&game, BOLT);
+        assert_eq!(game.state.object(permanent).unwrap().zone, Zone::Battlefield);
+        assert_eq!(current_characteristics(&game.state, &game.catalog, permanent).unwrap().unwrap().mana_value,
+            Some(mana_value));
+    }
+}
+
+#[test]
+fn printed_symbol_artifacts_decline_undeclared_branches_and_duplicate_x() {
+    use crate::game::artifacts::{cost::{ExtendedManaCost, SpecialManaSymbol}, fixture_catalog_v6};
+    let mut native = v6_card(BOLT, "Symbol identity witness", CardType::Creature, ManaColor::Blue, Some(fixed_cost(0)));
+    native.color_identity = vec![ManaColor::Blue, ManaColor::Green];
+    native.abilities[0].costs = Some(CostSpec {
+        x_units: 1,
+        extended_mana: Some(ExtendedManaCost {
+            symbols: vec![SpecialManaSymbol::Hybrid { left: ManaColor::Green, right: ManaColor::Blue }],
+            x_count: 0,
+        }),
+        ..Default::default()
+    });
+    fixture_catalog_v6(vec![native.clone()]).unwrap();
+
+    let mut bad = native.clone();
+    bad.color_identity = vec![ManaColor::Blue];
+    assert!(fixture_catalog_v6(vec![bad]).is_err());
+    let mut bad = native.clone();
+    bad.abilities[0].costs.as_mut().unwrap().extended_mana.as_mut().unwrap().x_count = 1;
+    assert!(fixture_catalog_v6(vec![bad]).is_err());
+    let mut bad = native.clone();
+    bad.mana_cost = None;
+    assert!(fixture_catalog_v6(vec![bad]).is_err());
+    let mut bad = native;
+    bad.abilities[0].costs.as_mut().unwrap().extended_mana.as_mut().unwrap().symbols[0] =
+        SpecialManaSymbol::Phyrexian { color: ManaColor::Blue, life_cost: 1 };
+    assert!(fixture_catalog_v6(vec![bad]).is_err());
+    assert!(SpecialManaSymbol::Twobrid { generic: 3, color: ManaColor::Blue }.validate().is_err());
 }
 
 fn v6_game(definitions: Vec<CardDefinition>, cards: Vec<FixtureCard>) -> Game {
@@ -9841,6 +10156,7 @@ fn hybrid_announced_x_sets_only_the_resolving_creature_cohort_after_restore() {
     });
     spell.abilities[0].targets.clear();
     spell.abilities[0].instructions = vec![Operation::SetControlledCreatureBaseToX {
+        all_creature_types: false,
         amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
     }];
     let mut creature = card(ELVES, "Cohort fixture", CardType::Creature, ManaColor::Green);

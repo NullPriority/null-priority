@@ -14,6 +14,7 @@
 //! ventures again.
 
 pub(crate) mod rooms;
+pub(super) mod untap;
 
 use std::collections::BTreeMap;
 

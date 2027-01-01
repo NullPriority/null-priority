@@ -24,6 +24,7 @@ pub(crate) mod effect_operands;
 pub mod emblem;
 pub mod entry;
 pub mod instruction;
+pub mod token_die;
 pub mod instruction_path;
 pub mod land_type_override;
 mod legacy;
@@ -44,6 +45,10 @@ pub(crate) mod source_slots;
 pub mod sticker_sheet;
 pub mod target_prohibition;
 pub(crate) mod target_plan;
+pub use target_plan::{
+    optional_destroy_player_mill_body, optional_destroy_player_mill_groups,
+    optional_exile_power_life_body, optional_exile_power_life_groups,
+};
 pub mod token;
 pub mod trigger;
 pub mod turn_step_skip_rule;
@@ -114,7 +119,7 @@ pub use instruction_path::InstructionPath;
 pub use library::{
     RevealedSearchPartition,
     BasicLandDestination, CombatImpulse, ImpulseDuration, LibraryInstruction, LibrarySelectionMax,
-    MillFollowup, ParleyReward, RevealedTopLife,
+    ClashReward, MillFollowup, ParleyReward, RevealedTopLife,
     MillPlayer, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
     VariableSelectedDestination, VariableSelectionPolicy,
 };
@@ -130,13 +135,14 @@ pub use prevention_scope::{
 };
 pub use private_selection::{
     AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec,
-    HandSelection, KeepChoiceActor, KeepPermanentTypes, LandPlacement,
+    HandAttackerFilter, HandSelection, KeepChoiceActor, KeepPermanentTypes, LandPlacement,
     LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
     LibrarySelection, LibrarySearchRule, SacrificeDomain, SacrificeFollowup,
 };
 pub use program::{
     AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
-    BattlefieldActivationBanScope, CharacteristicDefinition, CounterProhibitionRule, ExertAsAttacksSpec,
+    BattlefieldActivationBanScope, CharacteristicDefinition, CounterProhibitionRule, CounterProhibitionRelation,
+    CounterProhibitionTargetKind, ExertAsAttacksSpec,
     HandSizeScope, LegendRuleExemption, PlayerActivationBanScope, PlayerTargetProtection,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
@@ -293,6 +299,7 @@ pub enum Keyword {
     Infect,
     Intimidate,
     Islandwalk,
+    ArtifactLandwalk,
     LegendaryLandwalk,
     NonbasicLandwalk,
     SnowLandwalk,
@@ -364,7 +371,7 @@ impl Keyword {
     }
 
     pub const fn is_qualified_landwalk(self) -> bool {
-        matches!(self, Self::LegendaryLandwalk | Self::NonbasicLandwalk | Self::SnowLandwalk
+        matches!(self, Self::ArtifactLandwalk | Self::LegendaryLandwalk | Self::NonbasicLandwalk | Self::SnowLandwalk
             | Self::SnowForestwalk | Self::SnowSwampwalk | Self::Desertwalk)
     }
 
@@ -405,6 +412,7 @@ impl Keyword {
             Self::Infect => "Infect",
             Self::Intimidate => "Intimidate",
             Self::Islandwalk => "Islandwalk",
+            Self::ArtifactLandwalk => "Artifact landwalk",
             Self::LegendaryLandwalk => "Legendary landwalk",
             Self::NonbasicLandwalk => "Nonbasic landwalk",
             Self::SnowLandwalk => "Snow landwalk",
@@ -1071,6 +1079,7 @@ pub struct Catalog {
     card_index: BTreeMap<CardId, usize>,
     ability_index: BTreeMap<AbilityId, (usize, ProgramLocation)>,
     effect_index: EffectIndex,
+    reanimation_companions: reanimation_departure::Companions,
     decks: Vec<DeckDefinition>,
     registered_decks: Vec<RegisteredDeck>,
     emblems: Vec<EmblemDefinition>,
@@ -1079,6 +1088,8 @@ pub struct Catalog {
     pub(crate) tracks_expend: bool,
     pub(crate) tracks_player_speed: bool,
 }
+
+pub(crate) mod reanimation_departure;
 
 type EffectIndex = BTreeMap<
     AbilityId,
@@ -1236,6 +1247,11 @@ impl Catalog {
         let (card_index, ability_index, tracks_upkeep_boundaries) =
             index_pack_cards(&pack.cards, pack.schema_version)?;
         validate_emblems(&pack.emblems, pack.schema_version)?;
+        let reanimation_companions = if pack.schema_version == 6 {
+            reanimation_departure::derive(&pack.cards, &ability_index)?
+        } else {
+            Default::default()
+        };
         Ok(Self {
             schema_version: pack.schema_version,
             profile,
@@ -1249,6 +1265,7 @@ impl Catalog {
             card_index,
             ability_index,
             effect_index: EffectIndex::new(),
+            reanimation_companions,
             decks: pack.decks,
             registered_decks: pack.registered_decks,
             emblems: pack.emblems,
@@ -1284,6 +1301,12 @@ impl Catalog {
                 ProgramLocation::Primary(index) => self.cards[card].abilities.get(index),
                 ProgramLocation::Secondary(index) => self.cards[card].secondary_face.as_ref()?.abilities.get(index),
             })
+            .or_else(|| self.reanimation_companions.get(id).map(|(_, ability)| ability))
+    }
+
+    pub(crate) fn reanimation_companion(&self, card: &str, id: &str) -> Option<&AbilityDefinition> {
+        let (index, ability) = self.reanimation_companions.get(id)?;
+        (self.cards[*index].id == card).then_some(ability)
     }
 
     pub(crate) fn face_for_ability(&self, id: &str) -> Option<CardFaceRef<'_>> {
@@ -1926,6 +1949,11 @@ fn prepare_synthetic_catalog(
     dungeon::append_for_pack(&mut cards, schema_version)?;
     let (card_index, ability_index, tracks_upkeep_boundaries) =
         index_pack_cards(&cards, schema_version)?;
+    let reanimation_companions = if schema_version == 6 {
+        reanimation_departure::derive(&cards, &ability_index)?
+    } else {
+        Default::default()
+    };
     Ok(Catalog {
         schema_version,
         profile,
@@ -1939,6 +1967,7 @@ fn prepare_synthetic_catalog(
         card_index,
         ability_index,
         effect_index: EffectIndex::new(),
+        reanimation_companions,
         decks: Vec::new(),
         registered_decks: Vec::new(),
         emblems: Vec::new(),

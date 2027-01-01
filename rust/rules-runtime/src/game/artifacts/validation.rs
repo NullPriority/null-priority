@@ -230,6 +230,7 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::AttackTax { .. }
         | AbilityKind::UntapStepRule { .. }
         | AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
+        | AbilityKind::ConvertControllerManaLoss { .. }
         | AbilityKind::RetainAllPlayersMana
         | AbilityKind::RetainControllerMana { .. }
         | AbilityKind::TurnStepSkipRule { .. }
@@ -956,6 +957,12 @@ fn validate_champion_pairs(card: &CardDefinition, version: u16) -> Result<(), &'
 }
 
 pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), ArtifactError> {
+    if card.all_face_abilities().any(|ability| ability.costs.as_ref().and_then(|price| price.gift)
+        .is_some_and(|gift| gift.kind == super::cost::GiftKind::Fish)
+        && (version != 6 || crate::game::effects::spell_gift::fish_token(ability).is_none()))
+    {
+        return Err(ArtifactError::new("Fish Gift requires its exact spell and delayed return program"));
+    }
     validate_room_layout(card, version)?;
     crate::game::effects::cases::validate_card_roles(card, version)
         .map_err(ArtifactError::new)?;
@@ -1076,6 +1083,18 @@ fn validate_face_programs(
         equipped_source,
     } = validate_card_header(card, version, &invalid)?;
     validate_champion_pairs(card, version).map_err(invalid)?;
+    let reveals = card.abilities.iter().filter(|ability|
+        matches!(ability.kind, AbilityKind::Entry { rule: super::EntryRule::RevealFirstDraw })).count();
+    let draws = card.abilities.iter().filter(|ability|
+        matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::FirstDrawRevealed { .. } }))
+        .collect::<Vec<_>>();
+    if (reveals != 0 || !draws.is_empty())
+        && (version != 6 || reveals != 1 || !matches!(draws.as_slice(), [draw]
+            if draw.targets.is_empty() && draw.target_groups.is_empty() && !draw.has_mode_shape()
+                && draw.costs.is_none() && draw.instructions == [Operation::Draw { amount: 1 }]))
+    {
+        return Err(invalid("first-draw reveal needs its exact untargeted paired result"));
+    }
 
     if card.deck_construction_rules().filter(|rule| matches!(
         rule.rule, super::DeckConstructionRuleKind::CopyLimit { .. }
@@ -1215,6 +1234,18 @@ fn validate_face_programs(
             return Err(invalid("ability requires a schema-v3 capability proof"));
         }
         validate_ability_costs(ability, version, &invalid)?;
+        if ability.kind == AbilityKind::Spell
+            && let Some(extended) = ability.costs.as_ref().and_then(|cost| cost.extended_mana.as_ref())
+        {
+            let base = card.mana_cost.ok_or_else(|| invalid("extended printed mana requires a base mana cost"))?;
+            if version != 6 || extended.symbols.is_empty() || extended.x_count != 0
+                || !extended.colors_within_identity(&card.color_identity)
+            {
+                return Err(invalid("extended printed mana has an invalid symbol, identity or X binding"));
+            }
+            super::cost::checked_mana_cost_total_value(base, Some(extended))
+                .map_err(|error| invalid(&error.detail))?;
+        }
         validate_ability_modes(ability, version, instant_or_sorcery, &invalid)?;
         validate_groups(
             version,
@@ -1483,6 +1514,11 @@ fn validate_face_programs(
             }
             AbilityKind::StaticActionPermission { permission } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if *permission == crate::game::effects::static_permissions::StaticActionPermission::MayhemOwnLand
+                    && (!land || card.token)
+                {
+                    return Err(invalid("land Mayhem requires a printed land source"));
+                }
                 check_schema_min(
                     version,
                     6,
@@ -1521,7 +1557,12 @@ fn validate_face_programs(
                                 stat: super::instruction::MultipliedStat::Power,
                                 factor: 2, keywords,
                             }
-                        ] if keywords.is_empty()),
+                        ] if keywords.is_empty()) || matches!(ability.instructions.as_slice(),
+                            [Operation::SuppressSourceSelfPrevention { ability: rule }]
+                            if matches!(activation.cost.mana.generic, 2 | 3)
+                                && card.abilities.iter().any(|candidate|
+                                    candidate.id == *rule && matches!(&candidate.kind,
+                                        AbilityKind::DamageRule { rule } if rule.is_unconditional_self_prevention()))),
                         ActivationTiming::ActivatorsDrawStep =>
                             ability.instructions == [Operation::Draw { amount: 1 }],
                         ActivationTiming::AnyUpkeep => matches!(ability.instructions.as_slice(), [
@@ -1693,6 +1734,14 @@ fn validate_face_programs(
                             }
                             output.validate().map_err(&invalid)?;
                             match amount {
+                                super::activation::ScalarManaAmount::ControlledDefenderCombination
+                                | super::activation::ScalarManaAmount::SourcePowerCombination => {
+                                    if activation.live_allocation().is_none() {
+                                        return Err(invalid("live mana amount requires its allocation domain"));
+                                    }
+                                    activation.validate_for_version(ability.costs.as_ref(), version)
+                                        .map_err(invalid)?;
+                                }
                                 super::activation::ScalarManaAmount::BasicLandTypeCombination
                                 | super::activation::ScalarManaAmount::PublicBoard(_) => {
                                     if !activation.cost.tap_source || activation.cost.sacrifice_source
@@ -1809,6 +1858,20 @@ fn validate_face_programs(
                 if dungeon != matches!(event, TriggerEvent::DungeonRoom { .. } | TriggerEvent::Initiative { .. }) {
                     return Err(invalid("dungeon or Initiative trigger outside its catalog owner"));
                 }
+                if matches!(event, TriggerEvent::ControllerCastTargetingPermanent)
+                    && (version != 6 || !creature || ability.costs.is_some() || ability.has_mode_shape()
+                        || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+                        || ability.instructions != [Operation::Incubate {
+                            amount: super::quantity::AmountExpr::Fixed(2), repetitions: 1,
+                        }])
+                {
+                    return Err(invalid("permanent-target cast trigger requires its fixed incubate result"));
+                }
+                if matches!(event, TriggerEvent::SelfKickedSpellCast)
+                    && (version != 6 || !super::source_slots::cast_payments::has_kicked_cast_land_exile(card))
+                {
+                    return Err(invalid("kicked cast land exile requires its own fixed mana kicker and target"));
+                }
                 if matches!(event, TriggerEvent::SelfSpellCastAfterPriorCast) {
                     use super::instruction::{StackCopySource, StackCopyTargetMode};
                     if version != 6 || !creature || !ability.targets.is_empty() || !ability.target_groups.is_empty()
@@ -1839,7 +1902,10 @@ fn validate_face_programs(
                         && ability.target_groups.is_empty()
                         && !ability.has_mode_shape()
                         && ability.costs.is_none()
-                        && matches!(ability.instructions.as_slice(), [Operation::OfferLifeToCounterCast { .. }]))
+                        && matches!(ability.instructions.as_slice(), [Operation::OfferLifeToCounterCast { .. }]
+                            | [Operation::CastFromTopLibrary {
+                                plan: super::instruction::TopLibraryCast::RevealFourSharedName,
+                            }]))
                     && !matches!(
                         event,
                         TriggerEvent::Subscription(sub)
@@ -1874,6 +1940,15 @@ fn validate_face_programs(
                         && matches!(event, TriggerEvent::EncodedCombatDamage)
                         && crate::game::effects::cipher::cipher_trigger(card) == Some(ability))
                     && !(version >= 6 && is_library_self_recycle(ability, event))
+                    && !(version >= 6 && ability.targets.is_empty() && ability.target_groups.is_empty()
+                        && !ability.has_mode_shape() && ability.costs.is_none()
+                        && matches!(event, TriggerEvent::Subscription(sub)
+                            if matches!(&sub.timing, crate::game::events::Timing::CounterRemoved {
+                                exile_source: true, owner_only: true, .. }))
+                        && card.abilities.iter().any(|a| matches!(&a.kind, AbilityKind::CastPermission {
+                            permission: super::cast_permissions::CastPermission::Suspend { .. } }))
+                        && matches!(ability.instructions.as_slice(), [Operation::Library {
+                            instruction: super::LibraryInstruction::Surveil { count: 1 } }]))
                     && !(version >= 6
                         && ability.is_recover_trigger()
                         && matches!(
@@ -1934,12 +2009,9 @@ fn validate_face_programs(
                     &invalid,
                 )?;
             }
-            AbilityKind::StaticCastPaymentGrant { grant } => {
+            AbilityKind::StaticCastPaymentGrant { .. } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(version, 6, "Static payment grants require schema-v6", &invalid)?;
-                if grant.modifier().is_convoke() {
-                    return Err(invalid("static Convoke requires its colored payment choice and offer"));
-                }
             }
             AbilityKind::UntappedSpellManaFloor { minimum } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -2090,7 +2162,9 @@ fn validate_face_programs(
                 {
                     return Err(invalid("protection exception requires Enchant creature"));
                 }
-                if modifier.protection.contains(&ProtectionQuality::AttachedSourceChosenColor)
+                if modifier.protection.iter().any(|quality| matches!(quality,
+                    ProtectionQuality::AttachedSourceChosenColor
+                    | ProtectionQuality::AttachedSourceChosenColorRetainExisting))
                     && !card.abilities.iter().any(|candidate| matches!(
                         candidate.kind, AbilityKind::Entry { rule: super::EntryRule::ChooseColor }
                     ))
@@ -2121,6 +2195,12 @@ fn validate_face_programs(
                     )))
                 {
                     return Err(invalid("source protection lacks its creature entry color choice"));
+                }
+                if modifier.protection.contains(&ProtectionQuality::SourceEntryPlayer)
+                    && (!creature || !card.abilities.iter().any(|candidate| matches!(candidate.kind,
+                        AbilityKind::Entry { rule: super::EntryRule::ChoosePlayer { count: 1 } })))
+                {
+                    return Err(invalid("chosen player protection requires its own single player entry choice"));
                 }
                 if version < 4 && modifier.requires_v4() {
                     return Err(invalid("qualified modifier requires schema-v4"));
@@ -2191,6 +2271,13 @@ fn validate_face_programs(
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 if version < 6 {
                     return Err(invalid("opponent activation restriction requires schema-v6"));
+                }
+            }
+            AbilityKind::ConvertControllerManaLoss { color } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "Mana loss conversion requires schema-v6", &invalid)?;
+                if !matches!(color, super::ManaColor::Colorless | super::ManaColor::Red) {
+                    return Err(invalid("Mana loss conversion requires an authored color"));
                 }
             }
             AbilityKind::RetainAllPlayersMana | AbilityKind::RetainControllerMana { .. } => {
@@ -2673,6 +2760,7 @@ fn validate_face_programs(
                             | AbilityKind::AttackTax { .. }
                             | AbilityKind::UntapStepRule { .. }
                             | AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
+                            | AbilityKind::ConvertControllerManaLoss { .. }
                             | AbilityKind::RetainAllPlayersMana
                             | AbilityKind::RetainControllerMana { .. }
                             | AbilityKind::TurnStepSkipRule { .. }
@@ -4221,14 +4309,15 @@ pub(crate) fn visit_issues(
     }
     // Catalog::cards() hides supplemental room and inherent programs from
     // public inventory, but their instructions still need full admission.
-    for card in &catalog.cards {
+    for (card_index, card) in catalog.cards.iter().enumerate() {
         let temporary = card
             .all_face_abilities()
             .filter_map(super::temporary_activation::bound_bounce)
             .filter(|child| catalog.schema_version() == 6 && catalog.ability(&child.id).is_none());
-        // A quoted activation has its own instruction identity. It still
-        // requires a live grant to offer and a committed grant receipt to resolve.
-        for ability in card.all_face_abilities().chain(temporary) {
+        let reanimation = catalog.reanimation_companions.values()
+            .filter_map(|(owner, companion)| (*owner == card_index).then_some(companion));
+        // Derived abilities need their own admitted instruction addresses.
+        for ability in card.all_face_abilities().chain(temporary).chain(reanimation) {
             for body in std::iter::once(None).chain(ability.modes.iter().map(Some)) {
                 let mode = body.map(|mode| mode.id);
                 match admit_ability_body(catalog, ability, body) {

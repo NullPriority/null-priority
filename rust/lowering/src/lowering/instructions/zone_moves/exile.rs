@@ -447,6 +447,11 @@ pub(crate) fn lower_exile(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("linked_exile_play").and_then(|mark| mark.get("mode")).and_then(Value::as_str)
+        == Some("entry_own_graveyard_permanent_play")
+    {
+        return lower_exile_own_graveyard_permanent_for_play(ctx, map, targets);
+    }
     if map.contains_key("cards") {
         require_exact_keys(map, &["op", "cards"], "exile")?;
         if str_field(map, "cards") != Some("$targets") {
@@ -477,6 +482,31 @@ pub(crate) fn lower_exile(
         )));
     }
     Ok(Operation::Exile { target: slot })
+}
+
+fn lower_exile_own_graveyard_permanent_for_play(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let invalid = || err("graveyard play permission requires its exact self-entry target and linked marker");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let marker = map.get("linked_exile_play").ok_or_else(invalid)?;
+    let binding = marker.get("binding_id").and_then(Value::as_str).ok_or_else(invalid)?;
+    let Some(hash) = binding.strip_prefix("ability-exile:") else { return Err(invalid()); };
+    if ctx.schema_version < 6 || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield" || ability.event_condition.as_ref().is_some_and(|raw| !raw.is_null())
+        || !ability.modes.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !matches!(ability.effects.as_slice(), [only] if only.as_object() == Some(map))
+        || !matches!(targets, [target] if target.is_own_graveyard_permanent_card())
+        || hash.len() != 24 || !hash.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        || !["target.revalidate_resolution", "trigger.placement.apnap", "zone.change.destination_replacement",
+            "zone.exile.linked_ability_pair", "zone.exile.linked_landfall_play"].iter().all(|cap| ctx.has_capability(cap))
+        || serde_json::json!({"op":"exile", "card":"$target.0", "linked_exile_play":{
+            "schema_version":1, "binding_id":binding, "mode":"entry_own_graveyard_permanent_play"
+        }}).as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::ExileOwnGraveyardPermanentForPlay)
 }
 
 /// A fixed token depends on the exiled card's type, never the activation source.

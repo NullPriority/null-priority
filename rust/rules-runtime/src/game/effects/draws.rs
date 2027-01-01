@@ -1,5 +1,7 @@
 //! One exact pending ordinary draw movement inside an ordered instruction.
 
+pub(super) mod public_count;
+
 use super::{
     EffectProgress, PendingInstruction, completed, effect_error, invalid_state, pending_effect,
 };
@@ -108,6 +110,12 @@ impl DrawHold {
             }
             Operation::DrawFromResult { result } =>
                 super::result_draws::plan(state, catalog, entry, *result)?,
+            Operation::OfferSeatDraw { offer } =>
+                super::seat_draw_offer::draw_plan(state, catalog, entry, offer)?,
+            Operation::DrawByPublicCount { quantity } => {
+                let (seat, amount) = public_count::read(state, catalog, entry, *quantity)?;
+                vec![(seat, amount)]
+            }
             Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::Parley { .. } } =>
                 super::parley::draw_plan(state),
             Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::RevealLandTappedOtherwiseDraw } =>
@@ -141,6 +149,22 @@ impl DrawHold {
                     .ok_or_else(|| invalid_state("hand redraw movement count overflow"))?;
                 vec![(seat, draws)]
             }
+            Operation::SelectFromHand {
+                instruction:crate::game::artifacts::HandSelection::ShuffleSelectedThenDraw,
+            } => {
+                let seat = entry.object.controller;
+                let cause = super::cause(entry).ok_or_else(||invalid_state("hand shuffle lost its activation"))?;
+                let acted = events::events_after(state,cause);
+                let mut shuffles = acted.iter().filter(|event| event.cause==Some(cause)
+                    && matches!(event.kind,EventKind::LibraryShuffled {owner} if owner==seat));
+                let shuffle = shuffles.next().filter(|_| shuffles.next().is_none())
+                    .ok_or_else(||invalid_state("held hand draw lost its unique shuffle"))?;
+                let count = acted.iter().filter(|row| row.id < shuffle.id && row.cause==Some(cause)
+                    && matches!(row.kind,EventKind::ZoneChanged {origin:Zone::Hand,destination:Zone::Library,..})
+                    && events::hand_change_owner(state,row.id)==Some(seat)).count();
+                vec![(seat,u32::try_from(count).map_err(|_|invalid_state("held hand draw count overflow"))?)]
+            }
+            Operation::DrawBySelfCombatD20 => vec![(entry.object.controller,super::token_die::draw_count(state,entry)?)],
             Operation::DrawOpponentHandSurplus | Operation::DrawTargetOpponentHandSurplus => {
                 let required_opponent = if matches!(current.operation, Operation::DrawTargetOpponentHandSurplus) {
                     let [crate::game::wire::Target::Player { seat }] = entry.object.targets.as_slice()
@@ -196,6 +220,8 @@ impl DrawHold {
                     | crate::game::artifacts::quantity::BoundAmountRef::TargetPlayerHandCount { slot: 0 }
                 ),
             } => vec![(entry.object.controller, super::amounts::magnitude(state, catalog, entry, amount)?)],
+            Operation::OptionalWholeHandRedraw { plan } =>
+                super::discard_hands::optional::draw_plan(state, catalog, entry, path, *plan)?,
             Operation::DiscardHandsDrawGreatest => {
                 // The whole-hand discard is the only instruction on this
                 // frame. Recover counts from its committed public receipts.
@@ -264,7 +290,8 @@ impl DrawHold {
                 "held draw remaining recipients disagree with the planned draw order",
             ));
         }
-        let cause = draw_cause(state, catalog, entry)
+        let followup = authored_draw_followup(state, catalog, entry)?;
+        let cause = draw_cause(state, catalog, entry, followup.as_ref())?
             .ok_or_else(|| invalid_state("held draw has no exact resolving cause"))?;
         // Library departures intentionally redact both references for a draw.
         // Authenticate against the retained private link, never a public from.
@@ -615,8 +642,69 @@ pub(super) fn start_with_replacements(
     Ok(completed(true))
 }
 
-fn draw_cause(state: &State, catalog: &Catalog, entry: &StackEntry) -> Option<EventId> {
-    if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DrawFollowup {
+    SeatOffer,
+    OptionalRedraw,
+    PublicCount,
+}
+
+/// Only the three staged draw owners publish these receipts. Ordinary draws
+/// already have their recipient and amount when they enter this loop.
+fn authored_draw_followup<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    entry: &StackEntry,
+) -> Result<Option<super::mode_body::AdmittedInstruction<'a>>, Error> {
+    let mut owner = None;
+    let rows = entry.public_announcement
+        .map_or_else(|| events::journal(state), |anchor| events::events_after(state, anchor));
+    for row in rows.iter().rev() {
+        let candidate = match &row.kind {
+            EventKind::Scheduler(scheduler::SchedulerEvent::DrawOfferStage { stack, .. })
+                if *stack == entry.id => DrawFollowup::SeatOffer,
+            EventKind::OptionalHandRedrawCommitted { stack, path }
+                if *stack == entry.id && path.root() == entry.instruction =>
+                    DrawFollowup::OptionalRedraw,
+            EventKind::Scheduler(scheduler::SchedulerEvent::PublicDrawCountSealed { stack, .. })
+                if *stack == entry.id => DrawFollowup::PublicCount,
+            _ => continue,
+        };
+        if owner.is_some_and(|previous| previous != candidate) {
+            return Err(invalid_state("draw has competing staged follow-ups"));
+        }
+        owner = Some(candidate);
+    }
+    let Some(owner) = owner else { return Ok(None) };
+    let current = super::current_instruction(catalog, entry)?
+        .ok_or_else(|| invalid_state("staged draw lacks its authored instruction"))?;
+    if !matches!((owner, current.operation),
+        (DrawFollowup::SeatOffer, Operation::OfferSeatDraw { .. })
+        | (DrawFollowup::OptionalRedraw, Operation::OptionalWholeHandRedraw { .. })
+        | (DrawFollowup::PublicCount, Operation::DrawByPublicCount { .. }))
+    {
+        return Err(invalid_state("staged draw receipt names a different instruction"));
+    }
+    Ok(Some(current))
+}
+
+fn draw_cause(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    followup: Option<&super::mode_body::AdmittedInstruction<'_>>,
+) -> Result<Option<EventId>, Error> {
+    if let Some(current) = followup {
+        let anchor = match current.operation {
+            Operation::OptionalWholeHandRedraw { .. } =>
+                super::discard_hands::optional::committed(state, entry, &current.path),
+            Operation::OfferSeatDraw { .. } =>
+                Some(super::seat_draw_offer::draw_stage(state, entry)?.0),
+            Operation::DrawByPublicCount { .. } => public_count::draw_anchor(state, entry),
+            _ => return Err(invalid_state("draw anchor received an unrelated instruction")),
+        };
+        return anchor.map(Some)
+            .ok_or_else(|| invalid_state("staged draw lost its exact anchor"));
+    }
+    let anchor = if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
         .is_some_and(|ability| ability.instructions == [Operation::DrawRevealDiscardNonland])
     {
         reveal_draw_anchor(state, entry)
@@ -624,7 +712,8 @@ fn draw_cause(state: &State, catalog: &Catalog, entry: &StackEntry) -> Option<Ev
         entry.public_announcement
     } else {
         super::cause(entry)
-    }
+    };
+    Ok(anchor)
 }
 
 pub(super) fn reveal_draw_anchor(state: &State, entry: &StackEntry) -> Option<EventId> {
@@ -649,7 +738,8 @@ fn run(
     mut resumed: Option<DrawProgress>,
     remaining: Vec<(SeatId, u32)>,
 ) -> Result<EffectProgress, Error> {
-    let cause = draw_cause(state, catalog, entry);
+    let followup = authored_draw_followup(state, catalog, entry)?;
+    let cause = draw_cause(state, catalog, entry, followup.as_ref())?;
     let total = if committed.is_empty() && resumed.is_none() {
         events::effective_draw_amount(state, catalog, seat, total)
             .map_err(|error| effect_error(entry, error))?
@@ -766,6 +856,17 @@ fn run(
         // A replacement may interrupt any later player's leg. Its hold
         // becomes the active continuation of the same draw instruction.
         return start_many(state, catalog, entry, remaining);
+    }
+    if let Some(current) = followup {
+        return match current.operation {
+            Operation::OfferSeatDraw { offer } =>
+                super::seat_draw_offer::finish(state, catalog, entry, offer),
+            Operation::OptionalWholeHandRedraw { plan } =>
+                super::discard_hands::optional::finish_draws(state, catalog, entry, &current.path, *plan),
+            Operation::DrawByPublicCount { quantity } =>
+                public_count::finish(state, catalog, entry, *quantity),
+            _ => Err(invalid_state("draw follow-up changed after its authorization")),
+        };
     }
     if super::venture_wizard::is_room(catalog, entry) {
         return super::venture_wizard::finish_draws(state, catalog, entry);
@@ -923,6 +1024,7 @@ mod tests {
             SchedulerEvent::StackAdded {
                 stack, controller: CASTER,
                 disclosure: Some(PublicStackAnnouncement {
+                    declared_modes: Vec::new(),
                     source: room_source,
                     program: ProgramRef { card: card.into(), ability: Some(format!("{card}:room:front:8")) },
                     basis: StackDisclosureBasis::PublicSource,
@@ -936,24 +1038,45 @@ mod tests {
                 EffectProgress::Complete(_)));
             let (attempts, faces) = captured(state, CASTER, announced).unwrap();
             assert_eq!((attempts, faces.len()), (3, 3));
-            assert!(!was_free_cast_source(state, stack, faces[0].object));
+            assert!(!was_free_cast_source(state, stack, announced, faces[0].object));
             events::publish_hand_disclosure(state, Some(announced), EventKind::HandRevealed {
                 owner: CASTER, contents: faces.clone(),
             }).unwrap();
-            assert!(!was_free_cast_source(state, stack, prior));
-            assert!(!was_free_cast_source(state, StackId(16), faces[0].object));
+            assert!(!was_free_cast_source(state, stack, announced, prior));
+            assert!(!was_free_cast_source(state, StackId(16), announced, faces[0].object));
+            assert!(!was_free_cast_source(state, stack, precursor, faces[0].object));
             for face in &faces {
-                assert!(was_free_cast_source(state, stack, face.object));
+                assert!(was_free_cast_source(state, stack, announced, face.object));
             }
             let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
             events::publish_hand_disclosure(state, Some(announced), EventKind::HandRevealed {
                 owner: CASTER, contents: vec![faces[0].clone()],
             }).unwrap();
-            assert!(!was_free_cast_source(state, stack, faces[0].object));
+            assert!(!was_free_cast_source(state, stack, announced, faces[0].object));
             saved
         };
         let mut replay = state.clone();
         assert_eq!(execute(&mut state), execute(&mut replay));
+    }
+
+    #[test]
+    fn staged_draw_requires_its_authored_ability_before_moving_any_card() {
+        use crate::game::scheduler::SchedulerEvent;
+        let (catalog, mut state, mut entry) = fixture_setup(&[Zone::Battlefield, Zone::Library]);
+        let expected = state.objects_in(CASTER, Zone::Library).to_vec();
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program.ability = None;
+        events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::PublicDrawCountSealed {
+            stack: entry.id, seat: CASTER, count: 1,
+        })).unwrap();
+        let before = events::tail(&state);
+        let Err(error) = start(&mut state, &catalog, &entry, CASTER, 1) else {
+            panic!("unowned staged draw was accepted");
+        };
+        assert_eq!(error.code, crate::game::wire::ErrorCode::InvalidState);
+        assert_eq!(events::tail(&state), before);
+        assert_eq!(state.objects_in(CASTER, Zone::Library), expected);
+        assert!(state.objects_in(CASTER, Zone::Hand).is_empty());
     }
 
     #[test]

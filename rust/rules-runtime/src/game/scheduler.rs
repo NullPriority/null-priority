@@ -10,19 +10,27 @@ mod continuation;
 mod departed_turns;
 mod entry;
 mod execution;
+mod mana_retention;
 pub(crate) mod miracle;
 pub(crate) mod locked_allocation;
 mod opening;
 mod opening_hand_redraw;
 mod phase_insertion;
 pub(crate) mod placement;
+mod retarget_groups;
+pub(crate) use retarget_groups::latest as latest_retarget_groups;
+pub(crate) mod copied_choices;
 mod policies;
 pub(crate) mod replies;
 mod rule_modes;
 mod stabilization;
+mod stack_exile;
+pub(crate) use stack_exile::{counter_opponents_stack_abilities, exile_stack_spells};
 pub(crate) mod suspend;
 mod siege;
 mod runestone;
+pub(crate) mod dungeon_disclosure;
+mod top_library_cast;
 mod turn;
 mod turn_agenda;
 pub(crate) mod types;
@@ -79,7 +87,7 @@ pub(crate) use choices::{
 };
 pub(crate) use continuation::{expected_source_cost, validate_restored};
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
-pub(crate) use execution::{counter_context_stack, counter_stack, return_spell_to_hand};
+pub(crate) use execution::{counter_context_stack, counter_stack, move_spell_by_effect, return_spell_to_hand};
 pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
 use execution::{drive, run_response};
 pub(crate) use placement::{
@@ -230,6 +238,22 @@ impl NativeDecisionReceipt {
             }),
         )?);
         Ok(self)
+    }
+
+    pub(crate) fn seal_repeated_effect_choice(
+        &self, state: &mut State, entry: &StackEntry, path: &super::artifacts::InstructionPath,
+        slot: super::wire::ChoiceSlot, selection: &super::wire::Selection,
+    ) -> Result<(), Error> {
+        if self.approved_optional || !self.can_seal(state, entry, path)
+            || !self.seals_child_reply(state, entry.object.controller, &[slot], selection)
+        {
+            return Err(invalid_state("Repeated effect lost its accepted reply"));
+        }
+        events::emit(state, EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
+            actor: self.actor, decision: self.decision, revision: self.revision,
+            stack: entry.id, path: path.clone(),
+        }))?;
+        Ok(())
     }
 
     pub(crate) fn validate_optional_effect(
@@ -404,6 +428,20 @@ fn accepted_private_objects(
 ) -> Vec<super::state::ObjectRef> {
     if !matches!(pending.kind, PendingKind::Effect(_)) {
         return Vec::new();
+    }
+    if let Some(remainder) = offer.choices.iter().find(|slot| replies::is_library_remainder_order(&slot.id)) {
+        return [replies::SELECTION_CARDS, remainder.id.as_str()]
+            .into_iter()
+            .filter_map(|slot| selection.choices.iter().find(|input| input.slot == slot))
+            .flat_map(|input| &input.values)
+            .map(|value| match value {
+                super::wire::ChoiceValue::Target {
+                    target: super::wire::Target::Object { object },
+                } => Some(*object),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
     }
     for slot_id in [
         replies::SELECTION_CARDS,
@@ -679,6 +717,11 @@ pub(crate) fn quote_payment(
         }
         let ability = placement::trigger_ability(catalog, trigger)?;
         return actions::quote_trigger_targets(state, catalog, trigger, ability, &request.prefix);
+    }
+    if let PendingKind::TopLibraryCast(window) = &pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        return top_library_cast::quote_payment(state, catalog, window, &offer, &request.prefix);
     }
     if let PendingKind::Runestone(window) = &pending.kind {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;

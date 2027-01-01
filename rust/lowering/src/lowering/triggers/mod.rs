@@ -11,14 +11,17 @@ pub(crate) mod cycling;
 pub(crate) mod reflexive_reflexive_opt;
 
 mod common;
+pub(super) mod graveyard_aura;
 mod intervening;
 mod predicates;
 pub(crate) mod spell_cast;
+pub(super) mod cast_results;
 pub(crate) mod tap_mana;
 pub(crate) mod entry_and_zone;
 pub(crate) use entry_and_zone::arrivals::arrival_is_library_self;
 pub(crate) mod combat;
 mod events;
+pub(in crate::lowering) mod committed_tokens;
 mod land_played;
 pub(crate) mod steps_and_draw;
 pub(crate) mod reflexive;
@@ -38,7 +41,9 @@ use self::common::{condition_opt, conjuncts, controller_conjuncts, eligible_shel
 use self::entry_and_zone::{lower_entry_trigger_extension, lower_permanent_graveyard_self, lower_self_card_discarded, lower_self_enter_tapped_subscription, lower_soulbond_timing, lower_zone_subscription, w8_permanent_enter_is_lossless};
 use self::events::{lower_v5_timing, lower_v6_event_subscription};
 use self::predicates::{PredicateAccumulator, PredicateFields, lower_attack_predicate, lower_bare_attack_predicate, lower_spell_cast_predicate};
+pub(in crate::lowering) use self::spell_cast::{self_cast_land_search, self_kicked_cast_land_exile};
 use self::spell_cast::{exact_keyword_spell_cast_handler, lower_keyword_spell_cast_trigger, lower_self_spell_cast, lower_spell_cast_observed};
+pub(super) mod conditional_combat_growth;
 use self::steps_and_draw::lower_step_or_draw_subscription;
 use self::tap_mana::{check_untap_on_spell_cast, lower_mana_tap_production, lower_tap_subscription};
 
@@ -64,10 +69,59 @@ pub fn lower_trigger(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     let schema_version = ctx.schema_version;
+    if let Some(kind) = steps_and_draw::lower_off_turn_draw_result(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = committed_tokens::lower(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
+    if schema_version >= 6 && entry_and_zone::death::is_flying_death_mana_return(ability) {
+        return Ok(Some(AbilityKind::Triggered { event: TriggerEvent::DiesObserverFiltered {
+            source: _np_rules_native::game::events::SourceRoster::Battlefield,
+            filter: _np_rules_native::game::events::death_observers::self_or_controlled_flying(),
+            intervening: None,
+        } }));
+    }
+
+    if super::instructions::public_count_draw::is_departing_creature_token_result(ctx, ability) {
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+        use _np_rules_native::game::state::Zone;
+        return common::build_subscription(SourceRoster::Battlefield, Timing::Zone {
+            transition: ZoneTiming::Leave, subject: SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Creature], ..ObjectPredicate::default()
+            },
+            token: Some(true), mana_value_at_most: None, equipped: None,
+        }, false, None, None).map(Some);
+    }
+    if let Some((kind, _)) = entry_and_zone::counters::event_counter_quantity(schema_version, ability) {
+        return Ok(Some(kind));
+    }
+    if let Some((timing, _)) = entry_and_zone::counters::optional_event_result(schema_version, ability) {
+        use _np_rules_native::game::events::{SourceRoster, UsageLimit};
+        return common::build_subscription(
+            SourceRoster::Battlefield, timing, false,
+            Some(UsageLimit::OncePerTurnOptionalResult), None,
+        ).map(Some);
+    }
+    if super::death_power_tokens::has_source_death_power(ability) {
+        return super::death_power_tokens::lower_trigger(ctx, ability).map(Some);
+    }
+    if let Some(result) = super::die_token_triggers::result_rule(ctx, ability)? {
+        return Ok(Some(super::die_token_triggers::trigger(result)));
+    }
+    if ability.event == "card.draw.revealed_by_source" {
+        return crate::lowering::first_draw_reveal::lower_trigger(ctx, ability).map(Some);
+    }
     if let Some(kind) = entry_and_zone::counters::lower_self_entry_counter_adjustment(ctx, ability)? {
         return Ok(Some(kind));
     }
     if let Some(kind) = steps_and_draw::lower_opponent_extra_draw_counter(schema_version,ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = combat::damage::lower_self_combat_return(schema_version, ability)? {
         return Ok(Some(kind));
     }
     if let Some(kind) = combat::player_hit_results::lower_player_hit_result(ctx,ability) {
@@ -180,6 +234,9 @@ pub fn lower_trigger(
     {
         return Ok(Some(kind));
     }
+    if ability.event == "card.leave_graveyard" && ability.active_zone == "graveyard" {
+        return entry_and_zone::arrivals::lower_graveyard_self_return(schema_version, ability);
+    }
     if ability.event == "object.enter_graveyard" {
         return entry_and_zone::arrivals::lower_enter_graveyard_hook(schema_version, ability);
     }
@@ -199,6 +256,9 @@ pub fn lower_trigger(
     }
     if ability.event == "spell.cast.self" || is_self_spell_cast_envelope(ability) {
         return lower_self_spell_cast(schema_version, ability).map(Some);
+    }
+    if let Some((event, _)) = cast_results::lower(schema_version, ability)? {
+        return Ok(Some(AbilityKind::Triggered { event }));
     }
     if let Some(kind) = lower_keyword_spell_cast_trigger(schema_version, ability)? {
         return Ok(Some(kind));
@@ -510,6 +570,14 @@ pub fn lower_trigger(
         return Ok(Some(kind));
     }
 
+    if super::linked_exile::cohorts::damaged_death_reanimation(schema_version, ability)? {
+        let filter = _np_rules_native::game::events::death_observers::DiesObserverFilter {
+            require_creature: true, source_dealt_damage_this_turn: true, ..Default::default()
+        };
+        return Ok(Some(AbilityKind::Triggered { event: TriggerEvent::DiesObserverFiltered {
+            source: _np_rules_native::game::events::SourceRoster::Battlefield, filter, intervening: None,
+        } }));
+    }
     if schema_version >= 6 && ability.event == "creature.dies"
         && ability.has_capability("zone.return.fixed_controlled_death_battlefield")
         && matches!(ability.effects.as_slice(), [effect] if *effect == serde_json::json!({

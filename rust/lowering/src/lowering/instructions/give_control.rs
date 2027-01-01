@@ -644,3 +644,35 @@ mod tests {
         );
     }
 }
+
+
+fn paid_x_control_node() -> serde_json::Value {
+    serde_json::json!({"op":"p2_b7_28_mass_manipulation","p2_b7_28_version":1,"player":"$controller"})
+}
+
+pub(in crate::lowering) fn has_paid_x_control_cohort(ability: &crate::lowering::input::AbilityIR) -> bool {
+    ability.event == "resolve" && ability.active_zone == "stack"
+        && ability.modes.is_empty() && ability.target_schema.is_none()
+        && ability.has_capability("spell.mass_manipulation.gain_control_x_target_creatures_or_planeswalkers")
+        && ability.effects == [paid_x_control_node()]
+}
+
+pub(super) fn lower_paid_x_control_cohort(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    effect: &serde_json::Value,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::TargetGroup],
+) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::Operation>> {
+    use _np_rules_native::game::artifacts::{Operation, TargetGroup};
+    if effect["op"] != "p2_b7_28_mass_manipulation" {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || !ctx.current_ability.is_some_and(has_paid_x_control_cohort)
+        || *effect != paid_x_control_node() || !targets.is_empty() || groups != [TargetGroup::paid_x_control_cohort()]
+    {
+        return Err(crate::lowering::context::err("paid control requires the exact announced creature or planeswalker cohort"));
+    }
+    Ok(Some(Operation::GainControlAnnouncedPermanents))
+}

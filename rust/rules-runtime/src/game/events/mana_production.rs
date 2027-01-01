@@ -65,6 +65,7 @@ pub struct PreparedManaProduction {
     departed_source_event: Option<EventId>,
     paid_objects: Vec<PaidObjectCost>,
     counter_payment: Option<super::PaidCounterRemoval>,
+    record_power_allocation_use: bool,
     tap_free_gold_sacrifice: bool,
     tap_free_other_sacrifice: bool,
     may_produce_zero_after_sacrifice: bool,
@@ -520,6 +521,14 @@ pub(crate) fn mana_modes(
         } => {
             let count = super::board_mana::public_board_amount(state, catalog, actor, board)?;
             return super::scalar_mana::scalar_mana_modes_for_count(output, count, &[]);
+        }
+        ManaOutput::Scalar {
+            amount: crate::game::artifacts::activation::ScalarManaAmount::ControlledDefenderCombination
+                | crate::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
+        } => {
+            // A live, unbounded distribution is made through the direct numeric choice.
+            // It never enters the bounded automatic funding enumerator.
+            return Ok(Vec::new());
         }
         ManaOutput::Scalar {
             amount: crate::game::artifacts::activation::ScalarManaAmount::BasicLandTypeCombination,
@@ -1081,6 +1090,17 @@ fn prepare_mana_production_inner(
                 && crate::game::artifacts::token::is_exact_ability_token_for_pack(
                     definition, catalog.schema_version(),
                 );
+            let fixed_single_color_token = catalog.schema_version() >= 6
+                && card.kind == ObjectKind::Token
+                && definition.subtypes.is_empty()
+                && proposal.paid_tap
+                && proposal.restriction.is_none()
+                && ability_costs.is_none()
+                && spec.result == crate::game::artifacts::token::exact_three_of_one_color()
+                && matches!(definition.abilities.as_slice(), [child] if child.id == proposal.ability)
+                && crate::game::artifacts::token::is_exact_ability_token_for_pack(
+                    definition, catalog.schema_version(),
+                );
             let colorless_creature_sacrifice = catalog.schema_version() >= 6
                 && card.kind == ObjectKind::Token
                 && definition.token
@@ -1094,6 +1114,7 @@ fn prepare_mana_production_inner(
                         ));
             let valid_token_sacrifice = colorless_creature_sacrifice
                 || is_subtypeless_mana_life_token
+                || fixed_single_color_token
                 || (is_five_color_artifact_token && (proposal.paid_tap || valid_gold_sacrifice));
 
             // Schema-v6 priced-sacrifice mana rocks (Golden Egg, Kaleidostone,
@@ -1194,7 +1215,27 @@ fn prepare_mana_production_inner(
         }
     }
     let mut counter_payment = None;
-    let offered_modes = if let Some(colors) = spec.allocated_storage_colors() {
+    let record_power_allocation_use = matches!(spec.live_allocation(), Some((
+        crate::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, _
+    )));
+    if record_power_allocation_use
+        && (crate::game::scheduler::turn(state).active != proposal.actor
+            || state.activation_uses_this_turn(proposal.source, &proposal.ability) != 0)
+    {
+        return Err(EventError::Invalid("source-power mana use is outside its admitted turn window"));
+    }
+    let offered_modes = if let Some((amount, colors)) = spec.live_allocation() {
+        let count = super::scalar_mana::live_allocation_amount(state, catalog, proposal.actor, proposal.source, amount)
+            .map_err(EventError::Dependency)?;
+        let bundle = proposal.replaced_bundle;
+        if catalog.schema_version() != 6
+            || ManaColor::ALL.into_iter().any(|color| !colors.contains(&color) && bundle[color.index()] != 0)
+            || bundle.into_iter().try_fold(0u32, u32::checked_add) != Some(count)
+        {
+            return Err(EventError::Invalid("mana allocation differs from its live quantity"));
+        }
+        vec![(ManaModeId::Bundle(bundle), bundle)]
+    } else if let Some(colors) = spec.allocated_storage_colors() {
         let price = crate::game::actions::activation::apply_global_activation_cost_modifiers(
             state, catalog, proposal.actor, proposal.source, spec, spec.cost.mana, None,
         ).map_err(EventError::Dependency)?;
@@ -1424,6 +1465,7 @@ fn prepare_mana_production_inner(
         departed_source_event: departed_source.map(|(event, _)| event),
         paid_objects: paid_objects.to_vec(),
         counter_payment,
+        record_power_allocation_use,
         tap_free_gold_sacrifice,
         tap_free_other_sacrifice,
         may_produce_zero_after_sacrifice: output.is_source_counter_sacrifice_output(),
@@ -1889,6 +1931,23 @@ fn original_production(
         .map(|row| row.bundle)
 }
 
+/// The lot keeps its original production identity, but spending sees the most
+/// recent boundary color map before the specific historical action.
+pub(crate) fn mana_bundle_before(
+    state: &State, production: EventId, before: Option<EventId>, original: ManaBundle,
+) -> ManaBundle {
+    for entry in super::journal(state).iter().rev() {
+        if before.is_some_and(|end| entry.id >= end) { continue; }
+        if entry.id <= production { break; }
+        if let EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::ManaRecolored { lots, .. }) = &entry.kind
+            && let Some(lot) = lots.iter().find(|lot| lot.production == production)
+        {
+            return lot.after;
+        }
+    }
+    original
+}
+
 fn validate_final_mana(
     state: &State,
     prior_to: EventId,
@@ -1906,10 +1965,11 @@ fn validate_final_mana(
                 .filter(|_| production < prior_to)
                 .ok_or(EventError::Invalid("final mana has no matching prior production"))?;
             let previous = debits.entry(production).or_default();
+            let available = mana_bundle_before(state, production, Some(prior_to), original);
             accumulate_bounded_bundle(
                 previous,
                 &portion.amounts,
-                &original,
+                &available,
                 "final debit uses more mana than the verified lot produced",
             )?;
         }
@@ -1935,8 +1995,30 @@ pub(super) fn validate_final_action_mana(state: &State, kind: &EventKind) -> Res
 }
 
 pub(super) fn validate_final_mana_history(state: &State) -> Result<(), EventError> {
-    let mut paid = BTreeMap::new();
+    let mut paid: BTreeMap<EventId, ManaBundle> = BTreeMap::new();
     for row in super::journal(state) {
+        if let EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::ManaRecolored {
+            seat, color, lots, ..
+        }) = &row.kind {
+            let mut used = BTreeSet::new();
+            for lot in lots {
+                let original = committed_mana_production(state, lot.production)
+                    .filter(|production| production.seat == *seat && lot.production < row.id)
+                    .ok_or(EventError::Invalid("converted mana lacks its original production"))?;
+                let available = mana_bundle_before(state, lot.production, Some(row.id), original.bundle);
+                let previous = paid.remove(&lot.production).unwrap_or_default();
+                let sum = |bundle: ManaBundle| bundle.into_iter().map(u64::from).sum::<u64>();
+                if !used.insert(lot.production) || lot.before == lot.after || sum(lot.before) != sum(lot.after)
+                    || ManaColor::ALL.into_iter().any(|lane| {
+                        let i = lane.index();
+                        lot.before[i].checked_add(previous[i]).is_none_or(|total| total > available[i])
+                            || (lane != *color && lot.after[i] > lot.before[i])
+                    })
+                {
+                    return Err(EventError::Invalid("mana conversion changed its verified remaining units"));
+                }
+            }
+        }
         validate_final_mana(state, row.id, &row.kind, &mut paid)?;
     }
     Ok(())
@@ -2128,6 +2210,9 @@ pub fn commit_mana_production_with_undo(
             &lots,
         )?;
         state.mark_permanent_activation(production.source)?;
+        if prepared.record_power_allocation_use {
+            state.record_activation_use_with_limit(production.source, &production.ability, 1)?;
+        }
         let tap = prepared
             .tap
             .as_ref()

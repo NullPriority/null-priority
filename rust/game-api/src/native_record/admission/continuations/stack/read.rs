@@ -213,6 +213,7 @@ pub(crate) fn classify_cast_method(
         "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
         "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
         "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
+        "graveyard_paid" => Ok(Some(CastMethod::GraveyardPaid)),
         "jump_start" => Ok(Some(CastMethod::JumpStart)),
         "aftermath" => Ok(Some(CastMethod::Aftermath)),
         "harmonize" => Ok(Some(CastMethod::Harmonize)),
@@ -266,7 +267,7 @@ pub(crate) fn validate_cast_route_invariants(
             (CastMethod::WebSlinging | CastMethod::Offering | CastMethod::Sneak, Some(origin)) if origin != Zone::Hand => {
                 return Err(malformed("web_slinging stack item must originate from hand"));
             }
-            (CastMethod::Flashback | CastMethod::GrantedFlashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
+            (CastMethod::Flashback | CastMethod::GrantedFlashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::GraveyardPaid | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
                 if origin != Zone::Graveyard =>
             {
                 return Err(malformed(

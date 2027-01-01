@@ -1686,7 +1686,7 @@ fn lower_announced_x_life_cost(
     Ok(cost)
 }
 
-fn parse_extended_mana_cost(
+pub(super) fn parse_extended_mana_cost(
     complex_symbols: &[String],
 ) -> LoweringResult<Option<ExtendedManaCost>> {
     if complex_symbols.is_empty() || complex_symbols.iter().all(|symbol| symbol == "X") {
@@ -1959,6 +1959,11 @@ fn printed_x_units(
                 Ok(x_units)
             }
             Some(dest @ ("graveyard" | "exile")) => {
+                if x_units == 2 && dest == "graveyard"
+                    && crate::lowering::instructions::give_control::has_paid_x_control_cohort(ability)
+                {
+                    return Ok(x_units);
+                }
                 if x_units == 1 && crate::lowering::instructions::counters_tokens::time_travel::has_announced_time_counter_modes(ability) {
                     return Ok(x_units);
                 }
@@ -4688,14 +4693,91 @@ pub(crate) fn bargain_cost_spec(
                 "Duplicate Bargain handler on cast.cost ability",
             ));
         }
+        let generic_reduction = ctx.program.abilities.iter()
+            .filter(|candidate| candidate.resolved_face_id() == ability.resolved_face_id())
+            .filter(|candidate| candidate.handlers.iter().any(|handler|
+                handler["handler_id"] == "modification.cast-cost.declared-instance.v1"))
+            .map(|candidate| {
+                let context = ctx.for_ability(candidate)?;
+                let (declaration, reduction) = bargain_generic_reduction(&context, candidate)?;
+                if declaration.key != ability.key {
+                    return Err(LoweringError::native("Bargain reduction is bound to a different declaration"));
+                }
+                Ok(reduction)
+            }).collect::<LoweringResult<Vec<_>>>()?;
+        let reduction = match generic_reduction.as_slice() {
+            [] => 0,
+            [reduction] => *reduction,
+            _ => return Err(LoweringError::native("Bargain has more than one declared reduction")),
+        };
         let spec = BargainCostSpec {
             instance_id: parsed.instance_id,
+            generic_reduction: reduction,
         };
         spec.validate()
             .map_err(|err| LoweringError::native(err.to_string()))?;
         found = Some(spec);
     }
     Ok(found)
+}
+
+/// Validate the exact same-face declaration and independent price-reduction line.
+pub(crate) fn bargain_generic_reduction<'a>(
+    ctx: &LoweringContext<'a>, ability: &AbilityIR,
+) -> LoweringResult<(&'a AbilityIR, u16)> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("Bargain reduction requires its exact printed declaration and fixed generic amount");
+    let [handler] = ability.handlers.as_slice() else { return Err(invalid()); };
+    let line = ability.source_line().filter(|line| *line > 1).ok_or_else(invalid)?;
+    let reduction = handler["reduction"]["generic_reduction"].as_u64()
+        .and_then(|amount| u16::try_from(amount).ok()).filter(|amount| *amount > 0)
+        .ok_or_else(invalid)?;
+    if ctx.schema_version != 6 || ctx.record.layout != "normal" || !ctx.record.faces.is_empty()
+        || ability.resolved_face_id() != Some("front")
+        || ability.ability_id != format!("static:front:n{line}")
+        || ability.key != format!("{}:{}", ctx.record.oracle_id, ability.ability_id)
+        || ability.event != "cast.cost.modify" || ability.active_zone != "all"
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ability.template_id() != Some("linked-declared-cost-generic-reduction-v1")
+        || !ability.effects.is_empty() || !ability.modes.is_empty()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some() || ability.destination.is_some() || ability.event_condition.is_some()
+        || ability.capability_dependencies != ["casting.additional_cost.bargain",
+            "casting.additional_cost.declared_instance", "casting.cost.self_public_reduction"]
+    {
+        return Err(invalid());
+    }
+    let instance = format!("front:bargain:{}", line - 1);
+    if *handler != json!({
+        "event":"cast.cost.modify","handler_id":"modification.cast-cost.declared-instance.v1",
+        "requires_complete_card_program":true,"schema_version":1,
+        "reduction":{"schema_version":1,"generic_reduction":reduction,
+            "condition":{"kind":"declared_cast_cost","schema_version":1,"cost_kind":"bargain","instance_id":instance}},
+    }) {
+        return Err(invalid());
+    }
+    let declaration_id = format!("static:front:n{}", line - 1);
+    let mut sources = ctx.program.abilities.iter().filter(|source|
+        source.resolved_face_id() == Some("front") && source.ability_id == declaration_id
+        && source.key == format!("{}:{declaration_id}", ctx.record.oracle_id)
+        && source.source_line() == Some(line - 1) && source.event == "cast.cost"
+        && source.active_zone == "all" && source.trust_level == "trusted" && !source.requires_arbiter
+        && source.template_id() == Some("printed-bargain-declaration-v1")
+        && source.capability_dependencies == ["casting.additional_cost.bargain"]
+        && source.effects.is_empty() && source.modes.is_empty()
+        && source.target_schema.is_none() && source.cost_schema.is_none()
+        && source.trigger_limit.is_none() && source.destination.is_none() && source.event_condition.is_none()
+        && source.handlers == [json!({
+            "event":"cast.cost","handler_id":"casting.bargain.optional-sacrifice.v1",
+            "requires_complete_card_program":true,"schema_version":1,
+            "bargain":{"schema_version":1,"instance_id":instance},
+        })]);
+    let declaration = sources.next().filter(|_| sources.next().is_none()).ok_or_else(invalid)?;
+    crate::lowering::cast_permissions::verify_front_source_line(
+        ctx, ability, u64::from(line), &format!("This spell costs {{{reduction}}} less to cast if it's bargained."),
+        "Bargain reduction",
+    )?;
+    Ok((declaration, reduction))
 }
 
 /// Lower a validated `casting.conspire.fixed-tap.v1` `cast.cost` ability into

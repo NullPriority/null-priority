@@ -755,6 +755,7 @@ fn parse_extended_exception(raw: &Value) -> LoweringResult<ExtendedCopyException
             power,
             toughness,
             remove_legendary,
+            add_legendary: false,
             remove_mana_cost,
         },
         remove_mana_cost,

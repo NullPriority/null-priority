@@ -145,6 +145,31 @@ pub(crate) fn controller_at_payment(state: &State, at: EventId, source: ObjectRe
         .map(|card| card.controller)
 }
 
+fn was_printed_cast_grant_face(
+    state: &State, at: EventId, source: ObjectRef, printed: &crate::game::artifacts::CardDefinition,
+    ability: &str,
+) -> bool {
+    if printed.layout != crate::game::artifacts::CardLayout::Transform {
+        return true;
+    }
+    let Some(secondary) = printed.secondary_face.as_ref() else { return false; };
+    let face_name = events::journal(state).iter().rev().filter(|event| event.id <= at).find_map(|event|
+        match &event.kind {
+            EventKind::PermanentTransformed { after, .. } if after.reference == source =>
+                Some(after.name.as_str()),
+            EventKind::ZoneChanged { to: Some(arrived), destination: Zone::Battlefield, entry: Some(facts), .. }
+                if *arrived == source => Some(facts.name.as_str()),
+            _ => None,
+        });
+    let back_grant = secondary.abilities.iter().any(|program| program.id == ability);
+    match face_name {
+        Some(name) if name == secondary.name => back_grant,
+        Some(name) => !back_grant && printed.name.split(" // ").next() == Some(name),
+        // Catalog fixtures may begin on the front face without an arrival event.
+        None => !back_grant,
+    }
+}
+
 pub(crate) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), EventError> {
     use crate::game::events::validate_selected_tap_payment;
     let bad = || {
@@ -206,6 +231,7 @@ pub(crate) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                 .ok_or_else(bad)?;
             if state.retained_object_definition(authority.source.id) != Some(parent.id.as_str())
                 || controller_at_payment(state, arrival.id, authority.source) != Some(*actor)
+                || !was_printed_cast_grant_face(state, arrival.id, authority.source, parent, &authority.ability)
                 || !catalog.ability(&authority.ability).is_some_and(|ability| {
                     matches!(&ability.kind,
                     AbilityKind::StaticCastPaymentGrant { grant } if *grant == authority.grant)

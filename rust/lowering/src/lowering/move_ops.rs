@@ -275,6 +275,8 @@ pub fn lower_move(
         "other_controller_spell_return",
         "opponent_spell_or_nonland_return",
         "copied_stack_spell_return",
+        "entry_spell_or_permanent_return",
+        "mixed_spell_or_nonland_owner_ordinal",
     ];
     require_allowed_keys(map, ALLOWED, "move")?;
 
@@ -321,7 +323,48 @@ pub fn lower_move(
 
 #[cfg(test)]
 #[test]
-fn copied_spell_return_is_held_until_its_declaration_survives_copying() {
+fn mixed_owner_move_rejects_crossing_the_entry_and_spell_target_domains() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::instruction::MixedOwnerDestination;
+    use serde_json::json;
+
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    for (event, zone, capability, map, schema, wrong_schema, expected) in [
+        ("permanent.enter.self", "battlefield", "zone.move.entry_spell_or_permanent_owner_hand",
+            json!({"op":"move","card":"$target.0","destination":"hand","entry_spell_or_permanent_return":1}),
+            json!({"categories":["spell","permanent"],"count":1,"zones":["stack","battlefield"]}),
+            json!({"categories":["spell"],"count":1,"zones":["stack"]}),
+            MixedOwnerDestination::Hand),
+        ("resolve", "stack", "zone.move.spell_or_nonland_owner_library_ordinal",
+            json!({"op":"move","card":"$target.0","destination":"library","position":2,"mixed_spell_or_nonland_owner_ordinal":1}),
+            json!({"categories":["spell","permanent"],"count":1,"source_exclusion":true,
+                "types_none":["land"],"zones":["stack","battlefield"]}),
+            json!({"categories":["spell","permanent"],"count":1,"zones":["stack","battlefield"]}),
+            MixedOwnerDestination::LibrarySecondFromTop),
+    ] {
+        let mut ability = AbilityIR {
+            event: event.into(), active_zone: zone.into(),
+            capability_dependencies: [CAP_FIXED_OWNER_ZONE_MOVE, "target.revalidate_resolution",
+                "zone.change.destination_replacement", capability].map(str::to_owned).to_vec(),
+            effects: vec![map.clone()], ..Default::default()
+        };
+        let lower = |ability: &AbilityIR, schema: &Value| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            let targets = crate::lowering::targets::lower_targets(&ctx, schema).unwrap();
+            lower_move(&ctx, ability.effects[0].as_object().unwrap(), &targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&ability, &schema).unwrap(), Operation::MoveSpellOrPermanent { destination: expected });
+        assert!(lower(&ability, &wrong_schema).is_err());
+        ability.effects[0]["card"] = json!("$target.1");
+        assert!(lower(&ability, &schema).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn copied_spell_return_keeps_the_exact_original_stack_role() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
     let mut ability = AbilityIR {
@@ -343,9 +386,50 @@ fn copied_spell_return_is_held_until_its_declaration_survives_copying() {
         ctx.current_ability = Some(ability);
         lower_move_target(&ctx, ability.effects[1].as_object().unwrap(), std::slice::from_ref(&target))
     };
-    assert!(lower(&ability).is_err());
+    assert_eq!(lower(&ability).unwrap(), Operation::ReturnSpellToHand { or_creature: false });
     ability.effects[0]["stack"] = json!("$target.1");
     assert!(lower(&ability).is_err());
+}
+
+fn lower_mixed_owner_move(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::MixedOwnerDestination;
+    use serde_json::json;
+
+    let failure = || err("mixed owner move requires the exact spell-or-permanent declaration and destination");
+    let source = ctx.current_ability.ok_or_else(failure)?;
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some() || !source.modes.is_empty()
+        || !matches!(source.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || ![CAP_FIXED_OWNER_ZONE_MOVE, "target.revalidate_resolution", "zone.change.destination_replacement"]
+            .into_iter().all(|capability| source.has_capability(capability))
+    {
+        return Err(failure());
+    }
+    let destination = if json!({
+        "op":"move","card":"$target.0","destination":"hand","entry_spell_or_permanent_return":1
+    }).as_object() == Some(map)
+        && source.event == "permanent.enter.self" && source.active_zone == "battlefield"
+        && matches!(targets, [target] if target.is_spell_or_battlefield_permanent())
+        && source.has_capability("zone.move.entry_spell_or_permanent_owner_hand")
+    {
+        MixedOwnerDestination::Hand
+    } else if json!({
+        "op":"move","card":"$target.0","destination":"library","position":2,
+        "mixed_spell_or_nonland_owner_ordinal":1
+    }).as_object() == Some(map)
+        && super::context::is_spell_source(ctx)
+        && matches!(targets, [target] if target.is_spell_or_nonland_permanent())
+        && source.has_capability("zone.move.spell_or_nonland_owner_library_ordinal")
+    {
+        MixedOwnerDestination::LibrarySecondFromTop
+    } else {
+        return Err(failure());
+    };
+    Ok(Operation::MoveSpellOrPermanent { destination })
 }
 
 fn lower_move_target(
@@ -353,10 +437,30 @@ fn lower_move_target(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if map.contains_key("entry_spell_or_permanent_return")
+        || map.contains_key("mixed_spell_or_nonland_owner_ordinal")
+    {
+        return lower_mixed_owner_move(ctx, map, targets);
+    }
     if map.contains_key("copied_stack_spell_return") {
-        return Err(err(
-            "copy followed by original spell return requires preserved modes, costs, and grouped target facts",
-        ));
+        use serde_json::json;
+        let exact = json!({"op":"move","card":"$target.0","destination":"hand","copied_stack_spell_return":1});
+        if ctx.schema_version >= 6 && ctx.current_instruction_index == Some(1)
+            && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+            && exact.as_object() == Some(map)
+            && ["stack.copy.fixed_instant_or_sorcery","target.revalidate_resolution",
+                "zone.change.destination_replacement",CAP_FIXED_OWNER_ZONE_MOVE]
+                .into_iter().all(|cap| ctx.has_capability(cap))
+            && ctx.current_ability.is_some_and(|ability|
+                ability.event == "resolve" && ability.active_zone == "stack"
+                    && ability.effects == [json!({"op":"copy_stack_item","stack":"$target.0"}), exact])
+            && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: Some(predicate) }]
+                if predicate == &ObjectPredicate { zones: vec![Zone::Stack],
+                    types_any: vec![CardType::Instant, CardType::Sorcery], ..Default::default() })
+        {
+            return Ok(Operation::ReturnSpellToHand { or_creature: false });
+        }
+        return Err(err("copy followed by return requires the same announced instant or sorcery spell"));
     }
     if map.contains_key("other_controller_spell_return") {
         let exact = serde_json::json!({
@@ -445,6 +549,21 @@ fn lower_move_target(
                 return Err(err(
                     "`move` cannot combine `graveyard_library_target_version` with destination `hand`",
                 ));
+            }
+            if targets == [TargetRequirement::owned_exiled_flashback_card()] {
+                require_exact_keys(map, &["op", "card", "destination"], "move")?;
+                if ctx.schema_version < 6 || !super::context::is_spell_source(ctx)
+                    || ctx.current_mode.is_some() || ctx.has_instruction_children()
+                    || ctx.current_instruction_index != Some(0)
+                    || map["card"] != "$target.0"
+                    || !ctx.current_ability.is_some_and(|ability| ability.effects.len() == 1)
+                    || ![CAP_FIXED_OWNER_ZONE_MOVE, "zone.single_owner_move.exiled_flashback_to_hand",
+                        "zone.change.destination_replacement", "target.revalidate_resolution"]
+                        .into_iter().all(|capability| ctx.has_capability(capability))
+                {
+                    return Err(err("owner hand return requires one owned face-up exiled flashback card"));
+                }
+                return Ok(Operation::ReturnToHand { target: 0 });
             }
             if targets.len() != 1 || !is_battlefield_target(&targets[0]) {
                 return Err(err("`move` to `hand` requires a single battlefield target"));
@@ -708,9 +827,13 @@ pub fn lower_discard_random_cards(
         }
         if map["players"] == serde_json::json!(["$target.0"])
             && matches!(targets, [TargetRequirement::Player])
-            && ab.event == "resolve" && ab.active_zone == "stack"
             && ab.has_capability("quantity_expression.declared_effect_amount")
-            && ctx.record.mana_cost.as_deref().is_some_and(|cost| cost.matches("{X}").count() == 1)
+            && ((ab.event == "resolve" && ab.active_zone == "stack"
+                && ctx.record.mana_cost.as_deref().is_some_and(|cost| cost.matches("{X}").count() == 1))
+                || (ctx.current_instruction_index == Some(0) && ab.has_capability("target.revalidate_resolution")
+                    && crate::lowering::activations::verified_fixed_discard_x(
+                        ctx, 2, _np_rules_native::game::artifacts::ManaColor::Black,
+                    )?))
             && map["count"] == serde_json::json!({
                 "kind":"cast_x_effect_amount", "coefficient":1, "schema_version":1
             })

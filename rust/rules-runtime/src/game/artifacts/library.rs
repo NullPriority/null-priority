@@ -256,6 +256,11 @@ pub enum VariableSelectionPolicy {
     FixedAny,
     UpToAny,
     UpToMatching,
+    UpToMatchingControlledLands,
+    UpToSourceChosenCreatureType { keep_remainder_top: bool },
+    RandomMatching,
+    UpToMatchingOrDoubleFaced,
+    UpToMatchingWithEntryCounters { mana_value_max: u16, count: u16 },
     AllMatching,
     OptionalSlots,
 }
@@ -275,6 +280,8 @@ pub enum RemainderOrder {
     #[default]
     Random,
     Chosen,
+    /// Explicit bottom-to-top partition submitted with the selected cards.
+    ControllerChosen,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -329,9 +336,17 @@ pub enum LibraryInstruction {
     RevealLandOrHand,
     RevealTopDrawIfCreature,
     LookAtEachLibraryTop,
+    EachPlayerRevealTopLoseManaValueToHand,
+    MillEnchantedPlayerByTurnGraveyardArrivals,
+    ExileTopGrantPlayAndModifySourcePower,
     LookCreatureToHandOrDraw,
     RevealLandTappedOtherwiseDraw,
     RevealCreatureOrGraveyard,
+    RevealCreatureOtherwiseMayBottom,
+    RevealedLegendaryWindowWithGraveyardTreasure {
+        look_count: u16,
+        treasure_token: super::CardId,
+    },
     RevealDefendingTopLandToHand,
     RevealTopToHandLoseManaValue,
     RevealTopToHandLife { result: RevealedTopLife },
@@ -412,6 +427,7 @@ pub enum LibraryInstruction {
     ExploreEntrant,
     SearchAndPartition { partition: RevealedSearchPartition },
     Parley { reward: ParleyReward },
+    Clash { reward: ClashReward },
     /// Look at a dynamically computed number of cards from the top of the
     /// controller's library, select cards according to `selection_policy` and
     /// `predicate_groups`, place selected cards into `selected_destination`,
@@ -488,6 +504,29 @@ pub enum RevealedTopLife {
     ControllerGain,
     OpponentsLose,
     OpponentsLoseControllerGains,
+    SaddledOpponentsOtherwiseControllerLoses,
+}
+
+/// One optional artifact from a live, resolution-time artifact mana-value window.
+pub(crate) fn exact_artifact_scaled_selection(
+    look: &AmountExpr,
+    maximum: LibrarySelectionMax,
+    predicates: &[Vec<ObjectPredicate>],
+) -> bool {
+    use super::{CardType, ControllerRelation};
+    use super::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use crate::game::state::Zone;
+    maximum == LibrarySelectionMax::Fixed(1)
+        && predicates == [vec![ObjectPredicate {
+            zones: vec![Zone::Library], types_all: vec![CardType::Artifact], ..ObjectPredicate::default()
+        }]]
+        && *look == (AmountExpr::PublicQuery { read: ObjectRead::Current, quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::MaximumManaValue,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact], ..ObjectPredicate::default()
+            },
+        }})
 }
 
 impl LibraryInstruction {
@@ -504,12 +543,14 @@ impl LibraryInstruction {
             | Self::ExploreEntrant
             | Self::SearchAndPartition { .. }
             | Self::Parley { .. }
+            | Self::Clash { .. }
             | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
             | Self::SurveilAmount { .. }
             | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
+            | Self::RevealedLegendaryWindowWithGraveyardTreasure { .. }
             | Self::RevealThroughLand { .. }
             | Self::RevealUntil { .. }
             | Self::ShuffleTargetPlayer
@@ -523,9 +564,13 @@ impl LibraryInstruction {
             | Self::RevealLandOrHand
             | Self::RevealTopDrawIfCreature
             | Self::LookAtEachLibraryTop
+            | Self::EachPlayerRevealTopLoseManaValueToHand
+            | Self::MillEnchantedPlayerByTurnGraveyardArrivals
+            | Self::ExileTopGrantPlayAndModifySourcePower
             | Self::LookCreatureToHandOrDraw
             | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealCreatureOtherwiseMayBottom
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
             | Self::RevealTopToHandLife { .. }
@@ -552,9 +597,13 @@ impl LibraryInstruction {
             | Self::RevealLandOrHand
             | Self::RevealTopDrawIfCreature
             | Self::LookAtEachLibraryTop
+            | Self::EachPlayerRevealTopLoseManaValueToHand
+            | Self::MillEnchantedPlayerByTurnGraveyardArrivals
+            | Self::ExileTopGrantPlayAndModifySourcePower
             | Self::LookCreatureToHandOrDraw
             | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealCreatureOtherwiseMayBottom
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
             | Self::RevealTopToHandLife { .. }
@@ -567,12 +616,14 @@ impl LibraryInstruction {
             | Self::ExploreEntrant
             | Self::SearchAndPartition { .. }
             | Self::Parley { .. }
+            | Self::Clash { .. }
             | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
             | Self::SurveilAmount { .. }
             | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
+            | Self::RevealedLegendaryWindowWithGraveyardTreasure { .. }
             | Self::RevealThroughLand { .. }
             | Self::RevealUntil { .. }
             | Self::ShuffleTargetPlayer
@@ -594,7 +645,7 @@ impl LibraryInstruction {
     pub fn validate(self) -> Result<(), Error> {
         match self {
             Self::RevealThroughLand { .. } | Self::ExploreEntrant
-            | Self::SearchAndPartition { .. } => Ok(()),
+            | Self::SearchAndPartition { .. } | Self::Clash { .. } => Ok(()),
             Self::Parley { reward } => {
                 if reward.token().is_some_and(|token| token.is_empty()) {
                     return Err(invalid_artifact("reveal reward needs its fixed token definition"));
@@ -728,6 +779,14 @@ impl LibraryInstruction {
                     .map_err(invalid_artifact)
             }
             Self::Selection { selection } => selection.validate(),
+            Self::RevealedLegendaryWindowWithGraveyardTreasure { look_count, treasure_token } => {
+                validate_positive_u16(look_count, "revealed legendary window needs a nonzero prefix")
+                    .map_err(invalid_artifact)?;
+                if treasure_token.is_empty() {
+                    return Err(invalid_artifact("revealed legendary window has no Treasure derivative"));
+                }
+                Ok(())
+            }
             Self::VariableSelection {
                 look_count,
                 minimum,
@@ -742,6 +801,85 @@ impl LibraryInstruction {
                 remainder_order,
             } => {
                 look_count.validate()?;
+                if remainder_order == RemainderOrder::ControllerChosen
+                    && (remainder_destination != LibraryRestDestination::Bottom
+                        || selected_destination != VariableSelectedDestination::Battlefield
+                        || selection_policy != VariableSelectionPolicy::UpToMatching
+                        || !(matches!((&look_count, maximum),
+                            (AmountExpr::Fixed(look), LibrarySelectionMax::Fixed(max))
+                                if (1..=i32::from(u16::MAX)).contains(look) && i32::from(max) <= *look)
+                            || exact_artifact_scaled_selection(&look_count, maximum, &predicate_groups))
+                        || minimum != 0 || public_reveal || selected_reveal || entry_tapped)
+                {
+                    return Err(invalid_artifact("invalid controller-ordered battlefield selection"));
+                }
+                if selection_policy == VariableSelectionPolicy::UpToMatchingControlledLands
+                    && (minimum != 0 || maximum != LibrarySelectionMax::Fixed(1)
+                        || !matches!(look_count, AmountExpr::Fixed(1..))
+                        || predicate_groups != vec![vec![ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Library],
+                            types_any: vec![super::CardType::Creature],
+                            ..Default::default()
+                        }]]
+                        || selected_destination != VariableSelectedDestination::Battlefield
+                        || entry_tapped || public_reveal || !selected_reveal
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || remainder_order != RemainderOrder::Random)
+                {
+                    return Err(invalid_artifact("invalid creature window with a controlled-land limit"));
+                }
+                if let VariableSelectionPolicy::UpToMatchingOrDoubleFaced
+                    | VariableSelectionPolicy::UpToMatchingWithEntryCounters { .. } = selection_policy
+                {
+                    let double_faced = selection_policy == VariableSelectionPolicy::UpToMatchingOrDoubleFaced;
+                    let wanted_type = if double_faced { super::CardType::Land } else { super::CardType::Creature };
+                    if minimum != 0 || maximum != LibrarySelectionMax::Fixed(1)
+                        || !matches!(&look_count, AmountExpr::Fixed(1..))
+                        || predicate_groups != vec![vec![ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Library],
+                            types_any: vec![wanted_type], ..Default::default()
+                        }]]
+                        || selected_destination != if double_faced {
+                            VariableSelectedDestination::Hand
+                        } else { VariableSelectedDestination::Battlefield }
+                        || entry_tapped || public_reveal || selected_reveal != double_faced
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || remainder_order != RemainderOrder::Random
+                        || matches!(selection_policy, VariableSelectionPolicy::UpToMatchingWithEntryCounters { count: 0, .. })
+                    {
+                        return Err(invalid_artifact("invalid fixed library window with exact entry or face qualification"));
+                    }
+                }
+                if let VariableSelectionPolicy::UpToSourceChosenCreatureType { keep_remainder_top } = selection_policy
+                    && (minimum != 0 || maximum != LibrarySelectionMax::Fixed(1)
+                        || !matches!(look_count, AmountExpr::Fixed(1..))
+                        || predicate_groups != vec![vec![ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Library],
+                            types_all: vec![super::CardType::Creature], ..Default::default()
+                        }]]
+                        || selected_destination != VariableSelectedDestination::Hand
+                        || entry_tapped || public_reveal || !selected_reveal
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || (keep_remainder_top && (look_count != AmountExpr::Fixed(1)
+                            || remainder_order != RemainderOrder::Chosen))
+                        || (!keep_remainder_top && remainder_order != RemainderOrder::Random))
+                {
+                    return Err(invalid_artifact("invalid private window for a source's chosen creature type"));
+                }
+                if selection_policy == VariableSelectionPolicy::RandomMatching
+                    && (minimum != 1 || maximum != LibrarySelectionMax::Fixed(1)
+                        || !matches!(look_count, AmountExpr::Fixed(1..))
+                        || predicate_groups != vec![vec![ObjectPredicate {
+                            zones: vec![crate::game::state::Zone::Library],
+                            types_any: vec![super::CardType::Creature], ..Default::default()
+                        }]]
+                        || selected_destination != VariableSelectedDestination::Battlefield
+                        || entry_tapped || !public_reveal || selected_reveal
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || remainder_order != RemainderOrder::Random)
+                {
+                    return Err(invalid_artifact("invalid automatic random creature window"));
+                }
                 use super::quantity::BoundAmountRef;
                 let mut operand = &look_count;
                 while let AmountExpr::Adjusted { expr, .. } = operand {
@@ -822,6 +960,9 @@ impl LibraryInstruction {
                         "reveal-until cannot set entry_tapped=true when selected_destination is hand",
                     ));
                 }
+                if remainder_order == RemainderOrder::ControllerChosen {
+                    return Err(invalid_artifact("explicit private bottom ordering belongs to a fixed selection"));
+                }
                 if remainder_order == RemainderOrder::Random
                     && remainder_destination != LibraryRestDestination::Bottom
                 {
@@ -838,9 +979,13 @@ impl LibraryInstruction {
             | Self::RevealLandOrHand
             | Self::RevealTopDrawIfCreature
             | Self::LookAtEachLibraryTop
+            | Self::EachPlayerRevealTopLoseManaValueToHand
+            | Self::MillEnchantedPlayerByTurnGraveyardArrivals
+            | Self::ExileTopGrantPlayAndModifySourcePower
             | Self::LookCreatureToHandOrDraw
             | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealCreatureOtherwiseMayBottom
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
             | Self::RevealTopToHandLife { .. }
@@ -1563,4 +1708,11 @@ mod tests {
             serde_json::from_value(serde_json::to_value(plain.clone()).unwrap()).unwrap();
         assert_eq!(round_trip, plain);
     }
+}
+
+/// The win rider remains separate from the reveal and APNAP placement.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClashReward {
+    SourcePlusOneCounter,
 }

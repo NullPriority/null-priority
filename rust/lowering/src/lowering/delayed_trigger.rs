@@ -959,6 +959,17 @@ fn collect_from_effect_value(
         return Ok(());
     };
     match op {
+        "extra_turn" if map.contains_key("extra_turn_end_step_loss_version") => {
+            let Operation::ExtraTurnWithEndStepLoss { ability_id } =
+                super::instructions::control_stack_turns::extra_turn::lower_extra_turn_tail(ctx, map, targets, derivatives)?
+            else { return Err(err("granted-turn loss lost its delayed companion")); };
+            companions.push(AbilityDefinition {
+                id: ability_id, kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+                instructions: vec![Operation::LoseControllerAtGrantedEndStep],
+                targets: vec![], target_groups: vec![], costs: None, modes: vec![],
+                mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
+            });
+        }
         "choose_attacking_token_destinations" | "populate"
             if op == "choose_attacking_token_destinations"
                 || map.get("schema_version").and_then(Value::as_u64) == Some(3) =>
@@ -1275,7 +1286,7 @@ pub(super) fn lower_equipped_death_return_schedule(
     })
 }
 
-fn companion_ability_id(ctx: &LoweringContext<'_>) -> LoweringResult<AbilityId> {
+pub(crate) fn companion_ability_id(ctx: &LoweringContext<'_>) -> LoweringResult<AbilityId> {
     let ability = ctx
         .current_ability
         .ok_or_else(|| err("delayed_trigger requires an active ability context"))?;

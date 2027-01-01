@@ -852,6 +852,7 @@ impl State {
             if update.expected.is_none() && update.after.is_some() {
                 self.forget_soulbond_member(update.object);
                 crate::game::layers::expire_tapped_source_modifiers(self, update.object);
+                crate::game::layers::expire_bound_land_source(self, update.object, true);
             }
             let card = self
                 .object_mut(update.object)
@@ -989,6 +990,29 @@ impl State {
         catalog: &Catalog,
         occurrence: ObjectRef,
     ) -> Result<FaceState, StateError> {
+        let face = self.change_transform_face(catalog, occurrence)?;
+        self.reconcile_soulbond(catalog)?;
+        Ok(face)
+    }
+
+    /// Every member was selected before any face changed. Reconcile lasting
+    /// relationships against the completed simultaneous transformation.
+    pub(crate) fn transform_cohort(
+        &mut self,
+        catalog: &Catalog,
+        members: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        for &member in members {
+            self.change_transform_face(catalog, member)?;
+        }
+        self.reconcile_soulbond(catalog).map(|_| ())
+    }
+
+    fn change_transform_face(
+        &mut self,
+        catalog: &Catalog,
+        occurrence: ObjectRef,
+    ) -> Result<FaceState, StateError> {
         if catalog.schema_version() < 6 {
             return Err(StateError::Unsupported(
                 "transforming double-faced objects require catalog schema v6 or newer",
@@ -1013,7 +1037,7 @@ impl State {
             card.saga_final_chapter = None;
             card.world_supertype_timestamp = None;
         }
-        self.reconcile_soulbond(catalog).map(|_| next_face)
+        Ok(next_face)
     }
 
     /// CR 701.27f: transform only if this permanent has not already transformed

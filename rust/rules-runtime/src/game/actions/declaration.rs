@@ -1112,6 +1112,7 @@ mod tests {
         let bargain_spec = CostSpec {
             bargain: Some(BargainCostSpec {
                 instance_id: "front:bargain:1".into(),
+                generic_reduction: 0,
             }),
             ..Default::default()
         };

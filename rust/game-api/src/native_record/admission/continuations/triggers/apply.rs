@@ -209,6 +209,7 @@ pub(crate) fn check_trigger_limit_live_vs_event(
                 .ok_or_else(|| malformed("event_incarnation required for trigger_limit"))?;
             Ok(!seen_event.contains(&format!("{semantic}@{inc}")))
         }
+        UsageLimit::OncePerTurnOptionalResult => Ok(true),
     }
 }
 

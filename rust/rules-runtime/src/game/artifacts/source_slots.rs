@@ -1,8 +1,8 @@
 //! Ingress proof that every stock-checked source ability has an admitted representation.
 
 mod token_abilities;
-mod entry_payments;
-mod cast_payments;
+pub(super) mod entry_payments;
+pub(super) mod cast_payments;
 mod station;
 mod miracle;
 pub(super) mod static_sources;
@@ -63,6 +63,14 @@ pub enum KeywordCastPrice {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum SlotRepresentation {
+    /// Physical face price proof independent of its executable source slots.
+    PrintedSpecialMana {
+        spell: String,
+        ordinary: super::ManaCost,
+        x_units: u16,
+        extended: super::cost::ExtendedManaCost,
+        spell_wire_sha256: String,
+    },
     /// One authored cast-X entry rule and its unprinted front spell shell.
     PrintedXEntry {
         printed_mana: super::ManaCost,
@@ -134,6 +142,9 @@ pub(crate) enum SlotRepresentation {
     CastCost {
         ability: String,
         price: super::ManaCost,
+    },
+    BargainPriceReduction {
+        spell_wire_sha256: String,
     },
     AuthoredSpellPrice {
         ability: String,
@@ -446,6 +457,7 @@ fn valid_static_composition(
 #[serde(rename_all = "snake_case")]
 pub enum PrintedCombatKeyword {
     Bushido,
+    DynamicBushido,
     Dethrone,
     Melee,
     Mentor,
@@ -455,7 +467,7 @@ pub enum PrintedCombatKeyword {
 impl PrintedCombatKeyword {
     pub fn suffix(self) -> &'static str {
         match self {
-            Self::Bushido => "bushido",
+            Self::Bushido | Self::DynamicBushido => "bushido",
             Self::Dethrone => "dethrone",
             Self::Melee => "melee",
             Self::Mentor => "mentor",
@@ -501,6 +513,22 @@ impl PrintedCombatKeyword {
                         ..Default::default()
                     }
                 }
+            (Self::DynamicBushido, Timing::Block { subject: BlockSubject::SourceBlocksOrBecomesBlocked },
+                [Operation::ModifySourceDynamic { power, toughness, keywords }]) => {
+                    use super::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+                    use super::object_predicate::CombatStateFilter;
+                    *power == (AmountExpr::PublicQuery {
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+                            predicate: super::ObjectPredicate {
+                                zones: vec![crate::game::state::Zone::Battlefield],
+                                types_all: vec![super::CardType::Creature],
+                                combat_state: Some(CombatStateFilter::Attacking), ..Default::default()
+                            },
+                        },
+                        read: ObjectRead::Current,
+                    }) && power == toughness && keywords.is_empty()
+                }
             (Self::Melee, Timing::Attack { subject: AttackSubject::Source },
                 [Operation::ModifySourcePerDistinctDefendingPlayer]) => true,
             (Self::Training, Timing::Attack { subject: AttackSubject::SourceWithStrongerCoAttacker },
@@ -520,6 +548,8 @@ pub enum DerivativeAbilityKind {
     SacrificeMana,
     EquipmentStatic,
     EquipmentEquip,
+    EquipmentAttack,
+    EquipmentEquipAfterAttack,
     RoleModifier,
     RoleDeparture,
 }
@@ -538,6 +568,8 @@ impl DerivativeAbilityKind {
             Self::SacrificeMana => format!("ability:granted:{face}:n{line}:token:1"),
             Self::EquipmentStatic => format!("static:{face}:n{line}:token:1"),
             Self::EquipmentEquip => format!("ability:granted:{face}:n{line}:token:2"),
+            Self::EquipmentAttack => format!("trigger:{face}:n{line}:granted:token:2"),
+            Self::EquipmentEquipAfterAttack => format!("ability:granted:{face}:n{line}:token:3"),
             Self::RoleModifier => format!("static:{face}:n{line}:role:1"),
             Self::RoleDeparture => format!("trigger:{face}:n{line}:granted:token:2"),
         }
@@ -632,6 +664,17 @@ impl DerivativeAbilityKind {
                             && child.instructions == [Operation::Damage { amount: 2, target: 0 }])
                         || (child.id == format!("{}:triggered:0", token.id)
                             && child.instructions == [Operation::GainLife { amount: 1 }])) => Some(0),
+            (Self::EquipmentStatic | Self::EquipmentAttack | Self::EquipmentEquipAfterAttack, [_, _, attack])
+                if token.subtypes == ["equipment"] && token.validate_for_pack(6)
+                    && super::token::exact_equipment_attack_child(&token.id, attack) =>
+            {
+                Some(match self {
+                    Self::EquipmentStatic => 0,
+                    Self::EquipmentEquipAfterAttack => 1,
+                    Self::EquipmentAttack => 2,
+                    _ => return None,
+                })
+            }
             (Self::EquipmentStatic | Self::EquipmentEquip, [attached, equip])
                 if token.subtypes == ["equipment"]
                     && matches!(attached.kind, AbilityKind::Continuous { .. }
@@ -725,6 +768,13 @@ impl DerivativeAbilityKind {
                 && creator.costs.as_ref().is_some_and(|cost| cost.x_units == 2) => 1,
             (Self::EquipmentStatic | Self::EquipmentEquip, AbilityKind::Triggered { .. },
                 [Operation::CreateToken { token: id, count: 1, .. }]) if id == token => 0,
+            (Self::EquipmentAttack | Self::EquipmentEquipAfterAttack,
+                AbilityKind::Triggered { event: super::TriggerEvent::Subscription(subscription) },
+                [Operation::CreateToken { token: id, count: 1, recipient: None,
+                    tapped: false, attacking: false, cleanup: None }])
+                if id == token && matches!(subscription.timing, crate::game::events::Timing::Zone {
+                    transition: crate::game::events::ZoneTiming::Dies,
+                    subject: crate::game::events::SubjectRelation::Source, .. }) => 0,
             _ => return None,
         };
         // The flat address encodes the parent and root in the token ID.
@@ -973,10 +1023,15 @@ pub(crate) fn verify_scheduled_linked_return(
     use super::{AbilityKind, Operation, TriggerEvent};
     use super::instruction::LinkedExileSubject;
     use crate::game::state::ExileLinkLifetime;
+    let instructions = if crate::game::effects::spell_gift::fish_token(parent).is_some() {
+        &parent.instructions[1..]
+    } else {
+        parent.instructions.as_slice()
+    };
     index == 1 && child.id == format!("{}:delayed:1", parent.id)
         && matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
         && child.targets.is_empty() && child.target_groups.is_empty() && child.costs.is_none() && !child.has_mode_shape()
-        && matches!((parent.instructions.as_slice(), child.instructions.as_slice()), (
+        && matches!((instructions, child.instructions.as_slice()), (
             [Operation::LinkedExileSetup { lifetime: ExileLinkLifetime::LinkedSourceEffect,
                 subject: LinkedExileSubject::DelayedBlinkSet { selection } },
                 Operation::ScheduleDelayedTrigger { timing, ability_id, bind_source: true, object_binding: None }],
@@ -997,7 +1052,9 @@ fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinit
     use crate::game::events::{Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing as EventTiming, ZoneTiming};
     use crate::game::state::Zone;
 
-    if index == 0 && super::cast_watch::saga_next_cast_copy_pair(parent, child).is_some() {
+    if index == 0 && (super::cast_watch::saga_next_cast_copy_pair(parent, child).is_some()
+        || super::cast_watch::charge_next_cast_copy_pair(parent, child))
+    {
         return true;
     }
     if let [Operation::ScheduleDelayedTrigger { timing: Timing::SagaCastRider { rider }, .. }] =
@@ -1015,6 +1072,11 @@ fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinit
     }
     if matches!(parent.kind, AbilityKind::Spell) {
         if index == 0 {
+            if matches!(parent.instructions.as_slice(), [Operation::ExtraTurnWithEndStepLoss { ability_id }]
+                if ability_id == &child.id)
+            {
+                return parent.targets.is_empty() && child.instructions == [Operation::LoseControllerAtGrantedEndStep];
+            }
             return parent.targets.is_empty()
                 && matches!(parent.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
                     timing: Timing::SameTurnCreatureCasts | Timing::SameTurnCreatureOrEnchantmentEntries,
@@ -1191,9 +1253,17 @@ pub(crate) fn secondary_permanent_spell(card: &CardDefinition) -> Option<&Abilit
         super::CardLayout::Transform => super::validation::proved_disturb_aura_spell(card, face),
         _ => false,
     };
+    let supported_cost = spell.costs.as_ref().is_none_or(|price| {
+        price.extended_mana.as_ref().is_some_and(|extended| !extended.symbols.is_empty())
+            && *price == (super::CostSpec {
+                x_units: price.x_units,
+                extended_mana: price.extended_mana.clone(),
+                ..Default::default()
+            })
+    });
     (spells.next().is_none()
         && spell.id == format!("{}:spell:{}", card.id, face.face_id)
-        && exact_body && spell.costs.is_none()).then_some(spell)
+        && exact_body && supported_cost).then_some(spell)
 }
 
 fn is_cycling_activation(definition: &AbilityDefinition) -> bool {
@@ -1486,6 +1556,7 @@ impl CardSlots {
         let mut room_marker = false;
         let mut source_keys = BTreeSet::new();
         let mut printed_x = None;
+        let mut printed_special_spells = BTreeSet::new();
         let mut repeatable_spell = None;
         let mut replicate_price_spell = None;
         let mut paid_entry_price_spell = None;
@@ -1498,6 +1569,7 @@ impl CardSlots {
         let mut equip = [false; 2];
         let mut kicker = None;
         let mut bargain = None;
+        let mut bargain_reduction = None;
         let mut per_target_price = None;
         let mut cycling_catalog = BTreeSet::new();
         let raw_abilities = wire["abilities"]
@@ -1547,6 +1619,20 @@ impl CardSlots {
             return Err(invalid("unexpected secondary face wire"));
         }
         let prefix = format!("{}:", card.id);
+        let declared_price = |ability: &AbilityDefinition| {
+            let mut cost = ability.costs.clone();
+            if self.slots.iter().any(|slot| matches!(&slot.representation,
+                SlotRepresentation::PrintedSpecialMana { spell, .. } if spell == &ability.id))
+                && let Some(price) = &mut cost
+            {
+                // The marker is separately authenticated in this verifier.
+                price.extended_mana = None;
+                if *price == super::CostSpec::default() {
+                    return None;
+                }
+            }
+            cost
+        };
         for slot in self.slots.iter().filter(|slot| slot.key.ends_with(":attached-goad")) {
             if !valid_attached_goad_pair(card, &self.slots, slot, version) {
                 return Err(invalid("attached goad differs from its source modifier"));
@@ -1567,6 +1653,7 @@ impl CardSlots {
                     | SlotRepresentation::DerivativeAbility { .. }
                     | SlotRepresentation::DerivedStat { .. }
                     | SlotRepresentation::SecondaryPermanentSpell { .. }
+                    | SlotRepresentation::PrintedSpecialMana { .. }
                     | SlotRepresentation::AuraEnchant
                     | SlotRepresentation::PrintedKeywords { .. })
             {
@@ -1574,6 +1661,24 @@ impl CardSlots {
             }
             let keywords = if on_secondary { &mut secondary_keywords } else { &mut keywords };
             match &slot.representation {
+                SlotRepresentation::PrintedSpecialMana { spell, ordinary, x_units, extended, spell_wire_sha256 } => {
+                    let face_abilities = if on_secondary { &secondary_by_id } else { &by_id };
+                    let (native, raw) = face_abilities.get(spell.as_str())
+                        .ok_or_else(|| invalid("printed mana lost its same-face ordinary spell"))?;
+                    let mana = secondary_owner.map_or(card.mana_cost, |face| face.mana_cost);
+                    if version != 6 || card.token || slot.source_line.is_some()
+                        || slot.key != format!("{prefix}printed-mana:{}", slot.face_id)
+                        || !printed_special_spells.insert(spell.as_str())
+                        || native.kind != super::AbilityKind::Spell
+                        || mana != Some(*ordinary) || extended.symbols.is_empty() || extended.x_count != 0
+                        || extended.validate().is_err()
+                        || !native.costs.as_ref().is_some_and(|price| price.x_units == *x_units
+                            && price.extended_mana.as_ref() == Some(extended))
+                        || fingerprint(raw, "")? != *spell_wire_sha256
+                    {
+                        return Err(invalid("printed mana differs from its face, symbols, or executable price"));
+                    }
+                }
                 SlotRepresentation::PrintedXEntry {
                     printed_mana, x_units, wire_sha256, spell_wire_sha256,
                 } => {
@@ -1595,7 +1700,7 @@ impl CardSlots {
                         || card.mana_cost != Some(*printed_mana) || *x_units == 0
                         || !matches!(&spell.kind, super::AbilityKind::Spell)
                         || !empty_spell_body_without_targets(spell) || !exact_spell_targets
-                        || spell.costs.as_ref() != Some(&super::CostSpec {
+                        || declared_price(spell).as_ref() != Some(&super::CostSpec {
                             x_units: *x_units,
                             ..super::CostSpec::default()
                         })
@@ -1805,7 +1910,8 @@ impl CardSlots {
                                     Some((Some(mode), _)) => u32::try_from(mode).ok()
                                         .and_then(|mode| parent_line.checked_add(mode))
                                         .and_then(|line| line.checked_add(1)) == Some(line),
-                                    Some((None, 1)) if creator.has_optional_wicked_role_host() =>
+                                    Some((None, 1)) if creator.has_optional_wicked_role_host()
+                                        || matches!(creator.instructions.first(), Some(super::Operation::GainControlAnnouncedCreatures)) =>
                                         parent_line.checked_add(1) == Some(line),
                                     Some((None, _)) => line == parent_line,
                                     None => false,
@@ -1843,6 +1949,9 @@ impl CardSlots {
                     let exact = secondary_permanent_spell(card)
                         .is_some_and(|expected| std::ptr::eq(expected, *typed));
                     if version != 6 || !on_secondary || slot.source_line.is_some() || !exact
+                        || declared_price(typed).is_some_and(|price| price != (super::CostSpec {
+                            x_units: price.x_units, ..Default::default()
+                        }))
                         || !represented.insert(slot.key.as_str())
                         || fingerprint(raw, "")? != *wire_sha256
                     {
@@ -1977,6 +2086,30 @@ impl CardSlots {
                         return Err(invalid("Gift price differs from its exact paid arrival"));
                     }
                 }
+                SlotRepresentation::BargainPriceReduction { spell_wire_sha256 } => {
+                    let line = slot.source_line.filter(|line| *line > 1)
+                        .ok_or_else(|| invalid("Bargain reduction lacks its adjacent declaration"))?;
+                    let spell_id = format!("{prefix}spell:front");
+                    let (spell, raw) = by_id.get(spell_id.as_str())
+                        .ok_or_else(|| invalid("Bargain reduction lacks its exact spell"))?;
+                    let declaration_key = format!("{prefix}static:front:n{}", line - 1);
+                    if version != 6 || card.token || card.layout != super::CardLayout::Single
+                        || slot.face_id != "front" || slot.key != format!("{prefix}static:front:n{line}")
+                        || by_id.contains_key(slot.key.as_str())
+                        || !matches!(spell.kind, super::AbilityKind::Spell)
+                        || !spell.costs.as_ref().and_then(|cost| cost.bargain.as_ref()).is_some_and(|cost|
+                            cost.generic_reduction > 0 && cost.instance_id == format!("front:bargain:{}", line - 1))
+                        || !self.slots.iter().any(|source| source.key == declaration_key
+                            && source.face_id == slot.face_id && source.source_line == Some(line - 1)
+                            && matches!(&source.representation, SlotRepresentation::AuthoredSpellPrice {
+                                ability, price, ..
+                            } if ability == &spell_id && Some(price) == declared_price(spell).as_ref()))
+                        || fingerprint(raw, "")? != *spell_wire_sha256
+                        || bargain_reduction.replace(spell.id.as_str()).is_some()
+                    {
+                        return Err(invalid("Bargain reduction differs from its exact owner and declaration"));
+                    }
+                }
                 SlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 } => {
                     let line = slot.source_line.ok_or_else(|| invalid("authored price lacks source line"))?;
                     let (spell, raw) = by_id.get(ability.as_str())
@@ -1986,6 +2119,20 @@ impl CardSlots {
                     } else if let Some(mana) = price.kicker {
                         let has_result = if self.implicit_permanent_spell {
                             has_kicked_destruction_entry(card)
+                                || cast_payments::has_kicked_cast_land_exile(card)
+                                || (card.has_type(CardType::Creature)
+                                    && {
+                                        let mut results = card.abilities.iter()
+                                            .filter(|entry| entry_payments::is_kicked_targeted_entry_result(entry));
+                                        results.next().is_some_and(|entry| {
+                                            results.next().is_none() && self.slots.iter().any(|source| {
+                                                source.key == entry.id && source.face_id == slot.face_id
+                                                    && source.source_line.is_some_and(|entry_line| entry_line > line
+                                                        && entry.id == format!("{prefix}trigger:front:n{entry_line}"))
+                                                    && matches!(&source.representation, SlotRepresentation::Ability { .. })
+                                            })
+                                        })
+                                    })
                         } else {
                             cast_payments::has_mana_kicked_bounce_draw(card, spell)
                                 && self.slots.iter().any(|source| source.key == *ability
@@ -1997,8 +2144,12 @@ impl CardSlots {
                             && *price == (super::CostSpec { kicker: Some(mana), ..Default::default() })
                             && kicker.replace(ability.as_str()).is_none()
                     } else if let Some(spec) = &price.bargain {
-                        self.implicit_permanent_spell && spec.instance_id == "front:bargain:1"
-                            && has_bargained_role_entry(card, &spec.instance_id)
+                        (if spec.generic_reduction > 0 {
+                            spec.instance_id == format!("front:bargain:{line}")
+                        } else {
+                            self.implicit_permanent_spell && spec.instance_id == "front:bargain:1"
+                                && has_bargained_role_entry(card, &spec.instance_id)
+                        })
                             && *price == (super::CostSpec { bargain: Some(spec.clone()), ..Default::default() })
                             && bargain.replace(ability.as_str()).is_none()
                     } else if price.kicker_life.is_some() {
@@ -2014,7 +2165,7 @@ impl CardSlots {
                         || *ability != format!("{prefix}spell:front")
                         || by_id.contains_key(slot.key.as_str()) || !unique || price.validate().is_err()
                         || !matches!(spell.kind, super::AbilityKind::Spell)
-                        || spell.costs.as_ref() != Some(price)
+                        || declared_price(spell).as_ref() != Some(price)
                         || fingerprint(raw, "")? != *spell_wire_sha256
                     {
                         return Err(invalid("authored spell price differs from its capture or spell"));
@@ -2030,7 +2181,7 @@ impl CardSlots {
                         || *ability != format!("{prefix}spell:front") || by_id.contains_key(slot.key.as_str())
                         || repeatable_spell.replace(ability.as_str()).is_some()
                         || !matches!(spell.kind, super::AbilityKind::Spell)
-                        || spell.costs.as_ref() != Some(&super::CostSpec {
+                        || declared_price(spell).as_ref() != Some(&super::CostSpec {
                             addons: vec![super::cost::RepeatableAddon { slot: super::cost::CostSlotId(0), mana: *price }],
                             ..super::CostSpec::default()
                         })
@@ -2095,7 +2246,7 @@ impl CardSlots {
                             });
                         }
                     }
-                    if expected.validate().is_err() || spell.costs.as_ref() != Some(&expected) {
+                    if expected.validate().is_err() || declared_price(spell).as_ref() != Some(&expected) {
                         return Err(invalid_price());
                     }
                 }
@@ -2421,7 +2572,9 @@ impl CardSlots {
             }
             for body in owner.all_instruction_bodies() {
                 super::instruction_path::visit_instruction_paths(body, |_, operation| {
-                    if let super::Operation::ScheduleDelayedTrigger { ability_id, .. } = operation {
+                    if let super::Operation::ScheduleDelayedTrigger { ability_id, .. }
+                        | super::Operation::ExtraTurnWithEndStepLoss { ability_id } = operation
+                    {
                         schedule_owners.entry(ability_id).or_default().push(&owner.id);
                     }
                 }).map_err(invalid)?;
@@ -2541,7 +2694,7 @@ impl CardSlots {
                     ability.id == implicit_spell
                         && matches!(ability.kind, super::AbilityKind::Spell)
                         && ability.instructions.is_empty()
-                        && ability.costs.as_ref().is_none_or(|cost| {
+                        && declared_price(ability).as_ref().is_none_or(|cost| {
                             (version >= 5
                                 && kicker == Some(implicit_spell.as_str())
                                 && cost.objects.is_empty()
@@ -2549,6 +2702,10 @@ impl CardSlots {
                                 && cost.has_kicker())
                                 || (printed_x == Some(cost.x_units)
                                     && implicit_spell == format!("{}:spell:front", card.id))
+                                || (printed_special_spells.contains(implicit_spell.as_str())
+                                    && *cost == (super::CostSpec {
+                                        x_units: cost.x_units, ..Default::default()
+                                    }))
                                 || (bargain == Some(implicit_spell.as_str()) && empty_x_body(ability))
                                 || (permanent_gift && empty_x_body(ability))
                                 || ((discard_squad || repeatable_spell == Some(implicit_spell.as_str())
@@ -2560,6 +2717,15 @@ impl CardSlots {
                 }))
         {
             return Err(invalid("invalid synthesized permanent spell source slot"));
+        }
+        let actual_printed_special_spells: BTreeSet<_> = card.abilities.iter()
+            .chain(secondary.into_iter().flat_map(|face| &face.abilities))
+            .filter(|ability| ability.kind == super::AbilityKind::Spell
+                && ability.costs.as_ref().is_some_and(|cost| cost.extended_mana.is_some()))
+            .map(|ability| ability.id.as_str())
+            .collect();
+        if actual_printed_special_spells != printed_special_spells {
+            return Err(invalid("ordinary special mana lacks its exact physical-face price"));
         }
         let abilities: BTreeSet<_> = card
             .abilities
@@ -2583,6 +2749,14 @@ impl CardSlots {
         let actual_per_target_price = card.abilities.iter().find(|ability|
             ability.costs.as_ref().is_some_and(|cost| cost.per_target_mana.is_some()))
             .map(|ability| ability.id.as_str());
+        let actual_bargain_reductions = card.abilities.iter()
+            .chain(secondary.into_iter().flat_map(|face| &face.abilities))
+            .filter(|ability| ability.costs.as_ref().and_then(|cost| cost.bargain.as_ref())
+                .is_some_and(|cost| cost.generic_reduction != 0))
+            .map(|ability| ability.id.as_str());
+        if actual_bargain_reductions.ne(bargain_reduction) {
+            return Err(invalid("executable Bargain reduction lacks its exact source slot"));
+        }
         let actual_replicate = card.abilities.iter().filter(|ability|
             ability.costs.as_ref().is_some_and(|cost| cost.replicate.is_some()))
             .map(|ability| ability.id.as_str());
@@ -2833,7 +3007,13 @@ fn verify_derivative_ability_slots(
             }
             continue;
         }
+        if DerivativeAbilityKind::EquipmentAttack.child_index(derivative, "").is_some()
+            && DerivativeAbilityKind::EquipmentAttack.creator_root(creator, &derivative.id).is_none()
+        {
+            return Err(invalid());
+        }
         for child in [DerivativeAbilityKind::EquipmentStatic, DerivativeAbilityKind::EquipmentEquip,
+            DerivativeAbilityKind::EquipmentAttack, DerivativeAbilityKind::EquipmentEquipAfterAttack,
             DerivativeAbilityKind::RoleModifier, DerivativeAbilityKind::RoleDeparture,
             DerivativeAbilityKind::SacrificeMana] {
             if child.creator_root(creator, &derivative.id).is_some() && child.child_index(derivative, "").is_some()
@@ -2864,8 +3044,16 @@ fn verify_derivative_ability_slots(
             DerivativeAbilityKind::Triggered | DerivativeAbilityKind::SacrificeMana
             | DerivativeAbilityKind::RoleModifier => continue,
             DerivativeAbilityKind::RoleDeparture => DerivativeAbilityKind::RoleModifier,
-            DerivativeAbilityKind::EquipmentStatic => DerivativeAbilityKind::EquipmentEquip,
-            DerivativeAbilityKind::EquipmentEquip => DerivativeAbilityKind::EquipmentStatic,
+            DerivativeAbilityKind::EquipmentStatic => {
+                if represented.contains(&(token, DerivativeAbilityKind::EquipmentEquipAfterAttack)) {
+                    DerivativeAbilityKind::EquipmentAttack
+                } else {
+                    DerivativeAbilityKind::EquipmentEquip
+                }
+            }
+            DerivativeAbilityKind::EquipmentEquip | DerivativeAbilityKind::EquipmentAttack =>
+                DerivativeAbilityKind::EquipmentStatic,
+            DerivativeAbilityKind::EquipmentEquipAfterAttack => DerivativeAbilityKind::EquipmentAttack,
         };
         if !represented.contains(&(token, companion)) {
             return Err(invalid());

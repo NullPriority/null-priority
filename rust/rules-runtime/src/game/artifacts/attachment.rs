@@ -193,6 +193,16 @@ fn is_canonical_any_of_branch(branch: &ObjectPredicate) -> bool {
 }
 
 fn is_canonical_object_enchant(predicate: &ObjectPredicate) -> bool {
+    if predicate.state_predicate.as_ref().is_some_and(|state| state.other_aura) {
+        use super::object_predicate::ObjectStatePredicate;
+        return *predicate == ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_source: true,
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate { other_aura: true, ..Default::default() }),
+            ..Default::default()
+        };
+    }
     if predicate.zones.as_slice() != [Zone::Battlefield]
         || !predicate.exclude_source
         || !has_only_aura_enchant_fields(predicate)

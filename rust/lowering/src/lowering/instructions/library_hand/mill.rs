@@ -14,6 +14,58 @@ use _np_rules_native::game::state::Zone;
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, exact_keys, str_field};
 use super::top_order::{as_positive_u16, parse_count_or_dynamic_gap, require_library_event_zone};
 
+fn mill_then_graveyard_land_shrink_node() -> Value {
+    serde_json::json!({
+        "op": "p2_b7_42_drown_in_filth", "p2_b7_42_version": 1, "player": "$controller"
+    })
+}
+
+/// Recover the mandatory creature role omitted from the legacy spell node.
+pub(in crate::lowering) fn mill_then_graveyard_land_shrink(ctx: &LoweringContext<'_>) -> bool {
+    ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.target_schema.is_none() && ability.modes.is_empty()
+                && ability.effects == [mill_then_graveyard_land_shrink_node()]
+                && ability.has_capability("spell.drown_in_filth.target_creature_mill_four_shrink_per_land_in_graveyard")
+        })
+        && ctx.face.filter(|face| !face.oracle_text.is_empty())
+            .map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str())
+            .lines().any(|line| line ==
+                "Choose target creature. Mill four cards, then that creature gets -1/-1 until end of turn for each land card in your graveyard.")
+}
+
+pub(in crate::lowering) fn lower_mill_then_graveyard_land_shrink(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
+) -> LoweringResult<Option<[Operation; 2]>> {
+    use _np_rules_native::game::artifacts::quantity::{
+        AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
+    };
+    if effect.get("op").and_then(Value::as_str) != Some("p2_b7_42_drown_in_filth") {
+        return Ok(None);
+    }
+    if !mill_then_graveyard_land_shrink(ctx) || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || targets != [TargetRequirement::Creature] || *effect != mill_then_graveyard_land_shrink_node()
+    {
+        return Err(err("mill and graveyard land shrink need the exact creature role and controller's graveyard"));
+    }
+    let shrink = AmountExpr::Adjusted {
+        expr: Box::new(AmountExpr::PublicQuery { quantity: QueryQuantity {
+            domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+            predicate: ObjectPredicate { zones: vec![Zone::Graveyard], types_all: vec![CardType::Land],
+                ..Default::default() },
+            reduction: QueryReduction::Count,
+        }, read: ObjectRead::Current }),
+        arithmetic: AmountArithmetic { multiplier: -1, ..Default::default() },
+    };
+    Ok(Some([
+        Operation::Library { instruction: LibraryInstruction::Mill { count: 4, player: MillPlayer::Controller } },
+        Operation::ModifyTargetDynamic {
+            target: 0, power: shrink.clone(), toughness: shrink, keywords: vec![], up_to: None, condition: None,
+        },
+    ]))
+}
+
 fn is_player_target_list(targets: &[TargetRequirement]) -> bool {
     matches!(
         targets.first(),
@@ -188,6 +240,33 @@ pub(super) fn lower_blocked_defending_mill(
     Ok(Operation::Library {
         instruction: LibraryInstruction::Mill { count, player: MillPlayer::DefendingPlayer },
     })
+}
+
+pub(crate) fn lower_enchanted_player_turn_graveyard_mill(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("enchanted-player mill lacks its end-step source"))?;
+    let condition = serde_json::json!({"all":[{"field":"step","op":"eq","value":"end_step"}]});
+    let node = serde_json::json!({
+        "op":"mill","player":"$source.enchanted_player","count":0,"enchanted_player_graveyard_mill_version":1
+    });
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&condition)
+        || ability.target_schema.as_ref().is_some_and(|target| !target.is_null())
+        || node.as_object() != Some(map)
+        || !matches!(ability.effects.as_slice(), [only] if *only == node)
+        || ![
+            "condition.history.fixed_public_query", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "zone.mill.enchanted_player_turn_graveyard_arrivals", "zone.mill.fixed",
+        ].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("enchanted-player mill requires its exact all-player end step and graveyard-arrival query"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::MillEnchantedPlayerByTurnGraveyardArrivals })
 }
 
 pub(crate) fn lower_mill_target_group(
@@ -1361,4 +1440,40 @@ mod tests {
             }
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn mill_land_shrink_keeps_the_live_graveyard_query_and_exact_creature_role() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryReduction, ZoneScope};
+
+    let record = CardRecord::default();
+    let program = CardProgram { faces: vec![FaceIR {
+        oracle_text: "Choose target creature. Mill four cards, then that creature gets -1/-1 until end of turn for each land card in your graveyard.".into(),
+        ..Default::default()
+    }], ..Default::default() };
+    let node = mill_then_graveyard_land_shrink_node();
+    let ability = AbilityIR {
+        event: "resolve".into(), active_zone: "stack".into(), effects: vec![node.clone()],
+        capability_dependencies: vec!["spell.drown_in_filth.target_creature_mill_four_shrink_per_land_in_graveyard".into()],
+        ..Default::default()
+    };
+    let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+    ctx.current_ability = Some(&ability);
+    let operations = lower_mill_then_graveyard_land_shrink(&ctx, &node, &[TargetRequirement::Creature])
+        .unwrap().unwrap();
+    assert!(matches!(&operations[0],
+        Operation::Library { instruction: LibraryInstruction::Mill { count:4, player: MillPlayer::Controller } }));
+    assert!(matches!(&operations[1], Operation::ModifyTargetDynamic {
+        target:0, power: AmountExpr::Adjusted { expr, arithmetic }, ..
+    } if arithmetic.multiplier == -1 && matches!(expr.as_ref(),
+        AmountExpr::PublicQuery { quantity, read:ObjectRead::Current }
+            if quantity.domain == (QueryDomain::Graveyard { scope:ZoneScope::Controller })
+                && quantity.reduction == QueryReduction::Count
+                && quantity.predicate.types_all == [CardType::Land])));
+    assert!(lower_mill_then_graveyard_land_shrink(&ctx, &node, &[TargetRequirement::AnyTarget]).is_err());
+    let mut wrong = node;
+    wrong["p2_b7_42_version"] = serde_json::json!(2);
+    assert!(lower_mill_then_graveyard_land_shrink(&ctx, &wrong, &[TargetRequirement::Creature]).is_err());
 }

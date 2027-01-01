@@ -752,3 +752,95 @@ mod tests {
         assert!(!check(&ability));
     }
 }
+
+
+/// Reconcile a printed caption only when the compiled untapped source
+/// grants the exact Ward cost to the exact other legendary creatures.
+pub(super) fn reconcile_untapped_legendary_ward(
+    record: &super::CardRecord,
+    text: &str,
+    line: &str,
+    ability: &AbilityDefinition,
+    source: &AbilityIR,
+    expected: &BTreeSet<String>,
+    actual: &mut BTreeSet<String>,
+) {
+    let Some((label, clause)) = caption(line) else { return; };
+    let label = label.to_ascii_lowercase();
+    if !expected.contains(&label) || source.trust_level != "trusted" || source.requires_arbiter
+        || !exact_span(source, text, line.chars().count())
+        || !source.has_capability("trigger.keyword.ward.fixed_generic")
+        || !matches!(source.handlers.as_slice(), [handler]
+            if handler["handler_id"] == "continuous.characteristics.public-state-keywords.v1")
+    {
+        return;
+    }
+    let Some((source_ref, cost)) = clause.strip_prefix("As long as ")
+        .and_then(|rest| rest.split_once(" is untapped, other legendary creatures you control have ward {"))
+    else { return; };
+    if source_ref != record.name
+        && !record.name.split_once(", ").is_some_and(|(first, _)| first == source_ref)
+    {
+        return;
+    }
+    let Some(cost) = cost.strip_suffix("}.").and_then(|raw| {
+        let value = raw.parse::<u32>().ok()?;
+        (value > 0 && value.to_string() == raw).then_some(value)
+    }) else { return; };
+    if has_untapped_legendary_ward(ability, cost) {
+        actual.insert(label);
+    }
+}
+
+fn has_untapped_legendary_ward(ability: &AbilityDefinition, cost: u32) -> bool {
+    use _np_rules_native::game::artifacts::ObjectPredicate;
+    use _np_rules_native::game::state::Zone;
+    let source_state = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        tapped: Some(false),
+        ..Default::default()
+    };
+    let recipients = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        legendary: Some(true),
+        exclude_source: true,
+        ..Default::default()
+    };
+    matches!(&ability.kind, AbilityKind::QualifiedContinuous { modifier }
+        if modifier.condition == Some(PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Source, predicate: source_state,
+        }) && modifier.base.recipients == (RecipientBinding::Battlefield { predicate: recipients })
+            && modifier.granted_abilities == [GrantedAbility::WardGeneric { mana_cost: cost }])
+}
+
+#[cfg(test)]
+#[test]
+fn ward_caption_uses_the_compiled_legendary_field_and_denies_self_or_tapped_scope() {
+    use _np_rules_native::game::artifacts::ObjectPredicate;
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+    let kind: AbilityKind = serde_json::from_value(json!({"kind":"qualified_continuous","modifier":{
+        "base":{"recipients":{"kind":"battlefield","predicate":{"zones":["battlefield"],
+            "controller":"context_controller","types_all":["creature"],"exclude_source":true,"legendary":true}},
+            "modifier":{"power":0,"toughness":0}},
+        "condition":{"kind":"object_matches","subject":"source","predicate":{"zones":["battlefield"],"tapped":false}},
+        "granted_abilities":[{"kind":"ward_generic","mana_cost":1}]
+    }})).unwrap();
+    let mut host = crate::lowering::make_ability("fixture:ward".into(),kind,vec![],vec![],None,vec![],None);
+    assert!(has_untapped_legendary_ward(&host,1));
+    let AbilityKind::QualifiedContinuous { modifier } = &mut host.kind else { unreachable!(); };
+    let RecipientBinding::Battlefield { predicate } = &mut modifier.base.recipients else { unreachable!(); };
+    predicate.exclude_source = false;
+    assert!(!has_untapped_legendary_ward(&host,1));
+    let AbilityKind::QualifiedContinuous { modifier } = &mut host.kind else { unreachable!(); };
+    let RecipientBinding::Battlefield { predicate } = &mut modifier.base.recipients else { unreachable!(); };
+    predicate.exclude_source = true;
+    modifier.condition = Some(PublicCondition::ObjectMatches {
+        subject:ConditionSubject::Source,predicate:ObjectPredicate {
+            zones:vec![Zone::Battlefield],tapped:Some(true),..Default::default()
+        }
+    });
+    assert!(!has_untapped_legendary_ward(&host,1));
+}

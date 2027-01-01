@@ -816,6 +816,7 @@ mod tests {
             Keyword::Infect,
             Keyword::Intimidate,
             Keyword::Islandwalk,
+            Keyword::ArtifactLandwalk,
             Keyword::LegendaryLandwalk,
             Keyword::Melee,
             Keyword::Modular,
@@ -845,7 +846,9 @@ mod tests {
             assert!(!label.is_empty());
             assert!(seen.insert(label), "duplicate keyword label: {label}");
         }
-        assert_eq!(seen.len(), 57);
+        assert_eq!(seen.len(), 58);
+        assert_eq!(Keyword::ArtifactLandwalk.label(), "Artifact landwalk");
+        assert_eq!(Keyword::LegendaryLandwalk.label(), "Legendary landwalk");
         assert_eq!(Keyword::FirstStrike.label(), "First strike");
         assert_eq!(Keyword::DoubleStrike.label(), "Double strike");
         assert_eq!(Keyword::Banding.label(), "Banding");

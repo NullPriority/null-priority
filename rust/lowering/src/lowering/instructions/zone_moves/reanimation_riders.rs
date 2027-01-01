@@ -144,3 +144,58 @@ pub(super) fn lower(
     };
     Ok(Operation::ReanimateOwnCreatureWithRider { rider })
 }
+
+pub(super) fn lower_legendary_keyword_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    let expected = serde_json::json!({
+        "op":"reanimate","schema_version":122,"source":"$stack",
+        "card":"$target.0","controller":"$controller","tapped":false,
+        "keyword_counter_choice":{"schema_version":1,"amount":1,
+            "counter_names":["first strike","vigilance","lifelink"]}
+    });
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || expected.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.event == "saga.chapter.2" && ability.active_zone == "battlefield"
+                && ability.effects == [expected.clone()]
+                && ["counter.characteristic.keyword","counter.placement.quantity_replacement",
+                    "counter.producer.fixed_effect","zone.reanimate.fixed_target",
+                    "zone.reanimate.keyword_counter_choice"]
+                    .into_iter().all(|capability| ability.has_capability(capability))
+        })
+        || targets != [TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+                legendary: Some(true), ..Default::default()
+            },
+            maximum_mana_value: None,
+        }]
+    {
+        return Err(err("keyword counter choice needs an exact chapter and legendary creature return"));
+    }
+    Ok(Operation::ReanimateOwnCreatureWithRider { rider: ReanimateCreatureRider::LegendaryKeywordChoice })
+}
+
+pub(crate) fn is_chosen_type_finality(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability.is_some_and(|ability| {
+        ability.active_zone == "battlefield" && ability.event == "step.begin"
+            && ability.event_condition.as_ref() == Some(&json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":"end_step"}
+            ]}))
+            && ability.effects == [json!({
+                "op":"reanimate","schema_version":3,"source":"$stack","card":"$target.0",
+                "controller":"$controller","tapped":false,"entry_counter":{"amount":1,"counter_name":"finality"}
+            })]
+            && ["counter.producer.effect_entry","counter.rule.finality",
+                "target.public.source_chosen_creature_type","target.revalidate_resolution",
+                "trigger.effect.fixed_event","trigger.placement.apnap","zone.entry.public_designation",
+                "zone.reanimate.entry_counters","zone.reanimate.fixed_target"]
+                .into_iter().all(|capability| ability.has_capability(capability))
+    })
+}

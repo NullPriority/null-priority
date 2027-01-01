@@ -392,12 +392,178 @@ pub(crate) fn extract_counter_put_qualifiers<'a>(
     Some((qualifier, rest))
 }
 
+/// Bind the exact committed amount to one optional result without charging
+/// its usage when the trigger is published.
+pub(crate) fn optional_event_result(
+    version: u16,
+    ability: &crate::lowering::input::AbilityIR,
+) -> Option<(_np_rules_native::game::events::Timing, _np_rules_native::game::artifacts::Operation)> {
+    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind,
+        ObjectPredicate, Operation, RecipientRef, trigger::{LifeDirection, PlayerRelation}};
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+    use _np_rules_native::game::events::{SubjectRelation, Timing};
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+
+    if version < 6 || !super::super::common::eligible_shell(
+        ability, &["battlefield"], true, false, true, false, false, true,
+    ) || !ability.modes.is_empty() || ![
+        "effect.choice.optional_fixed", "quantity_expression.scalar_effect_amount",
+        "trigger.effect.fixed_event", "trigger.placement.apnap", "trigger.usage.once_per_turn_optional_result",
+    ].iter().all(|cap| ability.has_capability(cap)) {
+        return None;
+    }
+    let [outer] = ability.effects.as_slice() else { return None };
+    let [child] = outer.get("effects")?.as_array()?.as_slice() else { return None };
+    if *outer != json!({"op":"offer_optional_effect","player":"$controller","effects":[child]}) {
+        return None;
+    }
+    let raw_amount = json!({"kind":"scalar_effect_amount","schema_version":1,
+        "origin":"committed_event_amount","coefficient":1,"binding_id":null,
+        "characteristic":null,"history_fact":null});
+    let amount = AmountExpr::Captured(BoundAmountRef::CommittedEventAmount);
+    let any = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+    let condition = ability.event_condition.as_ref()?;
+    let limit = |version| ability.trigger_limit.as_ref() == Some(&json!({
+        "kind":"optional_result_once_per_turn","schema_version":version,
+    }));
+    let (timing, body) = match ability.event.as_str() {
+        "counter.put" if limit(3) && ability.has_capability("trigger.event.normalized_counter_placement")
+            && ability.has_capability("quantity_expression.declared_effect_amount") => {
+            let shape = |subject: Value| json!({"all":[
+                {"field":"placing_player","op":"eq","value":"$source.controller"},
+                {"field":"counter","op":"eq","value":"+1/+1"}, subject,
+                {"field":"amount","op":"gte","value":1},
+            ]});
+            let creature = json!({"field":"types","op":"contains_any","value":["creature"]});
+            let (subject, predicate, body) = if *child == json!({
+                "op":"draw","count":raw_amount,"player":"$controller","private":true,
+            }) && ability.has_capability("zone.draw.library_to_hand") {
+                let body = Operation::DrawAmount { amount };
+                if *condition == shape(json!({"field":"card","op":"eq","value":"$source.ref"})) {
+                    (SubjectRelation::Source, any, body)
+                } else if *condition == shape(json!({"all":[creature,
+                    {"field":"controller","op":"eq","value":"$source.controller"}]})) {
+                    (SubjectRelation::Any, ObjectPredicate {
+                        types_any: vec![CardType::Creature], controller: ControllerRelation::ContextController, ..any
+                    }, body)
+                } else {
+                    return None;
+                }
+            } else if *child == json!({"op":"life","delta":raw_amount,"player":"$controller"})
+                && ability.has_capability("life.change.effect") && *condition == shape(creature)
+            {
+                (SubjectRelation::Any, ObjectPredicate { types_any: vec![CardType::Creature], ..any },
+                    Operation::GainLifeAmount { amount, recipient: RecipientRef::Controller })
+            } else {
+                return None;
+            };
+            (Timing::CounterPlaced { subject, predicate, counter: Some("+1/+1".into()),
+                per_counter: false, threshold: None, actor_controller: true }, body)
+        }
+        "life.gained" if limit(9) && *condition == json!({
+                "field":"player","op":"eq","value":"$source.controller"})
+            && ["trigger.event.normalized_life_gain", "counter.producer.fixed_permanent_set_effect",
+                "counter.placement.quantity_replacement"].iter().all(|cap| ability.has_capability(cap)) =>
+        {
+            let expected = json!({"op":"place_counters_on_set","source":"$source","counter":"+1/+1",
+                "amount":raw_amount,"set":{"controller_relation":"actor","exclude_source":false,
+                    "target_controller":null,"query":{"zones":["battlefield"],"types_all":["creature"],
+                    "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+                    "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+                    "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_any":[]}}});
+            if *child != expected {
+                return None;
+            }
+            (Timing::Life { recipient: PlayerRelation::Controller, direction: LifeDirection::Gain },
+                Operation::PlaceCountersOnSetAmount {
+                    predicate: ObjectPredicate { controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature], ..any },
+                    kind: CounterKind::PlusOnePlusOne, amount,
+                })
+        }
+        _ => return None,
+    };
+    Some((timing, Operation::OptionalControlled { optional: OptionalControlled {
+        actor: RecipientRef::Controller, body: vec![body],
+    }}))
+}
+
+pub(crate) fn event_counter_quantity(
+    version: u16, ability: &crate::lowering::input::AbilityIR,
+) -> Option<(_np_rules_native::game::artifacts::AbilityKind,
+    _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount)>
+{
+    use _np_rules_native::game::artifacts::{AbilityKind, DamageDealtFilter, DamageRecipientFilter,
+        DamageSourceRelation, TriggerEvent};
+    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use serde_json::json;
+
+    if version < 6 || !super::super::common::eligible_shell(
+        ability, &["battlefield"], true, false, false, false, false, true,
+    ) || !ability.modes.is_empty() || !["counter.producer.fixed_effect",
+        "counter.producer.fixed_event_trigger", "trigger.placement.apnap"]
+        .iter().all(|cap| ability.has_capability(cap))
+    {
+        return None;
+    }
+    let [effect] = ability.effects.as_slice() else { return None };
+    let condition = ability.event_condition.as_ref()?;
+    match ability.event.as_str() {
+        "spell.cast" if ability.has_capability("counter.producer.current_or_last_known_cast_spell_colors")
+            && ability.has_capability("trigger.event.normalized_spell_cast")
+            && *condition == json!({"field":"controller","op":"eq","value":"$source.controller"})
+            && *effect == json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+                "counter":"+1/+1","amount":1,"cast_spell_color_counter_version":1}) =>
+        {
+            Some((AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, timing: Timing::any_spell_cast_by_controller(),
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }) }, EventPlusOneCounterAmount::CastSpellColors))
+        }
+        "damage.dealt.self" if ability.has_capability("trigger.combat_damage.player_self_plus_one_counters_per_land_controlled")
+            && ability.has_capability("trigger.event.normalized_damage")
+            && *condition == json!({"all":[
+                {"field":"target_kind","op":"eq","value":"player"},
+                {"field":"combat","op":"truthy","value":true},
+                {"field":"source_logical_object_id","op":"eq","value":"$source.logical_object_id"},
+            ]})
+            && *effect == json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+                "counter":"+1/+1","amount":1,"combat_damaged_player_maximum":"per_land"}) =>
+        {
+            Some((AbilityKind::Triggered { event: TriggerEvent::DamageDealtFiltered {
+                filter: DamageDealtFilter { source_relation: DamageSourceRelation::Source,
+                    combat_only: Some(true), recipient: DamageRecipientFilter::Player, ..Default::default() },
+                batch: false, limit: None, intervening: None,
+            }}, EventPlusOneCounterAmount::DamagedPlayerLands))
+        }
+        _ => None,
+    }
+}
+
 /// Strictly typed exile `counter.removed` specification (`zone == "exile"`,
 /// `card == "$source.ref"`, normalized counter kind, optional `removing_player == "$source.owner"`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CounterRemovedExileSpec {
     pub(crate) counter: String,
     pub(crate) owner_only: bool,
+}
+
+pub(crate) fn exile_owner_time_surveil(ability: &crate::lowering::input::AbilityIR) -> bool {
+    ability.event == "counter.removed" && ability.active_zone == "exile"
+        && ability.modes.is_empty() && ability.target_schema.is_none()
+        && ability.trigger_limit.is_none() && ability.handlers.is_empty()
+        && ["trigger.exile_time_removed_by_owner.surveil_1",
+            "trigger.event.normalized_counter_removal", "trigger.placement.apnap",
+            "library.surveil.fixed_controller"]
+            .iter().all(|cap| ability.has_capability(cap))
+        && ability.effects.as_slice() == [serde_json::json!({
+            "op":"surveil","count":1,"player":"$controller",
+        })]
+        && ability.event_condition.as_ref().and_then(parse_counter_removed_exile_condition)
+            .is_some_and(|spec| spec.counter == "time" && spec.owner_only)
 }
 
 /// Parses an exile self-card `counter.removed` trigger condition (e.g. time counters

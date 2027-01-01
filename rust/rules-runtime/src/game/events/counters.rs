@@ -106,10 +106,44 @@ pub fn prepare_resolved_counters(
     prepare_resolved_counters_with_actor(state, legs, None)
 }
 
-/// Prepare resolved counter changes while attributing any placed counters to
-/// the exact player who put them there (CR 122.6 / 603.10a). Callers without
-/// an authoritative placing player should use `prepare_resolved_counters`,
-/// which records `actor: None` and fails closed for `actor_controller` triggers.
+/// A placement prohibited by the current battlefield cannot pay a counter cost.
+pub(crate) fn allows_permanent_counter_placement(
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    recipient: &crate::game::layers::CharacteristicFacts,
+    counter: CounterKind,
+) -> Result<bool, crate::game::wire::Error> {
+    use crate::game::artifacts::{AbilityKind, CounterProhibitionRelation, CounterProhibitionTargetKind};
+    use crate::game::state::AttachmentTarget;
+
+    let name = counter_name(counter);
+    for permanent in read.state().battlefield() {
+        let source = permanent.reference();
+        let Some(active) = crate::game::layers::active_source_abilities(read, source)? else { continue; };
+        for ability in active.programs {
+            let AbilityKind::CounterProhibition { rule } = &ability.kind else { continue; };
+            if rule.target_kind != CounterProhibitionTargetKind::Permanent
+                || rule.counter_name.as_deref().is_some_and(|kind| kind != name)
+                || (!rule.types_any.is_empty() && !rule.types_any.iter().any(|kind| recipient.has_type(*kind)))
+            {
+                continue;
+            }
+            let prohibits = match rule.relation {
+                CounterProhibitionRelation::Any => true,
+                CounterProhibitionRelation::SelfPermanent => recipient.reference == source,
+                CounterProhibitionRelation::You => recipient.controller == permanent.controller,
+                CounterProhibitionRelation::Opponent => recipient.controller != permanent.controller,
+                CounterProhibitionRelation::Attached => permanent.attached_to == Some(AttachmentTarget::Object(recipient.reference)),
+                CounterProhibitionRelation::OpponentRemoval => false,
+            };
+            if prohibits { return Ok(false); }
+        }
+    }
+    Ok(true)
+}
+
+/// Prepare resolved counter changes with their authoritative player. Placement
+/// and exile time-counter removal observers use this witness. Other removal
+/// events keep their existing payload.
 pub fn prepare_resolved_counters_with_actor(
     state: &State,
     legs: Vec<ResolvedCounterLeg>,
@@ -156,11 +190,9 @@ pub fn prepare_resolved_counters_with_actor(
             update,
             cause: leg.cause,
             payment: None,
-            actor: if leg.direction == CounterDirection::Place {
-                actor
-            } else {
-                None
-            },
+            actor: actor.filter(|_| leg.direction == CounterDirection::Place
+                || (leg.direction == CounterDirection::Remove && leg.counter == CounterKind::Time
+                    && state.object(leg.object).is_ok_and(|card| card.zone == Zone::Exile))),
         });
     }
     Ok(PreparedCounters { updates, results })
@@ -256,7 +288,7 @@ pub fn validate_paid_counter_removal(
     paid: &PaidCounterRemoval,
 ) -> Result<(), EventError> {
     if !matches!(event_at(state, removal).map(|row| &row.kind),
-        Some(EventKind::CounterRemoved { subject, counter, amount, payment: Some(cause) })
+        Some(EventKind::CounterRemoved { subject, counter, amount, payment: Some(cause), .. })
             if (*subject, counter.as_str(), *amount, cause)
                 == (paid.subject, counter_name(paid.counter), paid.amount, &paid.cause()))
     {
@@ -313,17 +345,16 @@ pub(crate) fn commit_counters_recording_types(
         }
     }
     let ordered = prepared.results.iter().map(|row| row.update).collect::<Vec<_>>();
-    let mut types = std::collections::BTreeMap::new();
+    let mut facts = std::collections::BTreeMap::new();
     if let Some(catalog) = catalog {
         for result in &prepared.results {
             let update = result.update;
-            if result.actor.is_some() && update.after > update.before && !types.contains_key(&update.object) {
-                let was_creature = if state.object(update.object)?.zone == Zone::Exile {
-                    None
-                } else {
-                    placement_creature_fact(state, catalog, update.object)?
-                };
-                types.insert(update.object, was_creature);
+            let card = state.object(update.object)?;
+            if result.actor.is_some() && update.after > update.before && card.zone == Zone::Battlefield
+                && !facts.contains_key(&update.object)
+                && let Some(was_creature) = placement_creature_fact(state, catalog, update.object)?
+            {
+                facts.insert(update.object, (was_creature, card.controller));
             }
         }
     }
@@ -338,7 +369,8 @@ pub(crate) fn commit_counters_recording_types(
                 counter,
                 amount: update.after - update.before,
                 actor: result.actor,
-                was_creature: types.get(&update.object).copied().flatten(),
+                was_creature: facts.get(&update.object).map(|fact| fact.0),
+                recipient_controller: facts.get(&update.object).map(|fact| fact.1),
             }
         } else {
             EventKind::CounterRemoved {
@@ -346,6 +378,7 @@ pub(crate) fn commit_counters_recording_types(
                 counter,
                 amount: update.before - update.after,
                 payment: result.payment,
+                actor: result.actor,
             }
         };
         let event = emit_optional_cause(state, result.cause, kind)?;

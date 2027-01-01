@@ -273,7 +273,17 @@ pub(crate) fn parse_reflexive_program_v4(
     };
 
     let mut body = Vec::with_capacity(body_items.len());
-    for (idx, item) in body_items.iter().enumerate() {
+    let paid_creature_power = body_items.iter().any(|node|
+        node.pointer("/amount/origin").and_then(Value::as_str) == Some("reflexive_paid_creature_stat"));
+    if paid_creature_power {
+        body.push(lower_reflexive_sacrifice_damage(ctx, map, body_items, &reflexive_targets, &reflexive_target_groups)?);
+    }
+    let whole_subtype_batch = ctx.current_ability.is_some_and(|ab|
+        !paid_creature_power && ab.has_capability("trigger.reflexive.energy_attacking_angel_result"));
+    if whole_subtype_batch {
+        body.push(lower_energy_attacking_subtype(ctx, map, &reflexive_targets, &reflexive_target_groups)?);
+    }
+    for (idx, item) in body_items.iter().enumerate().skip(if whole_subtype_batch || paid_creature_power { body_items.len() } else { 0 }) {
         if idx > 0 && is_paired_source_departure_return(&body_items[idx - 1], item) {
             continue;
         }
@@ -304,6 +314,89 @@ pub(crate) fn parse_reflexive_program_v4(
     op.validate()
         .map_err(|_| err("reflexive_program failed Operation::validate"))?;
     Ok(op)
+}
+
+fn lower_reflexive_sacrifice_damage(
+    ctx: &LoweringContext<'_>, program: &Map<String, Value>, body: &[Value],
+    targets: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use serde_json::json;
+    let invalid = || err("paid creature damage requires its exact attack, sacrifice and reflexive target");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let [damage] = body else { return Err(invalid()) };
+    let doubled = match damage.pointer("/amount/double_for_subtype") {
+        Some(Value::Null) => None,
+        Some(value) if value.as_str() == Some("giant") => Some(_np_rules_native::game::artifacts::quantity::SacrificePowerSubtype::Giant),
+        _ => return Err(invalid()),
+    };
+    let condition = json!({"field":"card","op":"eq","value":"$source.ref"});
+    let (condition, target) = if doubled.is_some() {
+        (condition, json!({"categories":["player","permanent"],"count":1,"predicate":"damageable",
+            "zones":["player","battlefield"]}))
+    } else {
+        (json!({"all":[condition,{"field":"declared_attacker_total_power","op":"gte","value":6}]}),
+            json!({"categories":["permanent"],"count":1,"types_any":["creature"],"zones":["battlefield"]}))
+    };
+    let expected = json!({"kind":"reflexive_trigger_program","schema_version":3,
+        "mechanic_ids":["cr-120-damage","cr-115-targets","scalar-effect-amount"], "target_schema":target,
+        "effects":[{"op":"damage","source":"$source","target":"$target.0",
+            "amount":{"binding_id":null,"characteristic":"power","coefficient":1,"double_for_subtype":doubled,
+                "history_fact":null,"kind":"scalar_effect_amount","origin":"reflexive_paid_creature_stat","schema_version":11}}]
+    });
+    if ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&condition) || !groups.is_empty() || targets.len()!=1
+        || expected.as_object() != Some(program)
+        || !["trigger.reflexive.selected_sacrifice","trigger.reflexive.fixed_action_result",
+            "cost.sacrifice.another_fixed_resolution","damage.source.stack_current_or_lki"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || !matches!(ability.effects.as_slice(), [payment] if payment["reflexive_program"] == expected
+            && payment["op"] == "offer_optional_mana_payment" && payment["payment"]["kind"] == "sacrifice")
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::DamageAmount { target:0,
+        amount: AmountExpr::Captured(BoundAmountRef::ReflexiveSacrificedCreaturePower { double_for_subtype:doubled }),
+    })
+}
+
+fn lower_energy_attacking_subtype(
+    ctx: &LoweringContext<'_>, program: &Map<String, Value>,
+    targets: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::{CounterKind, CounterKeyword};
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("missing attack energy source"))?;
+    let expected = json!({
+        "kind":"reflexive_trigger_program", "schema_version":2,
+        "mechanic_ids":["cr-122-counters","cr-115-targets","flying","cr-611-continuous-effects"],
+        "target_schema":{"categories":["permanent"],"combat_state":"attacking","count":1,
+            "types_any":["creature"],"zones":["battlefield"]},
+        "effects":[
+            {"card":"$target.0","op":"place_counter_batch","placements":[
+                {"amount":2,"counter":"+1/+1"},{"amount":1,"counter":"flying"}],"source":"$source"},
+            {"card":"$target.0","op":"add_subtype","schema_version":3,"subtype":"angel"}
+        ],
+    });
+    if !groups.is_empty() || targets.len() != 1 || expected.as_object() != Some(program)
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition != Some(json!({"field":"controller","op":"eq","value":"$source.controller"}))
+        || !["trigger.reflexive.fixed_action_result","counter.producer.fixed_multikind_effect",
+            "counter.characteristic.keyword","continuous.resolution.locked_creature_subtype_addition",
+            "cost.energy.fixed_resolution_payment"].iter().all(|cap| ability.has_capability(cap))
+        || !matches!(ability.effects.as_slice(), [payment] if payment == &json!({
+            "op":"offer_optional_mana_payment","player":"$controller","schema_version":4,
+            "payment":{"amount":3,"kind":"energy","predicate":null,"requirements":null,"schema_version":2},
+            "reflexive_program":expected,
+        }))
+    {
+        return Err(err("energy subtype result requires its exact attack trigger, price and target"));
+    }
+    Ok(Operation::AddCountersAndCreatureSubtype {
+        target: 0, subtype: "angel".into(),
+        placements: [(CounterKind::PlusOnePlusOne, 2), (CounterKind::Keyword(CounterKeyword::Flying), 1)],
+    })
 }
 
 #[cfg(test)]

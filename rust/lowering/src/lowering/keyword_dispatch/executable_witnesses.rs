@@ -38,8 +38,14 @@ pub(super) fn reconcile(
     if expected.contains("reinforce") && reinforce_x(ability, source, line) {
         actual.insert("reinforce".into());
     }
-    if expected.contains("transform") && counts_transformed_permanents(ability, source, line) {
+    if expected.contains("transform")
+        && (counts_transformed_permanents(ability, source, line)
+            || resolves_mass_subtype_transform(ability, source))
+    {
         actual.insert("transform".into());
+    }
+    if let Some(keywords) = attached_fixed_growth_keywords(ability, source) {
+        actual.extend(keywords.into_iter().filter(|keyword| expected.contains(keyword)));
     }
     if expected.contains("support") && support(ability, source, line) {
         actual.insert("support".into());
@@ -47,6 +53,40 @@ pub(super) fn reconcile(
     if expected.contains("domain") && saga_domain(ability, source, line) {
         actual.insert("domain".into());
     }
+}
+
+const ENTRY_CLASH_CLAUSE: &str =
+    "When this creature enters, clash with an opponent. If you win, put a +1/+1 counter on this creature.";
+
+pub(super) fn entry_clash(
+    record: &super::CardRecord,
+    program: &super::CardProgram,
+    text: &str,
+    line: &str,
+    ability: &AbilityDefinition,
+    source: &AbilityIR,
+) -> bool {
+    use crate::lowering::context::LoweringContext;
+    use crate::lowering::instructions::library_hand::lower_entry_clash;
+    use crate::lowering::triggers::lower_trigger;
+
+    let clause = match line.split_once(" (") {
+        Some((clause, reminder)) if reminder.ends_with(')') => clause,
+        _ => line,
+    };
+    if clause != ENTRY_CLASH_CLAUSE
+        || source.template_id() != Some("entry-clash-self-counter-v1")
+        || source.trust_level != "trusted" || source.requires_arbiter
+        || source.destination.is_some()
+        || !exact_span(source, text, line.chars().count())
+        || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+        || ability.has_mode_shape() || ability.costs.is_some()
+    {
+        return false;
+    }
+    let Ok(ctx) = LoweringContext::new(record, program, 6).for_ability(source) else { return false };
+    lower_entry_clash(&ctx, source).is_some_and(|clash| ability.instructions.as_slice() == [clash])
+        && lower_trigger(&ctx, source).is_ok_and(|kind| kind.as_ref() == Some(&ability.kind))
 }
 
 fn deck_rule(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> bool {
@@ -97,6 +137,73 @@ fn reinforce_x(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> b
                 kind: CounterKind::PlusOnePlusOne,
                 amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
             }]
+}
+
+fn resolves_mass_subtype_transform(ability: &AbilityDefinition, source: &AbilityIR) -> bool {
+    use _np_rules_native::game::artifacts::instruction::{
+        DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
+    };
+    use _np_rules_native::game::artifacts::DamagePreventionScope;
+    source.template_id() == Some("fixed-effect-clause-sequence-v1")
+        && source.event == "resolve" && source.active_zone == "stack"
+        && ["damage.prevention.persistent_amount", "permanent.transform.face_change",
+            "permanent.transform.fixed_subtype_set", "resolution.effect_sequence.fixed_clauses"]
+            .iter().all(|cap| source.has_capability(cap))
+        && matches!(ability.kind, AbilityKind::Spell)
+        && ability.targets.is_empty() && ability.target_groups.is_empty() && !ability.has_mode_shape()
+        && matches!(ability.instructions.as_slice(),
+            [Operation::TransformSubtypeSet { subtype },
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any, mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat, application_group: None,
+                scope: Some(scope), aftermath: None,
+            }] if subtype == "human" && *scope == (DamagePreventionScope {
+                source_characteristics_all: vec!["creature".into()],
+                source_characteristics_none: vec!["werewolf".into(), "wolf".into()],
+                ..Default::default()
+            }))
+}
+
+/// A typed attachment grant may account for metadata without placing those
+/// keywords on the enchantment itself.
+fn attached_fixed_growth_keywords(ability: &AbilityDefinition, source: &AbilityIR) -> Option<Vec<String>> {
+    use _np_rules_native::game::artifacts::continuous::AttachedFormChange;
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    let AbilityKind::QualifiedContinuous { modifier } = &ability.kind else { return None };
+    let [handler] = source.handlers.as_slice() else { return None };
+    if source.event != "characteristics.evaluate" || source.active_zone != "battlefield"
+        || source.template_id() != Some("continuous-attached-fixed-characteristics-v1")
+        || !source.has_capability("continuous.attached.fixed_characteristics")
+        || handler["handler_id"] != "continuous.attached.fixed-characteristics.v1"
+        || handler["condition"] != serde_json::json!({
+            "relation":"source_attached_object","types_all":["creature"]
+        })
+        || !matches!(&modifier.base.recipients, RecipientBinding::AttachedObject { predicate }
+            if *predicate == (ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..Default::default()
+            }))
+        || !matches!(modifier.form_changes.as_slice(), [AttachedFormChange::SetBasePowerToughness {
+            base_power, base_toughness,
+        }] if handler["modifier"]["base_power"] == *base_power
+            && handler["modifier"]["base_toughness"] == *base_toughness)
+        || modifier.base.modifier.power != 0 || modifier.base.modifier.toughness != 0
+        || modifier.base.modifier.keywords.is_empty() || modifier.condition.is_some()
+    {
+        return None;
+    }
+    let printed = handler["modifier"]["add_abilities"].as_array()?;
+    let native: Vec<_> = modifier.base.modifier.keywords.iter()
+        .map(|keyword| keyword.label().to_ascii_lowercase()).collect();
+    let supplied: BTreeSet<_> = printed.iter().map(|value| {
+        value.as_str().map(str::to_ascii_lowercase)
+    }).collect::<Option<_>>()?;
+    let native_set: BTreeSet<_> = native.iter().cloned().collect();
+    if printed.len() != native.len() || supplied != native_set {
+        return None;
+    }
+    Some(native)
 }
 
 fn counts_transformed_permanents(
@@ -284,6 +391,85 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn clash_keyword_requires_the_same_face_source_and_exact_executable_trigger() {
+        use crate::lowering::context::LoweringContext;
+        use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+        use crate::lowering::instructions::library_hand::lower_entry_clash;
+        use crate::lowering::triggers::lower_trigger;
+        use _np_rules_native::game::artifacts::{TargetRequirement, TriggerEvent};
+
+        let line = format!("{ENTRY_CLASH_CLAUSE} (Clash reminder.)");
+        let first_line = "This creature can't block.";
+        let text = format!("{first_line}\n{line}");
+        let hash = "f".repeat(64);
+        let record = CardRecord {
+            oracle_id: "10000000-0000-4000-8000-000000000001".into(),
+            oracle_text: text.clone(),
+            ..Default::default()
+        };
+        let key = format!("{}:trigger:front:n2", record.oracle_id);
+        let source: AbilityIR = serde_json::from_value(json!({
+            "ability_id":"trigger:front:n2", "key":key, "face_id":"front",
+            "event":"permanent.enter.self","active_zone":"battlefield","trust_level":"trusted",
+            "coverage":["current_ability_fragment_required","trigger-event-normalized-zone-change"],
+            "capability_dependencies":["counter.producer.fixed_effect","trigger.effect.fixed_event",
+                "trigger.entry.opponent_clash_self_counter","trigger.event.normalized_zone_change","trigger.placement.apnap"],
+            "effects":[
+                {"entry_clash":1,"if_win":"source_counter","op":"choose_cards_apnap","player":"$controller"},
+                {"amount":1,"card":"$source.zone_object","counter":"+1/+1","op":"place_counters","source":"$source"}
+            ],
+            "provenance":{"source_oracle_hash":hash,"template_id":"entry-clash-self-counter-v1",
+                "source_span":{"line":2,"start":first_line.chars().count()+1,"end":text.chars().count()}}
+        })).unwrap();
+        let program = CardProgram {
+            oracle_id: record.oracle_id.clone(), oracle_source_hash: hash,
+            abilities: vec![source],
+            faces: vec![FaceIR { face_id: "front".into(), oracle_text: text, ..Default::default() }],
+            ..Default::default()
+        };
+        let source = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(source).unwrap();
+        let ability = super::super::super::make_ability(
+            source.key.clone(), lower_trigger(&ctx, source).unwrap().unwrap(), vec![],
+            vec![lower_entry_clash(&ctx, source).unwrap()], None, vec![], None,
+        );
+        let committed = |record: &CardRecord, program: &CardProgram, ability: &AbilityDefinition| {
+            let expected = BTreeSet::from(["clash".to_string()]);
+            let mut actual = BTreeSet::new();
+            super::super::reconcile(record, program, "front", "front",
+                std::slice::from_ref(ability), &[], &expected, &mut actual);
+            actual == expected
+        };
+        assert!(committed(&record, &program, &ability));
+
+        let mut different = ability.clone();
+        different.kind = AbilityKind::Triggered { event: TriggerEvent::SelfAttacked };
+        assert!(!committed(&record, &program, &different));
+        different = ability.clone();
+        different.targets.push(TargetRequirement::OpponentPlayer);
+        assert!(!committed(&record, &program, &different));
+        different = ability.clone();
+        different.instructions.push(Operation::GainLife { amount: 1 });
+        assert!(!committed(&record, &program, &different));
+
+        let mut unbound = program.clone();
+        unbound.abilities[0].provenance["source_span"]["start"] = json!(0);
+        assert!(!committed(&record, &unbound, &ability));
+        unbound = program.clone();
+        unbound.abilities[0].provenance["source_oracle_hash"] = json!("another capture");
+        assert!(!committed(&record, &unbound, &ability));
+        unbound = program.clone();
+        unbound.abilities[0].effects[1]["amount"] = json!(2);
+        assert!(!committed(&record, &unbound, &ability));
+        unbound = program.clone();
+        unbound.abilities[0].face_id = Some("back".into());
+        assert!(!committed(&record, &unbound, &ability));
+        let mut changed = record.clone();
+        changed.oracle_text = changed.oracle_text.replace("If you win", "If you tie");
+        assert!(!committed(&changed, &program, &ability));
+    }
+
+    #[test]
     fn variable_reinforce_witness_binds_discard_and_announced_counter_amount() {
         use _np_rules_native::game::artifacts::{ActivationSpec, CostSpec, TargetRequirement};
         let source: AbilityIR = serde_json::from_value(json!({
@@ -392,6 +578,66 @@ Gain control of target creature until end of turn. Untap that creature. It gains
         let line = "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)";
         assert!(support(&make(0), &source, line));
         assert!(!support(&make(1), &source, line));
+    }
+
+    #[test]
+    fn mass_transform_witness_requires_the_completed_prevention_clause() {
+        use _np_rules_native::game::artifacts::instruction::{
+            DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
+        };
+        use _np_rules_native::game::artifacts::DamagePreventionScope;
+        let source: AbilityIR = serde_json::from_value(json!({
+            "event":"resolve","active_zone":"stack",
+            "capability_dependencies":["damage.prevention.persistent_amount",
+                "permanent.transform.face_change","permanent.transform.fixed_subtype_set",
+                "resolution.effect_sequence.fixed_clauses"],
+            "provenance":{"template_id":"fixed-effect-clause-sequence-v1"}
+        })).unwrap();
+        let mut ability = super::super::super::make_ability(
+            "fixture:spell".into(), AbilityKind::Spell, vec![], vec![
+                Operation::TransformSubtypeSet { subtype: "human".into() },
+                Operation::CreateDamagePreventionShield {
+                    subject: DamagePreventionSubject::Any, mode: DamagePreventionMode::All,
+                    damage_kind: DamagePreventionKind::Combat, application_group: None,
+                    scope: Some(DamagePreventionScope {
+                        source_characteristics_all: vec!["creature".into()],
+                        source_characteristics_none: vec!["werewolf".into(), "wolf".into()],
+                        ..Default::default()
+                    }), aftermath: None,
+                },
+            ], None, vec![], None,
+        );
+        assert!(resolves_mass_subtype_transform(&ability, &source));
+        ability.instructions.swap(0, 1);
+        assert!(!resolves_mass_subtype_transform(&ability, &source));
+    }
+
+    #[test]
+    fn attached_fixed_growth_witness_credits_only_the_exact_granted_keywords() {
+        use _np_rules_native::game::artifacts::continuous::QualifiedContinuousModifier;
+        let mut source: AbilityIR = serde_json::from_value(json!({
+            "event":"characteristics.evaluate","active_zone":"battlefield",
+            "capability_dependencies":["continuous.attached.fixed_characteristics"],
+            "provenance":{"template_id":"continuous-attached-fixed-characteristics-v1"},
+            "handlers":[{"handler_id":"continuous.attached.fixed-characteristics.v1",
+                "condition":{"relation":"source_attached_object","types_all":["creature"]},
+                "modifier":{"base_power":9,"base_toughness":9,
+                    "add_abilities":["Flying","First Strike","Trample","Haste"]}}]
+        })).unwrap();
+        let modifier: QualifiedContinuousModifier = serde_json::from_value(json!({
+            "base":{"recipients":{"kind":"attached_object",
+                "predicate":{"zones":["battlefield"],"types_all":["creature"]}},
+                "modifier":{"power":0,"toughness":0,"keywords":["flying","first_strike","trample","haste"]}},
+            "form_changes":[{"kind":"set_base_power_toughness","base_power":9,"base_toughness":9}]
+        })).unwrap();
+        let ability = super::super::super::make_ability(
+            "fixture:attached".into(), AbilityKind::QualifiedContinuous { modifier },
+            vec![], vec![], None, vec![], None,
+        );
+        assert_eq!(attached_fixed_growth_keywords(&ability, &source).unwrap(),
+            ["flying", "first strike", "trample", "haste"]);
+        source.handlers[0]["modifier"]["add_abilities"][1] = json!("Double Strike");
+        assert!(attached_fixed_growth_keywords(&ability, &source).is_none());
     }
 
     #[test]
@@ -576,4 +822,48 @@ Gain control of target creature until end of turn. Untap that creature. It gains
             "Rulebreaker — A deck with this commander can have any off-color cards."
         ));
     }
+}
+
+
+/// The reverse of an attachment-returning Aura may be a complete vanilla
+/// creature with zero instructions. Its face declaration is the required proof.
+pub(in crate::lowering) fn vacant_reverse_attachment_transform(
+    record: &super::CardRecord,
+    program: &super::CardProgram,
+    primary: &str,
+    abilities: &[AbilityDefinition],
+    reverse: &_np_rules_native::game::artifacts::CardFaceDefinition,
+) -> bool {
+    use _np_rules_native::game::artifacts::instruction::{AttachmentReturnGraveyardScope, AttachmentReturnTiming};
+    if reverse.face_id == primary || reverse.card_types != [super::super::CardType::Creature]
+        || !reverse.abilities.is_empty() || !reverse.keywords.is_empty()
+        || reverse.power.is_none() || reverse.toughness.is_none()
+        || reverse.aura_enchant.is_some()
+        || !record.faces.iter().any(|face| face.face_id == reverse.face_id && face.oracle_text.trim().is_empty())
+    {
+        return false;
+    }
+    let Some(text) = super::heading_face_oracle_text(record, primary, primary) else { return false; };
+    let mut matches = abilities.iter().filter(|ability| {
+        let Some((source, line)) = super::bound_source(record, program, primary, text, &ability.id) else {
+            return false;
+        };
+        line == "When enchanted creature dies, return this card to the battlefield transformed under your control."
+            && source.trust_level == "trusted" && !source.requires_arbiter
+            && !program.oracle_source_hash.is_empty()
+            && source.provenance["source_oracle_hash"].as_str() == Some(program.oracle_source_hash.as_str())
+            && source.key == format!("{}:{}", record.oracle_id, source.ability_id)
+            && super::exact_span(source, text, line.chars().count())
+            && source.event == "creature.dies" && source.active_zone == "battlefield"
+            && source.has_capability("attachment.reference.current_or_lki")
+            && source.has_capability("permanent.transform.face_change")
+            && source.has_capability("zone.return.attachment_departure_source")
+            && !ability.has_mode_shape() && ability.targets.is_empty() && ability.target_groups.is_empty()
+            && matches!(ability.kind, AbilityKind::Triggered { .. })
+            && matches!(ability.instructions.as_slice(), [Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Any,
+                timing: AttachmentReturnTiming::Immediate, transformed: true,
+            }])
+    });
+    matches.next().is_some() && matches.next().is_none()
 }

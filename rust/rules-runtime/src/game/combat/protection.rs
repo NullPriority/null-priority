@@ -76,6 +76,7 @@ pub struct ProtectionSource {
     player: bool,
     mana_value: Option<u32>,
     colors: SourceColors,
+    controller: Option<SeatId>,
 }
 
 impl ProtectionSource {
@@ -91,6 +92,7 @@ impl ProtectionSource {
             player: false,
             mana_value: None,
             colors,
+            controller: None,
         }
     }
 
@@ -106,6 +108,7 @@ impl ProtectionSource {
             player: false,
             mana_value,
             colors,
+            controller: None,
         }
     }
 
@@ -117,12 +120,15 @@ impl ProtectionSource {
             player: true,
             mana_value: None,
             colors: SourceColors::default(),
+            controller: None,
         }
     }
 
     pub fn from_subject(subject: ProtectionSubject<'_>) -> Self {
         if subject.is_player {
-            Self::from_player()
+            let mut source = Self::from_player();
+            source.controller = subject.controller;
+            source
         } else {
             Self {
                 card_types: card_type_mask(subject.card_types),
@@ -141,6 +147,7 @@ impl ProtectionSource {
                 player: false,
                 mana_value: subject.mana_value,
                 colors: SourceColors::from_colors(subject.colors),
+                controller: subject.controller,
             }
         }
     }
@@ -163,7 +170,13 @@ impl ProtectionSource {
             player: false,
             mana_value: facts.mana_value,
             colors: SourceColors::from_colors(&facts.colors),
+            controller: Some(facts.controller),
         }
+    }
+
+    pub(crate) fn with_controller(mut self, controller: SeatId) -> Self {
+        self.controller = Some(controller);
+        self
     }
 
     pub fn matches_color(&self, color: ManaColor) -> bool {
@@ -172,7 +185,7 @@ impl ProtectionSource {
 
     fn with_subject<R>(&self, f: impl FnOnce(ProtectionSubject<'_>) -> R) -> R {
         if self.player {
-            return f(ProtectionSubject::for_player());
+            return f(ProtectionSubject { controller: self.controller, ..ProtectionSubject::for_player() });
         }
         let mut card_types = [CardType::Creature; ALL_CARD_TYPES.len()];
         let mut type_len = 0;
@@ -190,7 +203,7 @@ impl ProtectionSource {
                 color_len += 1;
             }
         }
-        f(ProtectionSubject::for_object_full(
+        let mut subject = ProtectionSubject::for_object_full(
             &card_types[..type_len],
             &self.subtypes,
             &colors[..color_len],
@@ -200,7 +213,9 @@ impl ProtectionSource {
             self.supertypes & SUPERTYPE_ONGOING != 0,
             self.supertypes & SUPERTYPE_SNOW != 0,
             self.supertypes & SUPERTYPE_WORLD != 0,
-        ))
+        );
+        subject.controller = self.controller;
+        f(subject)
     }
 
     pub fn matches(&self, quality: &ProtectionQuality) -> bool {
@@ -208,6 +223,9 @@ impl ProtectionSource {
     }
 
     fn eval_qualities(&self, qualities: &[ProtectionQuality]) -> Result<bool, Error> {
+        if self.controller.is_none() && qualities.iter().any(|quality| matches!(quality, ProtectionQuality::FromPlayer(_))) {
+            return Err(Error::new(ErrorCode::UnsupportedCapability, "Protection from a player requires the source controller"));
+        }
         self.with_subject(|subject| eval_protection(qualities, Some(subject)))
     }
 }

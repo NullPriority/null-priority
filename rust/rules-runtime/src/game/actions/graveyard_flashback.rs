@@ -1,12 +1,66 @@
 //! The cast authority granted by a resolving flashback effect. A grant names an
 //! exact graveyard incarnation and an actual resolving ability, and lasts this turn.
 
-use crate::game::artifacts::instruction::CastPermissionGrant;
+use crate::game::artifacts::instruction::{CastPermissionGrant, OptionalHandRedrawPlan};
+use crate::game::artifacts::cost::{CastModeLimitCondition, ModeId};
 use crate::game::artifacts::{CardType, Catalog, Operation};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::scheduler::{SchedulerEvent, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::Error;
+
+pub(in crate::game) fn modal_grant_mode(ability: &crate::game::artifacts::AbilityDefinition) -> Option<ModeId> {
+    if !matches!(ability.kind, crate::game::artifacts::AbilityKind::Spell)
+        || ability.allow_repeat_modes || ability.effective_mode_bounds() != Some((1, 2))
+        || !ability.costs.as_ref().and_then(|cost| cost.cast_mode_limit)
+            .is_some_and(|limit| limit.condition == CastModeLimitCondition::ControlsCommander)
+    {
+        return None;
+    }
+    let [redraw, grant] = ability.modes.as_slice() else { return None; };
+    if [redraw, grant].iter().any(|mode| !mode.targets.is_empty() || !mode.target_groups.is_empty())
+        || !matches!(redraw.instructions.as_slice(), [Operation::OptionalWholeHandRedraw {
+            plan: OptionalHandRedrawPlan::Table { draw: 5, damage_to_discarding_opponents: None },
+        }])
+        || !matches!(grant.instructions.as_slice(), [Operation::GrantCastPermission {
+            grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target: None },
+        }])
+    {
+        return None;
+    }
+    Some(grant.id)
+}
+
+pub(in crate::game) fn disclosed_modes(catalog: &Catalog, entry: &StackEntry) -> Vec<ModeId> {
+    if !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        .is_some_and(|ability| modal_grant_mode(ability).is_some())
+    {
+        return Vec::new();
+    }
+    if !entry.triggered_modes.is_empty() {
+        return entry.triggered_modes.clone();
+    }
+    entry.paid_cost.as_ref().map_or_else(Vec::new, |paid| paid.declaration.modes().to_vec())
+}
+
+fn authorizes_grant(
+    catalog: &Catalog, placement: &events::Event, ability: &str,
+    mode: Option<ModeId>, count: usize,
+) -> bool {
+    let Some(program) = catalog.ability(ability) else { return false; };
+    if let Some(mode) = mode {
+        return modal_grant_mode(program) == Some(mode) && matches!(&placement.kind,
+            EventKind::Scheduler(SchedulerEvent::StackAdded { disclosure: Some(public), .. })
+                if (1..=2).contains(&public.declared_modes.len())
+                    && public.declared_modes.contains(&mode)
+                    && public.declared_modes.iter().enumerate().all(|(index, chosen)|
+                        !public.declared_modes[..index].contains(chosen)
+                            && program.modes.iter().any(|branch| branch.id == *chosen)));
+    }
+    matches!(program.instructions.as_slice(), [
+        Operation::GrantCastPermission { grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target } }
+    ] if target.is_none() || count == 1)
+}
 
 pub(in crate::game) fn publish(
     state: &mut State,
@@ -21,12 +75,16 @@ pub(in crate::game) fn publish(
         .ability
         .as_deref()
         .ok_or_else(|| super::reject("Flashback grant lacks its resolving ability"))?;
+    let mode = catalog.ability(ability).and_then(modal_grant_mode);
     let placement = events::journal(state)
         .iter()
         .rev()
         .find(|row| matching_placement(state, row, entry.id, actor, ability))
-        .ok_or_else(|| super::reject("Flashback grant lacks its actual stack placement"))?
-        .id;
+        .ok_or_else(|| super::reject("Flashback grant lacks its actual stack placement"))?;
+    if mode.is_some() && !authorizes_grant(catalog, placement, ability, mode, 0) {
+        return Err(super::reject("Flashback grant mode was not announced for this stack occurrence"));
+    }
+    let placement = placement.id;
 
     let mut cards = Vec::new();
     let candidates = match target {
@@ -66,6 +124,7 @@ pub(in crate::game) fn publish(
             actor,
             source: entry.id,
             ability: ability.to_owned(),
+            mode,
             cards,
         },
     )?;
@@ -140,7 +199,7 @@ pub(super) fn has_grant(
     };
     let cleanup = cleanup_cut(state, turn, before);
     turn > 0 && events::journal(state).iter().rev().any(|row| {
-        let EventKind::GraveyardFlashbackGranted { actor: owner, source, ability, cards } = &row.kind else {
+        let EventKind::GraveyardFlashbackGranted { actor: owner, source, ability, mode, cards } = &row.kind else {
             return false;
         };
         let Some(placement) = row.cause.and_then(|cause| events::event_at(state, cause)) else {
@@ -151,9 +210,7 @@ pub(super) fn has_grant(
             && events::event_time(state, row.id).is_some_and(|stamp| stamp.turn_sequence == turn)
             && matching_placement(state, placement, *source, actor, ability)
             && cards.contains(&object)
-            && catalog.ability(ability).is_some_and(|program| matches!(program.instructions.as_slice(), [
-                Operation::GrantCastPermission { grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target } }
-            ] if target.is_none() || cards.len() == 1))
+            && authorizes_grant(catalog, placement, ability, *mode, cards.len())
     })
 }
 
@@ -169,6 +226,7 @@ pub(in crate::game) fn validate_history(
                 actor,
                 source,
                 ability,
+                mode,
                 cards,
             } => {
                 state.player(*actor)?;
@@ -185,11 +243,7 @@ pub(in crate::game) fn validate_history(
                 if cards.is_empty() || !sources.insert(*source)
                     || !cards.iter().all(|&card| unique.insert(card) && state.recognized_incarnation(card))
                     || placement.id >= row.id || !matching_placement(state, placement, *source, *actor, ability)
-                    || !catalog.ability(ability).is_some_and(|program| {
-                        matches!(program.instructions.as_slice(), [
-                            Operation::GrantCastPermission { grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target } }
-                        ] if target.is_none() || cards.len() == 1)
-                    })
+                    || !authorizes_grant(catalog, placement, ability, *mode, cards.len())
                 {
                     return Err(invalid());
                 }

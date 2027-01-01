@@ -92,8 +92,13 @@ pub(crate) fn hand_limit(
     // CR 613.11: a later setting supersedes an earlier unlimited rule or
     // adjustment. A delta never turns an unlimited result into a finite one.
     rules.sort_by_key(|(timestamp, _)| *timestamp);
-    let mut value = Some(i64::try_from(baseline).unwrap_or(i64::MAX));
-    for (_, rule) in rules {
+    let lasting = crate::game::events::journal(state).iter().rev().find_map(|event| match event.kind {
+        crate::game::events::EventKind::UnlimitedHandSizeGranted {player,timestamp} if player==seat => Some(timestamp),
+        _ => None,
+    });
+    let mut value = lasting.is_none().then(||i64::try_from(baseline).unwrap_or(i64::MAX));
+    for (timestamp, rule) in rules {
+        if lasting.is_some_and(|grant|timestamp<=grant) {continue;}
         match rule {
             AbilityKind::UnlimitedHandSize | AbilityKind::UnlimitedHandSizeAllPlayers => value = None,
             AbilityKind::LinkedOpponentHandSize { amount } => value = Some(i64::from(*amount)),

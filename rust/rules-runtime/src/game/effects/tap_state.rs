@@ -8,6 +8,33 @@ use crate::game::scheduler::StackEntry;
 use crate::game::state::{State, Zone};
 use crate::game::wire::{Error, Target};
 
+/// Tap a simultaneous cohort and leave one shared source continuity proof.
+pub(super) fn tap_selection_while_source_remains_tapped(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+) -> Result<EffectProgress, Error> {
+    let selected = layers::select_battlefield(state, catalog, predicate, MatchContext {
+        controller: entry.object.controller,
+        source: entry.object.source,
+    })?;
+    let mut changed = !events::commit_public_tap_state_snapshot(state, catalog, &selected, true)
+        .map_err(|error| effect_error(entry, error))?.is_empty();
+    if let Some(source) = bindings::live_battlefield_source(state, entry)
+        && state.object(source).is_ok_and(|card| card.tapped)
+        && !selected.is_empty()
+    {
+        let history = state.start_source_continuity(source)
+            .map_err(|error| effect_error(entry, error))?;
+        for object in selected {
+            changed |= state.lock_untap_while_source_tapped(object, source, history.snapshot())
+                .map_err(|error| effect_error(entry, error))?;
+        }
+    }
+    Ok(completed(changed))
+}
+
 /// Tap or untap every current battlefield permanent matching `predicate`,
 /// optionally scoped to one targeted player and/or excluding the live source.
 ///
@@ -23,6 +50,30 @@ pub(super) fn execute(
     exclude_source: bool,
     target_player: Option<u8>,
 ) -> Result<EffectProgress, Error> {
+    if events::occurrences::entry_attached_player_attack_reward(catalog, entry)
+        == Some(events::occurrences::AttachedPlayerAttackReward::UntapNonland)
+    {
+        let seat = if predicate.controller_seat.is_some() {
+            events::occurrences::opponent_attacking_attached_player(state, entry)
+                .map_err(|error| effect_error(entry, error))?
+        } else {
+            Some(entry.object.controller)
+        };
+        let Some(seat) = seat else { return Ok(completed(false)) };
+        let mut objects = Vec::new();
+        for card in state.battlefield().filter(|card| card.tapped && !card.phased_out) {
+            let reference = card.reference();
+            if layers::current_characteristics(state, catalog, reference)
+                .map_err(|error| effect_error(entry, error))?
+                .is_some_and(|facts| facts.controller == seat && !facts.has_type(CardType::Land))
+            {
+                objects.push(reference);
+            }
+        }
+        let emitted = events::commit_public_tap_state_snapshot(state, catalog, &objects, false)
+            .map_err(|error| effect_error(entry, error))?;
+        return Ok(completed(!emitted.is_empty()));
+    }
     if predicate.controller_seat == Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer) {
         let objects = bindings::defending_creature_selection(state, catalog, entry, predicate)?;
         let emitted = events::commit_public_tap_state_snapshot(

@@ -307,3 +307,67 @@ mod tests {
         );
     }
 }
+
+
+pub(super) fn lower_self_entry_multikicker_damage(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::costs::multikicker::resolve_multikicker_addon_slot;
+    use _np_rules_native::game::artifacts::cost::CostSlotId;
+    use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+    use serde_json::json;
+    let fail = || crate::lowering::context::err("multikicker entry damage requires the same paid term and player-or-planeswalker target");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let amount = map.get("amount").ok_or_else(fail)?;
+    let addon = amount.get("multikicker").ok_or_else(fail)?;
+    let id = addon.get("instance_id").and_then(Value::as_str).filter(|value| !value.is_empty()).ok_or_else(fail)?;
+    let coefficient = amount.get("coefficient").and_then(Value::as_i64).and_then(|value| i32::try_from(value).ok())
+        .filter(|&value| value > 0).ok_or_else(fail)?;
+    let mut authored = ctx.program.abilities.iter().filter(|source| ctx.is_current_face(source))
+        .flat_map(|source| source.handlers.iter()).filter(|handler|
+            handler["handler_id"] == "casting.multikicker.fixed-mana.v1");
+    if ctx.schema_version < 6 || targets != [TargetRequirement::PlayerOrPlaneswalker]
+        || ctx.has_instruction_children() || ctx.current_mode.is_some() || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield" || ability.event_condition.is_some() || ability.trigger_limit.is_some()
+        || ability.effects.len() != 1 || ability.effects[0].as_object() != Some(map)
+        || !["casting.multikicker.fixed_mana","quantity_expression.multikicker_count",
+            "trigger.event.normalized_zone_change", "target.revalidate_resolution"].into_iter().all(|cap| ability.has_capability(cap))
+        || authored.next().is_none_or(|handler| handler["multikicker"] != *addon)
+        || authored.next().is_some()
+        || json!({"op":"damage", "source":"$source", "target":"$target.0", "amount":{
+            "kind":"scalar_effect_amount","schema_version":5,"origin":"multikicker_count","coefficient":coefficient,
+            "binding_id":null,"characteristic":null,"history_fact":null,"multikicker":addon,
+        }}).as_object() != Some(map)
+    {
+        return Err(fail());
+    }
+    let slot = CostSlotId(resolve_multikicker_addon_slot(ctx, ability, id)?);
+    Ok(Operation::DamageAmount { target: 0, amount: AmountExpr::Adjusted {
+        expr: Box::new(AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot })),
+        arithmetic: AmountArithmetic { multiplier: coefficient, ..Default::default() },
+    } })
+}
+
+
+#[cfg(test)]
+#[test]
+fn self_entry_multikicker_damage_requires_the_same_paid_slot_and_effect_target() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    let record = CardRecord::default();
+    let program = CardProgram { abilities: vec![AbilityIR { handlers: vec![json!({"event":"cast.cost","handler_id":"casting.multikicker.fixed-mana.v1","multikicker":{"instance_id":"front:multikicker:line:1","requirements":{"B":0,"C":0,"G":0,"GENERIC":0,"R":1,"U":0,"W":0},"schema_version":1},"requires_complete_card_program":true,"schema_version":1})],
+        ..Default::default() }], faces: vec![crate::lowering::input::FaceIR { face_id: "front".into(),
+            ..Default::default() }], ..Default::default() };
+    let mut ability = AbilityIR { event: "permanent.enter.self".into(), active_zone: "battlefield".into(),
+        capability_dependencies: ["casting.multikicker.fixed_mana","damage.amount.positive","damage.result.multitype_permanent","damage.result.player_life","damage.source.stack_current_or_lki","quantity_expression.declared_effect_amount","quantity_expression.multikicker_count","quantity_expression.scalar_effect_amount","target.revalidate_resolution","trigger.event.normalized_zone_change","trigger.placement.apnap"].map(str::to_owned).to_vec(),
+        effects: vec![json!({"amount":{"binding_id":null,"characteristic":null,"coefficient":2,"history_fact":null,"kind":"scalar_effect_amount","multikicker":{"instance_id":"front:multikicker:line:1","requirements":{"B":0,"C":0,"G":0,"GENERIC":0,"R":1,"U":0,"W":0},"schema_version":1},"origin":"multikicker_count","schema_version":5},"op":"damage","source":"$source","target":"$target.0"})], ..Default::default() };
+    let lower = |ability: &AbilityIR| {
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap();
+        lower_self_entry_multikicker_damage(&ctx, ability.effects[0].as_object().unwrap(), &[TargetRequirement::PlayerOrPlaneswalker])
+    };
+    let Operation::DamageAmount { target: 0, amount: AmountExpr::Adjusted { expr, arithmetic } } = lower(&ability).unwrap()
+        else { panic!("expected an authenticated entry add-on"); };
+    assert_eq!(arithmetic.multiplier, 2);
+    assert!(matches!(*expr, AmountExpr::Captured(BoundAmountRef::PaidAddonCount { .. })));
+    ability.effects[0]["amount"]["multikicker"]["requirements"]["R"] = json!(2);
+    assert!(lower(&ability).is_err());
+}

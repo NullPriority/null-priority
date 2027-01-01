@@ -703,7 +703,7 @@ fn fail_closed_ops_report_exact_missing_variants() {
         ),
         (
             json!({ "op": "transform", "subtype": "dragon" }),
-            "unsupported field",
+            "mass transform requires its exact subtype and ordered combat shield",
         ),
     ] {
         let err = lower_instruction(&ctx, &payload, &[]).unwrap_err();
@@ -2619,7 +2619,7 @@ fn wave8g_sacrifice_opt_wiring_and_fail_closed_gates() {
     zero_cost["payment"]["requirements"]["U"] = json!(0);
     assert!(lower_instruction(&ctx_v6, &zero_cost, &[]).is_err());
 
-    // Unimplemented runtime upkeep variant fails closed with exact diagnostic.
+    // Alternative upkeep needs its own exact timing, colors and printed face.
     let alt_mana = json!({
         "op": "offer_optional_mana_payment",
         "player": "$controller",
@@ -2628,7 +2628,33 @@ fn wave8g_sacrifice_opt_wiring_and_fail_closed_gates() {
         "alternative_mana_price": { "colors": ["W", "U"], "schema_version": 1 },
     });
     let alt_err = lower_instruction(&ctx_v6, &alt_mana, &[]).unwrap_err();
-    assert!(alt_err.message.contains("alternative_mana_price"));
+    assert_eq!(alt_err.message, "alternative upkeep requires its exact battlefield controller upkeep trigger");
+
+    let (record, mut program) = make_ctx_data("step.begin", "battlefield", Some("{U}"), vec![
+        "effect.choice.optional_fixed_mana_payment",
+        "counter.producer.cumulative_upkeep_alternative_mana",
+        "counter.producer.fixed_player_effect",
+        "trigger.source.fixed_maintenance",
+        "zone.change.destination_replacement",
+    ], vec![alt_mana]);
+    program.faces[0].oracle_text = "Cumulative upkeep {W} or {U}".into();
+    program.abilities[0].provenance["source_span"] = json!({"line":1});
+    program.abilities[0].event_condition = Some(json!({"all":[
+        {"field":"player","op":"eq","value":"$source.controller"},
+        {"field":"step","op":"eq","value":"upkeep"}
+    ]}));
+    let lower = |program: &CardProgram| {
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, program, 6)
+            .for_ability(ability).unwrap().for_instruction(0);
+        lower_instruction(&ctx, &ability.effects[0], &[])
+    };
+    use _np_rules_native::game::artifacts::ManaColor;
+    assert_eq!(lower(&program).unwrap(), Operation::CumulativeUpkeepHybrid {
+        colors: [ManaColor::White, ManaColor::Blue],
+    });
+    program.abilities[0].effects[0]["alternative_mana_price"]["colors"][1] = json!("R");
+    assert_eq!(lower(&program).unwrap_err().message, "alternative upkeep price differs from its printed face");
 }
 
 #[test]

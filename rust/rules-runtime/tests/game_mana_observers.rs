@@ -814,6 +814,225 @@ fn source_paid_mana_tap_queues_once_and_resolves_opponent_damage_after_restore()
 }
 
 #[test]
+fn source_paid_mana_tap_targets_an_opponent_with_the_token_after_restore() {
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, CardType, ControllerRelation, ObjectPredicate, Operation, RecipientRef,
+        TargetRequirement, TokenDefinition, TriggerEvent,
+    };
+    use _np_rules_native::game::events::{
+        Cardinality, SourceRoster, SubjectRelation, Subscription, TapManaScope, Timing,
+    };
+    use serde_json::json;
+
+    let provider = "60000000-0000-4000-8000-000000000083";
+    let other = "60000000-0000-4000-8000-000000000084";
+    let trigger = format!("{provider}:triggered:front:1");
+    let token = format!("token:{trigger}:0");
+    let mana = json!({
+        "timing": "priority",
+        "cost": { "tap_source": true, "sacrifice_source": false,
+            "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] } },
+        "result": { "kind": "mana",
+            "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+    });
+    let mut land = v6_land_def(provider, "Token Land", &[], false, mana.clone());
+    land["abilities"].as_array_mut().unwrap().push(json!({
+        "id": trigger,
+        "kind": AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Tap {
+                    subject: SubjectRelation::Source,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        ..Default::default()
+                    },
+                    becomes_tapped: true,
+                    mana_scope: TapManaScope::PositivePaidMana,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            })
+        },
+        "targets": [TargetRequirement::OpponentPlayer],
+        "instructions": [Operation::CreateToken {
+            token:token.clone(), count:1,
+            recipient:Some(RecipientRef::AnnouncedTarget { slot:0 }),
+            tapped:false, attacking:false, cleanup:None,
+        }],
+    }));
+    let derivative = TokenDefinition {
+        id: token.clone(),
+        parent_card: provider.into(),
+        parent_ability: trigger,
+        instruction_path: None,
+        definition_sha256: String::new(),
+        name: "Spirit Token".into(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        subtypes: vec!["spirit".into()],
+        colors: vec![],
+        power: Some(1),
+        toughness: Some(1),
+        keywords: vec![],
+        abilities: vec![],
+    };
+    let bytes = build_pack_bytes_with_version(6,
+        vec![land, v6_land_def(other, "Other Land", &[], false, mana)],
+        vec![stamp_token_value(derivative)]);
+    let catalog = Arc::new(Catalog::from_json(&bytes).unwrap());
+    let mut game = v6_game(catalog.clone(),
+        &[(provider, A, Zone::Battlefield), (other, A, Zone::Battlefield)]);
+    for (name, expected) in [("Other Land", 0), ("Token Land", 1)] {
+        let source = object(&game, A, name);
+        let activation = issue(&mut game,
+            |action| matches!(action, Action::Activate { source: actual, .. } if *actual == source),
+            |_| Selection::default());
+        assert_eq!(activation.events.iter()
+            .filter(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })).count(), expected);
+    }
+    assert_eq!(game.snapshot().state().player(A).unwrap().mana, [0, 0, 0, 0, 2, 0]);
+
+    let wire = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&wire).unwrap()).unwrap();
+    for current in [&mut game, &mut restored] {
+        assert_eq!(current.decision_owner(), Some(A));
+        issue(current, |action| matches!(action, Action::ChooseTriggerTargets { .. }), |offer| {
+            let opponent = ChoiceValue::Target { target: Target::Player { seat:B } };
+            let controller = ChoiceValue::Target { target: Target::Player { seat:A } };
+            let slot = offer.choices.iter().find(|slot| slot.accepts(&opponent)).unwrap();
+            assert!(!slot.accepts(&controller));
+            Selection { choices: vec![ChoiceInput { slot:slot.id.clone(), values:vec![opponent] }] }
+        });
+        pass(current);
+        pass(current);
+        let snapshot = current.snapshot();
+        let created: Vec<_> = snapshot.state().battlefield()
+            .filter(|card| card.definition == token).collect();
+        assert_eq!(created.len(), 1);
+        assert_eq!((created[0].owner, created[0].controller), (B, B));
+    }
+    assert_eq!(game.snapshot(), restored.snapshot());
+}
+
+#[test]
+fn cast_entry_returns_only_creatures_not_sacrificed_in_that_resolution_after_restore() {
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, ObjectPredicate, Operation, TargetRequirement, TriggerEvent,
+        action_targets::StackAbilityKind,
+        instruction::{StackCopySource, StackCopyTargetMode},
+    };
+    use _np_rules_native::game::scheduler;
+    use _np_rules_native::game::events::{
+        Cardinality, CasterScope, InterveningCondition, SourceRoster, SubjectRelation, Subscription,
+        Timing, ZoneTiming,
+    };
+    use serde_json::json;
+
+    let source = "60000000-0000-4000-8000-000000000085";
+    let victim = "60000000-0000-4000-8000-000000000086";
+    let buried = "60000000-0000-4000-8000-000000000087";
+    let copier = "60000000-0000-4000-8000-000000000088";
+    let make_creature = |id: &str, name: &str| {
+        let mut card = v6_land_def(id, name, &[], false, json!(null));
+        card["card_types"] = json!(["creature"]);
+        card["mana_cost"] = json!({ "generic":0, "colored":[0,0,0,0,0,0] });
+        card["power"] = json!(3);
+        card["toughness"] = json!(3);
+        card["abilities"] = json!([{
+            "id":format!("{id}:spell:front"),
+            "kind":AbilityKind::Spell, "targets":[], "instructions":[],
+        }]);
+        card
+    };
+    let mut caster = make_creature(source, "Cast Exchange");
+    caster["abilities"].as_array_mut().unwrap().push(json!({
+        "id":format!("{source}:triggered:front:1"),
+        "kind":AbilityKind::Triggered { event:TriggerEvent::Subscription(Subscription {
+            source:SourceRoster::Battlefield,
+            timing:Timing::Zone {
+                transition:ZoneTiming::Enter, subject:SubjectRelation::Source,
+                predicate:ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() },
+                token:None, mana_value_at_most:None, equipped:None,
+            },
+            cardinality:Cardinality::EachMember,
+            limit:None,
+            intervening:Some(InterveningCondition::SourceEntryCast {
+                origin:None, caster:CasterScope::Controller, spent_color:None, paid_treasure:false,
+            }),
+        })},
+        "targets":[],
+        "instructions":[Operation::SacrificeOtherBattlefieldCreatures,
+            Operation::ReturnGraveyardCreaturesExceptSacrificed],
+    }));
+    let mut copy_spell = make_creature(copier, "Copy Trigger");
+    copy_spell["card_types"] = json!(["instant"]);
+    copy_spell["power"] = json!(null);
+    copy_spell["toughness"] = json!(null);
+    copy_spell["abilities"][0]["targets"] = json!([TargetRequirement::StackAbility {
+        kind:StackAbilityKind::Triggered, source_predicate:None,
+    }]);
+    copy_spell["abilities"][0]["instructions"] = json!([Operation::CopyStackItem {
+        source:StackCopySource::Target { slot:0 }, target_mode:StackCopyTargetMode::RetainTargetsOnly,
+    }]);
+    let catalog = build_v6_catalog(vec![caster, make_creature(victim, "Fresh Victim"),
+        make_creature(buried, "Prior Burial"), copy_spell]);
+    let mut game = v6_game(catalog.clone(), &[
+        (source, A, Zone::Hand), (victim, A, Zone::Battlefield), (victim, B, Zone::Battlefield),
+        (buried, A, Zone::Graveyard), (buried, B, Zone::Graveyard), (copier, A, Zone::Hand),
+    ]);
+    let card = object(&game, A, "Cast Exchange");
+    issue(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == card),
+        |_| Selection::default());
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(game.observe(Viewer::Spectator).unwrap().stack.len(), 1);
+
+    let stack = scheduler::stack(game.trusted_state()).last().unwrap().id;
+    let copy_spell = object(&game, A, "Copy Trigger");
+    issue(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == copy_spell),
+        |offer| {
+            let value = ChoiceValue::Target { target: Target::Stack { stack } };
+            let slot = offer.choices.iter().find(|slot| slot.accepts(&value)).unwrap();
+            Selection { choices: vec![ChoiceInput { slot:slot.id.clone(), values:vec![value] }] }
+        });
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(scheduler::stack(game.trusted_state()).len(), 2);
+
+    let wire = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&wire).unwrap()).unwrap();
+    assert_eq!(pass(&mut game).events, pass(&mut restored).events);
+    assert_eq!(pass(&mut game).events, pass(&mut restored).events);
+    assert_eq!(game.snapshot(), restored.snapshot());
+
+    let state = restored.trusted_state();
+    assert_eq!(state.battlefield().count(), 3);
+    assert!(state.battlefield().any(|card| card.definition == source));
+    for owner in [A, B] {
+        assert!(state.battlefield().any(|card|
+            card.definition == buried && card.owner == owner && card.controller == owner));
+        assert!(state.objects_in(owner, Zone::Graveyard).iter().any(|&id|
+            state.card(id).unwrap().definition == victim));
+    }
+
+    assert_eq!(pass(&mut game).events, pass(&mut restored).events);
+    assert_eq!(pass(&mut game).events, pass(&mut restored).events);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    let state = restored.trusted_state();
+    assert_eq!(state.battlefield().count(), 3);
+    assert!(state.battlefield().any(|card| card.definition == source));
+    for owner in [A, B] {
+        assert!(state.battlefield().any(|card|
+            card.definition == victim && card.owner == owner && card.controller == owner));
+        assert!(state.objects_in(owner, Zone::Graveyard).iter().any(|&id|
+            state.card(id).unwrap().definition == buried));
+    }
+}
+
+#[test]
 fn v6_mana_self_damage_deals_noncombat_damage_and_disables_undo_and_priority_ignore() {
     use _np_rules_native::game::events::{
         ManaProductionProposal, commit_mana_production_with_undo, prepare_mana_production,

@@ -585,6 +585,7 @@ mod tests {
         let placed = |actor, was_creature, amount| EventKind::CounterPlaced {
             subject: ObjectRef { id: ObjectId(1), incarnation: 2 },
             counter: "charge".into(), amount, actor, was_creature,
+            recipient_controller: None,
         };
         for event in [placed(None, Some(true), 1), placed(Some(b), Some(true), 1),
             placed(Some(a), Some(false), 1), placed(Some(a), Some(true), 0)] {

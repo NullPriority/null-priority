@@ -159,6 +159,20 @@ pub(crate) fn decode_search_cards(
     decode_card_selection(selection, SEARCH_CARDS, offered, min, max)
 }
 
+pub(crate) const LIBRARY_BOTTOM_ORDER: &str = "library_bottom_order";
+
+pub(crate) const LIBRARY_GRAVEYARD_ORDER: &str = "library_graveyard_order";
+
+pub(crate) fn is_library_remainder_order(slot: &str) -> bool {
+    matches!(slot, LIBRARY_BOTTOM_ORDER | LIBRARY_GRAVEYARD_ORDER)
+}
+
+pub(crate) fn decode_library_remainder_order(
+    selection: &Selection, slot: &str, remaining: &[ObjectRef],
+) -> Result<Vec<ObjectRef>, Error> {
+    decode_card_selection(selection, slot, remaining, remaining.len(), remaining.len())
+}
+
 pub(crate) fn decode_selection_cards(
     selection: &Selection,
     offered: &[ObjectRef],

@@ -175,6 +175,15 @@ impl EntryFrame {
                 {
                     return Err(invalid_state("Saved entry changed its resolving spell"));
                 }
+                if let Some(enchant) = super::execution::spell_aura_enchant(catalog, state, entry) {
+                    if proposal.controller != Some(entry.object.controller)
+                        || self.zone.options() != &crate::game::events::ZoneOptions::default()
+                        || !matches!(super::execution::prepare_aura_spell_placement(catalog, state, entry, &enchant)?,
+                            crate::game::attachments::AuraEntryProgress::Attach(_))
+                    {
+                        return Err(invalid_state("Saved Aura entry lost its chosen recipient or normal entry options"));
+                    }
+                }
                 if crate::game::actions::sneak::is_cast(entry)
                     && self.zone.options() != &crate::game::actions::sneak::resolution_options(
                         state, entry, *source,
@@ -622,12 +631,15 @@ fn has_battlefield_top_library_land_permission(
                 card,
                 active.registry_owner,
                 &program.id,
-            ) && matches!(
-                &program.kind,
+            ) && match &program.kind {
                 AbilityKind::CastPermission {
-                    permission: CastPermission::PlayFromTopOfLibrary { filter }
-                } if top_of_library_filter_allows_land(filter)
-            )
+                    permission: CastPermission::PlayFromTopOfLibrary { filter },
+                } => top_of_library_filter_allows_land(filter),
+                AbilityKind::StaticActionPermission {
+                    permission: StaticActionPermission::LookAndPlayOwnLibraryTopLands,
+                } => true,
+                _ => false,
+            }
         }) {
             return Ok(true);
         }
@@ -739,7 +751,11 @@ fn validate_land_resume_permission(
     match proposal.origin {
         Zone::Hand => Ok(()),
         Zone::Graveyard => {
-            if printed_allows_own_graveyard_land_play(printed) {
+            if printed_allows_own_graveyard_land_play(printed)
+                || (catalog.schema_version() >= 6 && crate::game::effects::static_permissions::may_play_own_discarded_land(
+                    state, printed, actor, announcement.source,
+                ))
+            {
                 return Ok(());
             }
             let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;

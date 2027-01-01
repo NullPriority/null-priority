@@ -1085,7 +1085,7 @@ pub(super) fn magnitude(
             return Ok(snapshot_public_query(state, catalog, entry, quantity, *read)?.magnitude);
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
-            return super::bindings::paid_announced_x(catalog, entry);
+            return super::bindings::paid_announced_x(state, catalog, entry);
         }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
             return paid_addon_magnitude(state, catalog, entry, *slot);
@@ -1139,7 +1139,7 @@ pub(super) fn token_quantity(
 /// from absent snapshot evidence (`Err`). All other amount expressions use
 /// the ordinary `magnitude` path without broadening general `SourceCounter`.
 #[allow(dead_code)]
-pub(super) fn attacking_token_magnitude(
+pub(super) fn magnitude_with_source_counter_lki(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
@@ -1756,7 +1756,7 @@ fn signed_value_with_subject(
             }
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
-            let x = super::bindings::paid_announced_x(catalog, entry)?;
+            let x = super::bindings::paid_announced_x(state, catalog, entry)?;
             i32::try_from(x).map_err(|_| invalid_state("X amount exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
@@ -1796,6 +1796,18 @@ fn signed_value_with_subject(
                         .map_err(|_| invalid_state("target mana value exceeds signed i32 range"))
                 }
             }
+        }
+        AmountExpr::Captured(BoundAmountRef::ReflexiveSacrificedCreaturePower { double_for_subtype }) => {
+            let cause = entry.trigger_occurrence.ok_or_else(|| invalid_state("reflexive damage has no payment receipt"))?.cause;
+            let source = entry.object.source.ok_or_else(|| invalid_state("reflexive damage has no originating source"))?;
+            let ability = entry.object.program.ability.as_deref().ok_or_else(|| invalid_state("reflexive damage has no originating ability"))?;
+            let facts = events::occurrences::paid_reflexive_creature_facts(state, cause, entry.object.controller, source, ability)
+                .ok_or_else(|| invalid_state("reflexive damage lost its committed sacrifice"))?;
+            let multiplier = if matches!(double_for_subtype, Some(crate::game::artifacts::quantity::SacrificePowerSubtype::Giant))
+                && (facts.all_creature_types || facts.subtypes.iter().any(|candidate| candidate.eq_ignore_ascii_case("giant")))
+            { 2 } else { 1 };
+            facts.power.unwrap_or(0).max(0).checked_mul(multiplier)
+                .ok_or_else(|| invalid_state("paid creature damage overflow"))
         }
         AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
             characteristic,

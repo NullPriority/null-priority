@@ -33,6 +33,35 @@ pub(crate) fn is_paid_sacrifice_mana_output(output: &ManaOutput) -> bool {
     )
 }
 
+/// Read the ordinary live battlefield, including continuous Defender changes.
+pub(crate) fn live_allocation_amount(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    amount: &ScalarManaAmount,
+) -> Result<u32, Error> {
+    if matches!(amount, ScalarManaAmount::SourcePowerCombination) {
+        let facts = crate::game::layers::current_characteristics(state, catalog, source)?
+            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Missing mana source characteristics"))?;
+        return Ok(facts.power.and_then(|power| u32::try_from(power).ok()).unwrap_or(0));
+    }
+    if !matches!(amount, ScalarManaAmount::ControlledDefenderCombination) {
+        return Err(Error::new(ErrorCode::InvalidArtifact, "Unknown live mana quantity"));
+    }
+    use crate::game::{artifacts::{CardType, ControllerRelation, Keyword, ObjectPredicate}, state::Zone};
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        keywords_all: vec![Keyword::Defender],
+        ..Default::default()
+    };
+    let objects = crate::game::layers::select_battlefield(state, catalog, &predicate,
+        crate::game::layers::MatchContext { controller: actor, source: Some(source) })?;
+    u32::try_from(objects.len()).map_err(|_| Error::new(ErrorCode::InvalidState, "Defender count overflows"))
+}
+
 /// Resolve a `ManaOutput::Scalar` into offered `(ManaModeId, ManaBundle)` modes
 /// for an already-evaluated non-negative `count`.
 pub(crate) fn scalar_mana_modes_for_count(

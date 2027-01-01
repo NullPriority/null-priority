@@ -624,6 +624,7 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     state.continuous_effects.push(TimedModifier {
         target: future,
         base_toughness_timestamp: None,
+        suppressed_damage_rule: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn,
         modifier: growth(&catalog),
@@ -659,6 +660,7 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
     let entry = TimedModifier {
         target: permanent(&state, BEARS),
         base_toughness_timestamp: None,
+        suppressed_damage_rule: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: growth(&catalog),
@@ -710,6 +712,7 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
     let entry = TimedModifier {
         target,
         base_toughness_timestamp: None,
+        suppressed_damage_rule: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: Modifier {

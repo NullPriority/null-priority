@@ -1,5 +1,45 @@
 //! Printed Prepared keyword evidence from a primary face's executable source result.
 
+
+pub(in crate::lowering) fn lower_prepare_target(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    use crate::lowering::context::err;
+    use _np_rules_native::game::artifacts::Operation;
+    use serde_json::json;
+
+    let fail = || err("target preparation requires its exact single battlefield creature activation");
+    let source = ctx.current_ability.ok_or_else(fail)?;
+    let schema = json!({
+        "categories": ["permanent"], "count": 1, "types_any": ["creature"],
+        "zones": ["battlefield"],
+    });
+    let exact = json!({"op": "target_creature_become_prepared", "card": "$target.0"});
+    if ctx.schema_version < 6
+        || !ctx.is_current_face(source)
+        || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some()
+        || ctx.has_instruction_children()
+        || source.event != "activate"
+        || source.active_zone != "battlefield"
+        || source.target_schema.as_ref() != Some(&schema)
+        || source.effects.as_slice() != std::slice::from_ref(&exact)
+        || exact.as_object() != Some(map)
+        || ![
+            "card.preparation.source_result",
+            "card.preparation.target_creature",
+            "target.revalidate_resolution",
+        ].into_iter().all(|capability| source.has_capability(capability))
+        || crate::lowering::targets::lower_targets(ctx, &schema)?.as_slice() != targets
+    {
+        return Err(fail());
+    }
+    Ok(Operation::PrepareTarget { target: 0 })
+}
+
 use _np_rules_native::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, CardFaceDefinition,
     Operation,
@@ -7,6 +47,45 @@ use _np_rules_native::game::artifacts::{
 use serde_json::Value;
 
 use crate::lowering::context::LoweringContext;
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    #[test]
+    fn target_prepare_lowering_requires_the_exact_battlefield_creature_slot() {
+        let record = CardRecord::default();
+        let program = CardProgram { faces: vec![FaceIR { face_id: "front".into(), ..Default::default() }],
+            ..Default::default() };
+        let node = json!({"op": "target_creature_become_prepared", "card": "$target.0"});
+        let schema = json!({"categories": ["permanent"], "count": 1, "types_any": ["creature"],
+            "zones": ["battlefield"]});
+        let mut ability = AbilityIR {
+            event: "activate".into(), active_zone: "battlefield".into(), face_id: Some("front".into()),
+            target_schema: Some(schema.clone()), effects: vec![node.clone()],
+            capability_dependencies: [
+                "card.preparation.source_result", "card.preparation.target_creature",
+                "target.revalidate_resolution",
+            ].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR, effect: &Value| {
+            let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap().for_instruction(0);
+            let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+            lower_prepare_target(&ctx, effect.as_object().unwrap(), &targets, &mut vec![])
+        };
+        assert_eq!(lower(&ability, &node).unwrap(), Operation::PrepareTarget { target: 0 });
+        let mut wrong_slot = node.clone();
+        wrong_slot["card"] = json!("$target.1");
+        ability.effects = vec![wrong_slot.clone()];
+        assert!(lower(&ability, &wrong_slot).is_err());
+        ability.effects = vec![node.clone()];
+        ability.target_schema.as_mut().unwrap()["types_any"] = json!(["artifact"]);
+        assert!(lower(&ability, &node).is_err());
+    }
+}
 
 /// The other source of preparation is a checked entry replacement. A
 /// self-preparation clause owns its keyword once its actual front-face body

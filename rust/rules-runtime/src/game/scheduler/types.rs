@@ -217,6 +217,8 @@ pub struct PublicStackAnnouncement {
     pub source: ObjectRef,
     pub program: ProgramRef,
     pub basis: StackDisclosureBasis,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_modes: Vec<crate::game::artifacts::cost::ModeId>,
 }
 
 /// Structural links for a single actual removal from the stack.
@@ -242,6 +244,13 @@ pub enum LibraryPileReply {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SchedulerEvent {
+    ManaRecolored {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: crate::game::artifacts::AbilityId,
+        color: crate::game::artifacts::ManaColor,
+        lots: Vec<crate::game::state::ManaConversionLot>,
+    },
     WardAnswered {
         ward: StackId,
         against: StackId,
@@ -342,8 +351,22 @@ pub enum SchedulerEvent {
         scan: EventId,
         actor: SeatId,
     },
+    PublicDrawCountSealed {
+        stack: StackId,
+        seat: SeatId,
+        count: u32,
+    },
+    DrawOfferAnswered { stack: StackId, seat: SeatId, accepted: bool },
+    DrawOfferStage { stack: StackId, stage: u8 },
     CreatedTokenGroupCleanup {
         announcement: EventId,
+    },
+    ReanimationDepartureRegistered {
+        stack: StackId,
+        resolution: EventId,
+        path: crate::game::artifacts::InstructionPath,
+        controllers_next: bool,
+        exile_on_leave: bool,
     },
     TurnAgendaInitialized {
         active: SeatId,
@@ -424,6 +447,21 @@ pub enum SchedulerEvent {
         count: u64,
         source: super::turn_agenda::TurnGrantSource,
     },
+    OriginalSpellChoices {
+        stack: StackId,
+        declaration: super::copied_choices::Choices,
+    },
+    CopiedSpellChoices {
+        stack: StackId,
+        controller: SeatId,
+        targets: Vec<Target>,
+        declaration: super::copied_choices::Choices,
+    },
+    StackExileCopyDeclared {
+        stack: StackId,
+        controller: SeatId,
+        targets: Vec<Target>,
+    },
     AwakenCopyDeclared {
         stack: StackId,
         controller: SeatId,
@@ -453,6 +491,7 @@ pub enum SchedulerEvent {
         revision: u64,
         land_plays: u32,
     },
+    ReflexiveCreatureSacrificed { actor: SeatId, departure: EventId },
     EnergyChoicePaid {
         actor: SeatId,
         stack: StackId,
@@ -466,6 +505,9 @@ pub enum SchedulerEvent {
     },
     PublicCardChosen {
         actor: SeatId, stack: StackId, object: ObjectRef, power: Option<i32>,
+    },
+    CreatureSubtypeChosen {
+        actor: SeatId, stack: StackId, path: crate::game::artifacts::InstructionPath, subtype: String,
     },
     PermanentSpared {
         actor: SeatId, stack: StackId, object: Option<ObjectRef>,
@@ -547,6 +589,8 @@ pub enum SchedulerEvent {
         stack: StackId,
         previous: Vec<Target>,
         replacements: Vec<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rebound_groups: Option<Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>>,
     },
     /// Internal exact land play committed during a Runestone room.
     RunestoneLandPlayed {
@@ -559,6 +603,15 @@ pub enum SchedulerEvent {
         quota_after: u32,
     },
     RunestoneClosed { parent: StackId },
+    TopLibraryCastOpened {
+        parent: StackId,
+        actor: SeatId,
+        plan: crate::game::artifacts::instruction::TopLibraryCast,
+        domain: Vec<crate::game::events::ExileFace>,
+    },
+    TopLibraryCastClosed { parent: StackId },
+    TopLibraryOpponentChosen { seat: SeatId },
+    TopLibraryCardExcluded { seat: SeatId, card: ObjectRef },
     /// Internal authenticated resolution-cast receipt, excluded from public offers.
     ResolutionCastCommitted {
         child: StackId,
@@ -733,10 +786,12 @@ pub(crate) enum PendingKind {
         remaining: Vec<SeatId>,
     },
     CombatReplacement(Box<DamageContinuation>),
+    ManaRetention(super::mana_retention::BoundaryChoice),
     Effect(Box<EffectContinuation>),
     SuspendCast { parent: StackId },
     SiegeDefeat(Box<super::siege::Decision>),
     Runestone(Box<super::runestone::Window>),
+    TopLibraryCast(Box<super::top_library_cast::Window>),
     CascadeCast { parent: StackId, scan: crate::game::events::EventId },
     MiracleReveal(super::miracle::TurnReveal),
     MiracleCast { parent: StackId },
@@ -789,10 +844,12 @@ impl PendingKind {
             | Self::CleanupDiscard { .. }
             | Self::Combat { .. }
             | Self::CombatReplacement(_)
+            | Self::ManaRetention(_)
             | Self::Effect(_)
             | Self::SuspendCast { .. }
             | Self::SiegeDefeat(_)
             | Self::Runestone(_)
+            | Self::TopLibraryCast(_)
             | Self::CascadeCast { .. }
             | Self::MiracleReveal(_)
             | Self::MiracleCast { .. }

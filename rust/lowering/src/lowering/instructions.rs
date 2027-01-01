@@ -23,6 +23,8 @@ pub use super::quantities::lower_counter_kind;
 pub(crate) mod control_stack_turns;
 pub(super) mod creature_modifiers;
 pub(crate) mod counters_tokens;
+pub(crate) mod public_count_draw;
+mod scheduled_blight;
 pub(crate) mod damage_life;
 pub(crate) mod give_control;
 mod helpers;
@@ -153,6 +155,14 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("p2_b5_59_joraga_invocation", creature_modifiers::lower_fixed_creature_modifier),
     ("p2_b7_01_take_to_the_streets", creature_modifiers::lower_fixed_creature_modifier),
     ("damage", lower_damage),
+    ("p2_b7_31_pack_mastiff", modifiers_keywords::lower_named_creature_cohort_pump),
+    ("p2_b3_30_muzzio_look_x", library_hand::selection::lower_artifact_scaled_library_selection),
+    ("p2_b5_27_doorman", modifiers_keywords::lower_blocker_filter_activation),
+    ("attacker_blocker_burn_freeze_activate", damage_life::lower_combat_damage_and_source_untap_lock),
+    ("crown_of_empires_tap_or_steal", crate::lowering::gain_control::lower_tap_or_control_activation),
+    ("p2_b7_03_burning_hands", damage_life::conditional_damage::lower),
+    ("p2_b6_42_hexgold_slash", damage_life::conditional_damage::lower),
+    ("p2_b6_44_coalborn_entity", damage_life::lower_token_or_planeswalker_damage),
     ("etb_damage_and_tap_matching_permanents", damage_life::entrant_damage_cohort::lower),
     ("rakshasa_vizier_graveyard_exile_growth", counters_tokens::lower_graveyard_exile_counter_growth),
     ("damage_each_opponent", lower_damage_batch),
@@ -165,10 +175,13 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("drain_each_opponent", lower_life_batch),
     ("drain_opponent", lower_drain_opponent),
     ("lose_life_each_opponent", lower_life_batch),
+    ("modify_pt_per_blocker_beyond_first_eot", permanent_state::lower_extra_blocker_shrink),
     ("foul_tongue_shriek_attacking_drain", damage_life::recipient_sets::lower_attacking_creature_drain),
     ("life_loss_then_gain_actual", lower_life_batch),
     // Draw
+    ("p2_b6_02_recruitment_officer", library_hand::selection::lower_printed_paid_library_lookup),
     ("draw", lower_draw),
+    ("blight", scheduled_blight::lower),
     ("draw_with_actions", damage_life::lower_draw_reveal_discard_nonland),
     ("draw_each_player", lower_draw_each_player),
     ("ophidian_unblocked_optional_draw_no_combat_damage", control_stack_turns::lower_unblocked_optional_draw),
@@ -177,7 +190,12 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("p2_b7_28_cavalcade_of_calamity", crate::lowering::triggers::combat::legacy_attack_results::lower_effect),
     // Destroy / bounce / exile / reanimate / shuffle-target
     ("destroy", lower_destroy),
+    (
+        "upkeep_destroy_least_power_self_sac",
+        zone_moves::sacrifice_removal_sac::lower_upkeep_destroy_least_power_self_sac_guard,
+    ),
     ("destroy_all", lower_destroy_all),
+    ("leyline_phantom_combat_damage_return_to_hand", zone_moves::lower_self_combat_return_to_hand),
     ("bounce", lower_bounce),
     (
         "etb_if_madness_paid_return_gy",
@@ -222,6 +240,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         zone_moves::exile::lower_exile_public_graveyard_card_for_token,
     ),
     ("reanimate", lower_reanimate),
+    ("etb_mana_spent_graveyard_return", zone_moves::lower_self_entry_spent_graveyard_return),
     (
         "cast_targeted_graveyard_spell",
         crate::lowering::cast_permissions::targeted_graveyard::lower_cast_targeted_graveyard_spell,
@@ -238,6 +257,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("place_counters", lower_place_counters),
     ("p2_b2_21_leela_add_counter", counters_tokens::placement_counters::lower_opponent_extra_draw_counter),
     ("adjust_each_counter_kind_on_target", counters_tokens::lower_adjust_target_counter_kinds),
+    ("adjust_time_counter_choice", counters_tokens::time_travel::lower_single_counter_adjustment),
     ("sacrifice_source_if_event_counter_threshold",
         crate::lowering::triggers::combat::attached_attack_counters::lower_sacrifice),
     ("place_counters_then_grant_captured_keyword", counters_tokens::lower_captured_counter_set),
@@ -245,6 +265,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("put_self_counter_if_damaged_opponent_this_turn", counters_tokens::lower_end_step_damage_counter),
     ("station", lower_station_instruction),
     ("place_counters_on_set", lower_place_counters_on_set),
+    (
+        "place_controller_power_above_base_counters",
+        counters_tokens::placement_counters::lower_controller_power_above_base_counters,
+    ),
     ("place_player_counters", lower_place_player_counters),
     ("remove_chosen_counter", counters_tokens::lower_remove_chosen_counter),
     ("remove_all_counters", lower_remove_all_counters),
@@ -351,11 +375,16 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Public zone sets / control flow / attachments / stack / turns / resources
     ("turn_died_gy_batch_return", zone_moves::graveyard_history::lower_optional_creatures_to_hand),
     ("move_public_zone_set", lower_move_public_zone_set),
+    (
+        "remove_ability_fragment",
+        zone_moves::destruction_removal_sac::lower_remove_ability_fragment_guard,
+    ),
     ("choose_creature_mana_parity_exile", crate::lowering::choose_option::zone_set::lower_parity_exile),
     ("offer_optional_effect", lower_offer_optional_effect),
     ("offer_draw", lower_offer_draw),
     ("sequence", lower_sequence),
     ("apply_if_public_condition", lower_conditional),
+    ("each_player_reveal_mv_loss", library_hand::selection::lower_upkeep_reveal_mana_value),
     ("offer_soulbond_pair", lower_soulbond_choice),
     (
         "choose_controlled_attachment_set",
@@ -364,7 +393,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("attach", lower_attach_source),
     ("unattach", lower_unattach),
     ("counter_stack_target", lower_counter_stack_target),
+    ("p2_b5_41_study_the_classics", counters_tokens::counter_growth::lower),
+    ("counter_opponent_abilities", super::instructions::zone_moves::stack_exile::lower_opponent_abilities),
     ("counter_unless_pay", lower_counter_unless_pay),
+    ("offer_optional_whole_hand_redraw", library_hand::lower_optional_whole_hand_redraw),
     ("echo_upkeep", lower_echo),
     ("extra_turn", lower_extra_turn),
     ("schedule_turn_skip", lower_skip_next_turn),
@@ -436,6 +468,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         lower_offer_optional_payment_with_w7,
     ),
     ("proliferate", super::batch_ops::lower_proliferate),
+    ("proliferate_for_controlled_nontoken_arrivals", super::batch_ops::lower_arrival_proliferate),
     ("exploit", super::batch_ops::lower_exploit),
     (
         "tempt_with_the_ring",
@@ -570,6 +603,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("double_counters_on_controller", counters_tokens::sets::lower_double_controller_counters),
     ("increment_each_counter_kind_on_target", counters_tokens::sets::lower_increment_counter_kinds),
+    ("p2_b5_31_powerful_broker", counters_tokens::sets::lower_activated_increment_counter_kinds),
     ("amass", counters_tokens::amass::lower_amass),
     (
         "remove_counters",
@@ -606,6 +640,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::tokens::copy_source_copy_clone_phase::lower_become_copy,
     ),
     ("prepare_source", lower_prepare_source),
+    ("target_creature_become_prepared", super::layouts_extra::preparation::lower_prepare_target),
     ("become_saddled", lower_become_saddled),
     (
         "add_types_until_end_of_turn",
@@ -620,7 +655,11 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("manifest", library_hand::manifest::lower_manifest),
     ("manifest_card", library_hand::manifest::lower_manifest),
     ("cloak_library_cards", library_hand::manifest::lower_cloak),
+    ("p2_b6_53_tragic_lesson_draw", library_hand::draw_land_or_discard::lower),
+    ("p2_b6_53_tragic_lesson_choose", library_hand::draw_land_or_discard::lower),
     ("connive", library_hand::connive::lower_connive),
+    ("equipped_combat_damage_connive_x", library_hand::connive::lower_equipped_combat_connive),
+    ("p2_b2_07_whispering_snitch_first_surveil_drain", library_hand::connive::lower_first_surveil_damage_and_life),
     // Wave 7I integrated handlers (new OPCODE_TABLE entries; zero duplicates)
     (
         "put_hand_cards_on_library_top",
@@ -632,6 +671,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::zone_moves::conditional::lower_move_if_in_zone,
     ),
     ("tap_targets", crate::lowering::instructions::permanent_state::tap::lower_tap_targets),
+    (
+        "choose_untap_creature",
+        crate::lowering::instructions::permanent_state::tap::lower_dungeon_creature_untap,
+    ),
     (
         "choose_untap_lands",
         crate::lowering::instructions::permanent_state::tap::lower_choose_untap_lands,
@@ -671,6 +714,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("next_spell_uncounterable", lower_next_uncounterable),
     ("hand_library_redraw", lower_hand_shuffle),
+    ("grant_controller_no_maximum_hand_size", library_hand::persistent_hand_size::lower_grant),
     (
         "inspect_target_library",
         crate::lowering::instructions::library_hand::selection_hand_inspection::lower_inspect_target_library,
@@ -929,6 +973,17 @@ pub fn lower_instruction_with_derivatives(
     if ctx.current_ability.is_some_and(|ability| crate::lowering::enlist::is_event(&ability.event)) {
         return crate::lowering::enlist::lower_effect(ctx, effect, targets);
     }
+    if let Some(ability) = ctx.current_ability
+        && let Some((_, operation)) = super::explore_result_trigger(ability)
+        && ability.effects.as_slice() == std::slice::from_ref(effect)
+    {
+        if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+            || ctx.current_mode.is_some()
+        {
+            return Err(err("explore result requires an untargeted triggered instruction"));
+        }
+        return Ok(operation);
+    }
     let map = effect
         .as_object()
         .ok_or_else(|| err("effect instruction must be a JSON object"))?;
@@ -937,6 +992,22 @@ pub fn lower_instruction_with_derivatives(
         .and_then(Value::as_str)
         .ok_or_else(|| err("effect instruction lacks a string `op` field"))?;
 
+    if matches!(op, "choose_objects" | "exile_until_nonland_then_cast" | "exile_fixed_library_tops_and_cast")
+        && let Some(plan) = crate::lowering::choose_option::top_library_cast::lower(ctx, effect, targets)?
+    {
+        return Ok(plan);
+    }
+    if op == "p2_b1_24_serene_sleuth_combat_investigate_ungoad" {
+        return counters_tokens::lower_combat_investigation_ungoad(ctx, effect, targets, derivatives);
+    }
+    if ctx.schema_version == 6 && targets.is_empty()
+        && ctx.has_capability("keyword_action.investigate.fixed")
+        && super::keyword_dispatch::is_fixed_clue_investigation(effect)
+    {
+        let normalized = serde_json::json!({"op":"investigate_sequential","schema_version":1,
+            "controller":"$controller","count":1});
+        return lower_investigate_sequential(ctx, normalized.as_object().unwrap(), targets, derivatives);
+    }
     let (_, handler) = OPCODE_TABLE
         .iter()
         .find(|(name, _)| *name == op)
@@ -958,6 +1029,41 @@ pub fn lower_instruction_with_groups(
     target_groups: &[TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version >= 6 && targets.is_empty()
+        && ctx.current_ability.is_some_and(crate::lowering::choose_option::tap_state::has_distinct_pair)
+        && effect.get("op").and_then(Value::as_str) == Some("choose_option")
+    {
+        return crate::lowering::choose_option::tap_state::lower_pair_choice(
+            ctx, effect.as_object().ok_or_else(|| err("Expected tap-state choice"))?, target_groups,
+        );
+    }
+    if let Some(operation) = modifiers_keywords::stat_changes_modifiers_pump::source_land_animation::lower_announced_land(
+        ctx, effect, targets, target_groups,
+    )? {
+        return Ok(operation);
+    }
+    if let Some(operation) = modifiers_keywords::stat_switch::lower_announced_creature_group(
+        ctx, effect, targets, target_groups,
+    )? {
+        return Ok(operation);
+    }
+    if let Some(operation) = give_control::lower_paid_x_control_cohort(ctx, effect, targets, target_groups)? {
+        return Ok(operation);
+    }
+    if let Some(operation) = permanent_state::group_restrictions::lower(ctx, effect, targets, target_groups)? {
+        return Ok(operation);
+    }
+    if effect.get("op").and_then(Value::as_str) == Some("exile_public_graveyard_card_for_token")
+        && ctx.current_ability.and_then(zone_moves::graveyard_exile_results::copies).is_some()
+    {
+        return zone_moves::graveyard_exile_results::lower_copies(ctx, effect, targets, target_groups);
+    }
+    if effect.get("op").and_then(Value::as_str) == Some("move_public_zone_set")
+        && effect.pointer("/set/target_seats").is_some()
+    {
+        let map = effect.as_object().ok_or_else(|| err("graveyard effect lacks its typed object"))?;
+        return zone_moves::lower_announced_player_graveyards(ctx, map, targets, target_groups);
+    }
     if effect.get("op").and_then(Value::as_str) == Some("life")
         && effect.get("players").and_then(Value::as_str) == Some("$targets")
     {
@@ -1019,10 +1125,18 @@ pub fn lower_instruction_with_groups(
             }
             return Err(err("attack group differs from the exact counter or goad result"));
         }
+    if !target_groups.is_empty() && effect.get("stack_spell_exile").is_some() {
+        return zone_moves::stack_exile::lower_announced(ctx, effect, targets, target_groups);
+    }
     if !target_groups.is_empty()
         && ctx.current_ability.is_some_and(control_stack_turns::extra_turn::has_grouped_turn_and_return)
     {
         return control_stack_turns::extra_turn::lower_grouped_turn_and_return(ctx,effect,targets,target_groups);
+    }
+    if effect.pointer("/condition/kind").and_then(Value::as_str) == Some("announced_x_creature_control_copy") {
+        return counters_tokens::token_batch::lower_announced_x_creature_control_copy(
+            ctx, effect, targets, target_groups,
+        );
     }
     if effect.pointer("/copy_batch/kind").and_then(Value::as_str) == Some("announced_opponent_creatures") {
         return counters_tokens::token_batch::lower_announced_opponent_copy_batch(ctx, effect, targets, target_groups);
@@ -1101,6 +1215,18 @@ pub fn lower_instruction_with_groups(
         return damage_life::grouped_drain::lower(ctx, effect, targets, target_groups);
     }
     if !target_groups.is_empty() {
+        if ctx.current_ability.is_some_and(|ability|
+            zone_moves::destruction_destroy_regen::optional_destroy_player_mill_shape(&ability.effects))
+        {
+            return zone_moves::destruction_destroy_regen::lower_optional_destroy_player_mill(
+                ctx, effect, targets, target_groups,
+            );
+        }
+        if let Some(operation) = zone_moves::exile_exile_phase::lower_optional_exile_power_life(
+            ctx, effect, targets, target_groups,
+        )? {
+            return Ok(operation);
+        }
         let map = effect
             .as_object()
             .ok_or_else(|| err("effect instruction must be a JSON object"))?;
@@ -1213,6 +1339,16 @@ pub fn lower_instruction_with_groups(
             }
             "phase_out_permanent" if targets.is_empty() => {
                 return permanent_state::phasing::lower_phase_out_group(ctx, target_groups, effect);
+            }
+            "return_graveyard_targets_to_owner_hand" if ctx.current_ability
+                .is_some_and(crate::lowering::choose_option::dungeon::has_optional_creature_return_and_venture) => {
+                if ctx.schema_version != 6 || !targets.is_empty() || ctx.current_instruction_index != Some(0)
+                    || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+                    || !_np_rules_native::game::artifacts::TargetGroup::optional_owned_graveyard_creature(target_groups)
+                {
+                    return Err(err("optional creature return changed its Venture target group"));
+                }
+                return Ok(Operation::ReturnAnnouncedGraveyardTargetsToHand);
             }
             "return_graveyard_targets_to_owner_hand" if ctx.has_capability("card.return.own_graveyard_per_color") => {
                 if ctx.schema_version < 6 || !targets.is_empty()
@@ -1337,6 +1473,11 @@ pub fn lower_instruction_with_groups(
                     ctx, effect, targets, target_groups,
                 );
             }
+            "exile_public_graveyard_targets" if ctx.current_ability
+                .and_then(zone_moves::graveyard_exile_results::outcome).is_some() =>
+            {
+                return zone_moves::graveyard_exile_results::lower(ctx, effect, targets, target_groups, derivatives);
+            }
             "exile_public_graveyard_targets" if effect.pointer("/followup/outcome")
                 .and_then(Value::as_str) == Some("drain_two_once") =>
             {
@@ -1360,7 +1501,8 @@ pub fn lower_instruction_with_groups(
             }
             "return_permanent_targets_to_owner_hand" | "exile_permanent_targets"
             | "exile_public_graveyard_targets" | "reanimate_targets"
-                if ctx.current_ability.is_some_and(zone_moves::announced_move::has_announced_target_move) =>
+                if ctx.current_ability.is_some_and(|ability| zone_moves::announced_move::has_announced_target_move(ability)
+                    || zone_moves::announced_move::is_activated_creature_return(ability)) =>
             {
                 return zone_moves::announced_move::lower(ctx, effect, targets, target_groups);
             }
@@ -1593,6 +1735,17 @@ fn lower_hand_shuffle(
             instruction: _np_rules_native::game::artifacts::HandSelection::BottomThenDraw {
                 all, event_player, draw_offset,
             },
+        });
+    }
+    if spec.placement == HandLibraryRedrawPlacement::Shuffle
+        && spec.scope == HandLibraryRedrawScope::Controller
+        && spec.selection == HandLibraryRedrawSelection::Any && spec.draw_offset == 0
+        && ability.event == "activate" && ability.active_zone == "battlefield"
+        && ability.has_capability("activation.source_zone_change.fixed")
+        && ability.cost_schema.as_ref().and_then(|cost| cost.get("sacrifice_source")) == Some(&Value::Bool(true))
+    {
+        return Ok(Operation::SelectFromHand {
+            instruction: _np_rules_native::game::artifacts::HandSelection::ShuffleSelectedThenDraw,
         });
     }
     if spec.placement != HandLibraryRedrawPlacement::Shuffle

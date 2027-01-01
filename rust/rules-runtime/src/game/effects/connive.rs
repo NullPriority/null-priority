@@ -18,6 +18,41 @@ use crate::game::{
     wire::Error,
 };
 
+pub(super) fn equipped_subject(
+    state: &State, entry: &StackEntry,
+) -> Result<(ObjectRef, u32), Error> {
+    let events::TriggerContext::Damage { event } = entry.trigger_context
+        else { return Err(invalid_state("Equipped connive requires a damage occurrence")); };
+    if !entry.trigger_occurrence.is_some_and(|occurrence| occurrence.cause == event) {
+        return Err(invalid_state("Equipped connive lost the committed damage receipt"));
+    }
+    let Some(events::EventKind::Damage { source, target: events::DamageTarget::Player(_),
+        combat: true, dealt, equipment, .. }) = events::event_at(state, event).map(|row| &row.kind)
+        else { return Err(invalid_state("Equipped connive requires committed player combat damage")); };
+    let wearer = source.object.ok_or_else(|| invalid_state("Equipped damage lacks its wearer"))?;
+    if *dealt == 0 || !equipment.iter().any(|observer|
+        Some(observer.equipment) == entry.object.source && observer.wearer == wearer
+            && observer.controller == entry.object.controller)
+    {
+        return Err(invalid_state("Equipped connive lost the original attachment observer"));
+    }
+    Ok((wearer, *dealt))
+}
+
+/// Publish once after all draw, discard, and counter legs of one connive.
+pub(super) fn publish(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, subject: ObjectRef, actor: SeatId,
+) -> Result<(), Error> {
+    let (_, creature, _) = events::explorer_facts(state, catalog, subject)
+        .map_err(|error| effect_error(entry, error))?;
+    events::publish_library_result(state, catalog, events::CommittedLibraryAction {
+        actor, library_owner: actor,
+        kind: events::LibraryActionKind::Connive { subject, creature },
+        cause: cause(entry),
+    }).map_err(|error| effect_error(entry, error))?;
+    Ok(())
+}
+
 /// Result of resolving one connive N instruction (CR 701.47a–b).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct ConniveResult {

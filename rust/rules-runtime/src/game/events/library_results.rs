@@ -4,7 +4,7 @@
 use super::library_disclosure::{emit_optional_cause, require_live_seat, require_optional_cause};
 use super::{EventError, EventId, EventKind, ZoneArrival, ZoneProposal};
 use crate::game::artifacts::Catalog;
-use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +36,9 @@ pub enum LibraryActionKind {
         requested: u32,
         milled: u32,
     },
+    Connive { subject: ObjectRef, creature: bool },
+    ClashOpponent { stack: StackId },
+    ClashPlacement { stack: StackId, bottom: bool },
     Explore {
         subject: ObjectRef,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -43,6 +46,8 @@ pub enum LibraryActionKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         departed: bool,
         revealed_land: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        revealed_nonland: bool,
         graveyard: bool,
         counter_placed: bool,
     },
@@ -69,15 +74,17 @@ impl LibraryActionKind {
                 graveyard,
             } => requested > 0 && looked <= requested && graveyard <= looked,
             Self::Mill { requested, milled } => requested > 0 && milled <= requested,
+            Self::Connive { .. } | Self::ClashOpponent { .. } | Self::ClashPlacement { .. } => true,
             Self::Explore {
                 revealed_land,
+                revealed_nonland,
                 graveyard,
                 counter_placed,
                 departed,
                 ..
             } => {
                 if revealed_land {
-                    !graveyard && !counter_placed
+                    !revealed_nonland && !graveyard && !counter_placed
                 } else {
                     counter_placed != departed
                 }
@@ -102,7 +109,8 @@ impl LibraryActionKind {
                 shuffled,
             } => !searched && moved == 0 && !shuffled,
             Self::Mill { milled, .. } => milled == 0,
-            Self::Explore { .. } => false,
+            Self::Connive { .. } | Self::Explore { .. }
+            | Self::ClashOpponent { .. } | Self::ClashPlacement { .. } => false,
         }
     }
 }
@@ -119,7 +127,7 @@ pub struct CommittedLibraryAction {
 impl CommittedLibraryAction {
     pub fn validate_committed(&self, state: &State) -> Result<(), EventError> {
         self.kind.validate()?;
-        if let LibraryActionKind::Explore { subject, .. } = self.kind
+        if let LibraryActionKind::Explore { subject, .. } | LibraryActionKind::Connive { subject, .. } = self.kind
             && !state.recognized_incarnation(subject)
         {
             return Err(EventError::Invalid(
@@ -172,6 +180,12 @@ pub fn publish_library_result(
             || creature != was_creature || departed != was_departed
         {
             return Err(EventError::Invalid("explore occurrence lost its original subject"));
+        }
+    }
+    if let LibraryActionKind::Connive { subject, creature } = result.kind {
+        let (controller, was_creature, _) = explorer_facts(state, catalog, subject)?;
+        if result.actor != controller || result.library_owner != controller || creature != was_creature {
+            return Err(EventError::Invalid("Connive occurrence lost its permanent or controller"));
         }
     }
     result.validate_committed(state)?;
@@ -341,6 +355,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: true,
+                revealed_nonland: false,
                 graveyard: false,
                 counter_placed: false
             }
@@ -353,6 +368,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: false,
+                revealed_nonland: false,
                 graveyard: true,
                 counter_placed: true
             }
@@ -365,6 +381,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: false,
+                revealed_nonland: false,
                 graveyard: false,
                 counter_placed: true
             }
@@ -377,6 +394,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: true,
+                revealed_nonland: false,
                 graveyard: false,
                 counter_placed: true
             }
@@ -389,6 +407,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: true,
+                revealed_nonland: false,
                 graveyard: true,
                 counter_placed: false
             }
@@ -401,6 +420,7 @@ mod tests {
                 creature: true,
                 departed: true,
                 revealed_land: false,
+                revealed_nonland: false,
                 graveyard: false,
                 counter_placed: false
             }.validate().is_ok()
@@ -411,6 +431,7 @@ mod tests {
                 creature: true,
                 departed: false,
                 revealed_land: false,
+                revealed_nonland: false,
                 graveyard: false,
                 counter_placed: false
             }

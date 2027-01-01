@@ -1852,6 +1852,7 @@ fn populate_chooses_a_controlled_creature_token_and_grants_noncopiable_haste() {
     entry.public_announcement = Some(events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::StackAdded {
         stack: entry.id, controller: CASTER,
         disclosure: Some(PublicStackAnnouncement {
+            declared_modes: Vec::new(),
             source, program: entry.object.program.clone(), basis: StackDisclosureBasis::PublicSource,
         }),
     })).unwrap());
@@ -2730,9 +2731,22 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
     let life_mana = predefined_token_by_profile("tap_sac_red_or_green_gain_two_life_v1").unwrap();
     assert_eq!(life_mana.min_version, 6);
     assert_eq!(life_mana.kind, PredefinedTokenKind::SacrificeChoiceManaLife);
-    let unsupported = predefined_token_by_profile("tap_sac_three_of_one_color_v1").unwrap();
-    assert_eq!(unsupported.min_version, 6);
-    assert!(matches!(unsupported.kind, PredefinedTokenKind::Blocked { reason } if !reason.is_empty()));
+    let lotus_profile = predefined_token_by_profile("tap_sac_three_of_one_color_v1").unwrap();
+    assert_eq!(lotus_profile.min_version, 6);
+    assert_eq!(lotus_profile.kind, PredefinedTokenKind::FixedSingleColorMana);
+    assert!(!lotus_profile.error.is_empty());
+    let mut lotus = build_token(
+        10, lotus_profile.profile, "Lotus", vec![], vec![],
+        crate::game::artifacts::token::exact_three_of_one_color(),
+    );
+    lotus.subtypes.clear();
+    assert!(lotus.validate_for_pack(6));
+    assert!(!lotus.validate_for_pack(5));
+    let AbilityKind::Activated { activation } = &mut lotus.abilities[0].kind else { unreachable!() };
+    activation.result = ActivationResult::Mana(ManaOutput::MultipleOfOneColor {
+        amount: 2, domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+    });
+    assert!(!lotus.validate_for_pack(6));
     assert!(PREDEFINED_TOKENS.len() >= 8);
 
     // Materialize Treasure, Food, and Clue in a v6 catalog and resolve CreateToken.
@@ -3584,10 +3598,14 @@ fn explore_on_empty_library_places_plus_one_counter_without_prompting() {
             actor: CASTER, owner: CASTER,
             action: events::LibraryActionKind::Explore {
                 subject, creature: true, departed: false,
-                revealed_land: false, graveyard: false, counter_placed: true,
+                revealed_land: false,
+                revealed_nonland: false, graveyard: false, counter_placed: true,
             }
         } if subject == source
     )).count(), 1);
+    assert!(!events::journal(&state).iter().any(|event| matches!(
+        event.kind, events::EventKind::SelectedLibraryRevealed { .. }
+    )));
 }
 
 #[test]
@@ -3977,6 +3995,7 @@ fn animation_state_trigger_keeps_its_source_guard_after_the_opposing_creature_le
                 },
             }),
         }) }, vec![], vec![Operation::ModifySourceCharacteristics {
+            protection_color: None,
             base_power: Some(4), base_toughness: Some(4), card_types: Some(vec![CardType::Creature]),
             colors: None, subtypes: Some(vec!["beast".into()]), keywords: vec![], retain_types: false,
             retain_creature_subtypes: false, remove_all_abilities: false, persistent: true,
@@ -4314,6 +4333,32 @@ mod ward_continuations {
             assert_eq!(game.state.player(CASTER).unwrap().mana, [0; 6]);
             Game::restore(catalog, game.snapshot()).unwrap();
         }
+    }
+
+    #[test]
+    fn random_discard_ward_quotes_only_the_answer_and_replays_the_paid_card() {
+        let (catalog, mut game, source, ward) = ward_game_with_cards(
+            vec![GrantedAbility::WardDiscardRandom],
+            vec![fixture_card(BOUNCE, CASTER, CASTER, Zone::Hand)],
+        );
+        cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+        pass_round(&mut game);
+        let snapshot = game.snapshot();
+        let mut replay = Game::restore(catalog, snapshot.clone()).unwrap();
+        let offer = ward_offer(&game);
+        assert_eq!(offer.choices.len(), 1);
+        assert_eq!(offer.choices[0].id, "ward_payment");
+        let card = object(&game, CASTER, Zone::Hand, BOUNCE);
+        // A malformed payment must reach the engine's rejection path.
+        let forged = answer(&game, "pay", Some(("ward_discard", card)));
+        assert_eq!(rejected(&mut game, &forged).code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), snapshot);
+        let payment = offered_answer(&game, "pay", None);
+        game.submit(&payment).unwrap();
+        replay.submit(&payment).unwrap();
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert_eq!(game.state.objects_in(CASTER, Zone::Graveyard).len(), 1);
+        assert_eq!(scheduler::stack(&game.state).len(), 1);
     }
 
     #[test]

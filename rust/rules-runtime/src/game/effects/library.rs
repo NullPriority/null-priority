@@ -8,7 +8,7 @@ use crate::game::artifacts::private_selection::{
 };
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{
-    CardType, Catalog, CounterKind, ObjectPredicate, Operation, RecipientRef,
+    CardType, Catalog, CounterKind, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
 };
 use crate::game::events::{
     self, CommittedLibraryAction, CounterDirection, EntryRequirement, LibraryActionKind,
@@ -197,9 +197,12 @@ fn current_instruction(
 ) -> Result<(), Error> {
     let reflexive_search = !entry.reflexive_body.is_empty()
         && super::source_sacrifice_search_payload(state, catalog, entry)?;
+    let fixed_group_mill = catalog.schema_version() == 6 && matches!(expected,
+        LibraryInstruction::Mill { player: MillPlayer::TargetGroup { .. }, .. }
+    );
     let executable = expected.clone().is_closed()
         || ((reflexive_search || is_hand_revealed_search(&expected)
-            || is_mill_followup(&expected)
+            || is_mill_followup(&expected) || fixed_group_mill
             || matches!(
                 expected,
                 LibraryInstruction::MillAmount { .. }
@@ -342,6 +345,70 @@ fn move_library_cards_with_options(
         std::collections::BTreeMap::new(),
     )
     .map_err(|error| effect_error(entry, error))
+}
+
+pub(super) fn mill_enchanted_player_by_graveyard_arrivals(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<super::EffectProgress, Error> {
+    use crate::game::state::AttachmentTarget;
+    let Some(source) = entry.object.source else {
+        return Err(invalid_state("graveyard-arrival mill lacks its Aura source"));
+    };
+    let attachment = match state.object(source) {
+        Ok(card) if card.zone == Zone::Battlefield => card.attached_to,
+        _ => events::departure(state, source)
+            .and_then(|receipt| receipt.attachments())
+            .ok_or_else(|| invalid_state("graveyard-arrival mill lost its departing Aura attachment"))?
+            .attached_to,
+    };
+    let Some(AttachmentTarget::Player(owner)) = attachment else {
+        return Ok(super::completed(false));
+    };
+    if !state.player(owner)?.in_game {
+        return Ok(super::completed(false));
+    }
+    let mut amount = 0;
+    for event in layers::current_turn_events(state)? {
+        let events::EventKind::ZoneChanged {
+            origin, destination: Zone::Graveyard, to: Some(to), details: Some(details), ..
+        } = &event.kind else { continue };
+        if *origin == Zone::Graveyard || details.token { continue; }
+        let arrived_owner = details.committed_owner().or_else(|| state.card(to.id).map(|card| card.owner));
+        if arrived_owner == Some(owner) { amount += 1; }
+    }
+    let arrivals = mill_players(state, catalog, entry, &[owner], amount)?;
+    Ok(super::completed(!arrivals.is_empty()))
+}
+
+pub(super) fn reveal_each_top_lose_mana_value_to_hand(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<super::EffectProgress, Error> {
+    let mut revealed = Vec::new();
+    let mut losses = Vec::new();
+    let event = cause(entry);
+    for owner in crate::game::scheduler::apnap_order(state) {
+        let Some(receipt) = events::reveal_public_library_top_caused(state, owner, event)
+            .map_err(|error| effect_error(entry, error))? else { continue };
+        let object = receipt.object();
+        let facts = layers::current_characteristics(state, catalog, object)?
+            .ok_or_else(|| invalid_state("cohort reveal lost a library incarnation"))?;
+        if let Some(amount @ 1..) = facts.mana_value {
+            losses.push((owner, amount));
+        }
+        revealed.push(object);
+    }
+    if !losses.is_empty() {
+        let source = bindings::source_facts(state, catalog, entry)?;
+        events::apply_life_batch(state, catalog, events::LifeBatch {
+            losses, gain: events::LifeGainPlan::None, source, cause: event,
+        }).map_err(|error| effect_error(entry, error))?;
+    }
+    let arrivals = move_library_cards_with_cause(state, catalog, entry, &revealed, Zone::Hand, event)?;
+    Ok(super::completed(!arrivals.is_empty()))
 }
 
 fn move_graveyard_cards_to_battlefield(
@@ -571,6 +638,7 @@ fn finish_or_pend_mill_followup(
 
 fn resolve_mill_owners(
     state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
     player: MillPlayer,
 ) -> Result<Vec<SeatId>, Error> {
@@ -650,19 +718,23 @@ fn resolve_mill_owners(
             };
         }
         MillPlayer::TargetGroup { group } => {
+            let ability = super::resolution_ability(catalog, entry)?
+                .ok_or_else(|| invalid_state("grouped mill has no authored ability"))?;
+            let requirement = ability.target_groups.iter().find(|candidate| candidate.id.0 == group)
+                .map(|group| &group.requirement)
+                .filter(|requirement| matches!(requirement, TargetRequirement::Player | TargetRequirement::OpponentPlayer))
+                .ok_or_else(|| invalid_state("grouped mill has no authored player group"))?;
             let targets = bindings::bound_target_group(entry, group)?;
+            if group == 1 && targets.len() != 1 {
+                return Err(invalid_state("entry mill lost its required target player"));
+            }
             let mut seats = Vec::with_capacity(targets.len());
             for target in targets {
                 let Target::Player { seat } = *target else {
-                    return Err(invalid_state(
-                        "mill target group must contain player targets",
-                    ));
+                    return Err(invalid_state("mill target group must contain player targets"));
                 };
-                if state
-                    .player(seat)
-                    .map_err(|error| effect_error(entry, error))?
-                    .in_game
-                    && !seats.contains(&seat)
+                if crate::game::actions::target_is_legal(state, catalog,
+                    bindings::target_context(entry), requirement, target)? && !seats.contains(&seat)
                 {
                     seats.push(seat);
                 }
@@ -928,7 +1000,7 @@ fn place_explore_counter(
 
 fn finish_explore(
     state: &mut State, catalog: &Catalog, entry: &StackEntry, subject: ObjectRef,
-    actor: SeatId, revealed_land: bool, graveyard: bool,
+    actor: SeatId, revealed_land: bool, revealed_nonland: bool, graveyard: bool,
 ) -> Result<(), Error> {
     if catalog.schema_version() < 6 {
         return Ok(());
@@ -936,7 +1008,7 @@ fn finish_explore(
     let (_, creature, departed) = events::explorer_facts(state, catalog, subject)
         .map_err(|error| effect_error(entry, error))?;
     publish(state, catalog, entry, actor, actor, LibraryActionKind::Explore {
-        subject, creature, departed, revealed_land, graveyard,
+        subject, creature, departed, revealed_land, revealed_nonland, graveyard,
         counter_placed: !revealed_land && !departed,
     })
 }
@@ -960,7 +1032,7 @@ fn begin_explore(
         .map_err(|error| effect_error(entry, error))?;
     let Some(&top_card) = top.first() else {
         place_explore_counter(state, catalog, entry, subject, controller)?;
-        finish_explore(state, catalog, entry, subject, controller, false, false)?;
+        finish_explore(state, catalog, entry, subject, controller, false, false, false)?;
         return Ok(LibraryProgress::Complete);
     };
     events::publish_selected_library_reveal(state, controller, &top, cause(entry))
@@ -973,7 +1045,7 @@ fn begin_explore(
         .ok_or_else(|| invalid_state("explored card lacks its immutable definition"))?;
     if definition.has_type(CardType::Land) {
         move_library_cards(state, catalog, entry, &top, Zone::Hand)?;
-        finish_explore(state, catalog, entry, subject, controller, true, false)?;
+        finish_explore(state, catalog, entry, subject, controller, true, false, false)?;
         return Ok(LibraryProgress::Complete);
     }
     place_explore_counter(state, catalog, entry, subject, controller)?;
@@ -987,6 +1059,20 @@ fn begin_explore(
         instruction,
         inspected: top,
         subject: Some(subject),
+    }))
+}
+
+pub(super) fn offer_keep_or_bottom(
+    state: &mut State, entry: &StackEntry, path: InstructionPath, object: ObjectRef,
+) -> Result<super::EffectProgress, Error> {
+    let actor = entry.object.controller;
+    state.begin_scry_knowledge(actor, 1, &[object]).map_err(|error| effect_error(entry, error))?;
+    Ok(super::pending_effect(entry, super::PendingInstruction::Library {
+        request: LibraryRequest {
+            stack: entry.id, actor, path,
+            instruction: LibraryInstruction::RevealCreatureOtherwiseMayBottom,
+            inspected: vec![object], subject: None,
+        },
     }))
 }
 
@@ -1152,7 +1238,7 @@ pub(super) fn begin(
             );
         }
         LibraryInstruction::Mill { count, player } => {
-            let owners = resolve_mill_owners(state, entry, *player)?;
+            let owners = resolve_mill_owners(state, catalog, entry, *player)?;
             mill_players(state, catalog, entry, &owners, usize::from(*count))?;
             return Ok(LibraryProgress::Complete);
         }
@@ -1161,7 +1247,7 @@ pub(super) fn begin(
             player,
             face_down,
         } => {
-            let owners = resolve_mill_owners(state, entry, *player)?;
+            let owners = resolve_mill_owners(state, catalog, entry, *player)?;
             exile_top_players(
                 state,
                 catalog,
@@ -1173,7 +1259,7 @@ pub(super) fn begin(
             return Ok(LibraryProgress::Complete);
         }
         LibraryInstruction::MillAmount { amount, player } => {
-            let owners = resolve_mill_owners(state, entry, *player)?;
+            let owners = resolve_mill_owners(state, catalog, entry, *player)?;
             if super::amounts::contains_fraction_of_subject(amount) {
                 mill_players_fraction(state, catalog, entry, &owners, amount)?;
                 return Ok(LibraryProgress::Complete);
@@ -1192,7 +1278,7 @@ pub(super) fn begin(
             player,
             followup,
         } => {
-            let owners = resolve_mill_owners(state, entry, *player)?;
+            let owners = resolve_mill_owners(state, catalog, entry, *player)?;
             let milled = if matches!(followup, MillFollowup::ReturnOneOrSourceCounter { .. }) {
                 let trigger = cause(entry).ok_or_else(|| invalid_state("missing entry mill cause"))?;
                 let cards = state.scry_candidates(entry.object.controller, usize::from(*count))
@@ -1218,7 +1304,7 @@ pub(super) fn begin(
             player,
             followup,
         } => {
-            let owners = resolve_mill_owners(state, entry, *player)?;
+            let owners = resolve_mill_owners(state, catalog, entry, *player)?;
             let milled = if super::amounts::contains_fraction_of_subject(amount) {
                 mill_players_fraction(state, catalog, entry, &owners, amount)?
             } else {
@@ -1243,7 +1329,7 @@ pub(super) fn begin(
         }
         LibraryInstruction::MillTargetGroupEachGraveyard { group } => {
             let owners =
-                resolve_mill_owners(state, entry, MillPlayer::TargetGroup { group: *group })?;
+                resolve_mill_owners(state, catalog, entry, MillPlayer::TargetGroup { group: *group })?;
             if owners.is_empty() {
                 return Ok(LibraryProgress::Complete);
             }
@@ -1399,6 +1485,23 @@ impl LibraryRequest {
             return Err(invalid_state(
                 "library request no longer matches its stack entry",
             ));
+        }
+        if matches!(self.instruction, LibraryInstruction::RevealCreatureOtherwiseMayBottom) {
+            let [object] = self.inspected.as_slice() else {
+                return Err(invalid_state("keep-or-bottom lost its revealed card"));
+            };
+            let card = state.object(*object).map_err(invalid_state)?;
+            if self.actor != entry.object.controller || self.subject.is_some()
+                || state.top_of_library(self.actor) != Some(*object)
+                || !state.library_known_to(self.actor, *object)
+                || !catalog.card(&card.definition).is_some_and(|def| !def.has_type(CardType::Creature))
+                || !events::journal(state).iter().any(|event| event.cause == cause(entry)
+                    && matches!(event.kind, events::EventKind::LibraryTopRevealed { owner, object: prior, .. }
+                        if owner == self.actor && prior == *object))
+            {
+                return Err(invalid_state("keep-or-bottom differs from the committed noncreature reveal"));
+            }
+            return Ok(());
         }
         if matches!(self.instruction, LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant) {
             if self
@@ -1654,7 +1757,7 @@ impl LibraryRequest {
             ])
         };
         match self.instruction {
-            LibraryInstruction::Scry { .. } => partition_slots(
+            LibraryInstruction::Scry { .. } | LibraryInstruction::RevealCreatureOtherwiseMayBottom => partition_slots(
                 replies::SCRY_TOP,
                 replies::SCRY_BOTTOM,
                 "scry partition exceeds its issued bound",
@@ -1887,6 +1990,11 @@ impl LibraryRequest {
     ) -> Result<(), Error> {
         self.validate(state, catalog, entry)?;
         match self.instruction {
+            LibraryInstruction::RevealCreatureOtherwiseMayBottom => {
+                let partition = replies::decode_scry_partition(selection, &self.inspected)?;
+                state.finish_scry(self.actor, 1, &self.inspected, &partition.top, &partition.bottom)
+                    .map_err(|error| effect_error(entry, error))
+            }
             LibraryInstruction::Scry { count } => {
                 let partition = replies::decode_scry_partition(selection, &self.inspected)?;
                 state
@@ -1978,7 +2086,7 @@ impl LibraryRequest {
                     state, catalog, entry, &to_graveyard, Zone::Graveyard, cause(entry),
                 )?;
                 let moved = arrivals.iter().any(|row| row.destination == Zone::Graveyard);
-                finish_explore(state, catalog, entry, subject, self.actor, false, moved)
+                finish_explore(state, catalog, entry, subject, self.actor, false, true, moved)
             }
             LibraryInstruction::SearchBasicLand {
                 destination: BasicLandDestination::HandRevealed,

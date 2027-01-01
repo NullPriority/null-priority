@@ -341,6 +341,9 @@ fn commit_draw_one_window(
         mode,
         Some(arrival.event),
     )?;
+    if mode == DrawMode::DuringPlay {
+        super::first_draw_reveal::publish(state, catalog, seat, arrival.object, event)?;
+    }
     Ok(DrawResult::Drawn {
         card: arrival.object,
         event,

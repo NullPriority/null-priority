@@ -719,6 +719,45 @@ const REVEAL_DAMAGE_KEYS: &[&str] = &["amount", "op", "source", "target"];
 const REVEAL_COUNTER_UNLESS_PAY_KEYS: &[&str] = &["cost", "op", "player", "schema_version", "stack"];
 const REVEAL_COUNTER_COST_KEYS: &[&str] = &["B", "C", "G", "GENERIC", "R", "U", "W"];
 
+/// Reveal any number of matching cards from the trigger controller's hand.
+pub(crate) fn lower_optional_colored_hand_shrink(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let invalid = || err("Color-count shrink requires the exact optional entry trigger and creature target");
+    let color = map.get("colored_hand_reveal_shrink").and_then(|spec| spec.get("color"))
+        .and_then(Value::as_str).ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self"
+            && ability.active_zone == "battlefield" && ability.effects.len() == 1
+            && ability.modes.is_empty())
+        || !matches!(targets, [TargetRequirement::Creature])
+        || !["hand.reveal.colored_count_trigger_shrink", "hand.reveal.colored_count_result",
+             "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution"]
+            .iter().all(|capability| ctx.has_capability(capability))
+        || serde_json::json!({
+            "op":"choose_objects", "card":"$target.0", "colored_hand_reveal_shrink_version":1,
+            "colored_hand_reveal_shrink":{
+                "color":color,"controller":"$controller","optional":true,
+                "power_coeff":-1,"toughness_coeff":-1
+            }
+        }).as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    let color = parse_mana_color(color)?;
+    if color == ManaColor::Colorless {
+        return Err(invalid());
+    }
+    Ok(Operation::RevealColoredHandThenEffect {
+        color: Some(color),
+        followup: ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn {
+            target: 0, power_coefficient: -1, toughness_coefficient: -1,
+        },
+    })
+}
+
 fn parse_mana_color(code: &str) -> LoweringResult<ManaColor> {
     match code {
         "W" => Ok(ManaColor::White),

@@ -11,7 +11,22 @@ pub(crate) fn lower(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringR
         || err("static spell payment grant differs from its pinned printed face, scope, or origin");
     let face = ctx.face.ok_or_else(bad)?;
     let (start, end, line) = super::source_span(ability).ok_or_else(bad)?;
-    let text=super::verified_front_text(ctx,ability,"Static spell payment grant")?;
+    let text = if ctx.record.layout == "transform" && ctx.is_current_face(ability) {
+        let mut matching = ctx.record.faces.iter().filter(|printed| printed.face_id == face.face_id);
+        let printed = matching.next().ok_or_else(bad)?;
+        let text = printed.oracle_text.as_str();
+        let hash = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+        let actual = hash.as_ref().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        if matching.next().is_some() || text.is_empty() || printed.name != face.name
+            || (!face.oracle_text.is_empty() && face.oracle_text != text)
+            || face.oracle_text_hash.as_deref() != Some(actual.as_str())
+        {
+            return Err(bad());
+        }
+        text
+    } else {
+        super::verified_front_text(ctx, ability, "Static spell payment grant")?
+    };
     let slice = super::char_slice(text, start, end).ok_or_else(bad)?;
     if ctx.schema_version != 6
         || !ctx.is_current_face(ability)
@@ -119,10 +134,8 @@ pub(crate) fn lower(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringR
     {
         return Err(bad());
     }
-    if kind == "convoke" {
-        return Err(err(
-            "static Convoke needs its colored payment choice and affordability domain",
-        ));
+    if ctx.record.layout == "transform" && kind != "convoke" {
+        return Err(bad());
     }
     Ok(AbilityKind::StaticCastPaymentGrant { grant })
 }

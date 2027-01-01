@@ -14,7 +14,7 @@ use super::{
 enum ZoneMoveAuthority<'a> {
     Ordinary,
     ConsumedExileGrant(&'a super::ConsumedPlayPermission),
-    SiegeCast,
+    ResolvingExileCast,
 }
 
 /// Relative insertion position when moving a card into a library.
@@ -65,6 +65,10 @@ impl Card {
     /// Uses `u64::MAX` so it is strictly distinct from `PACKED_ACTIVATION_USE_TAG`
     /// multi-use entries (guarded in both `encode_activation_use` and `decode_activation_use`).
     pub const PACKED_EXHAUST_USED: u64 = u64::MAX;
+
+    pub(crate) fn entered_as_enchantment_only(&self) -> bool {
+        self.enchantment_return.is_some()
+    }
 }
 
 fn encode_activation_use(turn: u64, count: u32) -> Result<u64, StateError> {
@@ -450,6 +454,7 @@ impl State {
             manifest_arrival: None,
             face_state: super::FaceState::Front,
             flipped: false,
+            enchantment_return: None,
             transformed_timestamp: None,
             saga_final_chapter: None,
             copied_token_form: None,
@@ -577,6 +582,19 @@ impl State {
             ));
         }
         self.object_mut(reference)?.tapped = true;
+        Ok(())
+    }
+
+    pub(crate) fn install_enchantment_return(
+        &mut self, reference: ObjectRef, death: super::super::events::EventId,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield || card.physical.is_none() || card.face_down
+            || card.enchantment_return.is_some()
+        {
+            return Err(StateError::InvalidMutation("enchantment return requires a new physical permanent"));
+        }
+        card.enchantment_return = Some(death);
         Ok(())
     }
 
@@ -746,10 +764,10 @@ impl State {
                     "resolved zone event no longer matches the live object",
                 ));
             }
-            let authority = match (movement.play_permission(), movement.is_siege_cast()) {
+            let authority = match (movement.play_permission(), movement.is_resolving_exile_cast()) {
                 (None, false) => ZoneMoveAuthority::Ordinary,
                 (Some(receipt), false) => ZoneMoveAuthority::ConsumedExileGrant(receipt),
-                (None, true) => ZoneMoveAuthority::SiegeCast,
+                (None, true) => ZoneMoveAuthority::ResolvingExileCast,
                 (Some(_), true) => {
                     return Err(StateError::InvalidMutation(
                         "zone move has two cast authorities",
@@ -819,21 +837,21 @@ impl State {
         } else {
             None
         };
-        let siege_cast = matches!(authority, ZoneMoveAuthority::SiegeCast);
-        if siege_cast
+        let resolving_exile_cast = matches!(authority, ZoneMoveAuthority::ResolvingExileCast);
+        if resolving_exile_cast
             && (origin != Zone::Exile
                 || destination != Zone::Stack
                 || card.face_down
                 || card.physical.is_none())
         {
             return Err(StateError::InvalidMutation(
-                "Siege cast must move its face-up physical card from exile to the stack",
+                "Resolving exile cast must move its face-up physical card from exile to the stack",
             ));
         }
         if destination == Zone::Stack
             && controller != owner
             && play_permission.is_none()
-            && !siege_cast
+            && !resolving_exile_cast
         {
             return Err(StateError::Unsupported(
                 "casting an object owned by another player requires its exact consumed exile permission",
@@ -966,6 +984,7 @@ impl State {
         let alias = self.rng.reference_alias(&self.game_id, timestamp);
         let (known_to, revealed_to) = self.visibility(destination, owner);
         if origin == Zone::Battlefield {
+            crate::game::layers::expire_bound_land_source(self, reference, false);
             self.regeneration_prohibited.retain(|object| *object != reference);
             self.forget_soulbond_member(reference);
         }
@@ -1004,6 +1023,7 @@ impl State {
         card.face_state = super::FaceState::Front;
         card.transformed_timestamp = None;
         card.flipped = false;
+        card.enchantment_return = None;
         card.saga_final_chapter = None;
         card.last_activation_turn = None;
         card.last_exerted_turn = None;
@@ -1767,9 +1787,11 @@ impl State {
             .and_then(|()| crate::game::events::validate_event_time(self, catalog))
             .and_then(|()| crate::game::effects::day_night::validate_journal(self, catalog))
             .and_then(|()| crate::game::effects::spell_grants::validate_journal(self, catalog))
+            .and_then(|()| crate::game::events::chosen_type::validate_journal(self, catalog))
             .and_then(|()| crate::game::effects::static_payment::validate_history(self, catalog))
             .and_then(|()| crate::game::actions::colored_life::validate_history(self, catalog))
             .and_then(|()| crate::game::actions::printed_symbol::validate_history(self, catalog))
+            .and_then(|()| crate::game::effects::validate_optional_hand_redraw_history(self, catalog))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
@@ -1856,6 +1878,18 @@ impl State {
                 .card(&card.definition)
                 .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
             self.validate_entry_designation(card, definition)?;
+            if let Some(death) = card.enchantment_return {
+                use crate::game::events::{self, EventKind};
+                let valid = card.zone == Zone::Battlefield && card.physical.is_some()
+                    && events::journal(self).iter().rev().any(|row| matches!(row.kind,
+                        EventKind::ZoneChanged { from: Some(graveyard), to: Some(entered),
+                            origin: Zone::Graveyard, destination: Zone::Battlefield, .. }
+                        if entered == card.reference()
+                            && events::enchantment_return_authorized(self, catalog, row.cause, death, graveyard)));
+                if !valid {
+                    return Err(StateError::InvalidSnapshot("enchantment return lacks its authorized entry"));
+                }
+            }
             let valid_kind = match card.kind {
                 ObjectKind::Card => {
                     !definition.token

@@ -14,6 +14,8 @@ use std::collections::{BTreeSet, VecDeque};
 #[serde(transparent)]
 pub struct TriggerId(pub u64);
 
+pub(super) mod reanimation;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerSpec {
@@ -436,7 +438,8 @@ fn validate_program(catalog: &Catalog, card: &str, ability: &str) -> Result<(), 
     };
     if !definition.abilities.iter().any(|candidate| {
         candidate.id == ability && matches!(candidate.kind, AbilityKind::Triggered { .. })
-    }) && !definition.prepared_next_cast_pair().is_some_and(|(_, companion)| companion.id == ability) {
+    }) && !definition.prepared_next_cast_pair().is_some_and(|(_, companion)| companion.id == ability)
+        && catalog.reanimation_companion(card, ability).is_none() {
         return Err(EventError::Unsupported("trigger lacks its native ability"));
     }
     Ok(())
@@ -511,9 +514,13 @@ fn schedule_delay(
             .ok_or(EventError::Invalid("delay ID exhausted"))?,
     );
     let linked = linked_boundary_program(catalog, &spec);
+    let reanimation = reanimation::is_receipt(state, cause);
+    if reanimation && registration.is_none() {
+        return Err(EventError::Invalid("reanimation departure requires timed registration"));
+    }
     let mut row = match registration {
         Some(registration) => DelayedTrigger::registered(
-            state, id, clock, spec, cause, registration, linked.is_some(),
+            state, id, clock, spec, cause, registration, linked.is_some() || reanimation,
         )?,
         None => DelayedTrigger::legacy(id, clock, spec, cause),
     };
@@ -522,8 +529,17 @@ fn schedule_delay(
         return Err(EventError::Invalid("source-bound return needs a source and one graveyard arrival"));
     }
     row.validate_receipt(tail(state))?;
+    reanimation::validate_registration(state, catalog, &row)?;
+    if reanimation && state.events.triggers.delayed.iter().any(|prior|
+        reanimation::is_receipt(state, prior.cause)
+            && super::event_at(state, prior.cause).and_then(|event| event.cause)
+                == super::event_at(state, cause).and_then(|event| event.cause))
+    {
+        return Err(EventError::Invalid("reanimation arrival registered twice"));
+    }
     validate_saga_cast_rider(state, catalog, &row)?;
     validate_creature_enchantment_watcher(state, catalog, &row)?;
+    validate_granted_turn_loss(state, catalog, &row)?;
     validate_linked_boundary_history(state, &row, linked)?;
     state.events.triggers.last_delay = id.0;
     state.events.triggers.delayed.push(row);
@@ -715,10 +731,23 @@ pub(crate) fn created_token_group_firing<'a>(state: &'a State, entry: &crate::ga
 }
 
 pub(crate) fn validate_saga_cast_rider_history(state: &State, catalog: &Catalog) -> Result<(), EventError> {
+    reanimation::validate_history(state, catalog, &state.events.triggers.delayed)?;
     for delay in &state.events.triggers.delayed {
         validate_saga_cast_rider(state, catalog, delay)?;
         validate_creature_enchantment_watcher(state, catalog, delay)?;
+        validate_granted_turn_loss(state, catalog, delay)?;
         validate_linked_boundary_history(state, delay, linked_boundary_program(catalog, &delay.spec))?;
+    }
+    use crate::game::scheduler::SchedulerEvent;
+    for row in super::journal(state) {
+        let EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { entry }) = &row.kind else { continue; };
+        let Some(source) = &entry.source else { continue; };
+        if let Some((ability, _)) = granted_turn_source_ability(state, catalog, row.id, source, entry.player)
+            && matches!(ability.instructions.as_slice(), [Operation::ExtraTurnWithEndStepLoss { .. }])
+            && state.events.triggers.delayed.iter().filter(|delay| delay.cause == row.id).count() != 1
+        {
+            return Err(EventError::Invalid("granted-turn loss lost its single delayed registration"));
+        }
     }
     Ok(())
 }
@@ -732,7 +761,7 @@ fn linked_boundary_program<'a>(catalog: &'a Catalog, spec: &TriggerSpec)
     if !crate::game::artifacts::source_slots::verify_scheduled_linked_return(parent, child, 1) {
         return None;
     }
-    let [_, Operation::ScheduleDelayedTrigger { timing, .. }] = parent.instructions.as_slice() else {
+    let Some(Operation::ScheduleDelayedTrigger { timing, .. }) = parent.instructions.last() else {
         return None;
     };
     Some((&parent.id, *timing == DelayedScheduleTiming::LinkedReturnNextCombat))
@@ -839,6 +868,64 @@ fn validate_saga_cast_rider(state: &State, catalog: &Catalog, delay: &DelayedTri
         return Err(invalid());
     }
     Ok(())
+}
+
+fn validate_granted_turn_loss(state: &State, catalog: &Catalog, delay: &DelayedTrigger) -> Result<(), EventError> {
+    use crate::game::scheduler::SchedulerEvent;
+    use crate::game::artifacts::{AbilityKind, TriggerEvent};
+    let is_loss = catalog.ability(&delay.spec.ability).is_some_and(|ability|
+        matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
+            && ability.instructions == [Operation::LoseControllerAtGrantedEndStep]);
+    let Some(EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { entry })) =
+        super::event_at(state, delay.cause).map(|row| &row.kind)
+    else {
+        return if is_loss { Err(EventError::Invalid("granted-turn loss lacks the original grant")) } else { Ok(()) };
+    };
+    let invalid = || EventError::Invalid("granted-turn loss differs from its exact extra turn spell");
+    let Some(source) = &entry.source else { return Err(invalid()); };
+    if !is_loss || delay.spec.source.is_some() || entry.player != delay.spec.controller
+        || source.instruction != crate::game::artifacts::InstructionPath::flat(0).ok_or_else(invalid)?
+        || !delay.exact_linked_boundary_registration(false)
+        || delay.clock != (DelayClock::EndStep { turn: entry.created_sequence })
+    {
+        return Err(invalid());
+    }
+    let matched = granted_turn_source_ability(state, catalog, delay.cause, source, entry.player)
+        .is_some_and(|(ability, card)| {
+            card == delay.spec.card && matches!(ability.kind, AbilityKind::Spell)
+                && ability.instructions == [Operation::ExtraTurnWithEndStepLoss { ability_id: delay.spec.ability.clone() }]
+        });
+    if !matched { return Err(invalid()); }
+    Ok(())
+}
+
+fn granted_turn_source_ability<'a>(
+    state: &'a State, catalog: &'a Catalog, grant: EventId,
+    source: &crate::game::scheduler::TurnGrantSource, player: SeatId,
+) -> Option<(&'a crate::game::artifacts::AbilityDefinition, &'a str)> {
+    use crate::game::scheduler::SchedulerEvent;
+    super::journal(state).iter().take_while(|row| row.id < grant).find_map(|row| {
+        let EventKind::Scheduler(SchedulerEvent::StackAdded { stack, controller, disclosure: Some(disclosure) }) = &row.kind
+        else { return None; };
+        if *stack != source.stack || *controller != player || Some(disclosure.source) != source.object {
+            return None;
+        }
+        let ability = catalog.ability(disclosure.program.ability.as_deref()?)?;
+        Some((ability, disclosure.program.card.as_str()))
+    })
+}
+
+pub(crate) fn granted_turn_loss_firing(state: &State, entry: &crate::game::scheduler::StackEntry) -> bool {
+    use crate::game::scheduler::{SchedulerEvent, StackKind};
+    let TriggerContext::Delayed { event } = entry.trigger_context else { return false; };
+    let Some((delay, _)) = registered_firing(state, event) else { return false; };
+    entry.object.kind == StackKind::TriggeredAbility
+        && entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        && entry.object.controller == delay.spec.controller && entry.object.source == delay.spec.source
+        && entry.object.program.card == delay.spec.card
+        && entry.object.program.ability.as_deref() == Some(delay.spec.ability.as_str())
+        && matches!(super::event_at(state, delay.cause).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::ExtraTurnScheduled { .. })))
 }
 
 pub(super) fn validate_delayed_firings(state: &State) -> Result<(), EventError> {

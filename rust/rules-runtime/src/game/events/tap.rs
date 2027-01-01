@@ -4,7 +4,7 @@ use super::counters::{commit_counters_with_catalog, prepare_resolved_counters, s
 use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
-use crate::game::artifacts::{AbilityId, Catalog, cost::CostSlotId, object_predicate::ObjectPredicate};
+use crate::game::artifacts::{AbilityId, CardType, Catalog, cost::CostSlotId, object_predicate::ObjectPredicate};
 use crate::game::layers::{
     CharacteristicFacts, MatchContext, current_characteristics, matches,
     predicates::matches_with_state,
@@ -243,8 +243,10 @@ fn pay_selected_tap_with_cause(
     if catalog.schema_version()<6 || ability.is_empty() || !state.player(payer)?.in_game {
         return Err(EventError::Invalid("selected tap requires its actual paid scope"));
     }
-    let plan = TapPlan::prepare(state,catalog,object,true)?
-        .filter(|plan|plan.facts().controller==payer)
+    let plan = TapPlan::prepare_with_face_down(state, catalog, object, true, slot == CostSlotId::WATERBEND)?
+        .filter(|plan| plan.facts().controller == payer
+            && (slot != CostSlotId::WATERBEND || plan.facts().has_type(CardType::Artifact)
+                || plan.facts().has_type(CardType::Creature)))
         .ok_or(EventError::Invalid("selected tap requires the payer's exact untapped permanent"))?;
     state.set_tapped(object,true)?;
     let receipt=append_tap_with_payment(state,&plan,cause,Some(SelectedTapPayment{payer,ability:ability.into(),slot,occurrence}))?;
@@ -382,6 +384,17 @@ fn matches_tap(
     )
 }
 
+pub(crate) fn is_exact_attachment_damage_subscription(sub: &super::Subscription) -> bool {
+    use super::{Cardinality, SourceRoster, SubjectRelation};
+    use crate::game::artifacts::{CardType, ObjectPredicate};
+    sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+        && sub.limit.is_none() && sub.intervening.is_none()
+        && matches!(&sub.timing, Timing::Tap { subject: SubjectRelation::Any, predicate,
+            becomes_tapped: true, mana_scope: TapManaScope::AnyTap,
+        } if *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            is_source_attached_object: Some(true), ..Default::default() }))
+}
+
 pub(super) fn has_tap_observers(
     state: &State,
     catalog: &Catalog,
@@ -452,6 +465,18 @@ pub(super) fn publish_tap_observers(
                 }
             }
         }
+    }
+    let providers: Vec<_> = attached_by_source.iter().filter_map(|(&source, &is_attached)| {
+        (plan.tapped && is_attached && plan.subject.has_type(crate::game::artifacts::CardType::Creature)
+            && state.object(source).ok().and_then(|card| catalog.card(&card.definition))
+                .is_some_and(|card| card.abilities.iter().any(|ability| matches!(ability.instructions.as_slice(),
+                    [crate::game::artifacts::Operation::TappedCreatureDamageEachOpponent { .. }]))))
+            .then_some(source)
+    }).collect();
+    if !providers.is_empty() {
+        super::emit_caused(state, event, EventKind::EventObjectAttachmentObservers {
+            creature: plan.subject.reference, providers,
+        })?;
     }
     publish_timing_subscribers(
         state,
@@ -653,6 +678,15 @@ pub(super) fn validate_tap_subscription(
         {
             return false;
         }
+    }
+    if is_exact_attachment_damage_subscription(subscription)
+        && catalog.ability(&trigger.ability).is_some_and(|ability| matches!(ability.instructions.as_slice(),
+            [crate::game::artifacts::Operation::TappedCreatureDamageEachOpponent { .. }]))
+    {
+        return matches_tap_with_attachment(&subscription.timing,
+            Observer { source, owner: trigger.controller, controller: trigger.controller, zone: Zone::Battlefield },
+            before, *tapped, *cause,
+            Some(super::damage_dealer_attachment_observed(state, event, before.reference, source)));
     }
     matches_tap(
         state,

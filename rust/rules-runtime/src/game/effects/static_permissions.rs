@@ -132,6 +132,10 @@ pub enum StaticActionPermission {
         scope: LibraryTopScope,
         visibility: LibraryTopVisibility,
     },
+    /// Private look at the controller's top card and ordinary play of their top land.
+    LookAndPlayOwnLibraryTopLands,
+    /// The printed land may be played after its authenticated discard this turn.
+    MayhemOwnLand,
     /// `permission.action.additional-land-play.v1` and `.all-players.v1`
     AdditionalLandPlay {
         scope: LandPlayScope,
@@ -190,7 +194,9 @@ pub fn validate_static_permission(permission: StaticActionPermission) -> Result<
         } => Err(invalid_artifact(
             "library-top-visibility with scope=all_players and visibility=controller is not admitted",
         )),
-        StaticActionPermission::LibraryTopVisibility { .. } => Ok(()),
+        StaticActionPermission::LibraryTopVisibility { .. }
+        | StaticActionPermission::LookAndPlayOwnLibraryTopLands
+        | StaticActionPermission::MayhemOwnLand => Ok(()),
         StaticActionPermission::AdditionalLandPlay { amount: 0, .. } => Err(invalid_artifact(
             "additional-land-play requires a positive amount",
         )),
@@ -288,6 +294,19 @@ pub fn is_active_battlefield_source(state: &State, entry: &StaticPermissionSourc
 // 1. library_top_visibility (look-at-top vs reveal-top with strict privacy)
 // ---------------------------------------------------------------------------
 
+/// This permission follows the actual discard arrival. Timing and land-play
+/// limits are still checked by the ordinary land entry owners.
+pub(crate) fn may_play_own_discarded_land(
+    state: &State, printed: &crate::game::artifacts::CardDefinition,
+    actor: SeatId, source: ObjectRef,
+) -> bool {
+    use crate::game::artifacts::AbilityKind;
+    printed.has_type(crate::game::artifacts::CardType::Land)
+        && printed.abilities.iter().any(|ability| matches!(ability.kind,
+            AbilityKind::StaticActionPermission { permission: StaticActionPermission::MayhemOwnLand }))
+        && crate::game::events::is_current_turn_discard_arrival(state, actor, source)
+}
+
 /// Returns `true` iff `viewer` is authorized by an active battlefield
 /// `LibraryTopVisibility` source to see the exact top card of `library_owner`'s library.
 ///
@@ -311,9 +330,11 @@ pub fn can_viewer_see_library_top(
         if !is_active_battlefield_source(state, entry) {
             return false;
         }
-        let StaticActionPermission::LibraryTopVisibility { scope, visibility } = entry.permission
-        else {
-            return false;
+        let (scope, visibility) = match entry.permission {
+            StaticActionPermission::LibraryTopVisibility { scope, visibility } => (scope, visibility),
+            StaticActionPermission::LookAndPlayOwnLibraryTopLands =>
+                (LibraryTopScope::Controller, LibraryTopVisibility::Controller),
+            _ => return false,
         };
         if validate_static_permission(entry.permission).is_err() {
             return false;

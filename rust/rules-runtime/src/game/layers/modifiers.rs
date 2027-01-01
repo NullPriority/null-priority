@@ -93,7 +93,7 @@ impl Modifier {
                     | GrantedAbility::WardLife { .. }
                     | GrantedAbility::WardCollectEvidence { .. }
                 | GrantedAbility::WardDiscardOrGeneric { .. }
-                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardDiscardOne | GrantedAbility::WardDiscardRandom
                 | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
             ) && self.granted_abilities[..index].contains(ability)
@@ -165,6 +165,15 @@ pub enum Duration {
     UntilSourceControlChangesOrUntaps,
     /// A resolution-created effect with its original, continuously tapped source.
     UntilBoundSourceUntaps { source: ObjectRef, snapshot: super::SourceContinuitySnapshot },
+    /// CR 702.62a. The same spell or its first permanent retains haste
+    /// for the original controller's uninterrupted control tenure.
+    UntilSuspendControlChanges { receipt: crate::game::events::EventId, controller: SeatId },
+    /// A basic land setting with a locked source and optional phase continuity.
+    UntilBoundLandSourceLeaves {
+        source: ObjectRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phase_epoch: Option<u64>,
+    },
 }
 
 impl Duration {
@@ -809,6 +818,8 @@ pub struct TimedModifier {
     pub(super) keyword_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_toughness_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) suppressed_damage_rule: Option<(String, crate::game::events::EventId)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) keyword_loss: Vec<Keyword>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -909,6 +920,7 @@ impl TimedModifier {
             declaration_rule: None,
             keyword_timestamp: None,
             base_toughness_timestamp: None,
+            suppressed_damage_rule: None,
             keyword_loss: Vec::new(),
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
@@ -977,7 +989,7 @@ pub(crate) fn granted_abilities_unique_valid(abilities: &[GrantedAbility]) -> bo
                     | GrantedAbility::WardLife { .. }
                     | GrantedAbility::WardCollectEvidence { .. }
                 | GrantedAbility::WardDiscardOrGeneric { .. }
-                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardDiscardOne | GrantedAbility::WardDiscardRandom
                 | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
             ) || !abilities[..index].contains(ability))
@@ -1307,6 +1319,13 @@ pub(crate) fn component_ability_active(
     owner: &CardDefinition,
     ability_id: &str,
 ) -> bool {
+    if state.continuous_effects.iter().any(|effect| effect.target == card.reference()
+        && effect.applied_turn == state.turn_sequence()
+        && effect.suppressed_damage_rule.as_ref().is_some_and(|(id, _)| id == ability_id))
+    {
+        return false;
+    }
+
     if !class_level_ability_active(card, owner, ability_id) {
         return false;
     }
@@ -1393,7 +1412,7 @@ fn count_toxic_keywords(keywords: &[Keyword]) -> u32 {
 }
 
 struct AdditiveValues {
-    attachment_protection_exception: Option<ObjectRef>,
+    attachment_protection_exception: Option<(ObjectRef, bool)>,
     stats: Stats,
     keywords: Vec<Keyword>,
     protection: Vec<ProtectionQuality>,
@@ -1427,6 +1446,13 @@ impl AdditiveValues {
     fn apply_grant(&mut self, ability: &GrantedAbility, timestamp: u64) {
         if let GrantedAbility::Toxic { value } = ability {
             self.granted_toxic = self.granted_toxic.saturating_add(*value);
+        }
+        if let GrantedAbility::HexproofFrom { quality } = ability {
+            push_unique(&mut self.hexproof_from_qualities, *quality);
+            if let HexproofQuality::Color { color } = quality {
+                push_unique(&mut self.hexproof_from, *color);
+            }
+            return;
         }
         if ability.is_ward() {
             self.ward_grants.push((timestamp, ability.clone()));
@@ -1488,7 +1514,7 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         | GrantedAbility::WardLife { .. }
         | GrantedAbility::WardCollectEvidence { .. }
                 | GrantedAbility::WardDiscardOrGeneric { .. }
-                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardDiscardOne | GrantedAbility::WardDiscardRandom
                 | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent => Some(Keyword::Ward),
         GrantedAbility::TreasureManaTap
@@ -1499,7 +1525,9 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         | GrantedAbility::TapActivated { .. }
         | GrantedAbility::Triggered { .. }
         | GrantedAbility::CrewWithToughness
+        | GrantedAbility::SagaReadAhead
         | GrantedAbility::CrewPowerBonus { .. }
+        | GrantedAbility::HexproofFrom { .. }
         | GrantedAbility::AssignCombatDamageAsUnblocked => None,
     }
 }
@@ -2007,6 +2035,12 @@ where
             values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
         }
         if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
+            if qualified.protection.as_slice() == [ProtectionQuality::SourceEntryPlayer] {
+                if let Some(seat) = state.chosen_player(source.reference()) {
+                    values.apply_protection(&[ProtectionQuality::FromPlayer(seat)]);
+                }
+                return Ok(true);
+            }
             if qualified.protection.as_slice() == [ProtectionQuality::SourceEntryColor] {
                 if let Some(color) = state.chosen_color(source.reference()) {
                     values.apply_protection(&[ProtectionQuality::Color(color)]);
@@ -2019,9 +2053,24 @@ where
             if let [quality] = qualified.protection.as_slice()
                 && quality.is_attachment_exception()
             {
-                if values.attachment_protection_exception != Some(source.reference()) {
+                let exempt = values.attachment_protection_exception.is_some_and(
+                    |(attachment, is_aura_or_equipment)| {
+                        attachment == source.reference()
+                            || (*quality == ProtectionQuality::AttachedSourceChosenColorRetainExisting
+                                && is_aura_or_equipment
+                                && state.object(attachment).is_ok_and(|prior| {
+                                    prior.controller == source.controller()
+                                        && source.as_card().is_some_and(|grant| grant.attached_to.is_some()
+                                            && prior.attached_to == grant.attached_to)
+                                        && prior.attachment_timestamp.zip(source.attachment_timestamp())
+                                            .is_some_and(|(earlier, grant)| earlier < grant)
+                                }))
+                    },
+                );
+                if !exempt {
                     let resolved = match quality {
-                        ProtectionQuality::AttachedSourceChosenColor =>
+                        ProtectionQuality::AttachedSourceChosenColor
+                        | ProtectionQuality::AttachedSourceChosenColorRetainExisting =>
                             state.chosen_color(source.reference()).map(ProtectionQuality::Color),
                         ProtectionQuality::AttachedSourceFixedColor(color) => Some(ProtectionQuality::Color(*color)),
                         ProtectionQuality::AttachedSourceEnchantment => Some(ProtectionQuality::Enchantment),
@@ -2294,8 +2343,20 @@ pub(super) fn current_values_for_attachment(
     card: &Card,
     early: &EarlyFacts<'_>,
     sources: &StaticSources<'_>,
-    attachment_protection_exception: Option<ObjectRef>,
+    attachment_protection_exception: Option<(ObjectRef, bool)>,
 ) -> Result<ResultValues, Error> {
+    current_values_with_base_power(state, card, early, sources, attachment_protection_exception)
+        .map(|(values, _)| values)
+}
+
+/// The base power is the Layer 7b result, before additive effects and switches.
+pub(super) fn current_values_with_base_power(
+    state: &State,
+    card: &Card,
+    early: &EarlyFacts<'_>,
+    sources: &StaticSources<'_>,
+    attachment_protection_exception: Option<(ObjectRef, bool)>,
+) -> Result<(ResultValues, Option<i64>), Error> {
     let base = base_values(state, sources.catalog, card, early, card.controller)?;
     let opcode = stat_operations::operation_code("modify_power_toughness")
         .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-seven operation"))?;
@@ -2321,6 +2382,7 @@ pub(super) fn current_values_for_attachment(
     let timed = || {
         state.continuous_effects.iter().filter(|effect| {
             effect.target == card.reference() && tapped_source_still_active(state, effect.duration)
+                && suspend_control_continues(state, effect)
         })
     };
     // CR 613.1a / 707.2: Layer 1a copiable-value overrides apply strictly before
@@ -2507,6 +2569,7 @@ pub(super) fn current_values_for_attachment(
             }
         }
     }
+    let base_power = values.stats.0;
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
         + 2 * i64::from(*card.counters.get("+2/+2").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
@@ -2590,7 +2653,7 @@ pub(super) fn current_values_for_attachment(
             controller: source.controller(),
             source: Some(source.reference()),
         };
-        if !earlier.matches(predicate, context) {
+        if !earlier.matches_static_recipient(predicate, context, source.as_card().map(|card| card.owner)) {
             continue;
         }
         if matches!(
@@ -2679,8 +2742,13 @@ pub(super) fn current_values_for_attachment(
                     .is_some_and(|timestamp| timestamp >= loss)
             })
         {
+            let timestamp = effect.keyword_timestamp.unwrap_or_default();
             for granted in &effect.modifier.granted_abilities {
-                values.apply_grant(granted, effect.keyword_timestamp.unwrap_or_default());
+                if !matches!(granted, GrantedAbility::HexproofFrom { .. })
+                    || last_hexproof_loss.is_none_or(|loss| timestamp > loss)
+                {
+                    values.apply_grant(granted, timestamp);
+                }
             }
         }
         if !effect.modifier.granted_abilities.is_empty() {
@@ -2766,7 +2834,7 @@ pub(super) fn current_values_for_attachment(
                 .ok_or_else(stat_range_error)?;
         }
     }
-    values.finish()
+    Ok((values.finish()?, base_power))
 }
 
 pub fn add_until_end_of_turn(
@@ -2809,6 +2877,7 @@ pub(crate) fn add_zone_object_keywords(
         None
     };
     state.continuous_effects.push(TimedModifier {
+        suppressed_damage_rule: None,
         target,
         duration: Duration::ZoneObject,
         applied_turn,
@@ -3373,6 +3442,30 @@ pub fn set_base_characteristic_persistent(
     Ok(true)
 }
 
+pub(crate) fn install_reanimated_form(
+    state: &mut State, catalog: &Catalog, object: ObjectRef,
+    form: crate::game::artifacts::instruction::ReanimatedForm,
+) -> Result<(), Error> {
+    use crate::game::artifacts::instruction::ReanimatedForm;
+    if form == ReanimatedForm::FlyingSpiritCreature {
+        set_source_characteristics_for_duration(state, catalog, object, Some(1), Some(1),
+            Some(vec![CardType::Creature]), None, Some(vec![form.subtype().into()]),
+            vec![Keyword::Flying], true, true, false, Duration::ZoneObject)?;
+    } else if form == ReanimatedForm::BlackZombie {
+        let timestamp = state.next_timestamp()?;
+        state.continuous_effects.push(TimedModifier {
+            duration: Duration::ZoneObject,
+            added_subtypes: vec![form.subtype().into()],
+            add_color: Some(ManaColor::Black),
+            keyword_timestamp: Some(timestamp),
+            ..TimedModifier::empty_at(object, state.turn_sequence())
+        });
+    } else {
+        add_creature_subtype_persistent(state, catalog, object, form.subtype().into())?;
+    }
+    Ok(())
+}
+
 /// Install a combined Layer 4/5/6/7b animation/characteristic override on a
 /// live battlefield permanent for `Duration::UntilEndOfTurn` or `Duration::ZoneObject`.
 #[allow(clippy::too_many_arguments)]
@@ -3380,6 +3473,28 @@ pub fn set_source_characteristics_for_duration(
     state: &mut State,
     catalog: &Catalog,
     target: ObjectRef,
+    base_power: Option<i32>,
+    base_toughness: Option<i32>,
+    card_types: Option<Vec<CardType>>,
+    colors: Option<Vec<ManaColor>>,
+    subtypes: Option<Vec<String>>,
+    keywords: Vec<Keyword>,
+    retain_types: bool,
+    retain_creature_subtypes: bool,
+    remove_all_abilities: bool,
+    duration: Duration,
+) -> Result<bool, Error> {
+    set_source_characteristics_with_protection(
+        state, catalog, target, None, base_power, base_toughness, card_types, colors, subtypes,
+        keywords, retain_types, retain_creature_subtypes, remove_all_abilities, duration,
+    )
+}
+
+pub(crate) fn set_source_characteristics_with_protection(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    protection_color: Option<ManaColor>,
     base_power: Option<i32>,
     base_toughness: Option<i32>,
     card_types: Option<Vec<CardType>>,
@@ -3451,6 +3566,11 @@ pub fn set_source_characteristics_for_duration(
             "invalid subtypes in source characteristic override",
         ));
     }
+    if protection_color.is_some_and(|color| color == ManaColor::Colorless)
+        || protection_color.is_some() && duration != Duration::ZoneObject
+    {
+        return Err(Error::new(ErrorCode::InvalidArtifact, "invalid persistent protection animation"));
+    }
     if !keywords_unique(&keywords) {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -3460,7 +3580,7 @@ pub fn set_source_characteristics_for_duration(
     let recipient = temporary_recipient(state, target)?;
     early_facts(state, catalog, recipient)?;
     let applied_turn = state.turn_sequence();
-    let keyword_timestamp = if !keywords.is_empty() || remove_all_abilities || colors.is_some() {
+    let keyword_timestamp = if !keywords.is_empty() || remove_all_abilities || colors.is_some() || protection_color.is_some() {
         Some(state.next_timestamp()?)
     } else {
         None
@@ -3474,7 +3594,7 @@ pub fn set_source_characteristics_for_duration(
             toughness: 0,
             keywords,
             remove_keywords: Vec::new(),
-            protection: Vec::new(),
+            protection: protection_color.into_iter().map(ProtectionQuality::Color).collect(),
             granted_abilities: Vec::new(),
         },
         keyword_timestamp,
@@ -3559,6 +3679,16 @@ pub(crate) fn add_while_source_tapped(
     target: ObjectRef,
     modifier: Modifier,
 ) -> Result<bool, Error> {
+    add_while_source_tapped_set(state, catalog, source, &[target], modifier)
+}
+
+pub(crate) fn add_while_source_tapped_set(
+    state: &mut State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    recipients: &[ObjectRef],
+    modifier: Modifier,
+) -> Result<bool, Error> {
     if catalog.schema_version() < 6 || !modifier.is_valid() || !modifier.remove_keywords.is_empty()
         || !modifier.granted_abilities.is_empty() || !modifier.protection.is_empty()
     {
@@ -3571,9 +3701,9 @@ pub(crate) fn add_while_source_tapped(
     }
     let snapshot = state.start_source_continuity(source)?.snapshot();
     add_fixed_modifier_set(
-        state, catalog, &[target], modifier, Duration::UntilBoundSourceUntaps { source, snapshot },
+        state, catalog, recipients, modifier, Duration::UntilBoundSourceUntaps { source, snapshot },
     )?;
-    Ok(true)
+    Ok(!recipients.is_empty())
 }
 
 pub(crate) fn add_modifier_through_next_turn(
@@ -3675,6 +3805,7 @@ fn apply_fixed_modifier_set(
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
+            suppressed_damage_rule: None,
             base_toughness_timestamp: None,
             target,
             duration,
@@ -3748,6 +3879,54 @@ pub fn set_basic_land_type_until_end_of_turn(
     basic_land_type: BasicLandType,
 ) -> Result<bool, Error> {
     set_basic_land_type_for_duration(state,catalog,recipients,basic_land_type,Duration::UntilEndOfTurn)
+}
+
+pub(crate) fn set_basic_land_type_while_bound(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    source: ObjectRef,
+    basic: BasicLandType,
+    requires_presence: bool,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(ErrorCode::InvalidArtifact, "source-bound basic land setting requires V6"));
+    }
+    if !state.object(source).is_ok_and(|card| card.zone == Zone::Battlefield
+        && (!requires_presence || !card.phased_out))
+    {
+        return Ok(false);
+    }
+    let recipients = [target];
+    validate_temporary_recipients(state, &recipients)?;
+    let phase_epoch = if requires_presence {
+        Some(state.start_source_continuity(source)?.phase_epoch)
+    } else {
+        None
+    };
+    let timestamp = Some(state.next_timestamp()?);
+    let turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::UntilBoundLandSourceLeaves { source, phase_epoch },
+        keyword_timestamp: timestamp,
+        replaced_basic_land_type: Some(basic),
+        ..TimedModifier::empty_at(target, turn)
+    });
+    Ok(true)
+}
+
+pub(crate) fn expire_bound_land_source(state: &mut State, object: ObjectRef, phased_out: bool) {
+    state.continuous_effects.retain(|effect| {
+        !matches!(effect.duration, Duration::UntilBoundLandSourceLeaves { source, phase_epoch }
+            if source == object && (!phased_out || phase_epoch.is_some()))
+    });
+}
+
+fn bound_land_source_active(state: &State, duration: Duration) -> bool {
+    let Duration::UntilBoundLandSourceLeaves { source, phase_epoch } = duration else { return true; };
+    state.object(source).is_ok_and(|card| card.zone == Zone::Battlefield
+        && phase_epoch.is_none_or(|epoch| !card.phased_out
+            && card.source_continuity.is_some_and(|history| history.phase_epoch == epoch)))
 }
 
 pub(crate) fn set_basic_land_type_for_duration(
@@ -3976,6 +4155,118 @@ pub(crate) fn carry_stack_spell_color(state: &mut State, source: ObjectRef, arri
     }
 }
 
+fn suspend_control_continues(state: &State, effect: &TimedModifier) -> bool {
+    let Duration::UntilSuspendControlChanges { controller, .. } = effect.duration else {
+        return true;
+    };
+    state.object(effect.target).is_ok_and(|card| {
+        card.controller == controller && state.player(controller).is_ok_and(|seat| seat.in_game)
+            && match card.zone {
+            Zone::Stack => crate::game::scheduler::stack(state).iter().any(|entry| {
+                entry.object.kind == crate::game::scheduler::StackKind::Spell
+                    && entry.object.source == Some(effect.target) && entry.object.controller == controller
+            }),
+            Zone::Battlefield => card.source_continuity.is_some_and(|history| history.control_epoch == 0),
+            _ => false,
+        }
+    })
+}
+
+fn suspend_haste_modifier(
+    target: ObjectRef,
+    turn: u64,
+    timestamp: u64,
+    receipt: crate::game::events::EventId,
+    controller: SeatId,
+) -> TimedModifier {
+    let mut modifier = TimedModifier::empty_at(target, turn);
+    modifier.duration = Duration::UntilSuspendControlChanges { receipt, controller };
+    modifier.keyword_timestamp = Some(timestamp);
+    modifier.modifier.keywords = vec![Keyword::Haste];
+    modifier
+}
+
+pub(crate) fn install_suspend_creature_haste(
+    state: &mut State,
+    catalog: &Catalog,
+    receipt: crate::game::events::EventId,
+) -> Result<(), Error> {
+    let Some((_, spell, controller)) =
+        crate::game::scheduler::child_cast::suspend_creature_cast(state, catalog, receipt)?
+    else { return Ok(()); };
+    if !is_current_resolving_spell(state, spell) || !state.object(spell).is_ok_and(|card| {
+        card.zone == Zone::Stack && card.controller == controller
+    }) || state.continuous_effects.iter().any(|effect| effect.target == spell
+        && matches!(effect.duration, Duration::UntilSuspendControlChanges { .. }))
+    {
+        return Err(Error::new(ErrorCode::InvalidState, "Suspend haste lost its newly cast spell"));
+    }
+    let timestamp = state.next_timestamp()?;
+    let modifier = suspend_haste_modifier(spell, state.turn_sequence(), timestamp, receipt, controller);
+    state.continuous_effects.push(modifier);
+    Ok(())
+}
+
+pub(super) fn suspended_spell_has_haste(state: &State, spell: ObjectRef) -> bool {
+    state.continuous_effects.iter().any(|effect| effect.target == spell
+        && matches!(effect.duration, Duration::UntilSuspendControlChanges { .. })
+        && suspend_control_continues(state, effect))
+}
+
+pub(crate) fn carry_suspend_haste(
+    state: &mut State,
+    spell: ObjectRef,
+    arrival: ObjectRef,
+    controller: SeatId,
+) -> Result<(), Error> {
+    if spell.id != arrival.id || spell.incarnation.checked_add(1) != Some(arrival.incarnation)
+        || !is_current_resolving_spell(state, spell)
+        || !state.object(arrival).is_ok_and(|card| card.zone == Zone::Battlefield && card.controller == controller)
+    {
+        return Ok(());
+    }
+    let Some(index) = state.continuous_effects.iter().position(|effect| effect.target == spell
+        && matches!(effect.duration, Duration::UntilSuspendControlChanges { controller: caster, .. } if caster == controller))
+    else { return Ok(()); };
+    // A different controller at arrival ends the duration. A genuine transfer
+    // starts a fresh object clock without resetting the grant's timestamp.
+    let history = state.start_source_continuity(arrival)?;
+    if history.control_epoch != 0 {
+        return Err(Error::new(ErrorCode::InvalidState, "Suspend haste arrival already changed controller"));
+    }
+    state.continuous_effects[index].target = arrival;
+    Ok(())
+}
+
+fn valid_suspended_haste(
+    state: &State, catalog: &Catalog, effect: &TimedModifier,
+    proof: crate::game::events::EventId, controller: SeatId,
+) -> Result<bool, Error> {
+    use crate::game::events::{EventKind, event_time, events_after};
+    let Some((cast, spell, caster)) = crate::game::scheduler::child_cast::suspend_creature_cast(state, catalog, proof)?
+    else { return Ok(false); };
+    let Some(timestamp) = effect.keyword_timestamp else { return Ok(false); };
+    if caster != controller || timestamp == 0 || timestamp > state.timestamp()
+        || !event_time(state, proof).is_some_and(|time| time.turn_sequence == effect.applied_turn)
+        || *effect != suspend_haste_modifier(effect.target, effect.applied_turn, timestamp, proof, controller)
+    {
+        return Ok(false);
+    }
+    if effect.target == spell {
+        return Ok(suspend_control_continues(state, effect));
+    }
+    let arrival = effect.target;
+    if arrival.id != spell.id || spell.incarnation.checked_add(1) != Some(arrival.incarnation)
+        || !state.object(arrival).is_ok_and(|card| card.zone == Zone::Battlefield && card.source_continuity.is_some())
+    {
+        return Ok(false);
+    }
+    Ok(events_after(state, proof).iter().any(|row| row.cause == Some(cast) && matches!(&row.kind,
+        EventKind::ZoneChanged { origin: Zone::Stack, from: Some(from), destination: Zone::Battlefield,
+            to: Some(to), entry: Some(facts), .. }
+            if *from == spell && *to == arrival && facts.reference == arrival && facts.controller == controller)))
+}
+
 fn tapped_source_still_active(state: &State, duration: Duration) -> bool {
     let Duration::UntilBoundSourceUntaps { source, snapshot } = duration else {
         return true;
@@ -3999,8 +4290,10 @@ pub fn prune_stale_modifiers(state: &mut State) -> usize {
     let initial = journal.len();
     journal.retain(|effect| {
         (state.object(effect.target).is_ok_and(|card| card.zone == Zone::Battlefield)
-            && tapped_source_still_active(state, effect.duration))
-            || (is_zone_object_color(effect) && is_active_stack_spell(state, effect.target))
+            && tapped_source_still_active(state, effect.duration)
+            && bound_land_source_active(state, effect.duration))
+            || ((is_zone_object_color(effect) || matches!(effect.duration, Duration::UntilSuspendControlChanges { .. }))
+                && is_active_stack_spell(state, effect.target))
     });
     let pruned = initial - journal.len();
     state.continuous_effects = journal;
@@ -4090,9 +4383,71 @@ fn valid_controller_turn_change_window(state: &State, effect: &TimedModifier, co
         ))
 }
 
+fn is_bound_damage_rule_suspension(
+    state: &State, catalog: &Catalog, source: ObjectRef, id: &str, announcement: crate::game::events::EventId,
+) -> bool {
+    use crate::game::events::{EventKind, event_at, event_time};
+    use crate::game::scheduler::SchedulerEvent;
+    let Some(row) = event_at(state, announcement) else { return false; };
+    let EventKind::Scheduler(SchedulerEvent::StackAdded { disclosure: Some(ref frame), .. }) = row.kind
+    else { return false; };
+    frame.source == source
+        && event_time(state, announcement).is_some_and(|time| time.turn_sequence == state.turn_sequence())
+        && frame.program.ability.as_deref().and_then(|activation| catalog.ability(activation))
+            .is_some_and(|activation| matches!(&activation.kind, AbilityKind::Activated { .. })
+                && matches!(activation.instructions.as_slice(),
+                    [crate::game::artifacts::Operation::SuppressSourceSelfPrevention { ability }] if ability == id))
+        && catalog.ability(id).is_some_and(|ability|
+            matches!(&ability.kind, AbilityKind::DamageRule { rule } if rule.is_unconditional_self_prevention()))
+}
+
+pub(crate) fn suppress_source_damage_rule(
+    state: &mut State, catalog: &Catalog, source: ObjectRef, id: String,
+    announcement: crate::game::events::EventId,
+) -> Result<bool, Error> {
+    if catalog.schema_version() != 6 || !is_bound_damage_rule_suspension(state, catalog, source, &id, announcement) {
+        return Err(Error::new(ErrorCode::InvalidState, "damage-rule suspension lost its source proof"));
+    }
+    let mut effect = TimedModifier::empty_at(source, state.turn_sequence());
+    effect.suppressed_damage_rule = Some((id, announcement));
+    state.continuous_effects.push(effect);
+    Ok(true)
+}
+
 pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
     let current_turn = state.turn_sequence();
+    let mut suspended_haste = BTreeSet::new();
     for effect in &state.continuous_effects {
+        if let Duration::UntilSuspendControlChanges { receipt, controller } = effect.duration {
+            if catalog.schema_version() != 6 || !suspended_haste.insert(receipt)
+                || !valid_suspended_haste(state, catalog, effect, receipt, controller)?
+            {
+                return Err(Error::new(ErrorCode::InvalidState, "invalid suspended-cast haste journal"));
+            }
+            continue;
+        }
+        if let Some((id, announced)) = &effect.suppressed_damage_rule {
+            let mut expected = TimedModifier::empty_at(effect.target, current_turn);
+            expected.suppressed_damage_rule = Some((id.clone(), *announced));
+            if catalog.schema_version() != 6 || *effect != expected
+                || !is_bound_damage_rule_suspension(state, catalog, effect.target, id, *announced)
+                || !crate::game::events::event_at(state, *announced).is_some_and(|event| {
+                    use crate::game::events::EventKind;
+                    use crate::game::scheduler::SchedulerEvent;
+                    let EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) = event.kind
+                    else { return false; };
+                    crate::game::events::events_after(state, *announced).iter().any(|row|
+                        matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StackResolved { stack: done })
+                            if done == stack))
+                })
+            {
+                return Err(Error::new(ErrorCode::InvalidState, "invalid damage-rule suspension journal"));
+            }
+            if !state.recognized_incarnation(effect.target) {
+                return Err(Error::new(ErrorCode::InvalidState, "damage-rule suspension has no source incarnation"));
+            }
+            continue;
+        }
         if effect.applied_turn > current_turn {
             return Err(Error::new(
                 ErrorCode::InvalidState,
@@ -4102,11 +4457,31 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         if duration_survived_cleanup(effect.duration, effect.applied_turn, current_turn) {
             return Err(turn_duration_error());
         }
+        if effect.switch_pt {
+            let mut expected = TimedModifier::empty_at(effect.target, effect.applied_turn);
+            expected.switch_pt = true;
+            if catalog.schema_version() < 6 || *effect != expected
+                || !state.object(effect.target).is_ok_and(|card| card.zone == Zone::Battlefield)
+            {
+                return Err(Error::new(ErrorCode::InvalidState, "invalid timed power/toughness switch"));
+            }
+            continue;
+        }
         if state.object(effect.target).is_ok_and(|card| card.zone == Zone::Stack)
             && (catalog.schema_version() < 6 || !is_zone_object_color(effect)
                 || !is_active_stack_spell(state, effect.target))
         {
             return Err(Error::new(ErrorCode::InvalidState, "invalid color journal on a stack object"));
+        }
+        if matches!(effect.duration, Duration::UntilBoundLandSourceLeaves { .. })
+            && (!bound_land_source_active(state, effect.duration)
+                || effect.replaced_basic_land_type.is_none()
+                || !effect.added_card_types.is_empty() || effect.set_colors.is_some()
+                || effect.remove_all_abilities || effect.replaced_creature_type.is_some()
+                || effect.creature_subtype_set.is_some() || effect.declaration_rule.is_some()
+                || effect.add_color.is_some() || effect.switch_pt || effect.grants_enchant_creature)
+        {
+            return Err(Error::new(ErrorCode::InvalidState, "invalid source-bound land setting journal"));
         }
         if let Duration::UntilBoundSourceUntaps { source, snapshot } = effect.duration {
             if catalog.schema_version() < 6
@@ -4250,6 +4625,11 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             let mut exact = TimedModifier::empty_at(effect.target,effect.applied_turn);
             exact.add_color = Some(color);
             exact.keyword_timestamp = effect.keyword_timestamp;
+            // The simultaneous black Zombie reanimation journals one exact layer effect.
+            if effect.duration == Duration::ZoneObject && color == ManaColor::Black {
+                exact.duration = Duration::ZoneObject;
+                exact.added_subtypes = vec!["zombie".into()];
+            }
             if catalog.schema_version() < 6 || color == ManaColor::Colorless || exact != *effect
                 || !state.object(effect.target).is_ok_and(|card| card.zone == Zone::Battlefield)
             {
@@ -4339,7 +4719,7 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             None if effect.replaced_basic_land_type.is_some() => {
                 catalog.schema_version() >= 6
                     && matches!(effect.duration,Duration::UntilEndOfTurn | Duration::ZoneObject
-                        | Duration::UntilRecipientControllerUntap)
+                        | Duration::UntilRecipientControllerUntap | Duration::UntilBoundLandSourceLeaves { .. })
                     && effect.added_card_types.is_empty()
                     && effect.added_subtypes.is_empty()
                     && effect.replaced_creature_type.is_none()

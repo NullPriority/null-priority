@@ -114,3 +114,54 @@ pub fn saga_next_cast_copy_pair(parent: &AbilityDefinition, child: &AbilityDefin
     }
     Some(chapter)
 }
+
+/// The closed tap-and-remove-charge activation that schedules one retargetable
+/// copy of the next instant or sorcery the activator casts this turn.
+pub fn charge_next_cast_copy_pair(parent: &AbilityDefinition, child: &AbilityDefinition) -> bool {
+    use super::activation_requirements::{ActivationRequirements, SourceCounterCost};
+    use super::instruction::{StackCopySource, StackCopyTargetMode};
+    use super::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaCost};
+    let expected = ActivationSpec {
+        access: ActivationAccess::BattlefieldController,
+        timing: ActivationTiming::Priority,
+        result: ActivationResult::Stack,
+        spend_restriction: None,
+        requirements: ActivationRequirements {
+            source_counter: Some(SourceCounterCost {
+                counter: CounterKind::Charge, amount: 3, any_kind: false,
+            }),
+            ..Default::default()
+        },
+        cost: ActivationCost {
+            mana: ManaCost { generic: 0, colored: [0; 6] },
+            tap_source: true,
+            untap_source: false,
+            sacrifice_source: false,
+            exile_source: false,
+            discard_source: false,
+            life_payment: 0,
+            energy_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+            selected_cost: None,
+            station: None,
+        },
+    };
+    matches!(&parent.kind, AbilityKind::Activated { activation } if *activation == expected)
+        && parent.costs.is_none() && !parent.has_mode_shape()
+        && parent.targets.is_empty() && parent.target_groups.is_empty()
+        && child.costs.is_none() && !child.has_mode_shape()
+        && child.targets.is_empty() && child.target_groups.is_empty()
+        && child.id == format!("{}:delayed:0", parent.id)
+        && child.kind == (AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
+        && matches!(parent.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnNextSpellCast {
+                scope: NextCastSpellScope::InstantOrSorcery, maximum_mana_value: None,
+            },
+            ability_id, bind_source: false, object_binding: None,
+        }] if *ability_id == child.id)
+        && child.instructions == [Operation::CopyStackItem {
+            source: StackCopySource::EventSpellCopySource,
+            target_mode: StackCopyTargetMode::Retarget,
+        }]
+}

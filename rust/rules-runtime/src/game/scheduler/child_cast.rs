@@ -28,6 +28,8 @@ pub(crate) enum ChildMana {
         face: FaceState,
     },
     SiegeBack,
+    TopLibraryDeclaration { face: FaceState },
+    ExileCohortDeclaration { face: FaceState },
     Alternative {
         base: ManaCost,
         x_units: u16,
@@ -36,19 +38,24 @@ pub(crate) enum ChildMana {
         face: FaceState,
         base: ManaCost,
         x_units: u16,
+        #[serde(default, skip_serializing_if = "CastMethod::is_printed")]
+        method: CastMethod,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
     },
 }
 
 impl ChildMana {
     pub(crate) fn method(self) -> CastMethod {
         match self {
-            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => CastMethod::WithoutManaCost,
-            Self::Alternative { .. } | Self::PrintedFace { .. } => CastMethod::Printed,
+            Self::Free | Self::FreeDeclaration { .. } | Self::TopLibraryDeclaration { .. } | Self::ExileCohortDeclaration { .. } | Self::SiegeBack => CastMethod::WithoutManaCost,
+            Self::Alternative { .. } => CastMethod::Printed,
+            Self::PrintedFace { method, .. } => method,
         }
     }
     pub(crate) fn base(self) -> ManaCost {
         match self {
-            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => ManaCost {
+            Self::Free | Self::FreeDeclaration { .. } | Self::TopLibraryDeclaration { .. } | Self::ExileCohortDeclaration { .. } | Self::SiegeBack => ManaCost {
                 generic: 0,
                 colored: [0; 6],
             },
@@ -57,10 +64,22 @@ impl ChildMana {
     }
     pub(crate) fn face(self) -> FaceState {
         match self {
-            Self::PrintedFace { face, .. } | Self::FreeDeclaration { face } => face,
+            Self::PrintedFace { face, .. } | Self::FreeDeclaration { face }
+            | Self::TopLibraryDeclaration { face } | Self::ExileCohortDeclaration { face } => face,
             Self::SiegeBack => FaceState::Back,
             _ => FaceState::Front,
         }
+    }
+
+    pub(crate) fn printed_symbol(self) -> Option<crate::game::artifacts::cost::PrintedSymbolPayment> {
+        match self {
+            Self::PrintedFace { symbol, .. } => symbol,
+            _ => None,
+        }
+    }
+
+    pub(crate) fn permits_foreign_exile(self) -> bool {
+        matches!(self, Self::SiegeBack | Self::ExileCohortDeclaration { .. })
     }
 
     pub(crate) fn is_printed_face(self) -> bool {
@@ -69,7 +88,7 @@ impl ChildMana {
 
     fn admits_x(self, announced_x: Option<u32>) -> bool {
         match self {
-            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => announced_x.unwrap_or(0) == 0,
+            Self::Free | Self::FreeDeclaration { .. } | Self::TopLibraryDeclaration { .. } | Self::ExileCohortDeclaration { .. } | Self::SiegeBack => announced_x.unwrap_or(0) == 0,
             Self::Alternative { x_units: 0, .. } | Self::PrintedFace { x_units: 0, .. } => {
                 announced_x.is_none()
             }
@@ -99,7 +118,12 @@ pub(crate) enum ChildAuthority {
         exposure: EventId,
         #[serde(default)]
         face: FaceState,
+        #[serde(default, skip_serializing_if = "CastMethod::is_printed")]
+        method: CastMethod,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
     },
+    TopLibrary { exposure: EventId, face: FaceState },
     SiegeDefeat { arrival: EventId },
     Cipher {
         link: crate::game::state::ExileLink,
@@ -132,6 +156,12 @@ pub(crate) struct ChildSelections {
     declared_modes: Vec<ModeId>,
     target_groups: Vec<DeclaredTargetGroup>,
     damage_shares: Vec<DamageShare>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    objects: Vec<crate::game::artifacts::cost::ObjectCostChoice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    addons: Vec<crate::game::artifacts::cost::DeclaredAddon>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    printed_symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
 }
 
 impl ChildSelections {
@@ -143,6 +173,9 @@ impl ChildSelections {
             declared_modes: declaration.declared_modes.clone(),
             target_groups: declaration.target_groups.clone(),
             damage_shares: declaration.damage_shares.clone(),
+            objects: declaration.objects.clone(),
+            addons: declaration.addons.clone(),
+            printed_symbol: declaration.printed_symbol,
         }
     }
 
@@ -153,6 +186,9 @@ impl ChildSelections {
             && self.declared_modes == declaration.declared_modes
             && self.target_groups == declaration.target_groups
             && self.damage_shares == declaration.damage_shares
+            && self.objects == declaration.objects
+            && self.addons == declaration.addons
+            && self.printed_symbol == declaration.printed_symbol
     }
 
     fn is_empty(&self) -> bool {
@@ -162,6 +198,9 @@ impl ChildSelections {
             && self.declared_modes.is_empty()
             && self.target_groups.is_empty()
             && self.damage_shares.is_empty()
+            && self.objects.is_empty()
+            && self.addons.is_empty()
+            && self.printed_symbol.is_none()
     }
 }
 
@@ -188,6 +227,8 @@ pub struct ChildQuote {
     targets: Vec<Target>,
     #[serde(default, skip_serializing_if = "ChildSelections::is_empty")]
     selections: ChildSelections,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default_destination: Option<Zone>,
 }
 
 impl ChildQuote {
@@ -195,9 +236,10 @@ impl ChildQuote {
         self.mana
     }
 
-    fn runestone_exposure(&self) -> Option<EventId> {
+    fn cohort_exposure(&self) -> Option<EventId> {
         match self.authority {
-            ChildAuthority::Runestone { exposure, .. } => Some(exposure),
+            ChildAuthority::Runestone { exposure, .. }
+            | ChildAuthority::TopLibrary { exposure, .. } => Some(exposure),
             _ => None,
         }
     }
@@ -218,7 +260,7 @@ impl ChildQuote {
         ).map(Some).ok_or_else(|| invalid_state("Cipher child lacks its exact copy creation"))
     }
 
-    pub(crate) fn permits_siege_placement(
+    pub(crate) fn permits_foreign_exile_placement(
         &self,
         state: &State,
         catalog: &Catalog,
@@ -226,16 +268,20 @@ impl ChildQuote {
         actor: SeatId,
     ) -> bool {
         self.source == source
-            && self.actor == actor
-            && self.mana == ChildMana::SiegeBack
-            && matches!(self.authority, ChildAuthority::SiegeDefeat { .. })
+            && self.actor == actor && self.origin == Zone::Exile
             && state.scheduler.pending.is_none()
-            && stack(state).last().is_some_and(|parent| {
+            && match (self.authority, self.mana) {
+                (ChildAuthority::SiegeDefeat { .. }, ChildMana::SiegeBack) =>
+                    siege_back_is_exact(state, catalog, source, &self.ability),
+                (ChildAuthority::TopLibrary { face, .. }, ChildMana::ExileCohortDeclaration { face: chosen }) =>
+                    face == chosen,
+                _ => false,
+            }
+            && stack(state).iter().any(|parent| {
                 self.matches_parent(parent)
                     && check_parent(state, catalog, parent, self.request())
                         .is_ok_and(|proof| proof == Some((self.announcement, actor, self.mana)))
             })
-            && siege_back_is_exact(state, catalog, source, &self.ability)
     }
 
     pub(crate) fn validate_arrival(
@@ -252,7 +298,7 @@ impl ChildQuote {
                 d.before.object == self.source
                     && d.before.origin == self.origin
                     && (d.before.owner == self.actor
-                        || matches!(self.authority, ChildAuthority::SiegeDefeat { .. }))
+                        || self.origin == Zone::Exile && self.mana.permits_foreign_exile())
                     && d.before.physical.is_none()
                         == matches!(self.authority, ChildAuthority::Cipher { .. })
                     && d.event == arrival
@@ -288,9 +334,9 @@ impl ChildQuote {
     ) -> bool {
         turn(state).priority.is_none()
             && state.scheduler.passes.is_empty()
-            && if let Some(exposure) = self.runestone_exposure() {
+            && if let Some(exposure) = self.cohort_exposure() {
                 stack(state).iter().any(|entry| {
-                    self.matches_parent(entry) && holds_runestone_suffix(state, entry, exposure)
+                    self.matches_parent(entry) && holds_cohort_suffix(state, entry, exposure)
                 })
             } else {
                 stack(state)
@@ -320,11 +366,12 @@ fn is_terminal_nonmodal(has_modes: bool, index: usize, instructions: usize) -> b
     !has_modes && index.checked_add(1) == Some(instructions)
 }
 
-fn operation<'a>(
+fn terminal_instruction<'a>(
     catalog: &'a Catalog,
     ability: Option<&str>,
     index: usize,
-) -> Result<&'a Operation, Error> {
+) -> Result<(&'a Operation, crate::game::artifacts::InstructionPath), Error> {
+    use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
     let ability = ability
         .and_then(|id| catalog.ability(id))
         .ok_or_else(|| invalid_state("Resolving parent lost its authored ability"))?;
@@ -335,7 +382,17 @@ fn operation<'a>(
             "requires a terminal nonmodal instruction",
         ));
     }
-    Ok(&ability.instructions[index])
+    let root = InstructionPath::flat(index)
+        .ok_or_else(|| invalid_state("terminal cast has no authored instruction path"))?;
+    match ability.terminal_optional_death_discover(index) {
+        Some(discover) => Ok((discover, root.child(InstructionBranch::Optional, 0)
+            .ok_or_else(|| invalid_state("terminal optional Discover has no authored child"))?)),
+        None => Ok((&ability.instructions[index], root)),
+    }
+}
+
+fn operation<'a>(catalog: &'a Catalog, ability: Option<&str>, index: usize) -> Result<&'a Operation, Error> {
+    Ok(terminal_instruction(catalog, ability, index)?.0)
 }
 
 fn authority(
@@ -343,7 +400,7 @@ fn authority(
     op: &Operation,
     parent: StackId,
     announcement: EventId,
-    instruction: usize,
+    path: &crate::game::artifacts::InstructionPath,
     controller: SeatId,
     source: ObjectRef,
     origin: Zone,
@@ -361,7 +418,7 @@ fn authority(
                 state,
                 parent,
                 announcement,
-                instruction,
+                path,
                 source,
                 limit,
             )?;
@@ -370,7 +427,7 @@ fn authority(
         Operation::DungeonMadWizardLair
             if origin == Zone::Hand
                 && limit == u32::MAX
-                && effects::venture_wizard::was_free_cast_source(state, parent, source) =>
+                && effects::venture_wizard::was_free_cast_source(state, parent, announcement, source) =>
         {
             Some(controller)
         }
@@ -391,13 +448,13 @@ fn declared_authority(
     let invalid = || invalid_state("Child authority differs from the exact resolving parent");
     match request.authority {
         ChildAuthority::Existing => {
-            let op = operation(catalog, ability, cursor)?;
+            let (op, path) = terminal_instruction(catalog, ability, cursor)?;
             let actor = authority(
                 state,
                 op,
                 parent,
                 announcement,
-                cursor,
+                &path,
                 controller,
                 request.source,
                 request.origin,
@@ -407,7 +464,7 @@ fn declared_authority(
             Ok((actor, ChildMana::Free))
         }
         ChildAuthority::DiscoverDeclaration { face } => {
-            let op = operation(catalog, ability, cursor)?;
+            let (op, path) = terminal_instruction(catalog, ability, cursor)?;
             if !matches!(
                 op,
                 Operation::Discover { .. }
@@ -420,7 +477,7 @@ fn declared_authority(
                 op,
                 parent,
                 announcement,
-                cursor,
+                &path,
                 controller,
                 request.source,
                 request.origin,
@@ -430,12 +487,12 @@ fn declared_authority(
             Ok((actor, ChildMana::FreeDeclaration { face }))
         }
         ChildAuthority::WizardDeclaration { face } => {
-            let op = operation(catalog, ability, cursor)?;
+            let (op, path) = terminal_instruction(catalog, ability, cursor)?;
             if !matches!(op, Operation::DungeonMadWizardLair) {
                 return Err(invalid());
             }
             let actor = authority(
-                state, op, parent, announcement, cursor, controller,
+                state, op, parent, announcement, &path, controller,
                 request.source, request.origin, request.limit,
             ).ok_or_else(invalid)?;
             Ok((actor, ChildMana::FreeDeclaration { face }))
@@ -478,7 +535,20 @@ fn declared_authority(
         {
             Ok((controller, ChildMana::Free))
         }
-        ChildAuthority::Runestone { exposure, face }
+        ChildAuthority::TopLibrary { exposure, face }
+            if cursor == 0 && matches!(request.origin, Zone::Library | Zone::Exile)
+                && super::top_library_cast::valid_child(
+                    state, catalog, parent, announcement, controller, exposure, request, face,
+                ) =>
+        {
+            let mana = if request.origin == Zone::Exile {
+                ChildMana::ExileCohortDeclaration { face }
+            } else {
+                ChildMana::TopLibraryDeclaration { face }
+            };
+            Ok((controller, mana))
+        }
+        ChildAuthority::Runestone { exposure, face, method, symbol }
             if cursor == 0 && request.origin == Zone::Exile && request.limit == u32::MAX =>
         {
             let price = super::runestone::printed_cast_price(
@@ -490,6 +560,8 @@ fn declared_authority(
                 exposure,
                 request.source,
                 face,
+                method,
+                symbol,
             )?;
             Ok((controller, price))
         }
@@ -553,12 +625,21 @@ fn check_parent(
     request: ChildRequest,
 ) -> Result<Option<(EventId, SeatId, ChildMana)>, Error> {
     let live_parent = match request.authority {
+        ChildAuthority::TopLibrary { exposure, .. } => {
+            holds_cohort_suffix(state, parent, exposure)
+                && super::top_library_cast::child_is_available(state, exposure, request.source)
+        }
         ChildAuthority::Runestone { exposure, .. } => {
             holds_runestone_suffix(state, parent, exposure)
                 && super::runestone::unspent(state, exposure, request.source)
         }
         _ => stack(state).last() == Some(parent),
     };
+    let copied_parent_is_bound = matches!(request.authority, ChildAuthority::Runestone { .. }
+        | ChildAuthority::TopLibrary { .. })
+        || (matches!(request.authority, ChildAuthority::WizardDeclaration { .. } | ChildAuthority::Existing)
+            && parent.object.source.is_some_and(|source|
+                effects::venture_wizard::disclosed_copy(state, catalog, parent, source)));
     if catalog.schema_version() != 6
         || !actions::uses_native_prepayment_placement(state)
         || !events::has_event_time(state)
@@ -566,7 +647,7 @@ fn check_parent(
         || !live_parent
         || turn(state).priority.is_some()
         || !state.scheduler.passes.is_empty()
-        || (parent.is_copy && !matches!(request.authority, ChildAuthority::Runestone { .. }))
+        || (parent.is_copy && !copied_parent_is_bound)
         || !parent.reflexive_body.is_empty()
         || parent
             .paid_cost
@@ -646,6 +727,7 @@ fn sealed_quote(
         announced_x: p.announced_x,
         targets: p.targets.clone(),
         selections: p.selections.clone(),
+        default_destination: p.default_destination,
     })
 }
 
@@ -727,6 +809,7 @@ pub(crate) fn cast_declared(
                 | ChildAuthority::WizardDeclaration { .. }
                 | ChildAuthority::BoundedHand
                 | ChildAuthority::Runestone { .. }
+                | ChildAuthority::TopLibrary { .. }
                 | ChildAuthority::Cascade { .. }
                 | ChildAuthority::Miracle { .. }
         ) && !grant.matches_child_action(&offer.action)
@@ -856,7 +939,7 @@ fn commit(
         matches!(&event.kind,
             EventKind::Scheduler(SchedulerEvent::ResolutionCastCommitted { decision: prior, quote, .. })
                 if *prior == decision || quote.parent == q.parent
-                    && (q.runestone_exposure().is_none() || quote.runestone_exposure() != q.runestone_exposure()
+                    && (q.cohort_exposure().is_none() || quote.cohort_exposure() != q.cohort_exposure()
                         || quote.source == q.source))
     }) {
         return Err(invalid_state("The parent or decision has already cast a child"));
@@ -872,6 +955,7 @@ fn commit(
                 || paid.declaration.announced_x != q.announced_x
                 || paid.declaration.cast_method != q.mana.method()
                 || !q.selections.matches(&paid.declaration)
+                || q.default_destination.is_some_and(|zone| paid.default_destination != Some(zone))
         })
     {
         return Err(invalid_state("Child payment changed during commitment"));
@@ -894,9 +978,9 @@ fn commit(
     let Some((spell, ancestors)) = stack(state).split_last() else {
         return Err(invalid_state("Child lost its parent"));
     };
-    let checked_parent = if let Some(exposure) = q.runestone_exposure() {
+    let checked_parent = if let Some(exposure) = q.cohort_exposure() {
         let Some(index) = ancestors.iter().position(|candidate| candidate == parent) else {
-            return Err(invalid_state("Runestone child lost its parent"));
+            return Err(invalid_state("Cohort child lost its parent"));
         };
         checked_suffix(state, parent, exposure, &ancestors[index + 1..])
     } else {
@@ -914,14 +998,45 @@ fn commit(
     let cast = spell
         .action_announcement
         .ok_or_else(|| invalid_state("Child cast receipt missing"))?;
+    let suspend_creature = q.authority == ChildAuthority::Suspend
+        && catalog.card_for_ability(&q.ability).is_some_and(|definition|
+            definition.has_type(crate::game::artifacts::CardType::Creature));
     let record = SchedulerEvent::ResolutionCastCommitted {
         child,
         decision,
         revision: state.revision(),
         quote: Box::new(q),
     };
-    events::emit_caused(state, cast, EventKind::Scheduler(record))?;
+    let receipt = events::emit_caused(state, cast, EventKind::Scheduler(record))?;
+    if suspend_creature {
+        crate::game::layers::install_suspend_creature_haste(state, catalog, receipt)?;
+    }
     Ok(())
+}
+
+/// Resolve the actual Suspend child and its cast, including after battlefield entry.
+pub(crate) fn suspend_creature_cast(
+    state: &State,
+    catalog: &Catalog,
+    receipt: EventId,
+) -> Result<Option<(EventId, ObjectRef, SeatId)>, Error> {
+    let invalid = || invalid_state("Suspend haste lacks its authorized creature cast");
+    let row = events::event_at(state, receipt).ok_or_else(invalid)?;
+    let EventKind::Scheduler(SchedulerEvent::ResolutionCastCommitted { quote, .. }) = &row.kind
+    else { return Err(invalid()); };
+    let cast = row.cause.ok_or_else(invalid)?;
+    let Some(EventKind::SpellCast { seat, source, origin: Zone::Exile, ability, facts: Some(facts), .. }) =
+        events::event_at(state, cast).map(|event| &event.kind)
+    else { return Err(invalid()); };
+    if cast >= receipt || quote.authority != ChildAuthority::Suspend || quote.mana != ChildMana::Free
+        || quote.origin != Zone::Exile || quote.actor != *seat || quote.ability != *ability
+        || !same_incarnation_step(quote.source, *source) || facts.reference != *source
+        || facts.zone != Zone::Stack || facts.controller != *seat
+        || !super::suspend::valid_cast_parent(state, catalog, quote.announcement, quote.source, quote.actor)
+    {
+        return Err(invalid());
+    }
+    Ok(facts.has_type(crate::game::artifacts::CardType::Creature).then_some((cast, *source, *seat)))
 }
 
 fn committed<'a>(
@@ -954,19 +1069,29 @@ fn checked_suffix(
     exposure: EventId,
     suffix: &[StackEntry],
 ) -> bool {
-    suffix.len() <= 2
+    let quota = super::top_library_cast::quota(state, exposure).unwrap_or(2);
+    suffix.len() <= quota
         && suffix.windows(2).all(|pair| pair[0].id < pair[1].id)
         && suffix.iter().all(|child| {
             child.id > parent.id
                 && child.object.kind == StackKind::Spell
                 && !child.targets_checked
                 && committed(state, child).is_some_and(|(_, _, _, quote)| {
-                    quote.matches_parent(parent) && quote.runestone_exposure() == Some(exposure)
+                    quote.matches_parent(parent) && quote.cohort_exposure() == Some(exposure)
                 })
         })
 }
 
 pub(super) fn holds_runestone_suffix(
+    state: &State,
+    parent: &StackEntry,
+    exposure: EventId,
+) -> bool {
+    super::top_library_cast::quota(state, exposure).is_none()
+        && holds_cohort_suffix(state, parent, exposure)
+}
+
+pub(super) fn holds_cohort_suffix(
     state: &State,
     parent: &StackEntry,
     exposure: EventId,
@@ -980,22 +1105,22 @@ pub(super) fn holds_runestone_suffix(
 pub(super) fn spent_runestone_source(state: &State, exposure: EventId, source: ObjectRef) -> bool {
     events::events_after(state, exposure).iter().any(|event| {
         matches!(&event.kind, EventKind::Scheduler(SchedulerEvent::ResolutionCastCommitted { quote, .. })
-            if quote.source == source && quote.runestone_exposure() == Some(exposure))
+            if quote.source == source && quote.cohort_exposure() == Some(exposure))
     })
 }
 
-pub(super) fn is_closed_runestone_parent(state: &State, parent: &StackEntry) -> bool {
+pub(super) fn is_closed_cohort_parent(state: &State, parent: &StackEntry) -> bool {
     let Some((_, _, _, quote)) = stack(state)
         .last()
         .and_then(|child| committed(state, child))
     else {
         return false;
     };
-    let Some(exposure) = quote.runestone_exposure() else {
+    let Some(exposure) = quote.cohort_exposure() else {
         return false;
     };
-    holds_runestone_suffix(state, parent, exposure)
-        && super::runestone::sealed_close(state, parent.id, exposure, exposure).is_some_and(
+    holds_cohort_suffix(state, parent, exposure)
+        && cohort_close(state, parent.id, exposure, exposure).is_some_and(
             |closed| {
                 events::event_time(state, closed)
                     .is_some_and(|time| time.revision == state.revision())
@@ -1013,7 +1138,7 @@ pub(super) fn is_parent(state: &State, entry: &StackEntry) -> bool {
         && committed(state, child).is_some_and(|(_, decision, revision, q)| {
             decision.0 == state.scheduler.next_decision
                 && revision == state.revision()
-                && q.runestone_exposure().is_none()
+                && q.cohort_exposure().is_none()
                 && q.matches_parent(parent)
         })
 }
@@ -1058,6 +1183,8 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
             spent,
             kicker_paid,
             announced_x,
+            addons,
+            default_destination,
             targets,
             ..
         }) = events::event_at(state, at).map(|event| &event.kind)
@@ -1081,7 +1208,13 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                     && parent_ability != super::cascade::PROGRAM))
             || if q.mana == ChildMana::SiegeBack {
                 !effects::siege_defeat::back_spell(definition).is_some_and(|spell| spell.id == *ability)
-            } else if q.mana.is_printed_face() || matches!(q.mana, ChildMana::FreeDeclaration { .. }) {
+            } else if q.mana.is_printed_face() {
+                !actions::child_cast::resolution_paid_spell_faces(definition).iter().any(
+                    |(face, spell, _, method)| *face == q.mana.face()
+                        && spell.id == *ability && *method == q.mana.method(),
+                )
+            } else if matches!(q.mana, ChildMana::FreeDeclaration { .. } | ChildMana::TopLibraryDeclaration { .. }
+                | ChildMana::ExileCohortDeclaration { .. }) {
                 !actions::child_cast::resolution_spell_faces(definition).iter().any(
                     |(face, spell, _)| *face == q.mana.face() && spell.id == *ability,
                 )
@@ -1097,7 +1230,16 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                         && r.cause.is_some_and(|arrival| arrival > parent.id && arrival < r.id
                             && q.validate_arrival(state, arrival, *source).is_ok())))
         { return Err(fail()) }
-        let normal = q.runestone_exposure().is_none();
+        if let ChildAuthority::TopLibrary { exposure, .. } = q.authority
+            && (exposure >= at || !super::top_library_cast::quota(state, exposure).is_some_and(|quota|
+                exposed_children(state, exposure, Some(row.id)).count() < quota)
+                || super::top_library_cast::sealed_close(state, q.parent, exposure, exposure)
+                    .is_some_and(|close| close <= row.id)
+                || !super::top_library_cast::historical_election_allows(state, exposure, q.source, row.id))
+        {
+            return Err(fail());
+        }
+        let normal = q.cohort_exposure().is_none();
         let once = if normal {
             parents.insert(q.parent)
         } else {
@@ -1126,6 +1268,9 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
             || *targets != q.targets
             || *kicker_paid != q.selections.kicker_paid
             || *announced_x != q.announced_x
+            || addons != &q.selections.addons
+            || q.default_destination.is_some_and(|zone| *default_destination != Some(zone))
+            || q.mana.printed_symbol() != q.selections.printed_symbol
             || !q.mana.admits_x(q.announced_x)
             || !same_incarnation_step(q.source, *source)
             || !price_matches(q.price, q.spent)
@@ -1153,6 +1298,47 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
             || !parent_history_matches(state, q, row.id, *revision, *controller, info.source)
         {
             return Err(fail());
+        }
+        if q.mana.is_printed_face() {
+            let mut symbols = events::events_after(state, q.announcement).iter()
+                .take_while(|event| event.id < at)
+                .filter_map(|event| match &event.kind {
+                    EventKind::PrintedManaSymbolPaid { spell, actor, ability: program, payment }
+                        if spell == source && *actor == q.actor && program == ability => Some(*payment),
+                    _ => None,
+                });
+            if symbols.next() != q.selections.printed_symbol || symbols.next().is_some()
+                || q.default_destination.is_none() && (q.mana.method() != CastMethod::Printed
+                    || q.selections.printed_symbol.is_some() || !q.selections.objects.is_empty()
+                    || !q.selections.addons.is_empty())
+            {
+                return Err(fail());
+            }
+            let paid_objects = &q.selections.objects;
+            let mut chosen = std::collections::BTreeSet::new();
+            for choice in paid_objects {
+                if !chosen.insert((choice.slot, choice.occurrence, choice.object)) {
+                    return Err(fail());
+                }
+                let moved = events::departure(state, choice.object).is_some_and(|receipt| {
+                    receipt.event < at && events::event_time(state, receipt.event) == events::event_time(state, at)
+                        && match &receipt.cause {
+                            events::DepartureCause::SelectedPaidCost { payer, ability: program, cost_slot, occurrence, .. } =>
+                                *payer == q.actor && program == ability && *cost_slot == choice.slot && *occurrence == choice.occurrence,
+                            events::DepartureCause::PaidCost { payer, ability: program, cost_slot, .. } =>
+                                *payer == q.actor && program == ability && *cost_slot == choice.slot && choice.occurrence == 0,
+                            _ => false,
+                        }
+                });
+                let tapped = events::events_after(state, q.announcement).iter().take_while(|event| event.id < at).any(|event| {
+                    events::event_time(state, event.id) == events::event_time(state, at)
+                        && events::validate_selected_tap_payment(state, event.id, choice.object, q.actor,
+                            ability, choice.slot, choice.occurrence).is_ok()
+                });
+                if !moved && !tapped {
+                    return Err(fail());
+                }
+            }
         }
         if (matches!(q.authority, ChildAuthority::DiscoverDeclaration { .. })
             || q.authority == ChildAuthority::Existing
@@ -1195,7 +1381,7 @@ fn siege_back_is_exact(state: &State, catalog: &Catalog, source: ObjectRef, abil
         .is_some_and(|back| back.id == ability)
 }
 
-pub(crate) fn validates_foreign_siege_stack_card(
+pub(crate) fn validates_foreign_resolution_cast(
     state: &State,
     catalog: &Catalog,
     source: ObjectRef,
@@ -1215,9 +1401,11 @@ pub(crate) fn validates_foreign_siege_stack_card(
         return false;
     }
     committed(state, child).is_some_and(|(_, _, _, quote)| {
-        matches!(quote.authority, ChildAuthority::SiegeDefeat { .. })
+        (matches!(quote.authority, ChildAuthority::SiegeDefeat { .. })
             && quote.mana == ChildMana::SiegeBack
             && siege_back_is_exact(state, catalog, source, &quote.ability)
+            || matches!(quote.authority, ChildAuthority::TopLibrary { .. })
+                && matches!(quote.mana, ChildMana::ExileCohortDeclaration { .. }))
             && events::departure(state, quote.source).is_some_and(|departure| {
                 quote
                     .validate_arrival(state, departure.event, source)
@@ -1272,6 +1460,7 @@ pub(crate) fn validate_receipt(
         || paid.declaration.announced_x != q.announced_x
         || paid.declaration.cast_method != q.mana.method()
         || !q.selections.matches(&paid.declaration)
+        || q.default_destination.is_some_and(|zone| paid.default_destination != Some(zone))
         || !q.mana.admits_x(q.announced_x)
         || !paid.declaration.splice_paid.is_empty()
         || child.object.program.ability.as_ref() != Some(&q.ability)
@@ -1301,6 +1490,25 @@ pub(crate) fn validate_receipt(
     Ok(())
 }
 
+fn cohort_close(state: &State, parent: StackId, exposure: EventId, after: EventId) -> Option<EventId> {
+    if super::top_library_cast::quota(state, exposure).is_some() {
+        super::top_library_cast::sealed_close(state, parent, exposure, after)
+    } else {
+        super::runestone::sealed_close(state, parent, exposure, after)
+    }
+}
+
+pub(super) fn exposed_children(
+    state: &State, exposure: EventId, through: Option<EventId>,
+) -> impl Iterator<Item = ObjectRef> + '_ {
+    events::events_after(state, exposure).iter().take_while(move |row|
+        through.is_none_or(|bound| row.id < bound)).filter_map(move |row| match &row.kind {
+        EventKind::Scheduler(SchedulerEvent::ResolutionCastCommitted { quote, .. })
+            if quote.cohort_exposure() == Some(exposure) => Some(quote.source),
+        _ => None,
+    })
+}
+
 fn parent_history_matches(
     state: &State,
     q: &ChildQuote,
@@ -1309,14 +1517,18 @@ fn parent_history_matches(
     controller: SeatId,
     source: ObjectRef,
 ) -> bool {
-    let close = match q.runestone_exposure() {
-        Some(exposure) => match super::runestone::sealed_close(state, q.parent, exposure, after) {
+    let close = match q.cohort_exposure() {
+        Some(exposure) => match cohort_close(state, q.parent, exposure, after) {
             Some(event) => Some(event),
             None => {
-                return super::runestone::pending_parent(state, exposure, q.parent)
-                    && stack(state).iter().any(|parent| {
-                        q.matches_parent(parent) && holds_runestone_suffix(state, parent, exposure)
-                    });
+                let pending = if super::top_library_cast::quota(state, exposure).is_some() {
+                    super::top_library_cast::pending_parent(state, exposure, q.parent)
+                } else {
+                    super::runestone::pending_parent(state, exposure, q.parent)
+                };
+                return pending && stack(state).iter().any(|parent| {
+                    q.matches_parent(parent) && holds_cohort_suffix(state, parent, exposure)
+                });
             }
         },
         None => None,
@@ -1430,6 +1642,7 @@ mod tests {
             announced_x: None,
             targets: Vec::new(),
             selections: ChildSelections::default(),
+            default_destination: None,
         };
         let event = SchedulerEvent::ResolutionCastCommitted {
             child: StackId(10),

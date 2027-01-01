@@ -2,6 +2,14 @@
 
 #[path = "game_scheduler/death_receipts.rs"]
 mod death_receipts;
+#[path = "game_scheduler/keyword_sources.rs"]
+mod keyword_sources;
+
+#[path = "game_scheduler/reanimation.rs"]
+mod reanimation;
+
+#[path = "game_scheduler/printed_symbol_prices.rs"]
+mod printed_symbol_prices;
 
 use _np_rules_native::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};
 use _np_rules_native::game::events::{
@@ -4904,6 +4912,268 @@ mod v6_scheduler_witnesses {
 
     fn pass(game: &mut Game) -> Transition {
         submit_matching(game, |action| *action == Action::Pass, Vec::new())
+    }
+
+    #[test]
+    fn reanimated_form_is_present_in_entry_receipt_and_survives_restore() {
+        use _np_rules_native::game::artifacts::{ObjectPredicate, instruction::ReanimatedForm};
+        use _np_rules_native::game::layers::current_characteristics;
+
+        let spell = "64000000-0000-0000-0000-000000000081";
+        let op = Operation::ReanimateWithForm { target: 0, form: ReanimatedForm::BlackZombie };
+        let mut raise = sorcery_def(spell, "Additive Reanimation", op.clone());
+        raise.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        raise.abilities = vec![spell_ability(spell, vec![TargetRequirement::Object {
+            predicate: ObjectPredicate { zones:vec![Zone::Graveyard], types_any:vec![CardType::Creature],
+                ..Default::default() },
+        }], vec![op])];
+        let mut bear = bear_def();
+        bear.subtypes = vec!["bear".into()];
+        bear.colors = vec![ManaColor::Green];
+        bear.color_identity = bear.colors.clone();
+        let catalog = fixture_catalog_v6(vec![raise, bear, mountain_def()]);
+        let mut game = game_with(catalog.clone(), 2, vec![
+            card(spell, A, Zone::Hand, false),
+            card(BEAR, B, Zone::Graveyard, false),
+            card(MOUNTAIN, B, Zone::Graveyard, false),
+        ]);
+        let state = game.trusted_state();
+        let reference = |definition| state.cards().find(|card| card.definition == definition).unwrap().reference();
+        let source = reference(spell);
+        let creature = reference(BEAR);
+        let land = reference(MOUNTAIN);
+        let cast = |action: &Action| matches!(action, Action::Cast { source: actual, .. } if *actual == source);
+        let choose = |object| vec![ChoiceInput { slot:"target_0".into(),
+            values:vec![ChoiceValue::Target { target:Target::Object { object } }] }];
+        let held = game.snapshot();
+        let wrong = super::command(&game, cast, choose(land));
+        assert_eq!(game.submit(&wrong).unwrap_err().code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), held);
+        submit_matching(&mut game, cast, choose(creature));
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let actual = pass_round(&mut game, &[A,B]);
+        assert_eq!(actual.events, pass_round(&mut restored, &[A,B]).events);
+        let (arrived, facts) = actual.events.iter().find_map(|event| match &event.kind {
+            EventKind::ZoneChanged { from:Some(from), to:Some(arrived), destination:Zone::Battlefield,
+                entry:Some(facts), .. } if *from == creature => Some((*arrived, facts)),
+            _ => None,
+        }).expect("committed reanimation");
+        assert!(facts.subtypes.iter().any(|kind| kind == "zombie"));
+        assert!(facts.subtypes.iter().any(|kind| kind == "bear"));
+        assert!(facts.colors.contains(&ManaColor::Green) && facts.colors.contains(&ManaColor::Black));
+        assert_eq!(facts.controller, A);
+        assert_eq!(restored.trusted_state().object(arrived).unwrap().owner, B);
+        let reopened = Game::restore(catalog.clone(), restored.snapshot()).unwrap();
+        assert_eq!(game.snapshot(), reopened.snapshot());
+        assert_eq!(current_characteristics(reopened.trusted_state(), &catalog, arrived).unwrap().as_ref(), Some(facts));
+    }
+
+    #[test]
+    fn reanimate_opponent_graveyards_binds_distinct_owners_and_restores_nomination() {
+        use _np_rules_native::game::artifacts::{TriggerEvent, action_targets::TargetGroup};
+        let source = "64000000-0000-0000-0000-000000000082";
+        let mut observer = bear_def();
+        observer.id = source.into();
+        observer.name = "Graveyard Cohort".into();
+        observer.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        observer.abilities = vec![spell_ability(source, vec![], vec![])];
+        let mut trigger = spell_ability(source, vec![], vec![Operation::ReanimateOpposingGraveyardCohort]);
+        trigger.id = format!("{source}:triggered:front:0");
+        trigger.kind = AbilityKind::Triggered { event:TriggerEvent::SelfEnteredBattlefield };
+        trigger.target_groups = vec![TargetGroup::opposing_graveyard_creatures_per_owner()];
+        observer.abilities.push(trigger);
+        let mut bear = bear_def();
+        bear.legendary = false;
+        let catalog = fixture_catalog_v6(vec![observer, bear]);
+        let mut game = game_with(catalog.clone(), 3, vec![
+            card(source, A, Zone::Hand, false),
+            card(BEAR, A, Zone::Graveyard, false),
+            card(BEAR, B, Zone::Graveyard, false),
+            card(BEAR, B, Zone::Graveyard, false),
+            card(BEAR, C, Zone::Graveyard, false),
+        ]);
+        let get = |game: &Game, owner| game.trusted_state().objects_in(owner, Zone::Graveyard)
+            .iter().map(|&id| game.trusted_state().card(id).unwrap().reference()).collect::<Vec<_>>();
+        let own = get(&game, A)[0];
+        let pairs = get(&game, B);
+        let opposite = get(&game, C)[0];
+        submit_matching(&mut game, |action| matches!(action, Action::Cast { .. }), vec![]);
+        pass_round(&mut game, &[A,B,C]);
+
+        let select = |objects: &[ObjectRef]| vec![ChoiceInput { slot:"target_group_0".into(),
+            values:objects.iter().map(|&object| ChoiceValue::Target { target:Target::Object { object } }).collect() }];
+        let triggered = |action: &Action| matches!(action, Action::ChooseTriggerTargets { .. });
+        let held = game.snapshot();
+        for invalid in [vec![own], pairs.clone()] {
+            let forged = super::command(&game, triggered, select(&invalid));
+            assert_eq!(game.submit(&forged).unwrap_err().code, ErrorCode::InvalidSelection);
+            assert_eq!(game.snapshot(), held);
+        }
+        let chosen = super::command(&game, triggered, select(&[pairs[0], opposite]));
+        let wire = serde_json::to_vec(&held).unwrap();
+        let mut replay = Game::restore(catalog, serde_json::from_slice(&wire).unwrap()).unwrap();
+        assert_eq!(game.submit(&chosen).unwrap().events, replay.submit(&chosen).unwrap().events);
+        assert_eq!(pass_round(&mut game, &[A,B,C]).events, pass_round(&mut replay, &[A,B,C]).events);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        let landed: Vec<_> = game.trusted_state().battlefield().filter(|card| card.definition == BEAR)
+            .map(|card| (card.owner, card.controller)).collect();
+        assert_eq!(landed.len(), 2);
+        assert!(landed.contains(&(B, A)) && landed.contains(&(C, A)));
+        assert_eq!(get(&game, A), vec![own]);
+        assert_eq!(get(&game, B), vec![pairs[1]]);
+    }
+
+    #[test]
+    fn damaged_death_return_needs_exact_source_and_survives_restore() {
+        use _np_rules_native::game::artifacts::{TriggerEvent, instruction::ReanimatedForm};
+        use _np_rules_native::game::events::{SourceRoster, death_observers::DiesObserverFilter};
+
+        let source = "64000000-0000-0000-0000-000000000083";
+        let other = "64000000-0000-0000-0000-000000000084";
+        let damage = |id: &str| {
+            let mut card = bear_def();
+            card.id = id.into();
+            card.name = format!("Damage {id}");
+            let mut pinger = spell_ability(id, vec![TargetRequirement::Creature],
+                vec![Operation::Damage { amount: 2, target: 0 }]);
+            pinger.id = format!("{id}:activated:front:0");
+            pinger.kind = AbilityKind::Activated { activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost { generic: 0, colored: [0; 6] },
+                    tap_source: false, untap_source: false, sacrifice_source: false,
+                    exile_source: false, discard_source: false, life_payment: 0, energy_payment: 0,
+                    loyalty_delta: None, crew_power: None, selected_cost: None, station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: Default::default(),
+            } };
+            card.abilities = vec![spell_ability(id, vec![], vec![]), pinger];
+            card
+        };
+        let mut observer = damage(source);
+        let mut trigger = spell_ability(source, vec![], vec![Operation::ReanimateObservedDeathWithForm {
+            form: ReanimatedForm::BlackZombie,
+        }]);
+        trigger.id = format!("{source}:triggered:front:1");
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::DiesObserverFiltered {
+            source:SourceRoster::Battlefield,
+            filter:DiesObserverFilter { require_creature:true, source_dealt_damage_this_turn:true, ..Default::default() },
+            intervening:None,
+        } };
+        observer.abilities.push(trigger);
+        let mut bear = bear_def();
+        bear.legendary = false;
+        let catalog = fixture_catalog_v6(vec![observer, damage(other), bear]);
+        let mut game = game_with(catalog.clone(), 2, vec![
+            card(source, A, Zone::Battlefield, false),
+            card(other, A, Zone::Battlefield, false),
+            card(BEAR, B, Zone::Battlefield, false),
+            card(BEAR, B, Zone::Battlefield, false),
+        ]);
+        let victims: Vec<_> = game.trusted_state().battlefield().filter(|card| card.definition == BEAR)
+            .map(|card| card.reference()).collect();
+        for (observer, victim, pending) in [(other, victims[0], 0), (source, victims[1], 1)] {
+            let pinger = game.trusted_state().battlefield().find(|card| card.definition == observer).unwrap().reference();
+            submit_matching(&mut game, |a| matches!(a, Action::Activate { source, .. } if *source == pinger),
+                vec![ChoiceInput {slot:"target_0".into(),values:vec![ChoiceValue::Target {
+                    target:Target::Object { object:victim },
+                }]}]);
+            pass_round(&mut game, &[A,B]);
+            assert_eq!(scheduler::stack(game.trusted_state()).len(), pending);
+        }
+        let wire = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut reopened = Game::restore(catalog, serde_json::from_slice(&wire).unwrap()).unwrap();
+        assert_eq!(pass_round(&mut game, &[A,B]).events, pass_round(&mut reopened, &[A,B]).events);
+        assert_eq!(game.snapshot(), reopened.snapshot());
+        assert_eq!(game.trusted_state().card(victims[0].id).unwrap().zone, Zone::Graveyard);
+        let returned = game.trusted_state().card(victims[1].id).unwrap();
+        assert_eq!((returned.zone, returned.controller, returned.owner), (Zone::Battlefield, A, B));
+    }
+
+    #[test]
+    fn optional_reanimation_animates_a_real_artifact_during_entry_after_restore() {
+        use _np_rules_native::game::artifacts::{
+            CounterKind, ObjectPredicate, TriggerEvent,
+            action_targets::{TargetCount, TargetGroup, TargetGroupId}, instruction::ReanimatedForm,
+        };
+
+        let source = "64000000-0000-0000-0000-000000000085";
+        let artifact = "64000000-0000-0000-0000-000000000086";
+        let mut attacker = bear_def();
+        attacker.id = source.into();
+        attacker.name = "Hasty Entry Observer".into();
+        attacker.keywords = vec![Keyword::Haste];
+        attacker.abilities = vec![spell_ability(source, vec![], vec![])];
+
+        let base = ObjectPredicate { zones:vec![Zone::Graveyard], ..Default::default() };
+        let any_of = [CardType::Artifact, CardType::Creature, CardType::Enchantment].map(|kind| ObjectPredicate {
+            types_all:vec![kind],
+            subtypes_none: if kind == CardType::Enchantment { vec!["aura".into()] } else { vec![] },
+            ..base.clone()
+        }).to_vec();
+        let mut trigger = spell_ability(source, vec![], vec![Operation::ReanimateWithForm {
+            target:0, form:ReanimatedForm::FlyingSpiritCreature,
+        }]);
+        trigger.id = format!("{source}:triggered:front:1");
+        trigger.kind = AbilityKind::Triggered { event:TriggerEvent::SelfAttacked };
+        trigger.target_groups = vec![TargetGroup::new(TargetGroupId(0),
+            TargetRequirement::OwnGraveyard { predicate:ObjectPredicate { any_of, ..base }, maximum_mana_value:Some(3) },
+            TargetCount::UpTo(1))];
+        attacker.abilities.push(trigger);
+
+        let mut relic = mountain_def();
+        relic.id = artifact.into();
+        relic.name = "Dormant Test Relic".into();
+        relic.card_types = vec![CardType::Artifact];
+        relic.basic = false;
+        relic.subtypes.clear();
+        relic.mana_cost = Some(ManaCost {generic:2,colored:[0;6]});
+        relic.abilities = vec![spell_ability(artifact, vec![], vec![])];
+        let catalog = fixture_catalog_v6(vec![attacker, relic]);
+        let mut game = game_with(catalog.clone(), 2, vec![
+            card(source, A, Zone::Battlefield, false),
+            card(artifact, A, Zone::Graveyard, false),
+            card(artifact, B, Zone::Graveyard, false),
+        ]);
+        let state = game.trusted_state();
+        let attacker = state.battlefield().next().unwrap().reference();
+        let own = state.card(state.objects_in(A, Zone::Graveyard)[0]).unwrap().reference();
+        let foreign = state.card(state.objects_in(B, Zone::Graveyard)[0]).unwrap().reference();
+        pass_round(&mut game, &[A,B]);
+        pass_round(&mut game, &[A,B]);
+        submit_matching(&mut game, |a| *a == Action::DeclareAttackers, vec![ChoiceInput {
+            slot:super::declaration_slot_id(attacker),
+            values:vec![ChoiceValue::Target { target:Target::Player { seat:B } }],
+        }]);
+
+        let trigger = |a: &Action| matches!(a, Action::ChooseTriggerTargets { .. });
+        let options = |object| vec![ChoiceInput {slot:"target_group_0".into(),
+            values:vec![ChoiceValue::Target { target:Target::Object { object } }]}];
+        let held = game.snapshot();
+        let wrong = super::command(&game, trigger, options(foreign));
+        assert_eq!(game.submit(&wrong).unwrap_err().code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), held);
+        let pick = super::command(&game, trigger, options(own));
+        let mut replay = Game::restore(catalog, held).unwrap();
+        assert_eq!(game.submit(&pick).unwrap().events, replay.submit(&pick).unwrap().events);
+        let actual = pass_round(&mut game, &[A,B]);
+        assert_eq!(actual.events, pass_round(&mut replay, &[A,B]).events);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        let arrived = actual.events.iter().find_map(|event| match &event.kind {
+            EventKind::ZoneChanged { from:Some(from), to:Some(arrived), destination:Zone::Battlefield,
+                entry:Some(facts), .. } if *from == own => {
+                assert!(facts.types.contains(&CardType::Artifact) && facts.types.contains(&CardType::Creature));
+                assert!(facts.subtypes.iter().any(|kind| kind == "spirit"));
+                assert!(facts.keywords.contains(&Keyword::Flying));
+                assert_eq!((facts.power, facts.toughness), (Some(1), Some(1)));
+                Some(*arrived)
+            }
+            _ => None,
+        }).expect("entered as a Spirit artifact creature");
+        assert_eq!(game.trusted_state().counter_kind_count(arrived, CounterKind::Finality).unwrap(), 1);
     }
 
     fn pass_round(game: &mut Game, seats: &[SeatId]) -> Transition {

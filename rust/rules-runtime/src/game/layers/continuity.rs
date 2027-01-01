@@ -128,7 +128,9 @@ pub fn source_continuity_holds(
         | Duration::UntilControlChange
         | Duration::ZoneObject
         | Duration::UntilUnattached
-        | Duration::UntilBoundSourceUntaps { .. } => Err(Error::new(
+        | Duration::UntilBoundSourceUntaps { .. }
+        | Duration::UntilSuspendControlChanges { .. }
+        | Duration::UntilBoundLandSourceLeaves { .. } => Err(Error::new(
             ErrorCode::InvalidState,
             "duration is not governed by source continuity",
         )),

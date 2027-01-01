@@ -38,6 +38,8 @@ mod graveyard;
 pub(crate) mod land_type;
 pub(crate) mod printed_keywords;
 pub(crate) mod static_effects;
+mod saga_read_ahead;
+mod player_protection;
 
 pub use printed_keywords::{
     lower_changeling, lower_power_toughness_definition, lower_printed_combat_keyword_triggers,
@@ -454,6 +456,15 @@ pub fn lower_continuous(
     if let Some(kind) = crate::lowering::costs::lower_first_face_down_creature_reduction(ctx, ability)? {
         return Ok(Some(kind));
     }
+    if let Some(kind) = static_effects::nonowner::lower(ctx, ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = player_protection::lower(ctx, ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = saga_read_ahead::lower(ctx, ability)? {
+        return Ok(Some(kind));
+    }
     if let Some(kind) = grants::enchanted_equipment::lower(ctx, ability)? {
         return Ok(Some(kind));
     }
@@ -681,16 +692,50 @@ pub fn lower_continuous(
 
     match (handler_id, version) {
         (public_state_color::HANDLER, 1) => public_state_color::lower(ctx, ability, handler).map(Some),
-        ("continuous.attached.source-chosen-color-protection.v1", 1) => {
+        ("continuous.characteristics.linked-player-protection.v1", 1) => {
+            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            ctx.require_version(6, "chosen player protection")?;
+            common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["schema_version", "event", "handler_id"])?;
+            common::require_capabilities(ability, &["protection.typed.debt", "zone.entry.public_designation"])?;
+            let (types, _) = common::source_face_types(ctx)?;
+            if ability.template_id() != Some("linked-entry-player-protection-v1")
+                || !types.iter().any(|kind| kind == "creature")
+            {
+                return Err(LoweringError::native("unsupported chosen player protection"));
+            }
+            common::build_envelope(
+                ctx, RecipientBinding::SourceObject { predicate: common::bare_creature_predicate() },
+                common::empty_modifier(),
+                common::ContinuousQualifiers {
+                    protection: vec![ProtectionQuality::SourceEntryPlayer],
+                    ..Default::default()
+                },
+            ).map(Some)
+        }
+        ("continuous.anthem.subtype-goad.v1", 1) =>
+            anthem::lower_subtype_goad_anthem(ctx, ability, handler).map(Some),
+        (anthem::HANDLER_DRAWN_THIS_TURN, 1) =>
+            anthem::lower_drawn_this_turn_anthem(ctx, ability, handler).map(Some),
+        ("continuous.attached.source-chosen-color-protection.v1", 1)
+        | ("continuous.attached.source-chosen-color-protection.v2", 2) => {
             use _np_rules_native::game::artifacts::continuous::RecipientBinding;
             use _np_rules_native::game::artifacts::protection::ProtectionQuality;
             ctx.require_version(6, "chosen color Aura protection")?;
-            common::require_capabilities(ability, &[
-                "protection.attachment.source_aura_exception",
-                "protection.attachment.source_chosen_color",
-            ])?;
+            let retains_existing = version == 2;
+            let template = if retains_existing {
+                common::require_capabilities(ability, &["protection.attachment.source_chosen_color_retention"])?;
+                "continuous-attached-source-chosen-color-retention-v2"
+            } else {
+                common::require_capabilities(ability, &[
+                    "protection.attachment.source_aura_exception",
+                    "protection.attachment.source_chosen_color",
+                ])?;
+                "continuous-attached-source-chosen-color-protection-v1"
+            };
             let (types, subtypes) = common::source_face_types(ctx)?;
-            if ability.template_id() != Some("continuous-attached-source-chosen-color-protection-v1")
+            if ability.template_id() != Some(template)
                 || types != ["enchantment"] || subtypes != ["aura"]
                 || handler_obj.len() != 4
                 || handler_obj.get("subject").and_then(Value::as_str) != Some("source_attached_creature")
@@ -702,7 +747,11 @@ pub fn lower_continuous(
                 RecipientBinding::AttachedObject { predicate: common::bare_creature_predicate() },
                 common::empty_modifier(),
                 common::ContinuousQualifiers {
-                    protection: vec![ProtectionQuality::AttachedSourceChosenColor],
+                    protection: vec![if retains_existing {
+                        ProtectionQuality::AttachedSourceChosenColorRetainExisting
+                    } else {
+                        ProtectionQuality::AttachedSourceChosenColor
+                    }],
                     ..Default::default()
                 },
             ).map(Some)

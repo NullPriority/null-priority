@@ -26,6 +26,16 @@ pub enum InitiativeOrigin {
     },
 }
 
+pub(super) fn holder_at(state: &State, declaration: EventId) -> Option<SeatId> {
+    super::journal(state).iter().rev().find_map(|row| {
+        if row.id >= declaration { return None; }
+        match &row.kind {
+            EventKind::InitiativeChanged { current, .. } => Some(*current),
+            _ => None,
+        }
+    }).flatten()
+}
+
 fn invalid() -> EventError {
     EventError::Invalid("initiative lacks its exact public trigger or designation receipt")
 }

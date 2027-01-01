@@ -925,6 +925,12 @@ fn match_simple_target(version: u16, map: &Map<String, Value>) -> Option<TargetR
             };
         }
         if json!({
+            "categories":["spell","permanent"],"count":1,
+            "source_exclusion":true,"types_none":["land"],"zones":["stack","battlefield"]
+        }).as_object() == Some(map) {
+            return Some(TargetRequirement::spell_or_nonland_permanent());
+        }
+        if json!({
             "categories":["spell","permanent"],"controller":"opponent","count":1,
             "source_exclusion":true,"types_none":["land"],"zones":["stack","battlefield"]
         }).as_object() == Some(map) {
@@ -1896,6 +1902,7 @@ fn parse_target_state_predicate(
         let pred = ObjectStatePredicate {
             equipped,
             enchanted,
+            other_aura: false,
             goaded: None,
             modified: None,
             monstrous: None,
@@ -3529,7 +3536,9 @@ pub fn lower_target_groups(
         LoweringError::native("targeted action requires one exact declared occurrence")
     })?;
     let version = ctx.schema_version;
-
+    if map.contains_key("opponent_graveyard_target_groups") {
+        return super::linked_exile::cohorts::opponent_graveyard_group(ctx, schema).map(|group| vec![group]);
+    }
     if !map.contains_key("groups") {
         let group = lower_target_group(ctx, schema)?;
         return Ok(vec![group]);
@@ -3888,6 +3897,14 @@ pub fn lower_targets(
     ctx: &LoweringContext<'_>,
     schema: &Value,
 ) -> LoweringResult<Vec<TargetRequirement>> {
+    if ctx.schema_version >= 6 && ctx.has_capability("stack.target.change.source_directed")
+        && *schema == serde_json::json!({
+            "categories":["spell"],"count":1,"predicate":"single_announced_stack_target",
+            "types_any":["instant","sorcery"],"zones":["stack"]
+        })
+    {
+        return Ok(vec![TargetRequirement::single_target_instant_or_sorcery()]);
+    }
     if schema.get("graveyard_from_battlefield_this_turn").is_some() && schema.get("up_to").is_some() {
         return Err(LoweringError::native("optional graveyard arrivals require a declared group"));
     }
@@ -3931,6 +3948,38 @@ pub fn lower_targets(
         LoweringError::native("targeted action requires one exact declared occurrence")
     })?;
     let version = ctx.schema_version;
+    if version >= 6 && super::context::is_spell_source(ctx)
+        && ctx.has_capability("zone.single_owner_move.exiled_flashback_to_hand")
+        && schema == &serde_json::json!({
+            "categories": ["card"], "count": 1, "face_down": false,
+            "keywords_all": ["flashback"], "owner_relation": "you", "zones": ["exile"]
+        })
+    {
+        return Ok(vec![TargetRequirement::owned_exiled_flashback_card()]);
+    }
+    if version >= 6 && ctx.current_ability.is_some_and(
+        super::triggers::entry_and_zone::death::is_flying_death_mana_return,
+    ) && ctx.current_ability.and_then(|ability| ability.target_schema.as_ref()) == Some(schema)
+    {
+        return Ok(vec![TargetRequirement::below_death_mana_graveyard_creature()]);
+    }
+    if version >= 6 && super::instructions::zone_moves::reanimation_riders::is_chosen_type_finality(ctx)
+        && schema == &serde_json::json!({
+            "categories":["card"],"count":1,"owner_relation":"you",
+            "predicate":"source_chosen_creature_type","types_any":["creature"],"zones":["graveyard"]
+        })
+    {
+        return Ok(vec![TargetRequirement::source_chosen_type_graveyard_creature()]);
+    }
+    if version >= 6 && super::instructions::zone_moves::is_self_entry_spent_graveyard_return(ctx)
+        && schema == &serde_json::json!({
+            "categories": ["card"], "controller_relation": "you", "count": 1,
+            "mana_value_max_source": "self_entry_mana_spent_total", "permanent_only": true,
+            "types_none": ["creature", "land"], "zones": ["graveyard"]
+        })
+    {
+        return Ok(vec![TargetRequirement::self_entry_spent_graveyard_card()]);
+    }
     if source_attested_paid_damage_redirection_any_target(ctx, schema) {
         return Ok(vec![TargetRequirement::AnyTarget]);
     }
@@ -5844,6 +5893,7 @@ mod tests {
             let expected_combined = ObjectStatePredicate {
                 equipped: Some(true),
                 enchanted: Some(false),
+                other_aura: false,
                 goaded: None,
                 modified: None,
                 monstrous: None,
@@ -8503,21 +8553,6 @@ mod tests {
                     }],
                     "etb_divided_damage_per_controller_power_schema_version": 1
                 }),
-                // P37 / Ma7b12e9894e25c: Sepulchral Primordial (`opponent-graveyard-targeted-entry-v1`)
-                json!({
-                    "opponent_graveyard_target_groups": true,
-                    "globally_distinct": true,
-                    "groups": [{
-                        "id": "opponent_graveyard",
-                        "zones": ["graveyard"],
-                        "categories": ["card"],
-                        "types_any": ["creature"],
-                        "token": false,
-                        "owner_relation": "opponent",
-                        "min": 0,
-                        "max": 1
-                    }]
-                }),
                 // Deferred: Witch Hunt (`random_target`)
                 json!({
                     "groups": [{
@@ -8538,6 +8573,52 @@ mod tests {
                     "unexpected error for {schema}"
                 );
             }
+
+            let opposing = json!({
+                "opponent_graveyard_target_groups": true,
+                "globally_distinct": true,
+                "groups": [{
+                    "id": "opponent_graveyard", "zones": ["graveyard"], "categories": ["card"],
+                    "types_any": ["creature"], "token": false, "owner_relation": "opponent",
+                    "min": 0, "max": 1,
+                }],
+            });
+            let role_error = "per-opponent reanimation requires its exact mandatory entry and optional graveyard roles";
+            assert_eq!(lower_target_groups(ctx, &opposing).unwrap_err().message, role_error);
+            let mut ability = crate::lowering::input::AbilityIR {
+                event: "permanent.enter.self".into(), active_zone: "battlefield".into(),
+                trust_level: "trusted".into(),
+                provenance: json!({"template_id":"opponent-graveyard-targeted-entry-v1"}),
+                capability_dependencies: [
+                    "target.revalidate_resolution", "target.set.one_per_player",
+                    "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                    "zone.change.destination_replacement", "zone.move.fixed_public_set",
+                    "zone.reanimate.opponent_graveyard_target_groups",
+                ].into_iter().map(str::to_owned).collect(),
+                effects: vec![json!({"op":"choose_option", "cards":"$targets", "player":"$controller",
+                    "opponent_graveyard_trigger_return":1})],
+                target_schema: Some(opposing.clone()),
+                ..Default::default()
+            };
+            {
+                let framed = LoweringContext { current_ability: Some(&ability), ..*ctx };
+                let groups = lower_target_groups(&framed, &opposing).unwrap();
+                assert_eq!(groups, [TargetGroup::opposing_graveyard_creatures_per_owner()]);
+                let [group] = groups.as_slice() else { unreachable!() };
+                assert_eq!(group.count, TargetCount::AnyNumber { minimum: 0 });
+                assert!(group.distinct_controllers && group.globally_distinct);
+                assert!(matches!(&group.requirement, TargetRequirement::AnyGraveyard { predicate, maximum_mana_value: None }
+                    if predicate.zones == [Zone::Graveyard] && predicate.owner == Some(SeatRelation::Opponent)
+                        && predicate.types_any == [CardType::Creature] && predicate.token == Some(false)));
+                for (field, value) in [("min", json!(1)), ("owner_relation", json!("any"))] {
+                    let mut wrong = opposing.clone();
+                    wrong["groups"][0][field] = value;
+                    assert_eq!(lower_target_groups(&framed, &wrong).unwrap_err().message, role_error);
+                }
+            }
+            ability.event = "resolve".into();
+            let framed = LoweringContext { current_ability: Some(&ability), ..*ctx };
+            assert_eq!(lower_target_groups(&framed, &opposing).unwrap_err().message, role_error);
 
             // W9B: Legerdemain & Role Reversal (`shared_permanent_type_pair`)
             let legerdemain = json!({

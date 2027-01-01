@@ -85,6 +85,70 @@ fn reject_deferred_families(map: &Map<String, Value>) -> LoweringResult<()> {
     Ok(())
 }
 
+pub(crate) fn implicit_tap_or_control_target(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
+    let raw = serde_json::json!({
+        "op":"crown_of_empires_tap_or_steal", "player":"$controller", "version":1,
+    });
+    matches_printed_legacy_activation(ctx, ability, &raw,
+        "activated.tap_creature_or_gain_control_with_named_artifacts")
+        && named_artifact_pair(printed_activation_line(ctx, ability)).is_some()
+}
+
+fn named_artifact_pair(line: Option<&str>) -> Option<(&str, &str)> {
+    let clause = line?.strip_prefix(
+        "{3}, {T}: Tap target creature. Gain control of that creature instead if you control artifacts named ")?
+        .strip_suffix('.')?;
+    let (first, second) = clause.split_once(" and ")?;
+    (!first.is_empty() && !second.is_empty() && first.trim() == first && second.trim() == second
+        && !first.eq_ignore_ascii_case(second)).then_some((first, second))
+}
+
+pub(super) fn lower_tap_or_control_activation(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::activations::printed_activation_line;
+    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+    use _np_rules_native::game::artifacts::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction};
+    use _np_rules_native::game::state::Zone;
+    let invalid = || err("tap or control needs its exact paying activation and two printed artifact names");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let (first, second) = named_artifact_pair(printed_activation_line(ctx, ability)).ok_or_else(invalid)?;
+    if !implicit_tap_or_control_target(ctx, ability) || ability.effects[0].as_object() != Some(map)
+        || targets != [TargetRequirement::Creature] || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children()
+    {
+        return Err(invalid());
+    }
+    let exists = |name: &str| PublicCondition::QuantityAtLeast {
+        subject: _np_rules_native::game::artifacts::quantity::ConditionSubject::Source,
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact], literal_name: Some(name.to_owned()),
+                ..ObjectPredicate::default()
+            },
+        },
+        minimum: 1,
+    };
+    let condition = EffectCondition::PublicCondition(PublicCondition::All {
+        conditions: vec![exists(first), exists(second)],
+    });
+    Ok(Operation::Conditional {
+        condition,
+        then_body: vec![Operation::GainControl { target: 0, duration: Duration::ZoneObject, source_bound: false }],
+        else_body: vec![Operation::TapTarget { target: 0 }],
+    })
+}
+
 /// Lower a `gain_control` effect JSON node into [`Operation::GainControl`].
 pub(super) fn lower_gain_control(
     ctx: &LoweringContext<'_>,

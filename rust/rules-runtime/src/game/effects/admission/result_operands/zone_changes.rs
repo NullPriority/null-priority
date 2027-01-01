@@ -62,8 +62,34 @@ pub(super) fn set_target_basic_land_type(
             target: 0, basic: crate::game::artifacts::entry::BasicLandType::Swamp,
             duration: crate::game::layers::Duration::ZoneObject,
         }, Operation::ExileDeathArrivals] if first == operation);
+    use crate::game::artifacts::entry::BasicLandType;
+    use crate::game::layers::Duration;
+    let bound_land_change = match (&ability.kind, operation, instructions) {
+        (AbilityKind::Triggered { event }, Operation::SetTargetBasicLandType {
+            target: 0, basic: BasicLandType::Island, duration: Duration::UntilSourceLeaves,
+        }, [change]) if change == operation => matches!(event.subscriptions(), [sub]
+            if sub.source == events::SourceRoster::Battlefield
+                && sub.cardinality == events::Cardinality::EachMember
+                && sub.timing == events::Timing::KickedEntry
+                && sub.limit.is_none() && sub.intervening.is_none()),
+        (AbilityKind::Triggered { event }, Operation::SetTargetBasicLandType {
+            target: 0, basic: BasicLandType::Plains, duration: Duration::UntilSourceBattlefieldExit,
+        }, [Operation::OptionalControlled { optional }])
+            if optional.actor == RecipientRef::Controller && optional.body.as_slice() == std::slice::from_ref(operation) =>
+            matches!(event.subscriptions(), [sub]
+                if sub.source == events::SourceRoster::Battlefield
+                    && sub.cardinality == events::Cardinality::EachMember
+                    && sub.limit.is_none() && sub.intervening.is_none()
+                    && sub.timing == (events::Timing::SelfCombatDamage {
+                        recipient: events::SelfCombatDamageRecipient::Player, opponents_only: false,
+                    })),
+        _ => false,
+    };
+    let source_duration = matches!(operation, Operation::SetTargetBasicLandType {
+        duration: Duration::UntilSourceLeaves | Duration::UntilSourceBattlefieldExit, ..
+    });
     catalog.schema_version() >= 6
-        && (temporary_activation || self_death)
+        && (if source_duration { bound_land_change } else { temporary_activation || self_death })
         && !ability.has_mode_shape()
         && target_groups.is_empty()
         && matches!(targets,[TargetRequirement::Object {predicate}]
@@ -113,6 +139,39 @@ pub(super) fn destruction_followup(
     operation: &Operation,
     source: bool,
 ) -> Result<(), Error> {
+    if let Operation::DestroyAllWithFollowup {
+        batch, scope,
+        followup: crate::game::artifacts::instruction::DestroyAllFollowup::GainLifeEqualToDestroyedCreatureToughness,
+    } = operation
+    {
+        use crate::game::artifacts::{CardType, ObjectPredicate};
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+        use crate::game::state::Zone;
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let self_entry = matches!(&ability.kind, AbilityKind::Triggered { event }
+            if matches!(event, TriggerEvent::SelfEnteredBattlefield)
+                || matches!(event.subscriptions(), [sub] if sub.source == SourceRoster::Battlefield
+                    && sub.cardinality == Cardinality::EachMember && sub.limit.is_none() && sub.intervening.is_none()
+                    && matches!(sub.timing, Timing::Zone { transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source, .. })));
+        if catalog.schema_version() == 6 && self_entry && target_groups.is_empty()
+            && !ability.has_mode_shape()
+            && *scope == expected
+            && matches!(targets, [TargetRequirement::Object { predicate }]
+                if *predicate == (ObjectPredicate { exclude_source: true, ..expected }))
+            && batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 })
+            && batch.regeneration == RegenerationPolicy::Allowed
+            && matches!(ability.instructions.as_slice(), [Operation::OptionalControlled { optional }]
+                if optional.actor == RecipientRef::Controller && optional.body.as_slice() == std::slice::from_ref(operation))
+        {
+            return Ok(());
+        }
+        return Err(invalid_artifact("destruction toughness requires its optional self-entry destruction of another creature"));
+    }
     if let Operation::DestroyAllWithFollowup {
         batch,
         scope,

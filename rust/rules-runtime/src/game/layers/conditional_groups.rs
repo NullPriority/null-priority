@@ -394,7 +394,7 @@ fn fold_member(
                 | GrantedAbility::WardLife { .. }
                 | GrantedAbility::WardCollectEvidence { .. }
                 | GrantedAbility::WardDiscardOrGeneric { .. }
-                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardDiscardOne | GrantedAbility::WardDiscardRandom
                 | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
         );

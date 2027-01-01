@@ -50,18 +50,32 @@ pub(crate) fn lower_graveyard_flashback(
     use _np_rules_native::game::state::Zone;
     let fail = || err("flashback grant requires the exact untargeted spell set or its one own graveyard spell target");
     let ability = ctx.current_ability.ok_or_else(fail)?;
+    let modal_set = ctx.current_mode.is_some()
+        && ability.event == "resolve" && ability.active_zone == "stack" && targets.is_empty()
+        && ctx.current_instruction_index == Some(0)
+        && ability.target_schema.as_ref().is_some_and(|schema| {
+            schema["cast_mode_limit"] == serde_json::json!({"condition":"controls_commander","schema_version":1})
+                && schema["modes"].as_object().is_some_and(|modes| modes.len() == 2)
+                && schema["modes"]["mode_2"]["effects"] == serde_json::json!([map])
+                && schema["modes"]["mode_1"]["effects"] == serde_json::json!([{
+                    "actor":"$controller","count":5,"op":"offer_optional_whole_hand_redraw","schema_version":1
+                }])
+        })
+        && ctx.has_capability("choice.modal.commander_cast_both")
+        && map.get("op").and_then(Value::as_str) == Some("grant_graveyard_spell_set_flashback");
     let target = match map.get("op").and_then(Value::as_str) {
         Some("grant_target_graveyard_flashback") if map.len() == 3 && map.get("card") == Some(&Value::from("$target.0"))
             && matches!(targets, [TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }]
                 if predicate.zones == [Zone::Graveyard]
                     && predicate.types_any == [CardType::Instant, CardType::Sorcery]) => Some(0),
         Some("grant_graveyard_spell_set_flashback") if map.len() == 2 && targets.is_empty()
-            && ability.target_schema.is_none() => None,
+            && (ability.target_schema.is_none() || modal_set) => None,
         _ => return Err(fail()),
     };
-    if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+    if ctx.schema_version < 6 || ctx.has_instruction_children()
+        || (!modal_set && (ctx.current_mode.is_some()
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))))
         || map.get("schema_version").and_then(Value::as_u64) != Some(1)
-        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
         || !matches!((ability.event.as_str(), ability.active_zone.as_str()),
             ("resolve", "stack") | ("permanent.enter.self" | "spell.cast" | "creature.attacks"
                 | "damage.dealt.self" | "combat.damage.player", "battlefield"))

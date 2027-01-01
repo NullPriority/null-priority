@@ -191,6 +191,7 @@ impl TokenCopyOverrides {
             power,
             toughness,
             remove_legendary: false,
+            add_legendary: false,
             remove_mana_cost: false,
         }
         .into_option()

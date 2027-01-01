@@ -426,6 +426,88 @@ fn lower_target_copy_batch(
     Ok(Operation::CreateTokenCopyBatch { subjects })
 }
 
+pub(crate) fn lower_announced_x_creature_control_copy(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let fail = || err("announced-X creature control and copy require one exact paid spell and its target");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    if ctx.schema_version != 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || !crate::lowering::context::is_spell_source(ctx) || !groups.is_empty()
+        || ability.trust_level != "trusted" || ability.requires_arbiter
+        || ability.template_id() != Some("announced-x-creature-control-copy-v1")
+        || !ability.modes.is_empty() || !ability.handlers.is_empty()
+        || ability.effects.as_slice() != std::slice::from_ref(effect)
+        || !["casting.result.x_bounded_control_then_copy", "continuous.control.fixed_resolution",
+            "quantity_expression.declared_effect_amount", "resolution.effect.public_condition",
+            "target.mana_value.announced_cast_x", "target.revalidate_resolution", "token.creation.fixed_copy"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+        || *effect != json!({
+            "op":"apply_if_public_condition","schema_version":1,"player":"$controller",
+            "cast_fact":"$x","minimum":5,
+            "condition":{"kind":"announced_x_creature_control_copy","schema_version":1},
+            "effects":[
+                {"op":"gain_control","card":"$target.0","controller":"$controller",
+                    "duration":"zone_object","source":"$source"},
+                {"op":"create_token","controller":"$controller","quantity":1,"copy_spec":{
+                    "origin":"target","schema_version":1,"cleanup":"none","keyword_duration":"zone_object",
+                    "temporary_keywords":[],"exception":{"add_ability_fragments":[],"add_card_types":[],
+                    "add_keywords":[],"add_subtypes":[],"colors":null,"creature_subtypes":null,"power":null,
+                    "remove_legendary":false,"schema_version":1,"toughness":null}
+                }}
+            ]
+        })
+    {
+        return Err(fail());
+    }
+    let (target, body) = Operation::announced_x_creature_control_copy();
+    if targets != [target]
+        || crate::lowering::costs::lower_spell_cost(ctx, ability)? != Some(
+            _np_rules_native::game::artifacts::CostSpec { x_units: 1, ..Default::default() })
+    {
+        return Err(fail());
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+#[test]
+fn control_copy_carrier_preserves_the_target_and_exact_paid_threshold() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+    let effect: Value = serde_json::from_str(r#"{"cast_fact":"$x","condition":{"kind":"announced_x_creature_control_copy","schema_version":1},"effects":[{"card":"$target.0","controller":"$controller","duration":"zone_object","op":"gain_control","source":"$source"},{"controller":"$controller","copy_spec":{"cleanup":"none","exception":{"add_ability_fragments":[],"add_card_types":[],"add_keywords":[],"add_subtypes":[],"colors":null,"creature_subtypes":null,"power":null,"remove_legendary":false,"schema_version":1,"toughness":null},"keyword_duration":"zone_object","origin":"target","schema_version":1,"temporary_keywords":[]},"op":"create_token","quantity":1}],"minimum":5,"op":"apply_if_public_condition","player":"$controller","schema_version":1}"#).unwrap();
+    let mut ability = AbilityIR {
+        event: "resolve".into(), active_zone: "stack".into(), destination: Some("graveyard".into()),
+        trust_level: "trusted".into(), face_id: Some("front".into()),
+        provenance: json!({"template_id":"announced-x-creature-control-copy-v1"}),
+        capability_dependencies: ["casting.result.x_bounded_control_then_copy", "continuous.control.fixed_resolution",
+            "quantity_expression.declared_effect_amount", "resolution.effect.public_condition",
+            "target.mana_value.announced_cast_x", "target.revalidate_resolution", "token.creation.fixed_copy"]
+            .map(str::to_owned).to_vec(),
+        target_schema: Some(json!({"categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],
+            "count":1,"announced_mana_value_limit":{"comparison":"at_most","parameter":"x","schema_version":1}})),
+        effects: vec![effect],
+        ..Default::default()
+    };
+    let record = CardRecord { mana_cost: Some("{X}{U}{U}".into()), ..Default::default() };
+    let program = CardProgram { faces: vec![FaceIR {
+        face_id: "front".into(), mana_cost: record.mana_cost.clone(), ..Default::default()
+    }], ..Default::default() };
+    let (target, body) = Operation::announced_x_creature_control_copy();
+    let lower = |ability: &AbilityIR, target| {
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap().for_instruction(0);
+        lower_announced_x_creature_control_copy(&ctx, &ability.effects[0], &[target], &[])
+    };
+    assert_eq!(lower(&ability, target.clone()).unwrap(), body);
+    assert!(lower(&ability, TargetRequirement::Creature).is_err());
+    ability.effects[0]["minimum"] = json!(4);
+    assert!(lower(&ability, target).is_err());
+}
+
 pub(crate) fn lower_announced_x_token_threshold(
     ctx: &LoweringContext<'_>,
     effect: &Value,

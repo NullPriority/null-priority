@@ -947,6 +947,22 @@ pub(super) fn token_base_stat(
     super::amounts::signed_value(state, catalog, entry, expression)
 }
 
+/// Read the same permanent after its preceding placement. A departed source
+/// contributes the counters captured on its original battlefield incarnation.
+pub(super) fn create_by_source_counter_threshold(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, token: &CardId,
+    counter: crate::game::artifacts::CounterKind, minimum: u32,
+) -> Result<EffectProgress, Error> {
+    let source = entry.object.source.ok_or_else(|| super::invalid_state("threshold tokens require an exact source"))?;
+    let counters = match state.object(source) {
+        Ok(card) if card.zone == Zone::Battlefield => &card.counters,
+        _ => events::departure(state, source).and_then(|receipt| receipt.counters_before())
+            .ok_or_else(|| super::invalid_state("threshold tokens lack the source's departure counters"))?,
+    };
+    let count = if counters.get(counter.name()).copied().unwrap_or(0) >= minimum { 2 } else { 1 };
+    super::create_token_for(state, catalog, entry, token, count, None, false, false, None)
+}
+
 /// Compute all replacement counts on the same post-destruction state, then
 /// publish a single simultaneous arrival cohort with per-creator receipts.
 pub(super) fn create_for_controllers(
@@ -1020,6 +1036,42 @@ pub(super) fn create_token_cohort(
     events::publish_distributed_token_entries(state, catalog, &arrivals)
         .map_err(|error| effect_error(entry, error))?;
     Ok(completed(true))
+}
+
+pub(super) fn create_one_definition_batch(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    token: &CardId,
+    groups: &[(SeatId, u32)],
+) -> Result<bool, Error> {
+    let definition = require_token(catalog, token)?;
+    let proposed = groups.iter().filter(|(_, count)| *count != 0).map(|(seat, count)|
+        events::TokenBatchEntry {
+            controller: *seat, count: *count, descriptor: events::TokenDescriptor::Original(0),
+            card_types: definition.card_types.clone(), subtypes: definition.subtypes.clone(),
+        }).collect::<Vec<_>>();
+    if proposed.is_empty() {
+        return Ok(false);
+    }
+    let cause = super::cause(entry).ok_or_else(|| super::invalid_state("token offer lost its resolving cause"))?;
+    let batch = resolve_token_creation_batch(state, catalog, cause, proposed)?;
+    let mut arrivals = Vec::new();
+    for group in batch {
+        if !matches!(group.descriptor, events::TokenDescriptor::Original(0)) {
+            return Err(super::invalid_state("token offer replacement changed its definition"));
+        }
+        for _ in 0..group.count {
+            arrivals.push(state.create_token(token.clone(), group.controller)
+                .map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    if arrivals.is_empty() {
+        return Ok(false);
+    }
+    events::publish_distributed_token_entries(state, catalog, &arrivals)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
 }
 
 fn resolve_token_creation_count(
@@ -1155,7 +1207,7 @@ pub(super) fn create_controlled_token_copies(
         copy_batch::subjects(state, catalog, entry, subjects)?
     };
     let copies = if subjects == TokenCopyBatchSubjects::AnnouncedPermanentMulticopies {
-        super::bindings::paid_announced_x(catalog, entry)?
+        super::bindings::paid_announced_x(state, catalog, entry)?
     } else {
         1
     };
@@ -1236,7 +1288,7 @@ fn opposing_creature_copy_sources(
         return Err(super::invalid_state("opposing copy batch target preflight is missing"));
     }
     let group = TokenCopyBatchSubjects::opposing_creature_group();
-    let [declared] = super::bindings::declared_target_groups(entry)? else {
+    let [declared] = super::bindings::effective_target_groups(state, entry)? else {
         return Err(super::invalid_state("opposing copy batch lost its declaration"));
     };
     let targets = super::bindings::bound_target_group(entry, group.id.0)?;
@@ -1769,6 +1821,47 @@ pub fn create_token_copy_extended(
     Ok(created)
 }
 
+/// Copy only physical cards moved by this exact resolving graveyard instruction.
+pub(super) fn copy_committed_graveyard_exiles(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    arrivals: &[events::ZoneArrival],
+    copies: crate::game::artifacts::instruction::GraveyardExileCopies,
+) -> Result<super::EffectProgress, Error> {
+    let controller = entry.object.controller;
+    let exception = copies.exception();
+    let mut created = Vec::new();
+    for arrival in arrivals.iter().filter(|arrival| arrival.destination == Zone::Exile) {
+        let departure = events::departure(state, arrival.previous).filter(|receipt| {
+            receipt.event == arrival.event && receipt.arrival == arrival.object
+                && receipt.destination == Zone::Exile && receipt.before.origin == Zone::Graveyard
+                && receipt.before.is_physical_card()
+                && entry.object.targets.contains(&crate::game::wire::Target::Object { object: arrival.previous })
+        }).ok_or_else(|| super::invalid_state("token copy lost its committed graveyard departure"))?;
+        let definition = catalog.card(&departure.before.definition)
+            .ok_or_else(|| super::invalid_state("exiled copy source is absent from the catalog"))?;
+        let mut subtypes = definition.subtypes.clone();
+        subtypes.retain(|subtype| layers::is_non_creature_subtype(subtype));
+        subtypes.extend(exception.set_creature_subtypes.iter().flatten().cloned());
+        let count = resolve_token_creation_count(
+            state, catalog, controller, 1, definition.card_types.clone(), subtypes,
+        )?;
+        let form = CopiedTokenForm {
+            definition: definition.id.clone(), source: arrival.object,
+            additional_type: None, exception: Some(exception.clone()),
+        };
+        for _ in 0..count {
+            created.push(state.create_copied_token(catalog, controller, controller, form.clone())
+                .map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    let created = finalize_created_tokens(
+        state, catalog, entry, controller, created, false, None, None, false,
+    )?;
+    Ok(super::completed(!created.is_empty()))
+}
+
 /// Populate chooses from the current controlled creature tokens without targeting.
 pub(super) fn populate_candidates(
     state: &State,
@@ -1872,17 +1965,21 @@ pub(super) fn investigate_sequential(
             u32::try_from(raw)
                 .map_err(|_| Error::new(ErrorCode::InvalidState, "investigate count overflow"))?
         }
+        InvestigateCount::GoadedCreaturesThenClear =>
+            super::goad::count_goaded_creatures(state, catalog, controller)?,
     };
-    if repetitions == 0 {
-        return Ok(completed(false));
-    }
     let mut created_any = false;
     for _ in 0..repetitions {
         let created =
             create_predefined_ability_tokens(state, catalog, entry, clue_token, None, 1)?;
+        crate::game::events::investigations::publish(state, catalog, controller, super::cause(entry))
+            .map_err(|error| super::effect_error(entry, error))?;
         if !created.is_empty() {
             created_any = true;
         }
+    }
+    if matches!(count, InvestigateCount::GoadedCreaturesThenClear) {
+        created_any |= super::goad::clear_controlled_creature_goads(state, catalog, entry)?;
     }
     Ok(completed(created_any))
 }
@@ -2828,7 +2925,7 @@ mod tests {
             TargetGroupId(0),TargetRequirement::Creature,TargetCount::AnyNumber { minimum:0 },
         )];
         spell.abilities[0].instructions = vec![Operation::DestroyForControllerTokens {
-            token:id.clone(), destroyed_only:true,
+            token:id.clone(), destroyed_only:true, graveyard_only:false,
         }];
         let catalog = fixture_catalog_v6_with_tokens(vec![spell], vec![elemental_token_def(&id)]).unwrap();
         let mut state = test_state(&catalog, Step::PrecombatMain, 2);

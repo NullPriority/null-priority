@@ -159,6 +159,7 @@ pub enum DamageHistoryFilter {
 pub enum StackItemFilter {
     HasTarget,
     SingleTarget,
+    SingleTargetInstantOrSorcery,
     SinglePermanentOrPlayer,
     InstantOrSorceryOrAbility,
     InstantOrSorceryOrTriggered,
@@ -232,6 +233,10 @@ pub enum TargetPredicateFilter {
     /// One member of an announced pair of creature cards with a common creature type.
     SharedCreatureType,
     CyclingPermanentCard,
+    OwnedExiledFlashbackCard,
+    ManaValueAtMostSelfEntrySpent,
+    ManaValueLessThanDeathOccurrence,
+    SourceChosenTypeGraveyardCreature,
     /// Evaluate the sum of the two completed signed characteristics at target validation.
     TotalPowerAndToughnessAtMost(i32),
 }
@@ -288,6 +293,8 @@ pub struct ObjectStatePredicate {
     pub equipped: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enchanted: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_aura: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goaded: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,6 +319,7 @@ impl ObjectStatePredicate {
     pub fn is_empty(&self) -> bool {
         self.equipped.is_none()
             && self.enchanted.is_none()
+            && !self.other_aura
             && self.goaded.is_none()
             && self.entered_this_turn.is_none()
             && self.modified.is_none()
@@ -331,6 +339,7 @@ impl ObjectStatePredicate {
         }
         let has_battlefield_condition = self.equipped.is_some()
             || self.enchanted.is_some()
+            || self.other_aura
             || self.goaded.is_some()
             || self.entered_this_turn.is_some()
             || self.modified.is_some()
@@ -373,6 +382,10 @@ impl ObjectStatePredicate {
     }
 
     pub fn matches(&self, facts: ObjectStateFacts<'_>) -> bool {
+        // Source-relative attachments require the live source and relation.
+        if self.other_aura {
+            return false;
+        }
         if let Some(required) = self.equipped
             && facts.equipped != Some(required)
         {
@@ -606,6 +619,43 @@ fn invalid_predicate(detail: &'static str) -> Error {
 }
 
 impl ObjectPredicate {
+    pub(super) fn source_chosen_type_graveyard_creature() -> Self {
+        Self {
+            zones: vec![Zone::Graveyard],
+            types_any: vec![CardType::Creature],
+            target_predicate: Some(TargetPredicateFilter::SourceChosenTypeGraveyardCreature),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn below_death_mana_creature() -> Self {
+        Self {
+            zones: vec![Zone::Graveyard],
+            types_any: vec![CardType::Creature],
+            target_predicate: Some(TargetPredicateFilter::ManaValueLessThanDeathOccurrence),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn self_entry_spent_graveyard_card() -> Self {
+        Self {
+            zones: vec![Zone::Graveyard],
+            types_any: vec![CardType::Artifact, CardType::Battle, CardType::Enchantment, CardType::Planeswalker],
+            types_none: vec![CardType::Creature, CardType::Land],
+            target_predicate: Some(TargetPredicateFilter::ManaValueAtMostSelfEntrySpent),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn owned_exiled_flashback_card() -> Self {
+        Self {
+            zones: vec![Zone::Exile],
+            owner: Some(SeatRelation::ContextController),
+            target_predicate: Some(TargetPredicateFilter::OwnedExiledFlashbackCard),
+            ..Self::default()
+        }
+    }
+
     fn validate_inner(&self, allow_any_of: bool) -> Result<(), Error> {
         let repeated_zone = self
             .zones
@@ -757,6 +807,26 @@ impl ObjectPredicate {
                 TargetPredicateFilter::CyclingPermanentCard => {
                     if self.zones != [Zone::Graveyard] {
                         return Err(invalid_predicate("cycling permanent requires graveyard scope"));
+                    }
+                }
+                TargetPredicateFilter::SourceChosenTypeGraveyardCreature => {
+                    if *self != Self::source_chosen_type_graveyard_creature() {
+                        return Err(invalid_predicate("chosen type requires an exact own-graveyard creature target"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueLessThanDeathOccurrence => {
+                    if *self != Self::below_death_mana_creature() {
+                        return Err(invalid_predicate("death mana bound requires an exact graveyard creature domain"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueAtMostSelfEntrySpent => {
+                    if *self != Self::self_entry_spent_graveyard_card() {
+                        return Err(invalid_predicate("entry-spent bound requires a noncreature nonland permanent card"));
+                    }
+                }
+                TargetPredicateFilter::OwnedExiledFlashbackCard => {
+                    if *self != Self::owned_exiled_flashback_card() {
+                        return Err(invalid_predicate("flashback exile target requires its exact owner and zone"));
                     }
                 }
                 TargetPredicateFilter::SharedCreatureType => {

@@ -813,6 +813,7 @@ impl ExertAsAttacksSpec {
 pub enum PlayerTargetProtection {
     Hexproof,
     HexproofDuringControllerTurn,
+    ProtectionFromOpponents,
     Shroud,
 }
 
@@ -986,6 +987,7 @@ pub enum AbilityKind {
     },
     ProhibitOpponentActivationsDuringControllerTurn,
     RetainAllPlayersMana,
+    ConvertControllerManaLoss { color: ManaColor },
     RetainControllerMana {
         color: super::ManaColor,
     },
@@ -1145,6 +1147,7 @@ impl AbilityKind {
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
             Self::ProhibitOpponentActivationsDuringControllerTurn => "prohibit_opponent_activations_during_controller_turn",
+            Self::ConvertControllerManaLoss { .. } => "convert_controller_mana_loss",
             Self::RetainAllPlayersMana => "retain_all_players_mana",
             Self::RetainControllerMana { .. } => "retain_controller_mana",
             Self::TurnStepSkipRule { .. } => "turn_step_skip_rule",
@@ -1196,6 +1199,7 @@ impl AbilityKind {
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
                 | Self::ProhibitOpponentActivationsDuringControllerTurn
+                | Self::ConvertControllerManaLoss { .. }
                 | Self::RetainAllPlayersMana
                 | Self::RetainControllerMana { .. }
                 | Self::CharacteristicDefinition { .. }
@@ -1420,6 +1424,39 @@ impl AbilityDefinition {
             Some(Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target }) =>
                 *target == 0 && self.targets.len() == 1 && self.target_groups.is_empty(),
             _ => false,
+        }
+    }
+
+    /// The sole chosen child of a controller's optional self-death
+    /// toughness Discover can settle its parent exactly like direct Discover.
+    pub(crate) fn terminal_optional_death_discover(&self, index: usize) -> Option<&Operation> {
+        use super::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+
+        if index != 0 || self.has_mode_shape() || !self.targets.is_empty()
+            || !self.target_groups.is_empty() || self.costs.is_some()
+            || !matches!(&self.kind, AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+                    limit: None, intervening: None,
+                    timing: Timing::Zone { transition: ZoneTiming::Dies, subject: SubjectRelation::Source,
+                        token: None, mana_value_at_most: None, equipped: None, .. },
+                }),
+            })
+        {
+            return None;
+        }
+        let [Operation::OptionalControlled { optional }] = self.instructions.as_slice() else {
+            return None;
+        };
+        match optional.body.as_slice() {
+            [discover @ Operation::Discover {
+                amount: AmountExpr::SourceStat {
+                    characteristic: EffectiveStat::Toughness, read: ObjectRead::CurrentOrDeparture,
+                },
+                tapped_treasure_difference: None,
+            }] if optional.actor == super::RecipientRef::Controller => Some(discover),
+            _ => None,
         }
     }
 

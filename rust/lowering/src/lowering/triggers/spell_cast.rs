@@ -281,6 +281,39 @@ pub(super) fn lower_keyword_spell_cast_trigger(
     }))
 }
 
+pub(in crate::lowering) fn self_cast_land_search(ability: &AbilityIR) -> bool {
+    ability.event == "spell.cast" && ability.active_zone == "stack"
+        && ability.handlers.is_empty() && ability.modes.is_empty()
+        && ability.target_schema.is_none() && ability.cost_schema.is_none()
+        && ability.trigger_limit.is_none() && ability.destination.is_none()
+        && !ability.requires_arbiter
+        && all_exact(&conjuncts(condition_opt(ability)), &[controller_clause(), source_object_clause()])
+        && ["library.search.fixed_to_battlefield", "trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast", "trigger.placement.apnap"].into_iter()
+            .all(|cap| ability.has_capability(cap))
+        && ability.effects == [json!({"op":"search","zone":"library","count":{"minimum":1,"maximum":1},
+            "selector":{"types":["land"]},"destination":"battlefield","shuffle_after":true})]
+}
+
+pub(in crate::lowering) fn self_kicked_cast_land_exile(ability: &AbilityIR) -> bool {
+    ability.event == "spell.cast" && ability.active_zone == "stack"
+        && ability.has_coverage(COVERAGE_INTERVENING)
+        && ability.handlers.is_empty() && ability.modes.is_empty()
+        && ability.cost_schema.is_none() && ability.trigger_limit.is_none() && ability.destination.is_none()
+        && !ability.requires_arbiter
+        && all_exact(&conjuncts(condition_opt(ability)), &[
+            controller_clause(), source_object_clause(), json!({"field":"kicked","op":"truthy","value":true}),
+        ])
+        && ["casting.kicker.fixed_mana", "permanent.exile.effect", "target.revalidate_resolution",
+            "trigger.condition.source_spell_kicked", "trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast", "trigger.placement.apnap"].into_iter()
+            .all(|cap| ability.has_capability(cap))
+        && ability.target_schema.as_ref() == Some(&json!({
+            "categories":["permanent"],"count":1,"types_any":["land"],"zones":["battlefield"]
+        }))
+        && ability.effects == [json!({"op":"exile_permanent","card":"$target.0"})]
+}
+
 pub(super) fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
     if schema_version < 6 {
         return Err(LoweringError::native(
@@ -288,6 +321,14 @@ pub(super) fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) ->
         ));
     }
     use _np_rules_native::game::artifacts::TriggerEvent;
+    if crate::lowering::choose_option::top_library_cast::plan(ability)
+        == Some(_np_rules_native::game::artifacts::instruction::TopLibraryCast::RevealFourSharedName)
+    {
+        return Ok(AbilityKind::Triggered { event: TriggerEvent::SelfSpellCast });
+    }
+    if self_kicked_cast_land_exile(ability) {
+        return Ok(AbilityKind::Triggered { event: TriggerEvent::SelfKickedSpellCast });
+    }
     let prior_cast_clause = json!({"field":"caster_spell_number","op":"gte","value":2});
     if conjuncts(condition_opt(ability)).iter().any(|node| **node == prior_cast_clause) {
         let required = [
@@ -675,6 +716,14 @@ pub(super) fn lower_spell_cast_subscription(
 ) -> LoweringResult<Option<AbilityKind>> {
     if ability.event != "spell.cast" || ability.has_coverage(COVERAGE_BATCH) {
         return Ok(None);
+    }
+    if schema_version >= 6 && crate::lowering::choose_option::top_library_cast::plan(ability)
+        == Some(_np_rules_native::game::artifacts::instruction::TopLibraryCast::RevealAtHandCastManaValue)
+    {
+        use _np_rules_native::game::artifacts::instruction::TopLibraryCast;
+        return Ok(Some(AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(TopLibraryCast::hand_cast_subscription()),
+        }));
     }
     if let Some(condition) = condition_opt(ability)
         && condition.get("field").and_then(Value::as_str) == Some("source_threshold_cast_counter")
@@ -1225,9 +1274,7 @@ pub(super) fn lower_spell_cast_subscription(
     {
         return Ok(None);
     }
-    // A copy has no paid receipt. Until the copy frame carries the original
-    // declared X separately, the amount resolver cannot execute this family.
-    if has_x_cost && ability.effects.iter().any(|effect| {
+    if has_x_cost && !first_x_optional_copy(ability) && ability.effects.iter().any(|effect| {
         let is_event_copy = |node: &Value| {
             node.get("op").and_then(Value::as_str) == Some("copy_stack_item")
                 && node.get("copy_source").and_then(Value::as_str)
@@ -1276,6 +1323,19 @@ pub(super) fn lower_spell_cast_subscription(
         intervening,
     )
     .map(Some)
+}
+
+fn first_x_optional_copy(ability: &AbilityIR) -> bool {
+    ability.template_id() == Some("first-x-cost-spell-optional-copy-v1")
+        && ["effect.choice.optional_fixed", "stack.copy.cast_event_spell",
+            "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+            "target.revalidate_resolution"].into_iter().all(|cap| ability.has_capability(cap))
+        && ability.event_condition.as_ref() == Some(&json!({
+            "field":"first_x_cost_spell_this_turn","op":"eq","value":true
+        }))
+        && ability.effects == [json!({"op":"offer_optional_effect","player":"$controller","effects":[{
+            "op":"copy_stack_item","stack":"$context.stack","copy_source":"$context.event_spell_copy_source"
+        }]})]
 }
 
 pub(super) fn lower_spell_cast_or_copy_subscription(
@@ -1443,7 +1503,7 @@ mod tests {
     }
 
     #[test]
-    fn x_cast_event_requires_a_copy_declaration_only_for_copies() {
+    fn first_x_optional_copy_requires_its_exact_authored_shape() {
         let mut ability = base_ability(
             "spell.cast", "battlefield",
             Some(json!({"field":"first_x_cost_spell_this_turn","op":"eq","value":true})),
@@ -1456,6 +1516,13 @@ mod tests {
         ability.effects = vec![json!({
             "op":"offer_optional_effect","player":"$controller","effects":[copy]
         })];
+        assert!(lower_spell_cast_subscription(6, &ability).is_err());
+        ability.provenance = json!({"template_id":"first-x-cost-spell-optional-copy-v1"});
+        ability.capability_dependencies.extend(["effect.choice.optional_fixed", "stack.copy.cast_event_spell",
+            "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+            "target.revalidate_resolution"].into_iter().map(str::to_owned));
+        assert!(lower_spell_cast_subscription(6, &ability).unwrap().is_some());
+        ability.effects[0]["player"] = json!("$opponent");
         assert!(lower_spell_cast_subscription(6, &ability).is_err());
     }
 

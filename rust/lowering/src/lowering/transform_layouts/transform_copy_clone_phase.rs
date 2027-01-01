@@ -28,9 +28,7 @@ pub(crate) fn lower_transform(
     require_v6(ctx, "transform")?;
 
     if map.contains_key("subtype") || map.contains_key("subtype_transform_version") {
-        return Err(err(
-            "transform with `subtype` / `subtype_transform_version` requires a set-based transform Operation",
-        ));
+        return lower_subtype_transform(ctx, map, targets);
     }
     if map.contains_key("paid_cast_source_counter_threshold") {
         return Err(err(
@@ -81,6 +79,43 @@ pub(crate) fn lower_transform(
     }
 }
 
+/// Lower the exact mass transform followed by its non-Wolf combat shield.
+pub(crate) fn lower_subtype_transform(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let transform = json!({"op":"transform","subtype":"human","subtype_transform_version":1});
+    let prevention = json!({
+        "damage_kind":"combat","duration":"until_end_of_turn","mode":"all",
+        "op":"create_damage_prevention_shield","source":"$source","subject":"*",
+        "scope":{
+            "excluded_source_ref":null,"excluded_target_ref":null,
+            "source_characteristics_all":["creature"],"source_characteristics_any":[],
+            "source_characteristics_none":["werewolf","wolf"],"source_colors_any":[],
+            "source_colors_none":[],"source_controller_relation":"any","source_ref":null,
+            "target_characteristics_all":[],"target_characteristics_any":[],
+            "target_characteristics_none":[],"target_controller_relation":"any",
+            "target_kinds":[],"target_ref":null
+        }
+    });
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || transform.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.effects == [transform, prevention]
+                && ability.target_schema.is_none() && ability.modes.is_empty()
+                && ["damage.prevention.persistent_amount", "permanent.transform.face_change",
+                    "permanent.transform.fixed_subtype_set", "resolution.effect_sequence.fixed_clauses"]
+                    .into_iter().all(|cap| ability.has_capability(cap))
+        })
+    {
+        return Err(err("mass transform requires its exact subtype and ordered combat shield"));
+    }
+    Ok(Operation::TransformSubtypeSet { subtype: "human".into() })
+}
+
 /// Fail-closed handler for `flip` (0 exact corpus rows; corpus uses
 /// `flip_source_permanent` [5]).
 pub(crate) fn lower_flip(
@@ -103,6 +138,38 @@ mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    #[test]
+    fn mass_transform_requires_the_original_ordered_subtype_and_prevention() {
+        let transform = json!({"op":"transform","subtype":"human","subtype_transform_version":1});
+        let prevention = json!({
+            "damage_kind":"combat","duration":"until_end_of_turn","mode":"all",
+            "op":"create_damage_prevention_shield","source":"$source","subject":"*",
+            "scope":{
+                "excluded_source_ref":null,"excluded_target_ref":null,
+                "source_characteristics_all":["creature"],"source_characteristics_any":[],
+                "source_characteristics_none":["werewolf","wolf"],"source_colors_any":[],
+                "source_colors_none":[],"source_controller_relation":"any","source_ref":null,
+                "target_characteristics_all":[],"target_characteristics_any":[],
+                "target_characteristics_none":[],"target_controller_relation":"any",
+                "target_kinds":[],"target_ref":null
+            }
+        });
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![
+            "damage.prevention.persistent_amount", "permanent.transform.face_change",
+            "permanent.transform.fixed_subtype_set", "resolution.effect_sequence.fixed_clauses",
+        ], transform);
+        program.abilities[0].effects.push(prevention);
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(ability)
+                .unwrap().for_instruction(0);
+            lower_subtype_transform(&ctx, as_map(&ability.effects[0]), &[])
+        };
+        assert_eq!(lower(&program).unwrap(), Operation::TransformSubtypeSet { subtype: "human".into() });
+        program.abilities[0].effects[1]["scope"]["source_characteristics_none"] = json!(["wolf"]);
+        assert!(lower(&program).is_err());
+    }
 
     fn as_map(value: &Value) -> &Map<String, Value> {
         value.as_object().expect("expected JSON object")

@@ -2910,6 +2910,68 @@ fn parse_optional_canonical_subtype(
     Ok(Some(trimmed.to_ascii_lowercase()))
 }
 
+fn lower_scoped_creature_entry_counter(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler_id: &str,
+) -> LoweringResult<EntryRule> {
+    use serde_json::json;
+    let chosen = handler_id == "replacement.zone.external-chosen-subtype-entry-counter.v2";
+    let label = "Scoped creature entry counter";
+    let invalid = || LoweringError::native("Invalid scoped creature entry counter carrier or source");
+    let (version, template, text, subject_capability) = if chosen {
+        (2, "external-chosen-subtype-entry-counter-v2",
+         "Each other creature you control of the chosen type enters with an additional +1/+1 counter on it.",
+         "counter.producer.external_chosen_creature_type_entry")
+    } else {
+        (3, "external-nontoken-entry-counter-v3",
+         "Each other nontoken creature you control enters with an additional +1/+1 counter on it.",
+         "counter.producer.external_nontoken_creature_entry")
+    };
+    let mut caps = vec![EXTERNAL_ENTRY_COUNTER_CAPABILITY, COUNTER_QUANTITY_CAPABILITY, subject_capability];
+    if chosen { caps.push(ENTRY_DESIGNATION_CAPABILITY); }
+    require_capabilities(ability, &caps, label)?;
+    let expected = json!({
+        "handler_id": handler_id, "schema_version": version, "event": "zone.change",
+        "entry_counter": {
+            "schema_version": 1, "amount_source": "fixed_one", "required_subtype": null,
+            "excluded_subtype": null, "add_mutant": false
+        }
+    });
+    if ability.handlers != [expected] || ability.capability_dependencies.len() != caps.len()
+        || ability.template_id() != Some(template)
+        || ability.trust_level != "trusted" || ability.requires_arbiter || !ability.modes.is_empty()
+    {
+        return Err(invalid());
+    }
+    let (start, end, line) = super::cast_permissions::source_span(ability).ok_or_else(invalid)?;
+    let verified = super::cast_permissions::verified_front_text(ctx, ability, label)?;
+    super::cast_permissions::verify_front_source_line(ctx, ability, line, text, label)?;
+    if super::cast_permissions::char_slice(verified, start, end) != Some(text) {
+        return Err(invalid());
+    }
+    if chosen {
+        let mut designations = ctx.program.abilities.iter().filter(|sibling|
+            sibling.source_line().is_some_and(|prior| u64::from(prior).checked_add(2) == Some(line))
+                && sibling.handlers.iter().any(|handler|
+                    handler["handler_id"] == "replacement.zone.entry-self-chosen-subtype.v5"));
+        let source = designations.next().ok_or_else(invalid)?;
+        if designations.next().is_some() || super::chosen_entry_type::lower(ctx, source, true)?.is_none() {
+            return Err(invalid());
+        }
+        return Err(LoweringError::native(
+            "chosen subtype entry count still needs the shared entry-counter modifier stage",
+        ));
+    }
+    validate_entry_rule(EntryRule::ExternalEntryCounters {
+        amount_source: ExternalEntryCounterAmount::FixedOneCreature,
+        required_subtype: None,
+        excluded_subtype: None,
+        add_mutant: false,
+        nontoken_only: !chosen,
+    })
+}
+
 fn lower_external_entry_counters(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -3366,6 +3428,10 @@ pub fn lower_battlefield_zone_replacement(
         EXTERNAL_ENTRY_COUNTER_HANDLER_ID => {
             Some(lower_external_entry_counters(ctx, ability, handler)?)
         }
+        "replacement.zone.external-chosen-subtype-entry-counter.v2"
+        | "replacement.zone.external-nontoken-entry-counter.v3" => {
+            Some(lower_scoped_creature_entry_counter(ctx, ability, handler_id)?)
+        }
         EXTERNAL_ENTRY_DEATH_COUNT_V4_HANDLER_ID => {
             Some(lower_external_entry_counter_v4_or_v5(ctx, ability, handler, 4)?)
         }
@@ -3538,6 +3604,44 @@ mod tests {
 
     fn test_ctx<'a>(record: &'a CardRecord, program: &'a CardProgram) -> LoweringContext<'a> {
         LoweringContext::new(record, program, 6)
+    }
+
+    #[test]
+    fn scoped_entry_counter_checks_exact_printed_clause_and_carrier() {
+        use crate::lowering::input::FaceIR;
+        let text = "Each other nontoken creature you control enters with an additional +1/+1 counter on it.";
+        let record = CardRecord {
+            layout: "normal".into(), oracle_text: text.into(), ..Default::default()
+        };
+        let program = CardProgram {
+            faces: vec![FaceIR { face_id: "front".into(), oracle_text: text.into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let ctx = test_ctx(&record, &program).with_face(&program.faces[0]);
+        let mut ability = zone_ability(json!({
+            "handler_id": "replacement.zone.external-nontoken-entry-counter.v3",
+            "schema_version": 3, "event": "zone.change",
+            "entry_counter": { "schema_version": 1, "amount_source": "fixed_one",
+                "required_subtype": null, "excluded_subtype": null, "add_mutant": false }
+        }), &[EXTERNAL_ENTRY_COUNTER_CAPABILITY, COUNTER_QUANTITY_CAPABILITY,
+            EXTERNAL_ENTRY_NONTOKEN_CREATURE_CAPABILITY]);
+        ability.face_id = Some("front".into());
+        ability.ability_id = "static:front:n1".into();
+        ability.active_zone = "battlefield".into();
+        ability.trust_level = "trusted".into();
+        ability.provenance = json!({
+            "template_id": "external-nontoken-entry-counter-v3",
+            "source_span": {"start": 0, "end": text.chars().count(), "line": 1}
+        });
+        assert!(matches!(lower_battlefield_zone_replacement(&ctx, &ability).unwrap(),
+            Some(AbilityKind::Entry { rule: EntryRule::ExternalEntryCounters {
+                amount_source: ExternalEntryCounterAmount::FixedOneCreature, nontoken_only: true, ..
+            } })));
+        ability.handlers[0]["entry_counter"]["required_subtype"] = json!("elf");
+        assert!(lower_battlefield_zone_replacement(&ctx, &ability).is_err());
+        ability.handlers[0]["entry_counter"]["required_subtype"] = Value::Null;
+        ability.provenance["source_span"]["end"] = json!(text.chars().count() - 1);
+        assert!(lower_battlefield_zone_replacement(&ctx, &ability).is_err());
     }
 
     #[test]

@@ -22,6 +22,8 @@ use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod optional;
+
 const RANDOM_DISCARD_STREAM: &str = "discard-random";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -83,6 +85,8 @@ impl DiscardHandsMove {
             ));
         }
         match path::operation_at(catalog, entry, &self.path)? {
+            Operation::OptionalWholeHandRedraw { plan } if self.draw_offset.is_none() =>
+                return optional::validate_move(state, catalog, entry, self, *plan),
             Operation::DrawRevealDiscardNonland if self.draw_offset.is_none() => {
                 let actor = entry.object.controller;
                 let objects = revealed_nonland_draws(state, catalog, entry)?;
@@ -191,6 +195,13 @@ impl DiscardHandsMove {
         entry: &StackEntry,
         selected: ZoneSelection,
     ) -> Result<EffectProgress, Error> {
+        if let Operation::OptionalWholeHandRedraw { plan } = path::operation_at(catalog, entry, &self.path)? {
+            let plan = *plan;
+            self.validate(state, catalog, entry)?;
+            let progress = events::resume_zone_change(state, catalog, self.continuation.clone(), selected)
+                .map_err(|error| effect_error(entry, error))?;
+            return optional::finish_move(state, catalog, entry, &self.path, plan, progress);
+        }
         let shuffle = matches!(path::operation_at(catalog, entry, &self.path)?,
             Operation::ShuffleHandThenDraw { .. });
         let greatest = matches!(path::operation_at(catalog, entry, &self.path)?,
@@ -721,6 +732,28 @@ fn finish_commit(
             ));
         }
     };
+    let discarded_counts = commit_discard_batch(
+        state, catalog, entry, actor, &order, &owners, &objects, draft, super::cause(entry),
+    )?;
+    if greatest {
+        let amount = u32::try_from(discarded_counts.values().copied().max().unwrap_or(0))
+            .map_err(|_| invalid_state("discard count exceeds the draw limit"))?;
+        return super::draws::start_many(
+            state, catalog, entry, order.into_iter().map(|seat| (seat, amount)).collect(),
+        );
+    }
+    if let Some(offset) = draw_offset {
+        draw_wheel_cards(state, catalog, entry, &order, &discarded_counts, offset)?;
+    }
+    Ok(completed(true))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_discard_batch(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, actor: SeatId,
+    order: &[SeatId], owners: &[SeatId], objects: &[ObjectRef], draft: events::ZoneDraft,
+    cause: Option<events::EventId>,
+) -> Result<BTreeMap<SeatId, usize>, Error> {
     let demands = objects
         .iter()
         .map(|&object| (object, DepartureDemand::default()))
@@ -733,10 +766,10 @@ fn finish_commit(
         ));
     }
     let mut discarded_counts = BTreeMap::new();
-    for &seat in &order {
+    for &seat in order {
         let seat_arrivals: Vec<_> = arrivals
             .iter()
-            .zip(&owners)
+            .zip(owners)
             .filter(|(_, owner)| **owner == seat)
             .map(|(arrival, _)| arrival.clone())
             .collect();
@@ -748,22 +781,12 @@ fn finish_commit(
                 actor,
                 seat,
                 &seat_arrivals,
-                super::cause(entry),
+                cause,
             )
             .map_err(|error| effect_error(entry, error))?;
         }
     }
-    if greatest {
-        let amount = u32::try_from(discarded_counts.values().copied().max().unwrap_or(0))
-            .map_err(|_| invalid_state("discard count exceeds the draw limit"))?;
-        return super::draws::start_many(
-            state, catalog, entry, order.into_iter().map(|seat| (seat, amount)).collect(),
-        );
-    }
-    if let Some(offset) = draw_offset {
-        draw_wheel_cards(state, catalog, entry, &order, &discarded_counts, offset)?;
-    }
-    Ok(completed(true))
+    Ok(discarded_counts)
 }
 
 #[cfg(test)]

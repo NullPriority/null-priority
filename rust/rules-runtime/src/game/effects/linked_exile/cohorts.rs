@@ -37,7 +37,7 @@ pub(in crate::game::effects) fn announced_exile_proposals(
             "announced opponent exile changed its target group",
         ));
     }
-    zone_results::retained_controller_moves(state, catalog, entry, group, Zone::Exile)
+    zone_results::retained_player_moves(state, catalog, entry, group, Zone::Exile)
 }
 
 pub(in crate::game::effects) fn delayed_blink_proposals(
@@ -55,7 +55,7 @@ pub(in crate::game::effects) fn delayed_blink_proposals(
     let proposal = |object| ZoneProposal::for_object(state, object, Zone::Exile, None)
         .map_err(|error| effect_error(entry, error));
     let actor = entry.object.controller;
-    if subject == LinkedBlinkSubject::ControlledPermanent {
+    if matches!(subject, LinkedBlinkSubject::ControlledPermanent | LinkedBlinkSubject::AnnouncedNontokenCreature) {
         let target = bindings::legal_target_object(state, catalog, entry, 0)?;
         return target.into_iter().map(proposal).collect();
     }
@@ -133,9 +133,18 @@ pub(in crate::game::effects) fn battlefield_creature_sacrifice_proposals(
     entry: &StackEntry,
 ) -> Result<Vec<ZoneProposal>, Error> {
     require_untargeted_spell(entry)?;
+    sacrifice_creatures(state, catalog, entry, None)
+}
+
+fn sacrifice_creatures(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    exclude: Option<crate::game::state::ObjectRef>,
+) -> Result<Vec<ZoneProposal>, Error> {
     let read = CharacteristicRead::new(state, catalog);
     let mut proposals = Vec::new();
-    for card in state.battlefield().filter(|card| !card.phased_out) {
+    for card in state.battlefield().filter(|card| !card.phased_out && Some(card.reference()) != exclude) {
         let object = card.reference();
         if read
             .current(object)?
@@ -145,6 +154,65 @@ pub(in crate::game::effects) fn battlefield_creature_sacrifice_proposals(
                 ZoneProposal::for_object(state, object, Zone::Graveyard, None)
                     .map_err(|error| effect_error(entry, error))?,
             );
+        }
+    }
+    Ok(proposals)
+}
+
+pub(in crate::game::effects) fn cast_entry_exchange_cause(
+    entry: &StackEntry,
+) -> Result<crate::game::events::EventId, Error> {
+    let receipt = if entry.is_copy {
+        entry.public_announcement
+    } else {
+        entry.trigger_occurrence.and_then(|occurrence| occurrence.discovery)
+    };
+    receipt.ok_or_else(|| invalid_artifact("graveyard exchange lost its unique occurrence receipt"))
+}
+
+pub(in crate::game::effects) fn cast_entry_exchange_proposals(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    operation: &crate::game::artifacts::Operation,
+) -> Result<Vec<ZoneProposal>, Error> {
+    use crate::game::artifacts::Operation;
+    use crate::game::events::{EventKind, TriggerContext, events_after};
+
+    let source = entry.object.source.ok_or_else(|| invalid_artifact("exchange has no source"))?;
+    if entry.object.kind != StackKind::TriggeredAbility || !entry.object.targets.is_empty()
+        || !bindings::declared_target_groups(entry)?.is_empty()
+        || (!entry.is_copy
+            && !matches!(entry.trigger_context, TriggerContext::SubscribedZone { subject, .. } if subject == source))
+    {
+        return Err(invalid_artifact("graveyard exchange needs its cast entry occurrence"));
+    }
+    if matches!(operation, Operation::SacrificeOtherBattlefieldCreatures) {
+        return sacrifice_creatures(state, catalog, entry, Some(source));
+    }
+
+    // The discovery is unique to this resolution. Only the first operation
+    // creates sacrifice arrivals under that cause, including after replacement.
+    let cause = cast_entry_exchange_cause(entry)?;
+    let excluded = events_after(state, cause).iter().filter_map(|row| match &row.kind {
+        EventKind::ZoneChanged { origin: Zone::Battlefield, destination: Zone::Graveyard,
+            to: Some(arrived), details: Some(details), .. }
+            if row.cause == Some(cause) && details.sacrificed => Some(*arrived),
+        _ => None,
+    }).collect::<std::collections::BTreeSet<_>>();
+
+    let read = CharacteristicRead::new(state, catalog);
+    let mut proposals = Vec::new();
+    for owner in state.live_seats() {
+        for &id in state.objects_in(owner, Zone::Graveyard) {
+            let Some(card) = state.card(id) else { continue };
+            let object = card.reference();
+            if card.physical.is_some() && !excluded.contains(&object)
+                && read.current(object)?.is_some_and(|facts| facts.has_type(CardType::Creature))
+            {
+                proposals.push(ZoneProposal::for_object(state, object, Zone::Battlefield, Some(owner))
+                    .map_err(|error| effect_error(entry, error))?);
+            }
         }
     }
     Ok(proposals)

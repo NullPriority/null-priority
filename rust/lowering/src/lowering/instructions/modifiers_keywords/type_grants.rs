@@ -290,6 +290,7 @@ pub(crate) fn try_lower_characteristics_override_v6(
                 ));
             }
             Operation::ModifySourceCharacteristics {
+                protection_color: None,
                 base_power,
                 base_toughness,
                 card_types,
@@ -511,6 +512,38 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
     let Some(char_obj) = char_val.as_object() else {
         return Ok(None);
     };
+    if char_obj.contains_key("added_color") {
+        use _np_rules_native::game::artifacts::{ControllerRelation, ManaColor};
+        let invalid = || err("additive artifact and color requires its exact controlled-creature activation");
+        let ability = ctx.current_ability.ok_or_else(invalid)?;
+        let exact = serde_json::json!({
+            "op":"apply_source_characteristics_until_end_of_turn","schema_version":42,"card":"$target.0",
+            "characteristics":{"added_color":"U","card_type":"Artifact","duration":"until_end_of_turn",
+                "power":0,"toughness":0}
+        });
+        let printed = crate::lowering::activations::printed_activation_line(ctx, ability)
+            .map(crate::lowering::cast_permissions::without_parenthetical_reminder);
+        if ctx.schema_version != 6 || !ctx.is_current_face(ability)
+            || ability.event != "activate" || ability.active_zone != "battlefield"
+            || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || ctx.current_instruction_index != Some(0)
+            || !matches!(ability.effects.as_slice(), [sole] if sole == &exact)
+            || Some(map) != exact.as_object()
+            || !matches!(targets, [TargetRequirement::Object { predicate }]
+                if *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Creature], controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                }))
+            || !["activation.mana_cost.fixed_complex", "continuous.resolution.fixed_target_card_type_addition",
+                "target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap))
+            || printed.as_deref().map(str::trim) != Some(concat!(
+                "{U/P}: Until end of turn, target creature you control becomes a blue artifact in addition ",
+                "to its other colors and types. Activate only as a sorcery."))
+        {
+            return Err(invalid());
+        }
+        return Ok(Some(Operation::add_artifact_and_color(ManaColor::Blue)));
+    }
     let has_card_type = char_obj.contains_key("card_type");
     let has_basic_type = char_obj.contains_key("basic_type");
     if !has_card_type && !has_basic_type {
@@ -635,6 +668,39 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                                 "death_exile_arrivals":"$context.death_exile_arrivals",
                             }))
             });
+        if map.len() == 4 && char_obj.len() == 4
+            && str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+            && map.get("schema_version").and_then(Value::as_u64) == Some(24)
+            && str_field(char_obj, "controller_relation") == Some("any")
+            && char_obj.get("retain_other_land_types") == Some(&Value::Bool(false))
+            && ctx.current_mode.is_none() && ctx.current_instruction_index == Some(0)
+            && target_slot_is_battlefield_land(targets, false)
+            && [ "continuous.basic_land_type.fixed_setting",
+                 "continuous.resolution.fixed_target_basic_land_type", "target.revalidate_resolution" ]
+                .iter().all(|cap| ctx.has_capability(cap))
+            && let Some(ability) = ctx.current_ability.filter(|ability| ability.active_zone == "battlefield")
+        {
+            match (raw_basic, duration, ability.event.as_str(), ability.effects.as_slice()) {
+                ("island", "until_source_leaves", "permanent.enter.self", [effect])
+                    if !ctx.has_instruction_children() && effect.as_object() == Some(map)
+                        && ctx.has_capability("continuous.resolution.fixed_target_basic_land_type_source_presence")
+                        && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                            "field":"cast_option","op":"eq","value":"kicked"
+                        })) =>
+                    return Ok(Some(Operation::SetTargetBasicLandType {
+                        target:0, basic:BasicLandType::Island, duration:Duration::UntilSourceLeaves,
+                    })),
+                ("plains", "until_source_battlefield_exit", "damage.dealt.self", [effect])
+                    if ctx.instruction_child_depth == 1
+                        && *effect == serde_json::json!({"op":"offer_optional_effect",
+                            "player":"$controller","effects":[map]})
+                        && ctx.has_capability("continuous.resolution.fixed_target_basic_land_type_source_exit") =>
+                    return Ok(Some(Operation::SetTargetBasicLandType {
+                        target:0, basic:BasicLandType::Plains, duration:Duration::UntilSourceBattlefieldExit,
+                    })),
+                _ => {}
+            }
+        }
         let supported_duration = match duration {
             "end_of_turn" | "until_end_of_turn" => Some(Duration::UntilEndOfTurn),
             "zone_object" => Some(Duration::ZoneObject),
@@ -835,6 +901,24 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
             ));
         }
         if !retain_types {
+            use serde_json::json;
+            let exact = json!({"op":"apply_source_characteristics_until_end_of_turn",
+                "card":"$source.zone_object","characteristics":{"card_type":"Enchantment"},"schema_version":18});
+            if ctx.current_instruction_index == Some(0) && ctx.current_mode.is_none()
+                && !ctx.has_instruction_children() && exact.as_object() == Some(map)
+                && crate::lowering::context::is_event_zone(ctx, "activate", "battlefield")
+                && ctx.current_ability.is_some_and(|ability| ability.effects == [exact]
+                    && ability.modes.is_empty() && ability.target_schema.is_none()
+                    && ability.cost_schema.as_ref().and_then(|cost| cost["text"].as_str()) == Some("{0}")
+                    && ability.has_capability("continuous.resolution.indefinite_enchantment_form"))
+            {
+                return Ok(Some(Operation::ModifySourceCharacteristics {
+                    protection_color: None,
+                    base_power: None, base_toughness: None, card_types: Some(vec![CardType::Enchantment]),
+                    colors: None, subtypes: None, keywords: Vec::new(), retain_types: false,
+                    retain_creature_subtypes: false, remove_all_abilities: false, persistent: true,
+                }));
+            }
             return Err(err(
                 "source single `card_type` replacement (`retain_types: false`) requires duration `zone_object` and non-additive Layer 4 type replacement support in forms.rs",
             ));
@@ -2096,4 +2180,35 @@ fn entry_subtype_form_requires_its_preceding_counter_and_exact_dragon_trigger() 
     ability.effects[0]["card"] = json!("$source.zone_object");
     ability.event_condition.as_mut().unwrap()["all"][1]["value"] = json!(["beast"]);
     assert!(run(&ability).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn indefinite_enchantment_reset_requires_the_exact_untargeted_source_form() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::{CardType, Operation};
+    use serde_json::json;
+
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let value = json!({"op":"apply_source_characteristics_until_end_of_turn",
+        "card":"$source.zone_object","characteristics":{"card_type":"Enchantment"},"schema_version":18});
+    let mut ability = AbilityIR {
+        event:"activate".into(), active_zone:"battlefield".into(), effects:vec![value.clone()],
+        capability_dependencies:vec!["continuous.resolution.indefinite_enchantment_form".into()],
+        cost_schema: Some(json!({"text":"{0}"})),
+        ..Default::default()
+    };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = crate::lowering::context::LoweringContext::new(&record,&program,6).for_instruction(0);
+        ctx.current_ability = Some(ability);
+        let node = &ability.effects[0];
+        try_lower_single_type_characteristics_v6(&ctx,node.as_object().unwrap(),&node["characteristics"],
+            &[],"$source.zone_object")
+    };
+    assert!(matches!(lower(&ability).unwrap(), Some(Operation::ModifySourceCharacteristics {
+        card_types: Some(types), persistent: true, retain_types: false, ..
+    }) if types == [CardType::Enchantment]));
+    ability.effects[0]["characteristics"]["card_type"] = json!("Creature");
+    assert!(lower(&ability).is_err());
 }

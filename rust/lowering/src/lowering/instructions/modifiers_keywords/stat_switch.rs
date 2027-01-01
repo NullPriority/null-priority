@@ -673,3 +673,48 @@ mod tests {
         assert_eq!(parsed_event.factor, 2);
     }
 }
+
+/// The versioned producer announces zero or more individual creature targets.
+pub(in crate::lowering) fn uses_announced_creature_group(schema: &Value, effects: &[Value]) -> bool {
+    *schema == serde_json::json!({
+        "categories":["permanent"],
+        "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+        "types_any":["creature"],"zones":["battlefield"]
+    }) && matches!(effects, [effect] if *effect == serde_json::json!({
+        "op":OP_APPLY_SOURCE_CHARS,"cards":"$targets","announced_target_count":true,
+        "maximum_targets":{"kind":"selected_target_count","schema_version":1},"schema_version":12
+    }))
+}
+
+pub(in crate::lowering) fn lower_announced_creature_group(
+    ctx: &crate::lowering::LoweringContext<'_>,
+    effect: &Value,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::TargetGroup],
+) -> LoweringResult<Option<_np_rules_native::game::artifacts::Operation>> {
+    use _np_rules_native::game::artifacts::{CardType, Operation, TargetGroup, TargetRequirement};
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if !ability.target_schema.as_ref().is_some_and(|schema| uses_announced_creature_group(schema, &ability.effects))
+        || !matches!(ability.effects.as_slice(), [bound] if bound == effect)
+    {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.cost_schema.is_some() || !ability.modes.is_empty()
+        || !ability.has_capability("continuous.resolution.fixed_power_toughness_switch")
+        || !ability.has_capability("target.cardinality.any_number")
+        || !targets.is_empty()
+        || !matches!(groups, [group] if
+            (group.requirement == TargetRequirement::Creature
+                || matches!(&group.requirement, TargetRequirement::Object { predicate }
+                    if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield],
+                        types_any: vec![CardType::Creature], ..Default::default() }))
+            && *group == TargetGroup::new(TargetGroupId(0), group.requirement.clone(),
+                TargetCount::AnyNumber { minimum: 0 }))
+    {
+        return Err(err("announced stat switch requires the exact beginning-combat creature group"));
+    }
+    Ok(Some(Operation::SwitchAnnouncedCreatureStats))
+}

@@ -505,6 +505,10 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::CascadeFinished { .. }
                 | SchedulerEvent::DiscoverDeclined { .. }
                 | SchedulerEvent::CreatedTokenGroupCleanup { .. }
+                | SchedulerEvent::DrawOfferAnswered { .. }
+                | SchedulerEvent::DrawOfferStage { .. }
+                | SchedulerEvent::ReanimationDepartureRegistered { .. }
+                | SchedulerEvent::PublicDrawCountSealed { .. }
                 | SchedulerEvent::TurnAgendaInitialized { .. }
                 | SchedulerEvent::TurnEntryBegan { .. }
                 | SchedulerEvent::TurnDepartureReconciled { .. }
@@ -512,6 +516,9 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::ExtraCombatAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
             | SchedulerEvent::AwakenCopyDeclared { .. }
+            | SchedulerEvent::StackExileCopyDeclared { .. }
+            | SchedulerEvent::OriginalSpellChoices { .. }
+            | SchedulerEvent::CopiedSpellChoices { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
             | SchedulerEvent::WardObserved { .. }
             | SchedulerEvent::WardAnswered { .. }
@@ -523,12 +530,17 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::ResolutionCastCommitted { .. }
             | SchedulerEvent::RunestoneLandPlayed { .. }
             | SchedulerEvent::RunestoneClosed { .. }
+            | SchedulerEvent::TopLibraryCastOpened { .. }
+            | SchedulerEvent::TopLibraryCastClosed { .. }
+            | SchedulerEvent::TopLibraryOpponentChosen { .. }
+            | SchedulerEvent::TopLibraryCardExcluded { .. }
                 | SchedulerEvent::StackNoteAuthored { .. }
                 | SchedulerEvent::LandEntryAccepted { .. }
 
                 | SchedulerEvent::EnergyChoicePaid { .. }
                 | SchedulerEvent::CastLifeReply { .. }
                 | SchedulerEvent::PublicCardChosen { .. }
+                | SchedulerEvent::CreatureSubtypeChosen { .. }
                 | SchedulerEvent::PermanentSpared { .. }
                 | SchedulerEvent::EnteringAttackChosen { .. }
                 | SchedulerEvent::HandSurplusChosen { .. }

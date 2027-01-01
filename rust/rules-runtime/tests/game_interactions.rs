@@ -1995,7 +1995,7 @@ mod v6_interaction_witnesses {
     }
 
     #[test]
-    fn soulbond_pair_forms_on_entry_and_breaks_on_departure() {
+    fn soulbond_pair_forms_and_seals_the_damaged_partner_through_restore() {
         let own_sub = Subscription {
             source: SourceRoster::Battlefield,
             timing: Timing::Zone {
@@ -2036,7 +2036,7 @@ mod v6_interaction_witnesses {
         };
         let soulbond_ev = TriggerEvent::Subscription(own_sub.clone());
         assert_eq!(soulbond_ev.soulbond_role(), Some(SoulbondRole::OwnEntry));
-        let soulbond = creature_def(
+        let mut soulbond = creature_def(
             SOULBOND,
             "Soulbond Guide",
             2,
@@ -2076,7 +2076,25 @@ mod v6_interaction_witnesses {
                 },
             ],
         );
+        use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter,
+            quantity::{AmountExpr, BoundAmountRef}};
+        const HIT: &str = "01d24d7e-b6cf-4cf7-b81b-d7ed9953e40a";
+        const OUTSIDER: &str = "953fd056-adf4-49fc-9dbc-b4575e5c2b5f";
+        let mut mirror = spell_ability(SOULBOND, vec![TargetRequirement::OpponentPlayer], vec![Operation::DamageAmount {
+            target: 0, amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+        }]);
+        mirror.id = format!("{SOULBOND}:soulbond-hit");
+        mirror.kind = AbilityKind::Triggered { event: TriggerEvent::DamageDealtFiltered {
+            filter: DamageDealtFilter { recipient: DamageRecipientFilter::SourceOrSoulbondPartner,
+                ..Default::default() }, batch: false, limit: None, intervening: None,
+        } };
+        soulbond.abilities.push(mirror);
+        let mut strike = instant_or_sorcery_def(HIT, "One damage", CardType::Instant, ManaColor::Green,
+            vec![], vec![TargetRequirement::Creature], vec![Operation::Damage { amount: 1, target: 0 }], None, vec![]);
+        strike.mana_cost = Some(ManaCost { generic: 0, colored: [0;6] });
         let catalog = fixture_catalog_v6(vec![
+            strike,
+            creature_def(OUTSIDER, "Unpaired creature", 2, 2, ManaColor::Green, vec![], vec![]),
             soulbond,
             creature_def(BEAR, "Bond Partner", 2, 2, ManaColor::Green, Vec::new(), Vec::new()),
             basic_land_def(MOUNTAIN, "Forest", ManaColor::Green),
@@ -2086,6 +2104,8 @@ mod v6_interaction_witnesses {
             vec![
                 fixture_card(SOULBOND, A, Zone::Battlefield),
                 fixture_card(BEAR, A, Zone::Hand),
+                fixture_card(OUTSIDER, A, Zone::Battlefield),
+                fixture_card(HIT, A, Zone::Hand), fixture_card(HIT, A, Zone::Hand),
                 fixture_card(MOUNTAIN, A, Zone::Battlefield),
             ],
         );
@@ -2122,6 +2142,21 @@ mod v6_interaction_witnesses {
             Some(find_ref(&game, A, Zone::Battlefield, SOULBOND))
         );
 
+        let reflect_life = game.trusted_state().player(B).unwrap().life;
+        let outsider = find_ref(&game, A, Zone::Battlefield, OUTSIDER);
+        for recipient in [outsider, partner] {
+            let source = find_ref(&game, A, Zone::Hand, HIT);
+            submit_matching(&mut game, |action| matches!(action, Action::Cast { source: actual, .. } if *actual == source),
+                vec![ChoiceInput { slot:"target_0".into(), values:vec![ChoiceValue::Target { target:Target::Object { object:recipient } }] }]);
+            pass_round(&mut game, [A,B]);
+            if recipient == partner {
+                submit_matching(&mut game, |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+                    vec![ChoiceInput { slot:"target_0".into(), values:vec![ChoiceValue::Target { target:Target::Player { seat:B } }] }]);
+                game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+                resolve_stack(&mut game);
+            }
+            assert_eq!(game.trusted_state().player(B).unwrap().life, reflect_life - i32::from(recipient == partner));
+        }
         let mut departed = game.snapshot().restore(&catalog).unwrap();
         let prop = ZoneProposal::for_object(&departed, partner, Zone::Graveyard, None).unwrap();
         events::move_zone(&mut departed, &catalog, prop).unwrap();
