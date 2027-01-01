@@ -189,6 +189,10 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::EvokeHandExile { .. } => "evoke_hand_exile",
         CastPermission::SourceOnceOwnTurn { .. } => "source_once_own_turn",
         CastPermission::BattlefieldAltCostGrant { .. } => "battlefield_alt_cost_grant",
+        CastPermission::ClassicFlashCleanup => "classic_flash_cleanup",
+        CastPermission::ManaSurchargeFlash { .. } => "mana_surcharge_flash",
+        CastPermission::TapPermanentsFlash { .. } => "tap_permanents_flash",
+        CastPermission::CommanderTargetFlash => "commander_target_flash",
     }
 }
 

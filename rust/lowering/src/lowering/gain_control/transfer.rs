@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{ExchangePermanentRef, Operation};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::continuous::attachment::type_changes::require_exact_keys;
@@ -53,13 +53,53 @@ pub(crate) fn lower_give_control(
     ))
 }
 
-/// Validated fail-closed handler for `exchange_permanent_control` (19 corpus occurrences, 14 cards).
+const EXCHANGE_PERMANENT_CONTROL_SCOPES: &[&str] = &[
+    "controller_and_opponent_land",
+    "own_artifact_or_creature_for_small_opponent_creature",
+    "creature",
+    "artifact",
+    "enchantment",
+    "land",
+    "source_and_nonland",
+    "source_and_creature",
+    "entry_shared_type",
+    "shared_artifact_or_creature_type",
+    "shared_permanent_type",
+];
+
+fn parse_exchange_permanent_ref(raw: &str) -> LoweringResult<ExchangePermanentRef> {
+    match raw {
+        "$source.zone_object" => Ok(ExchangePermanentRef::Source),
+        "$event.entry_object" => Ok(ExchangePermanentRef::EntryObject),
+        _ => {
+            let slot_str = raw.strip_prefix("$target.").ok_or_else(|| {
+                err(format!(
+                    "exchange_permanent_control unsupported permanent ref `{raw}`"
+                ))
+            })?;
+            let slot = slot_str.parse::<u8>().map_err(|_| {
+                err(format!(
+                    "exchange_permanent_control invalid target slot `{raw}`"
+                ))
+            })?;
+            Ok(ExchangePermanentRef::Target { slot })
+        }
+    }
+}
+
+/// Lower `exchange_permanent_control` (CR 701.10a/b) into
+/// [`Operation::ExchangePermanentControl`].
 pub(crate) fn lower_exchange_permanent_control(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "exchange_permanent_control requires schema version 6+",
+        ));
+    }
     if str_field(map, "op") != Some("exchange_permanent_control") {
         return Err(err("expected `exchange_permanent_control` opcode"));
     }
@@ -75,15 +115,42 @@ pub(crate) fn lower_exchange_permanent_control(
         ],
         "exchange_permanent_control",
     )?;
-    let scope = str_field(map, "scope")
-        .or_else(|| {
-            map.contains_key("source_turn_up_control_exchange")
-                .then_some("source_turn_up_control_exchange")
-        })
-        .unwrap_or("unknown");
-    Err(err(format!(
-        "unsupported effect instruction opcode `exchange_permanent_control` (scope `{scope}`): missing Operation::ExchangePermanentControl"
-    )))
+    if let Some(version) = map.get("schema_version")
+        && version.as_u64() != Some(1)
+    {
+        return Err(err(
+            "exchange_permanent_control requires schema_version 1",
+        ));
+    }
+    if let Some(scope_val) = map.get("scope") {
+        let scope = scope_val
+            .as_str()
+            .ok_or_else(|| err("exchange_permanent_control `scope` must be a string"))?;
+        if !EXCHANGE_PERMANENT_CONTROL_SCOPES.contains(&scope) {
+            return Err(err(format!(
+                "exchange_permanent_control unsupported scope `{scope}`"
+            )));
+        }
+    }
+    if let Some(turn_up) = map.get("source_turn_up_control_exchange")
+        && turn_up.as_u64() != Some(1)
+    {
+        return Err(err(
+            "exchange_permanent_control `source_turn_up_control_exchange` must be 1",
+        ));
+    }
+    let left_raw = str_field(map, "left")
+        .ok_or_else(|| err("exchange_permanent_control missing string field `left`"))?;
+    let right_raw = str_field(map, "right")
+        .ok_or_else(|| err("exchange_permanent_control missing string field `right`"))?;
+    let left = parse_exchange_permanent_ref(left_raw)?;
+    let right = parse_exchange_permanent_ref(right_raw)?;
+    if left == right {
+        return Err(err(
+            "exchange_permanent_control requires two distinct permanent references",
+        ));
+    }
+    Ok(Operation::ExchangePermanentControl { left, right })
 }
 
 /// Validated fail-closed handler for `restore_owner_control` (4 corpus nodes).
@@ -207,11 +274,12 @@ mod tests {
             "schema_version": 1,
             "scope": "controller_and_opponent_land"
         });
-        assert!(
-            lower_exchange_permanent_control(&ctx, as_map(&plotter), &[], &mut derivs)
-                .unwrap_err()
-                .to_string()
-                .contains("ExchangePermanentControl")
+        assert_eq!(
+            lower_exchange_permanent_control(&ctx, as_map(&plotter), &[], &mut derivs).unwrap(),
+            Operation::ExchangePermanentControl {
+                left: ExchangePermanentRef::Target { slot: 0 },
+                right: ExchangePermanentRef::Target { slot: 1 },
+            }
         );
 
         let chromeshell = json!({
@@ -221,12 +289,55 @@ mod tests {
             "schema_version": 1,
             "source_turn_up_control_exchange": 1
         });
-        let chromeshell_err =
-            lower_exchange_permanent_control(&ctx, as_map(&chromeshell), &[], &mut derivs)
-                .unwrap_err()
-                .to_string();
-        assert!(chromeshell_err.contains("ExchangePermanentControl"));
-        assert!(chromeshell_err.contains("source_turn_up_control_exchange"));
+        assert_eq!(
+            lower_exchange_permanent_control(&ctx, as_map(&chromeshell), &[], &mut derivs).unwrap(),
+            Operation::ExchangePermanentControl {
+                left: ExchangePermanentRef::Target { slot: 0 },
+                right: ExchangePermanentRef::Target { slot: 1 },
+            }
+        );
+
+        let avarice = json!({
+            "op": "exchange_permanent_control",
+            "left": "$source.zone_object",
+            "right": "$target.0",
+            "schema_version": 1,
+            "scope": "source_and_nonland"
+        });
+        assert_eq!(
+            lower_exchange_permanent_control(&ctx, as_map(&avarice), &[], &mut derivs).unwrap(),
+            Operation::ExchangePermanentControl {
+                left: ExchangePermanentRef::Source,
+                right: ExchangePermanentRef::Target { slot: 0 },
+            }
+        );
+
+        let confusion = json!({
+            "op": "exchange_permanent_control",
+            "left": "$event.entry_object",
+            "right": "$target.0",
+            "schema_version": 1,
+            "scope": "entry_shared_type"
+        });
+        assert_eq!(
+            lower_exchange_permanent_control(&ctx, as_map(&confusion), &[], &mut derivs).unwrap(),
+            Operation::ExchangePermanentControl {
+                left: ExchangePermanentRef::EntryObject,
+                right: ExchangePermanentRef::Target { slot: 0 },
+            }
+        );
+
+        let duplicate_ref = json!({
+            "op": "exchange_permanent_control",
+            "left": "$target.0",
+            "right": "$target.0",
+            "schema_version": 1,
+            "scope": "creature"
+        });
+        assert!(
+            lower_exchange_permanent_control(&ctx, as_map(&duplicate_ref), &[], &mut derivs)
+                .is_err()
+        );
 
         let exchange_unknown = json!({
             "op": "exchange_permanent_control",

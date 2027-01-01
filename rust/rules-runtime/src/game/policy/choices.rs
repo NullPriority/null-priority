@@ -250,6 +250,10 @@ pub(super) fn optional_effect(
                 recipient: None | Some(RecipientRef::Controller),
                 ..
             }
+            | Operation::CreateTokenDynamicPT {
+                recipient: None | Some(RecipientRef::Controller),
+                ..
+            }
             | Operation::CreateTokenAttackThisCombat { .. }
             | Operation::CreateTokenThenAttachSource { .. }
             | Operation::CreateTokenFightOpponents { .. } => benefit = true,

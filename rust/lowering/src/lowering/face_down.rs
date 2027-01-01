@@ -275,7 +275,10 @@ pub fn lower_face_down_permission(
     let mana = checked_mana_vector(&descriptor["requirements"], true, spec.label)?;
     validate_turn_face_up_cost(spec.method, mana, None)?;
     let permission = match spec.method {
-        FaceDownMethod::Morph => CastPermission::Morph { mana },
+        FaceDownMethod::Morph => CastPermission::Morph {
+            mana,
+            additional_costs: Vec::new(),
+        },
         FaceDownMethod::Megamorph => CastPermission::Megamorph { mana },
         FaceDownMethod::Disguise => CastPermission::Disguise {
             mana,
@@ -638,6 +641,7 @@ mod tests {
                         generic: 1,
                         colored: [0, 0, 0, 0, 0, 1],
                     },
+                    additional_costs: Vec::new(),
                 },
             }
         );

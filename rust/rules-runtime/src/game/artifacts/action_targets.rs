@@ -184,6 +184,20 @@ impl TargetRequirement {
         }
     }
 
+    pub fn is_graveyard_object(&self) -> bool {
+        match self {
+            Self::OwnGraveyard { .. } | Self::AnyGraveyard { .. } => true,
+            Self::Object { predicate } => predicate.zones.as_slice() == [Zone::Graveyard],
+            Self::ObjectAlternatives { predicates } => {
+                !predicates.is_empty()
+                    && predicates
+                        .iter()
+                        .all(|predicate| predicate.zones.as_slice() == [Zone::Graveyard])
+            }
+            _ => false,
+        }
+    }
+
     pub fn requires_v4(&self) -> bool {
         match self {
             Self::Planeswalker | Self::CreatureOrPlaneswalker => true,
@@ -597,6 +611,8 @@ pub struct TargetGroup {
     #[serde(default, skip_serializing_if = "is_false")]
     pub distinct_controllers: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub same_owner: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub globally_distinct: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub different_from_groups: Vec<TargetGroupId>,
@@ -613,6 +629,7 @@ impl TargetGroup {
             division: None,
             division_spec: None,
             distinct_controllers: false,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
@@ -640,6 +657,12 @@ impl TargetGroup {
         if self.distinct_controllers && !self.requirement.is_battlefield_object() {
             return Err("distinct target controllers need a battlefield object domain");
         }
+        if self.same_owner && !self.requirement.is_graveyard_object() {
+            return Err("same_owner requires a graveyard object domain");
+        }
+        if self.same_owner && self.distinct_controllers {
+            return Err("a target group cannot require both same_owner and distinct_controllers");
+        }
         validate_unique_group_ids(&self.different_from_groups)?;
         if self.different_from_groups.contains(&self.id) {
             return Err("a target group cannot require distinctness from itself");
@@ -660,6 +683,16 @@ impl TargetGroup {
             }
         }
         true
+    }
+
+    pub fn validates_owners(&self, owners: &[SeatId]) -> bool {
+        if !self.same_owner {
+            return true;
+        }
+        let Some((first, rest)) = owners.split_first() else {
+            return true;
+        };
+        rest.iter().all(|owner| owner == first)
     }
 
     pub fn validates_distinctness<T: PartialEq>(
@@ -778,7 +811,11 @@ impl CastCostModifier {
                 | QueryDomain::ControllerExperienceCounters
                 | QueryDomain::ControllerSpeed
                 | QueryDomain::OpponentCount
-                | QueryDomain::PartySize => true,
+                | QueryDomain::PartySize
+                | QueryDomain::OpponentPoisonCounters
+                | QueryDomain::ControllerLifeTotal
+                | QueryDomain::ControllerCommanderCastCount
+                | QueryDomain::PlayersAtOrBelowHalfStartingLife => true,
                 QueryDomain::BasicLandTypes { scope }
                 | QueryDomain::Graveyard { scope }
                 | QueryDomain::Exile { scope }
@@ -808,9 +845,13 @@ impl CastCostModifier {
                     | TurnMetric::CardsArrivedGraveyard { scope, .. }
                     | TurnMetric::CreaturesAttacked { scope }
                     | TurnMetric::SpellsWarped { scope }
+                    | TurnMetric::NonhandSpellsCast { scope }
                     | TurnMetric::CardsDiscarded { scope }
                     | TurnMetric::CardsLeftGraveyard { scope }
                     | TurnMetric::PermanentsSacrificed { scope, .. }
+                    | TurnMetric::SpellsCastFromOrigin { scope, .. }
+                    | TurnMetric::CardsArrivedExile { scope }
+                    | TurnMetric::PermanentsArrivedHand { scope }
                     | TurnMetric::CommittedCrime { scope }
                     | TurnMetric::CompletedDungeon { scope } => {
                         !matches!(scope, ZoneScope::TargetPlayer | ZoneScope::EachPlayer)
@@ -832,6 +873,7 @@ impl CastCostModifier {
                         | QueryReduction::Maximum(_)
                         | QueryReduction::MaximumManaValue
                         | QueryReduction::SumManaValue
+                        | QueryReduction::DistinctManaValues
                         | QueryReduction::DistinctTypes
                         | QueryReduction::DistinctColors
                         | QueryReduction::Distinct(_)
@@ -1160,9 +1202,55 @@ mod tests {
         // Legacy JSON without new #[serde(default)] fields must still deserialize.
         let legacy_json = r#"{"id":0,"requirement":"creature","count":{"fixed":1}}"#;
         let decoded: TargetGroup = serde_json::from_str(legacy_json).expect("legacy TargetGroup");
+        assert!(!decoded.same_owner);
         assert!(!decoded.globally_distinct);
         assert!(decoded.different_from_groups.is_empty());
         assert!(decoded.division_spec.is_none());
+
+        // `same_owner: false` is skipped on serialization; `same_owner: true` round-trips.
+        let skipped = serde_json::to_string(&decoded).expect("serialize legacy TargetGroup");
+        assert!(!skipped.contains("same_owner"));
+
+        let same_owner_gy = TargetGroup {
+            same_owner: true,
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::AnyGraveyard {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    maximum_mana_value: None,
+                },
+                TargetCount::up_to(2),
+            )
+        };
+        assert!(same_owner_gy.validate().is_ok());
+        assert!(same_owner_gy.validates_owners(&[]));
+        assert!(same_owner_gy.validates_owners(&[SeatId(1)]));
+        assert!(same_owner_gy.validates_owners(&[SeatId(1), SeatId(1)]));
+        assert!(!same_owner_gy.validates_owners(&[SeatId(0), SeatId(1)]));
+        let rt_json = serde_json::to_string(&same_owner_gy).expect("serialize same_owner group");
+        assert!(rt_json.contains("\"same_owner\":true"));
+        let rt_decoded: TargetGroup =
+            serde_json::from_str(&rt_json).expect("deserialize same_owner group");
+        assert_eq!(rt_decoded, same_owner_gy);
+
+        let bad_bf_same_owner = TargetGroup {
+            same_owner: true,
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::Creature,
+                TargetCount::up_to(2),
+            )
+        };
+        assert!(bad_bf_same_owner.validate().is_err());
+
+        let bad_both = TargetGroup {
+            distinct_controllers: true,
+            ..same_owner_gy
+        };
+        assert!(bad_both.validate().is_err());
 
         assert!(valid.validates_distinctness(&[10u32], &[&20u32]));
         assert!(!valid.validates_distinctness(&[10u32], &[&10u32]));
@@ -1732,6 +1820,10 @@ mod tests {
             QueryDomain::ControllerSpeed,
             QueryDomain::OpponentCount,
             QueryDomain::PartySize,
+            QueryDomain::OpponentPoisonCounters,
+            QueryDomain::ControllerLifeTotal,
+            QueryDomain::ControllerCommanderCastCount,
+            QueryDomain::PlayersAtOrBelowHalfStartingLife,
         ] {
             let m = CastCostModifier {
                 quantity: Some(QueryQuantity {

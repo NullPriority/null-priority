@@ -44,8 +44,8 @@ pub use phasing::{
     plan_departure_phase_in, plan_phase_in, plan_phase_out, plan_untap_phasing,
 };
 pub use facts::{
-    CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
-    effective_creature, printed_mana_value,
+    CastingSubject, CharacteristicFacts, base_power, casting_characteristics,
+    current_characteristics, effective_creature, printed_mana_value,
 };
 pub(crate) use facts::{
     CharacteristicRead, activation_available, active_source_abilities,
@@ -59,15 +59,16 @@ pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
     add_card_types_until_end_of_turn, add_copy_values_for_duration, add_switch_pt_for_duration, add_creature_subtype_persistent,
-    add_declaration_restriction_until_end_of_turn,
+    add_declaration_restriction_until_end_of_turn, add_land_creature_animation_persistent,
     add_quantity_until_end_of_turn,
     add_quantity_until_end_of_turn_set, add_until_end_of_turn, add_until_end_of_turn_set,
     apply_modify_if_no_abilities, evaluate_layer7_stats, evaluate_recipient_quantity_delta,
     expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
     order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
-    resolve_linked_exile_stats, resolve_linked_exile_subtypes, set_base_pt_until_end_of_turn,
+    resolve_linked_exile_stats, resolve_linked_exile_subtypes,
+    set_base_characteristic_persistent, set_base_pt_persistent, set_base_pt_until_end_of_turn,
     set_basic_land_type_until_end_of_turn, set_creature_type_until_end_of_turn,
-    set_source_characteristics_until_end_of_turn,
+    set_source_characteristics_for_duration, set_source_characteristics_until_end_of_turn,
     validate_journal,
 };
 pub use predicates::{

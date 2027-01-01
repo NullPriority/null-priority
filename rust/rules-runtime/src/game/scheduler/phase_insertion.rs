@@ -276,6 +276,517 @@ fn validate_phase_boundary(
     Ok(())
 }
 
+
+/// Closed phase-insertion request recorded in `SchedulerEvent::ExtraCombatScheduled`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtraCombatScheduleKind {
+    /// Insert one additional combat phase after the current step's phase.
+    OneCombat,
+    /// Insert one additional combat phase followed by an additional main phase
+    /// after the current main phase.
+    CombatAndMain,
+    /// Insert two additional combat phases after the current main phase and
+    /// untap all creatures that attacked this turn at the beginning of each
+    /// combat phase for the remainder of the turn (Full Throttle).
+    TwoCombatsUntapTurnAttackersEachCombat,
+    /// After the first postcombat main phase this turn, insert one additional
+    /// combat phase followed by one additional main phase, untapping all
+    /// creatures that attacked this turn at the beginning of that combat
+    /// (World at War).
+    CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum InsertedPhaseKind {
+    Combat,
+    PostcombatMain,
+}
+
+impl InsertedPhaseKind {
+    const fn entry_step(self) -> Step {
+        match self {
+            Self::Combat => Step::BeginningCombat,
+            Self::PostcombatMain => Step::PostcombatMain,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InsertedPhase {
+    pub kind: InsertedPhaseKind,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untap_turn_attackers: bool,
+    pub scheduled: EventId,
+}
+
+/// Journal-backed agenda for inserted combat (and paired main) phases within
+/// the current turn (CR 500.8, 505.1, 506.1).
+///
+/// `pending` is stored in LIFO order so `pop()` returns the next phase to run
+/// (most recently scheduled phases run first per CR 500.8).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExtraCombatAgenda {
+    pub turn: u64,
+    pub actor: SeatId,
+    pub anchor_step: Step,
+    pub pending: Vec<InsertedPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<InsertedPhase>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub return_to_regular_combat: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untap_turn_attackers_each_combat: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub pending_after_first_postcombat_main: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_first_postcombat_event: Option<EventId>,
+}
+
+const fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+fn canonical_anchor(step: Step) -> Option<Step> {
+    if step.is_combat() {
+        Some(Step::EndCombat)
+    } else if matches!(step, Step::PrecombatMain | Step::PostcombatMain) {
+        Some(step)
+    } else {
+        None
+    }
+}
+
+impl ExtraCombatAgenda {
+    fn new(turn: u64, actor: SeatId, anchor_step: Step) -> Self {
+        Self {
+            turn,
+            actor,
+            anchor_step,
+            pending: Vec::new(),
+            active: None,
+            return_to_regular_combat: false,
+            untap_turn_attackers_each_combat: false,
+            pending_after_first_postcombat_main: 0,
+            after_first_postcombat_event: None,
+        }
+    }
+
+    fn is_done(&self) -> bool {
+        self.pending.is_empty()
+            && self.active.is_none()
+            && !self.return_to_regular_combat
+            && self.pending_after_first_postcombat_main == 0
+            && !self.untap_turn_attackers_each_combat
+    }
+
+    fn apply_schedule(
+        &mut self,
+        boundary: PhaseBoundary,
+        step: Step,
+        kind: ExtraCombatScheduleKind,
+        scheduled: EventId,
+    ) -> Result<(), Error> {
+        if boundary.turn != self.turn || boundary.actor != self.actor || scheduled.0 == 0 {
+            return Err(invalid("Extra combat grant moved to another turn"));
+        }
+        if kind == ExtraCombatScheduleKind::CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers
+        {
+            if matches!(step, Step::End | Step::Cleanup) {
+                return Err(invalid("World at War grant is past the postcombat main phase"));
+            }
+            if step == Step::PostcombatMain {
+                self.anchor_step = Step::PostcombatMain;
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::PostcombatMain,
+                    untap_turn_attackers: false,
+                    scheduled,
+                });
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::Combat,
+                    untap_turn_attackers: true,
+                    scheduled,
+                });
+            } else {
+                self.pending_after_first_postcombat_main = self
+                    .pending_after_first_postcombat_main
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("Pending World at War grant count overflow"))?;
+                self.after_first_postcombat_event = Some(scheduled);
+            }
+            return Ok(());
+        }
+        let anchor = canonical_anchor(step)
+            .ok_or_else(|| invalid("Extra combat grant is outside a main or combat phase"))?;
+        if self.active.is_none() && self.pending.is_empty() && !self.return_to_regular_combat {
+            self.anchor_step = anchor;
+        }
+        match kind {
+            ExtraCombatScheduleKind::OneCombat => {
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::Combat,
+                    untap_turn_attackers: false,
+                    scheduled,
+                });
+            }
+            ExtraCombatScheduleKind::CombatAndMain => {
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::PostcombatMain,
+                    untap_turn_attackers: false,
+                    scheduled,
+                });
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::Combat,
+                    untap_turn_attackers: false,
+                    scheduled,
+                });
+            }
+            ExtraCombatScheduleKind::TwoCombatsUntapTurnAttackersEachCombat => {
+                self.untap_turn_attackers_each_combat = true;
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::Combat,
+                    untap_turn_attackers: true,
+                    scheduled,
+                });
+                self.pending.push(InsertedPhase {
+                    kind: InsertedPhaseKind::Combat,
+                    untap_turn_attackers: true,
+                    scheduled,
+                });
+            }
+            ExtraCombatScheduleKind::CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers => {
+                unreachable!()
+            }
+        }
+        Ok(())
+    }
+
+    fn materialize_after_first_postcombat_main(&mut self) {
+        let count = self.pending_after_first_postcombat_main;
+        if count == 0 {
+            return;
+        }
+        let scheduled = self.after_first_postcombat_event.unwrap_or(EventId(1));
+        self.pending_after_first_postcombat_main = 0;
+        self.after_first_postcombat_event = None;
+        self.anchor_step = Step::PostcombatMain;
+        for _ in 0..count {
+            self.pending.push(InsertedPhase {
+                kind: InsertedPhaseKind::PostcombatMain,
+                untap_turn_attackers: false,
+                scheduled,
+            });
+            self.pending.push(InsertedPhase {
+                kind: InsertedPhaseKind::Combat,
+                untap_turn_attackers: true,
+                scheduled,
+            });
+        }
+    }
+
+    pub(crate) fn after_step(
+        &mut self,
+        from: Step,
+        is_first_postcombat_main: bool,
+    ) -> Result<Option<Step>, Error> {
+        match from {
+            Step::PrecombatMain => {
+                if self.anchor_step == Step::PrecombatMain
+                    && self.active.is_none()
+                    && !self.pending.is_empty()
+                {
+                    let next = self.pending.pop().expect("non-empty pending");
+                    let entry_step = next.kind.entry_step();
+                    self.active = Some(next);
+                    self.return_to_regular_combat = true;
+                    return Ok(Some(entry_step));
+                }
+                Ok(None)
+            }
+            Step::EndCombat => {
+                if self
+                    .active
+                    .as_ref()
+                    .is_some_and(|p| p.kind == InsertedPhaseKind::Combat)
+                {
+                    self.active = None;
+                    if let Some(next) = self.pending.pop() {
+                        let entry_step = next.kind.entry_step();
+                        self.active = Some(next);
+                        return Ok(Some(entry_step));
+                    }
+                    if self.return_to_regular_combat {
+                        self.return_to_regular_combat = false;
+                        return Ok(Some(Step::BeginningCombat));
+                    }
+                    if self.anchor_step == Step::PostcombatMain {
+                        return Ok(Some(Step::End));
+                    }
+                    return Ok(None);
+                }
+                if self.anchor_step == Step::EndCombat && !self.pending.is_empty() {
+                    let next = self.pending.pop().expect("non-empty pending");
+                    let entry_step = next.kind.entry_step();
+                    self.active = Some(next);
+                    return Ok(Some(entry_step));
+                }
+                Ok(None)
+            }
+            Step::PostcombatMain => {
+                if is_first_postcombat_main && self.pending_after_first_postcombat_main > 0 {
+                    self.materialize_after_first_postcombat_main();
+                }
+                if self
+                    .active
+                    .as_ref()
+                    .is_some_and(|p| p.kind == InsertedPhaseKind::PostcombatMain)
+                {
+                    self.active = None;
+                    if let Some(next) = self.pending.pop() {
+                        let entry_step = next.kind.entry_step();
+                        self.active = Some(next);
+                        return Ok(Some(entry_step));
+                    }
+                    if self.return_to_regular_combat {
+                        self.return_to_regular_combat = false;
+                        return Ok(Some(Step::BeginningCombat));
+                    }
+                    if self.anchor_step == Step::PostcombatMain {
+                        return Ok(Some(Step::End));
+                    }
+                    return Ok(None);
+                }
+                if self.anchor_step == Step::PostcombatMain && !self.pending.is_empty() {
+                    let next = self.pending.pop().expect("non-empty pending");
+                    let entry_step = next.kind.entry_step();
+                    self.active = Some(next);
+                    return Ok(Some(entry_step));
+                }
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn needs_turn_attacker_untap(&self) -> bool {
+        self.untap_turn_attackers_each_combat
+            || self
+                .active
+                .as_ref()
+                .is_some_and(|p| p.kind == InsertedPhaseKind::Combat && p.untap_turn_attackers)
+    }
+}
+
+/// Schedule an extra combat (and optional main) phase insertion from a
+/// currently resolving stack entry (CR 500.8).
+pub(crate) fn schedule_extra_combat(
+    _catalog: &Catalog,
+    state: &mut State,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    kind: ExtraCombatScheduleKind,
+) -> Result<(), Error> {
+    let source = super::turn::resolving_turn_source(state, entry, path)?;
+    let step = turn(state).step;
+    let boundary = current_boundary(state)?;
+    let scheduled = events::emit_caused(
+        state,
+        boundary.step_event,
+        EventKind::Scheduler(SchedulerEvent::ExtraCombatScheduled {
+            boundary,
+            step,
+            source,
+            kind,
+        }),
+    )?;
+    let anchor = canonical_anchor(step).unwrap_or(Step::PostcombatMain);
+    let agenda = state
+        .scheduler
+        .extra_combats
+        .get_or_insert_with(|| ExtraCombatAgenda::new(boundary.turn, boundary.actor, anchor));
+    agenda.apply_schedule(boundary, step, kind, scheduled)
+}
+
+/// Returns whether entering `Step::BeginningCombat` right now should untap all
+/// creatures that attacked earlier this turn (Full Throttle / World at War).
+pub(crate) fn should_untap_turn_attackers_at_beginning_combat(state: &State) -> bool {
+    let current = turn(state);
+    state.scheduler.extra_combats.as_ref().is_some_and(|agenda| {
+        agenda.turn == current.number
+            && agenda.actor == current.active
+            && agenda.needs_turn_attacker_untap()
+    })
+}
+
+/// Returns whether the active turn currently has entered exactly one combat
+/// phase (`StepBegan { step: BeginningCombat }`) so far.
+pub(crate) fn is_first_combat_phase_of_turn(state: &State, turn_num: u64, active: SeatId) -> bool {
+    if turn_num == 0 {
+        return false;
+    }
+    let mut current_turn: Option<u64> = None;
+    let mut combat_count: u32 = 0;
+    for row in events::journal(state) {
+        match row.kind {
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) => {
+                current_turn = Some(number);
+            }
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: step_active,
+                step: Step::BeginningCombat,
+            }) if current_turn == Some(turn_num) && step_active == active => {
+                combat_count = combat_count.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+    combat_count == 1
+}
+
+pub(super) fn advance_inserted_extra_combat(
+    state: &mut State,
+    from: Step,
+) -> Result<Option<Step>, Error> {
+    if state.scheduler.extra_combats.is_none()
+        || !matches!(
+            from,
+            Step::PrecombatMain | Step::EndCombat | Step::PostcombatMain
+        )
+    {
+        return Ok(None);
+    }
+    let boundary = current_boundary(state)?;
+    let is_first_postcombat_main = from == Step::PostcombatMain
+        && events::subscriptions::is_first_postcombat_main_of_turn(
+            state,
+            boundary.step_event,
+            boundary.turn,
+            boundary.actor,
+        );
+    let (next, cleared) = {
+        let agenda = state
+            .scheduler
+            .extra_combats
+            .as_mut()
+            .ok_or_else(|| invalid("Extra combat agenda disappeared"))?;
+        if agenda.turn != boundary.turn || agenda.actor != boundary.actor {
+            return Ok(None);
+        }
+        let next = agenda.after_step(from, is_first_postcombat_main)?;
+        let cleared = agenda.is_done();
+        (next, cleared)
+    };
+    if next.is_some() || cleared {
+        events::emit_caused(
+            state,
+            boundary.step_event,
+            EventKind::Scheduler(SchedulerEvent::ExtraCombatAdvanced {
+                boundary,
+                from,
+                next,
+                cleared,
+            }),
+        )?;
+    }
+    if cleared {
+        state.scheduler.extra_combats = None;
+    }
+    Ok(next)
+}
+
+pub(super) fn clear_extra_combats_at_cleanup(state: &mut State) -> Result<(), Error> {
+    if state.scheduler.extra_combats.is_none() {
+        return Ok(());
+    }
+    let boundary = current_boundary(state)?;
+    events::emit_caused(
+        state,
+        boundary.step_event,
+        EventKind::Scheduler(SchedulerEvent::ExtraCombatAdvanced {
+            boundary,
+            from: Step::Cleanup,
+            next: None,
+            cleared: true,
+        }),
+    )?;
+    state.scheduler.extra_combats = None;
+    Ok(())
+}
+
+pub(super) fn validate_restored_extra_combats(
+    catalog: &Catalog,
+    state: &State,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 && state.scheduler.extra_combats.is_none() {
+        return Ok(());
+    }
+    let mut replay: Option<ExtraCombatAgenda> = None;
+    let mut sources = std::collections::BTreeSet::new();
+    for row in events::journal(state) {
+        match &row.kind {
+            EventKind::Scheduler(SchedulerEvent::ExtraCombatScheduled {
+                boundary,
+                step,
+                source,
+                kind,
+            }) => {
+                validate_phase_boundary(state, row.cause, *boundary, *step)?;
+                if !super::turn_agenda::source_is_well_formed(source)
+                    || !sources.insert((source.stack, source.instruction.clone()))
+                {
+                    return Err(invalid(
+                        "Extra combat duplicated or lost its authored grant",
+                    ));
+                }
+                let anchor = canonical_anchor(*step).unwrap_or(Step::PostcombatMain);
+                replay
+                    .get_or_insert_with(|| ExtraCombatAgenda::new(boundary.turn, boundary.actor, anchor))
+                    .apply_schedule(*boundary, *step, *kind, row.id)?;
+            }
+            EventKind::Scheduler(SchedulerEvent::ExtraCombatAdvanced {
+                boundary,
+                from,
+                next,
+                cleared,
+            }) => {
+                validate_phase_boundary(state, row.cause, *boundary, *from)?;
+                if *from == Step::Cleanup && *cleared && next.is_none() {
+                    replay = None;
+                    continue;
+                }
+                let is_first_postcombat_main = *from == Step::PostcombatMain
+                    && events::subscriptions::is_first_postcombat_main_of_turn(
+                        state,
+                        boundary.step_event,
+                        boundary.turn,
+                        boundary.actor,
+                    );
+                let agenda = replay
+                    .as_mut()
+                    .ok_or_else(|| invalid("Extra combat advanced without an issued grant"))?;
+                if agenda.after_step(*from, is_first_postcombat_main)? != *next
+                    || agenda.is_done() != *cleared
+                {
+                    return Err(invalid("Extra combat changed its next boundary"));
+                }
+                if *cleared {
+                    replay = None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if catalog.schema_version() < 6 || replay != state.scheduler.extra_combats {
+        return Err(invalid(
+            "Saved extra combat agenda differs from the committed work",
+        ));
+    }
+    Ok(())
+}
+
 fn invalid(message: &str) -> Error {
     Error::new(ErrorCode::InvalidState, message)
 }
@@ -381,5 +892,134 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn aggravated_assault_in_precombat_main_returns_to_regular_combat() {
+        let b = PhaseBoundary {
+            actor: SeatId(0),
+            turn: 1,
+            occurrence: 1,
+            step_event: EventId(1),
+        };
+        let mut agenda = ExtraCombatAgenda::new(1, SeatId(0), Step::PrecombatMain);
+        agenda
+            .apply_schedule(
+                b,
+                Step::PrecombatMain,
+                ExtraCombatScheduleKind::CombatAndMain,
+                EventId(10),
+            )
+            .unwrap();
+        assert_eq!(
+            agenda.after_step(Step::PrecombatMain, false).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert_eq!(
+            agenda.after_step(Step::EndCombat, false).unwrap(),
+            Some(Step::PostcombatMain)
+        );
+        assert_eq!(
+            agenda.after_step(Step::PostcombatMain, false).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert!(agenda.is_done());
+    }
+
+    #[test]
+    fn full_throttle_in_postcombat_main_runs_two_combats_with_untap_then_end() {
+        let b = PhaseBoundary {
+            actor: SeatId(0),
+            turn: 2,
+            occurrence: 10,
+            step_event: EventId(2),
+        };
+        let mut agenda = ExtraCombatAgenda::new(2, SeatId(0), Step::PostcombatMain);
+        agenda
+            .apply_schedule(
+                b,
+                Step::PostcombatMain,
+                ExtraCombatScheduleKind::TwoCombatsUntapTurnAttackersEachCombat,
+                EventId(11),
+            )
+            .unwrap();
+        assert_eq!(
+            agenda.after_step(Step::PostcombatMain, true).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert!(agenda.needs_turn_attacker_untap());
+        assert_eq!(
+            agenda.after_step(Step::EndCombat, false).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert!(agenda.needs_turn_attacker_untap());
+        assert_eq!(
+            agenda.after_step(Step::EndCombat, false).unwrap(),
+            Some(Step::End)
+        );
+        assert!(agenda.untap_turn_attackers_each_combat);
+    }
+
+    #[test]
+    fn world_at_war_in_precombat_main_waits_for_first_postcombat_main() {
+        let b = PhaseBoundary {
+            actor: SeatId(0),
+            turn: 3,
+            occurrence: 20,
+            step_event: EventId(3),
+        };
+        let mut agenda = ExtraCombatAgenda::new(3, SeatId(0), Step::PostcombatMain);
+        agenda
+            .apply_schedule(
+                b,
+                Step::PrecombatMain,
+                ExtraCombatScheduleKind::CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers,
+                EventId(12),
+            )
+            .unwrap();
+        assert_eq!(
+            agenda.after_step(Step::PrecombatMain, false).unwrap(),
+            None
+        );
+        assert_eq!(agenda.after_step(Step::EndCombat, false).unwrap(), None);
+        assert_eq!(
+            agenda.after_step(Step::PostcombatMain, true).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert!(agenda.needs_turn_attacker_untap());
+        assert_eq!(
+            agenda.after_step(Step::EndCombat, false).unwrap(),
+            Some(Step::PostcombatMain)
+        );
+        assert_eq!(
+            agenda.after_step(Step::PostcombatMain, false).unwrap(),
+            Some(Step::End)
+        );
+        assert!(agenda.is_done());
+    }
+
+    #[test]
+    fn lifo_extra_combats_during_combat_resume_postcombat_main() {
+        let b = PhaseBoundary {
+            actor: SeatId(0),
+            turn: 4,
+            occurrence: 30,
+            step_event: EventId(4),
+        };
+        let mut agenda = ExtraCombatAgenda::new(4, SeatId(0), Step::EndCombat);
+        agenda
+            .apply_schedule(
+                b,
+                Step::DeclareBlockers,
+                ExtraCombatScheduleKind::OneCombat,
+                EventId(13),
+            )
+            .unwrap();
+        assert_eq!(
+            agenda.after_step(Step::EndCombat, false).unwrap(),
+            Some(Step::BeginningCombat)
+        );
+        assert_eq!(agenda.after_step(Step::EndCombat, false).unwrap(), None);
+        assert!(agenda.is_done());
     }
 }

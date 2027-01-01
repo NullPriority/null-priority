@@ -1174,6 +1174,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
             colored: [0; 6],
         },
         tap_source: true,
+        untap_source: false,
         sacrifice_source: false,
         exile_source: false,
         discard_source: false,

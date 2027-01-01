@@ -252,6 +252,7 @@ pub(crate) fn try_lower_characteristics_override_v6(
                 retain_types,
                 retain_creature_subtypes,
                 remove_all_abilities,
+                persistent: false,
             }
         }
         Some("$target.0") => {

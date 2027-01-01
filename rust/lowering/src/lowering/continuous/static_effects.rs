@@ -3,6 +3,7 @@
 pub(crate) mod ascend;
 pub(crate) mod combat_assignment;
 pub(crate) mod prohibitions_static_ascend_init;
+pub(crate) mod turn_step_skip;
 pub(crate) mod untap;
 
 pub(crate) mod characteristic_definition;
@@ -97,7 +98,7 @@ pub(super) fn lower_fixed_setting(
         )?
     };
     require_capabilities(ability, &[CAP_FIXED_SETTING])?;
-    let condition = if is_v2 {
+    let condition = if is_v2 && !map["source_condition"].is_null() {
         Some(lower_public_condition_ext(
             &map["source_condition"],
             ctx.schema_version,
@@ -119,6 +120,21 @@ pub(super) fn lower_fixed_setting(
             if !target["controller"].is_null() || exclude_source {
                 return Err(LoweringError::native(
                     "source fixed setting cannot carry controller or exclude_source",
+                ));
+            }
+            let (face_types, _) = source_face_types(ctx)?;
+            if face_types
+                .iter()
+                .any(|t| matches!(t.as_str(), "instant" | "sorcery"))
+                && !face_types.iter().any(|t| {
+                    matches!(
+                        t.as_str(),
+                        "artifact" | "battle" | "creature" | "enchantment" | "land" | "planeswalker"
+                    )
+                })
+            {
+                return Err(LoweringError::native(
+                    "battlefield fixed public setting on instant/sorcery requires an all-zones characteristic-defining ability",
                 ));
             }
             bare_creature_predicate()
@@ -1576,5 +1592,67 @@ mod tests {
             lowered_counter,
             AbilityKind::CounterProhibition { .. }
         ));
+    }
+
+    #[test]
+    fn fixed_setting_v2_accepts_null_source_condition() {
+        let (record, program) = test_ctx();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ability = AbilityIR {
+            key: "static:awaken".into(),
+            ability_id: "static:awaken".into(),
+            event: EVENT_EVALUATE.into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec![CAP_FIXED_SETTING.into()],
+            handlers: vec![json!({
+                "handler_id": HANDLER_FIXED_SETTING_V2,
+                "schema_version": 2,
+                "event": EVENT_EVALUATE,
+                "source_condition": null,
+                "target": {
+                    "kind": "source",
+                    "controller": null,
+                    "exclude_source": false,
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    }
+                },
+                "modifier": {
+                    "add_abilities": [],
+                    "add_ability_fragments": [],
+                    "add_rules_text": [],
+                    "base_power": null,
+                    "base_toughness": null,
+                    "color_operations": [],
+                    "power": 0,
+                    "quantity": null,
+                    "quantity_power": 0,
+                    "quantity_toughness": 0,
+                    "remove_abilities": [],
+                    "remove_all_abilities": false,
+                    "toughness": 0,
+                    "type_operations": [{"field": "card_types", "op": "add_types", "values": ["Land"]}]
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        let lowered = lower_fixed_setting(&ctx_v6, &ability, &ability.handlers[0], true)
+            .expect("fixed_setting_v2 with null source_condition should lower");
+        assert!(matches!(lowered, AbilityKind::QualifiedContinuous { modifier } if modifier.condition.is_none()));
     }
 }

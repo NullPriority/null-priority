@@ -7,10 +7,11 @@ use crate::game::artifacts::{
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use crate::game::state::Zone;
 use crate::game::wire::Error;
+use crate::game::artifacts::instruction::{ControlTarget, ExchangePermanentRef};
 use super::predicates::{
-    battlefield_creature, has_selected_sacrifice, is_attack_occurrence_binding, is_resolving_kind,
-    is_self_death, is_self_left_battlefield, is_self_tap, is_spell_or_triggered,
-    tapped_controller_source,
+    battlefield_creature, has_selected_sacrifice, is_attack_occurrence_binding,
+    is_permanent_target_requirement, is_resolving_kind, is_self_death, is_self_left_battlefield,
+    is_self_tap, is_spell_or_triggered, tapped_controller_source,
 };
 use super::targets::operation_target_is_supported;
 
@@ -128,6 +129,52 @@ pub(super) fn validate_amounts(
                 "retained zone result is outside its authorized life operand",
             ));
         }
+        if matches!(
+            amount,
+            AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic { .. })
+        ) {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_artifact(
+                    "event_object_characteristic requires artifact schema 6",
+                ));
+            }
+            let AbilityKind::Triggered { event } = &ability.kind else {
+                return Err(invalid_artifact(
+                    "event_object_characteristic requires a triggered ability",
+                ));
+            };
+            let ok = matches!(
+                event,
+                TriggerEvent::SelfEnteredBattlefield
+                    | TriggerEvent::EnteredBattlefield { .. }
+                    | TriggerEvent::DiesObserverFiltered { .. }
+                    | TriggerEvent::SpellCast { .. }
+                    | TriggerEvent::SelfSpellCast
+                    | TriggerEvent::SpellCastObserved { .. }
+                    | TriggerEvent::SelfAttacked
+                    | TriggerEvent::Attacked { .. }
+                    | TriggerEvent::CounterPlaced { .. }
+                    | TriggerEvent::CounterRemoved { .. }
+                    | TriggerEvent::AttachmentChanged { .. }
+                    | TriggerEvent::SelfMutated
+            ) || event.subscriptions().iter().any(|sub| {
+                matches!(
+                    sub.timing,
+                    events::Timing::Zone { .. }
+                        | events::Timing::ZoneFiltered { .. }
+                        | events::Timing::SpellCast { .. }
+                        | events::Timing::Attack { .. }
+                        | events::Timing::CounterPlaced { .. }
+                        | events::Timing::Tap { .. }
+                )
+            });
+            if !ok {
+                return Err(invalid_artifact(format!(
+                    "ability {} trigger does not bind an event object characteristic",
+                    ability.id
+                )));
+            }
+        }
         if let AmountExpr::Captured(BoundAmountRef::TargetCharacteristic { slot, .. }) = amount {
             if catalog.schema_version() < 6 {
                 return Err(invalid_artifact(
@@ -207,6 +254,35 @@ pub(super) fn validate_target_reference(
             && target_groups.len() == 1
         {
             let group = &target_groups[0];
+            if let Operation::AddCountersToTargets {
+                count: crate::game::artifacts::instruction::MultiTargetCounterAmount::AnnouncedX,
+                announced_target_count: true,
+                ..
+            } = operation
+                && slots.is_empty()
+                && let crate::game::artifacts::action_targets::TargetCount::PaidAddon {
+                    slot,
+                    base: 1,
+                } = group.count
+            {
+                let has_cost = ability.costs.as_ref().is_some_and(|cost| {
+                    cost.x_units > 0 && cost.addons.iter().any(|addon| addon.slot == slot)
+                });
+                if !has_cost
+                    || !operation_target_is_supported(
+                        operation,
+                        &group.requirement,
+                        catalog.schema_version(),
+                        is_spell,
+                    )
+                {
+                    return Err(invalid_artifact(format!(
+                        "ability {} has an invalid multikicker AddCountersToTargets contract",
+                        ability.id
+                    )));
+                }
+                return Ok(());
+            }
             let max_slots = group
                 .count
                 .fixed_maximum()
@@ -289,6 +365,117 @@ pub(super) fn validate_target_reference(
                 "target-controller token lacks preceding destruction or exile of the same target",
             ));
         }
+    }
+    if let Operation::GiveControl {
+        target, recipient, ..
+    } = operation
+    {
+        if let ControlTarget::Target { slot } = target {
+            let slot = usize::from(*slot);
+            let requirement = targets.get(slot).ok_or_else(|| {
+                invalid_artifact(format!(
+                    "ability {} refers to missing target slot {slot}",
+                    ability.id
+                ))
+            })?;
+            if !is_permanent_target_requirement(requirement, catalog.schema_version()) {
+                return Err(invalid_artifact(format!(
+                    "ability {} has an incompatible permanent target for {operation:?}",
+                    ability.id
+                )));
+            }
+        }
+        if let RecipientRef::AnnouncedTarget { slot } = recipient {
+            let slot = usize::from(*slot);
+            let requirement = targets.get(slot).ok_or_else(|| {
+                invalid_artifact(format!(
+                    "ability {} refers to missing target slot {slot}",
+                    ability.id
+                ))
+            })?;
+            if !matches!(
+                requirement,
+                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+            ) {
+                return Err(invalid_artifact(format!(
+                    "ability {} has an incompatible player target for {operation:?}",
+                    ability.id
+                )));
+            }
+        }
+        if let (
+            ControlTarget::Target { slot: t_slot },
+            RecipientRef::AnnouncedTarget { slot: r_slot },
+        ) = (target, recipient)
+            && t_slot == r_slot
+        {
+            return Err(invalid_artifact(format!(
+                "ability {} give_control target and recipient must be distinct slots",
+                ability.id
+            )));
+        }
+        return Ok(());
+    }
+    if let Operation::ExchangePermanentControl { left, right } = operation {
+        if left == right {
+            return Err(invalid_artifact(format!(
+                "ability {} exchange_permanent_control requires distinct endpoints",
+                ability.id
+            )));
+        }
+        if (matches!(left, ExchangePermanentRef::EntryObject)
+            || matches!(right, ExchangePermanentRef::EntryObject))
+            && !matches!(ability.kind, AbilityKind::Triggered { .. })
+        {
+            return Err(invalid_artifact(format!(
+                "ability {} exchange_permanent_control entry_object requires a triggered ability",
+                ability.id
+            )));
+        }
+        for endpoint in [*left, *right] {
+            if let ExchangePermanentRef::Target { slot } = endpoint {
+                let slot = usize::from(slot);
+                let requirement = if !targets.is_empty() {
+                    targets.get(slot)
+                } else {
+                    let mut cursor = 0usize;
+                    let mut found = None;
+                    for group in target_groups {
+                        let count = group.count.fixed_maximum().map(usize::from).ok_or_else(|| {
+                            invalid_artifact(format!(
+                                "ability {} target group for {operation:?} requires a fixed maximum count",
+                                ability.id
+                            ))
+                        })?;
+                        let next = cursor.checked_add(count).ok_or_else(|| {
+                            invalid_artifact(format!(
+                                "ability {} target group count overflowed for {operation:?}",
+                                ability.id
+                            ))
+                        })?;
+                        if slot < next {
+                            found = Some(&group.requirement);
+                            break;
+                        }
+                        cursor = next;
+                    }
+                    found
+                }
+                .ok_or_else(|| {
+                    invalid_artifact(format!(
+                        "ability {} refers to missing target slot {slot}",
+                        ability.id
+                    ))
+                })?;
+                if !is_permanent_target_requirement(requirement, catalog.schema_version()) {
+                    return Err(invalid_artifact(format!(
+                        "ability {} has an incompatible permanent target for {operation:?}",
+                        ability.id
+                    )));
+                }
+            }
+        }
+        return Ok(());
     }
     if let Operation::OfferOptionalPayment {
         then_body,

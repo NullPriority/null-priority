@@ -320,6 +320,114 @@ fn is_self_branch(node: &Value) -> bool {
     false
 }
 
+fn is_opponent_zone_branch(
+    node: &Value,
+    expected_zones: &[&str],
+    actor_field: &str,
+) -> bool {
+    let Ok(leaves) = flatten_all_conjuncts(node) else {
+        return false;
+    };
+    if leaves.len() != 3 {
+        return false;
+    }
+    let mut saw_zones = false;
+    let mut saw_truthy = false;
+    let mut saw_ne_ctrl = false;
+    for leaf in leaves {
+        let Some(atom) = as_atom(leaf) else {
+            return false;
+        };
+        if atom.field == "source_zone" && atom.op == "in" {
+            let Ok(mut zones) = parse_nonempty_str_array(&atom) else {
+                return false;
+            };
+            zones.sort();
+            let mut expected: Vec<String> = expected_zones.iter().map(|s| (*s).to_owned()).collect();
+            expected.sort();
+            if zones != expected || saw_zones {
+                return false;
+            }
+            saw_zones = true;
+        } else if atom.field == actor_field && atom.op == "truthy" {
+            if parse_bool_clause(&atom).ok() != Some(true) || saw_truthy {
+                return false;
+            }
+            saw_truthy = true;
+        } else if atom.field == actor_field
+            && atom.op == "ne"
+            && atom.value.and_then(Value::as_str) == Some("$source.controller")
+        {
+            if saw_ne_ctrl {
+                return false;
+            }
+            saw_ne_ctrl = true;
+        } else {
+            return false;
+        }
+    }
+    saw_zones && saw_truthy && saw_ne_ctrl
+}
+
+fn is_opponent_by_zone_disjunction(a: &Value, b: &Value) -> bool {
+    is_opponent_zone_branch(a, &["battlefield", "stack"], "source_controller")
+        && is_opponent_zone_branch(
+            b,
+            &["command", "exile", "graveyard", "hand", "library"],
+            "source_owner",
+        )
+}
+
+fn try_lower_self_or_other_controlled(self_node: &Value, other_node: &Value) -> Option<ObjectPredicate> {
+    if !is_self_branch(self_node) {
+        return None;
+    }
+    let leaves = flatten_all_conjuncts(other_node).ok()?;
+    if leaves.is_empty() {
+        return None;
+    }
+    let mut sub = FilterBuilder::default();
+    for leaf in leaves {
+        let map = leaf.as_object()?;
+        if map.contains_key("any") || map.contains_key("not") {
+            return None;
+        }
+        let atom = as_atom(leaf)?;
+        if !matches!(
+            atom.field,
+            "source"
+                | "card"
+                | "source_logical_object_id"
+                | "source_controller"
+                | "source_zone"
+                | "source_types"
+                | "source_subtypes"
+                | "source_supertypes"
+                | "source_colors"
+                | "source_keywords"
+                | "source_is_creature_token"
+                | "source_is_commander"
+        ) {
+            return None;
+        }
+        sub.apply_atom(map, &atom).ok()?;
+    }
+    if !(sub.exclude_source || sub.saw_source_logical_id_ne) {
+        return None;
+    }
+    if sub.source_relation != Some(DamageSourceRelation::ControlledBySourceController) {
+        return None;
+    }
+    if !sub.source_predicate_used {
+        return None;
+    }
+    if sub.source_predicate.zones.is_empty() {
+        sub.source_predicate.zones.push(Zone::Battlefield);
+    }
+    sub.source_predicate.validate().ok()?;
+    Some(sub.source_predicate)
+}
+
 fn is_target_player_atom(node: &Value) -> bool {
     let Some(atom) = as_atom(node) else {
         return false;
@@ -655,12 +763,17 @@ fn condition_opt(ability: &AbilityIR) -> Option<&Value> {
 struct FilterBuilder {
     combat_only: Option<bool>,
     source_relation: Option<DamageSourceRelation>,
+    amount_min: Option<u32>,
+    amount_exact: Option<u32>,
     saw_source_ref: bool,
     saw_source_logical_id: bool,
+    exclude_source: bool,
+    saw_source_logical_id_ne: bool,
     saw_source_attachment_logical_id: bool,
     saw_source_zone_battlefield: bool,
     saw_state_version_1: bool,
     saw_combat_damage_dealer_entered_this_turn: bool,
+    source_power_above_base: Option<bool>,
     has_state_field: bool,
     source_predicate: ObjectPredicate,
     source_predicate_used: bool,
@@ -678,6 +791,7 @@ enum TargetKind {
     Player,
     Permanent,
     PlayerOrCreature,
+    AnyTarget,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -834,6 +948,24 @@ impl FilterBuilder {
             {
                 return self.set_source_relation(DamageSourceRelation::SourceOrAttached);
             }
+            // CR 109.2 zone-dependent opponent source (Retaliator Griffin, Michiko Konda, Farsight Mask)
+            if is_opponent_by_zone_disjunction(a, b) || is_opponent_by_zone_disjunction(b, a) {
+                return self.set_source_relation(DamageSourceRelation::OpponentByZone);
+            }
+            // Self or another controlled matching source (Tyranid Harridan, Millicent)
+            if let Some(other_pred) =
+                try_lower_self_or_other_controlled(a, b).or_else(|| try_lower_self_or_other_controlled(b, a))
+            {
+                if self.source_predicate_used {
+                    return Err(err(
+                        "damage.dealt `SourceOrControlledOther` cannot combine with top-level source predicates",
+                    ));
+                }
+                self.set_source_relation(DamageSourceRelation::SourceOrControlledOther)?;
+                self.source_predicate = other_pred;
+                self.source_predicate_used = true;
+                return Ok(());
+            }
             // D3: PlayerOrCreature
             if (is_target_player_atom(a) && is_target_creature_branch(b))
                 || (is_target_creature_branch(a) && is_target_player_atom(b))
@@ -921,11 +1053,40 @@ impl FilterBuilder {
             "combat" | "is_combat" => self.set_combat(parse_bool_clause(atom)?),
             "amount" => {
                 // CR 120.8: zero damage never triggers; `amount > 0` / `amount >= 1` is
-                // guaranteed by `DamageDealtFilter::matches`. Any other threshold fails closed.
-                match (atom.op, atom.value.and_then(Value::as_i64)) {
-                    ("gt", Some(0)) | ("gte", Some(1)) => Ok(()),
+                // guaranteed by `DamageDealtFilter::matches`.
+                let Some(val) = atom.value.filter(|v| !v.is_boolean()).and_then(Value::as_i64) else {
+                    return Err(err(
+                        "damage.dealt `amount` clause requires a strict integer value",
+                    ));
+                };
+                match (atom.op, val) {
+                    ("gt", 0) | ("gte", 1) => Ok(()),
+                    ("gte", n) if n >= 2 => {
+                        let min = u32::try_from(n).map_err(|_| {
+                            err("damage.dealt `amount >= N` value exceeds u32")
+                        })?;
+                        if self.amount_min.is_some() || self.amount_exact.is_some() {
+                            return Err(err(
+                                "damage.dealt specifies duplicate or conflicting `amount` clauses",
+                            ));
+                        }
+                        self.amount_min = Some(min);
+                        Ok(())
+                    }
+                    ("eq", n) if n >= 1 => {
+                        let exact = u32::try_from(n).map_err(|_| {
+                            err("damage.dealt `amount == N` value exceeds u32")
+                        })?;
+                        if self.amount_min.is_some() || self.amount_exact.is_some() {
+                            return Err(err(
+                                "damage.dealt specifies duplicate or conflicting `amount` clauses",
+                            ));
+                        }
+                        self.amount_exact = Some(exact);
+                        Ok(())
+                    }
                     _ => Err(err(
-                        "damage.dealt only supports redundant `amount > 0` / `amount >= 1` clause",
+                        "damage.dealt only supports `amount > 0`, `amount >= N`, or `amount == N` (N >= 1)",
                     )),
                 }
             }
@@ -968,19 +1129,27 @@ impl FilterBuilder {
                     ))
                 }
             }
-            "source" | "card" => {
-                if atom.op == "eq" && atom.value.and_then(Value::as_str) == Some("$source.ref") {
-                    if self.saw_source_ref {
+            "source" | "card" => match (atom.op, atom.value.and_then(Value::as_str)) {
+                ("eq", Some("$source.ref")) => {
+                    if self.saw_source_ref || self.exclude_source {
                         return Err(err(
-                            "duplicate `source == $source.ref` clause in damage.dealt",
+                            "duplicate or conflicting `source` ref clause in damage.dealt",
                         ));
                     }
                     self.saw_source_ref = true;
                     self.set_source_relation(DamageSourceRelation::Source)
-                } else {
-                    Err(err("unsupported `source` clause in damage.dealt"))
                 }
-            }
+                ("ne", Some("$source.ref")) => {
+                    if self.saw_source_ref || self.exclude_source {
+                        return Err(err(
+                            "duplicate or conflicting `source != $source.ref` clause in damage.dealt",
+                        ));
+                    }
+                    self.exclude_source = true;
+                    Ok(())
+                }
+                _ => Err(err("unsupported `source` clause in damage.dealt")),
+            },
             "source_owner" => match (atom.op, atom.value.and_then(Value::as_str)) {
                 ("eq", Some("$controller") | Some("$source.controller")) => {
                     self.set_source_owner(SeatRelation::ContextController)
@@ -990,23 +1159,29 @@ impl FilterBuilder {
                 }
                 _ => Err(err("unsupported `source_owner` clause in damage.dealt")),
             },
-            "source_logical_object_id" => {
-                if atom.op == "eq"
-                    && atom.value.and_then(Value::as_str) == Some("$source.logical_object_id")
-                {
-                    if self.saw_source_logical_id {
+            "source_logical_object_id" => match (atom.op, atom.value.and_then(Value::as_str)) {
+                ("eq", Some("$source.logical_object_id")) => {
+                    if self.saw_source_logical_id || self.saw_source_logical_id_ne {
                         return Err(err(
-                            "duplicate `source_logical_object_id` clause in damage.dealt",
+                            "duplicate or conflicting `source_logical_object_id` clause in damage.dealt",
                         ));
                     }
                     self.saw_source_logical_id = true;
                     self.set_source_relation(DamageSourceRelation::Source)
-                } else {
-                    Err(err(
-                        "unsupported `source_logical_object_id` clause in damage.dealt",
-                    ))
                 }
-            }
+                ("ne", Some("$source.logical_object_id")) => {
+                    if self.saw_source_logical_id || self.saw_source_logical_id_ne {
+                        return Err(err(
+                            "duplicate or conflicting `source_logical_object_id` clause in damage.dealt",
+                        ));
+                    }
+                    self.saw_source_logical_id_ne = true;
+                    Ok(())
+                }
+                _ => Err(err(
+                    "unsupported `source_logical_object_id` clause in damage.dealt",
+                )),
+            },
             "source_zone" => {
                 if atom.op == "eq" && atom.value.and_then(Value::as_str) == Some("battlefield") {
                     self.saw_source_zone_battlefield = true;
@@ -1118,6 +1293,16 @@ impl FilterBuilder {
                 ensure_state_predicate(&mut self.source_predicate).enchanted = Some(flag);
                 Ok(())
             }
+            "source_power_above_base" => {
+                let flag = parse_bool_clause(atom)?;
+                if self.source_power_above_base.is_some() {
+                    return Err(err(
+                        "duplicate `source_power_above_base` clause in damage.dealt",
+                    ));
+                }
+                self.source_power_above_base = Some(flag);
+                Ok(())
+            }
             "combat_damage_dealer_entered_this_turn" => {
                 let flag = parse_bool_clause(atom)?;
                 if self.saw_combat_damage_dealer_entered_this_turn {
@@ -1134,6 +1319,14 @@ impl FilterBuilder {
             "target_kind" => match (atom.op, atom.value.and_then(Value::as_str)) {
                 ("eq", Some("player")) => self.set_target_kind(TargetKind::Player),
                 ("eq", Some("permanent")) => self.set_target_kind(TargetKind::Permanent),
+                ("in", _) => {
+                    let kinds = parse_nonempty_str_array(atom)?;
+                    if kinds == ["permanent", "player"] {
+                        self.set_target_kind(TargetKind::AnyTarget)
+                    } else {
+                        Err(err("unsupported `target_kind` `in` set in damage.dealt"))
+                    }
+                }
                 _ => Err(err("unsupported `target_kind` clause in damage.dealt")),
             },
             "target_is_opponent" => {
@@ -1247,6 +1440,7 @@ impl FilterBuilder {
                 (Some(TargetKind::Player), Some(PlayerTargetRelation::SourceController), false) => {
                     DamageRecipientFilter::SourceController
                 }
+                (Some(TargetKind::AnyTarget), None, false) => DamageRecipientFilter::Any,
                 (Some(TargetKind::PlayerOrCreature), None, false) => {
                     DamageRecipientFilter::PlayerOrCreature
                 }
@@ -1282,11 +1476,24 @@ impl FilterBuilder {
             }
         };
 
+        let mut source_relation = self.source_relation.unwrap_or(DamageSourceRelation::Any);
+        if self.exclude_source || self.saw_source_logical_id_ne {
+            if source_relation == DamageSourceRelation::ControlledBySourceController {
+                source_relation = DamageSourceRelation::OtherControlledBySourceController;
+            } else {
+                return Err(err(
+                    "damage.dealt `source != $source.ref` requires `source_controller == $source.controller`",
+                ));
+            }
+        }
         let filter = DamageDealtFilter {
             combat_only: self.combat_only,
-            source_relation: self.source_relation.unwrap_or(DamageSourceRelation::Any),
+            source_relation,
             source_predicate,
             recipient,
+            amount_min: self.amount_min,
+            amount_exact: self.amount_exact,
+            source_power_above_base: self.source_power_above_base,
         };
         filter
             .validate()
@@ -1531,6 +1738,7 @@ mod tests {
                 source_relation: DamageSourceRelation::ControlledBySourceController,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1553,6 +1761,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -1580,6 +1789,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1606,6 +1816,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -1713,6 +1924,7 @@ mod tests {
                 source_relation: DamageSourceRelation::AttachedToSource,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Any,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1729,6 +1941,7 @@ mod tests {
                 source_relation: DamageSourceRelation::AttachedToSource,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Any,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1746,6 +1959,7 @@ mod tests {
                 source_relation: DamageSourceRelation::AttachedToSource,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::OpponentOfSourceController,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1772,6 +1986,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -1800,6 +2015,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::OpponentOfSourceController,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1817,6 +2033,7 @@ mod tests {
                 source_relation: DamageSourceRelation::Any,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::SourceController,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1839,6 +2056,7 @@ mod tests {
                 source_relation: DamageSourceRelation::Source,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::PlayerOrCreature,
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -1932,6 +2150,7 @@ mod tests {
                         },
                     ],
                 },
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -1953,7 +2172,8 @@ mod tests {
         });
         assert!(lower_damage_dealt_condition(&multi_super).is_err());
 
-        // Tyranid Harridan: (self) OR (other controlled Tyranid) cannot fit single source_relation
+        // Tyranid Harridan: (self) OR (other controlled Tyranid) lowered in Wave 7;
+        // combining SourceOrControlledOther with a top-level source predicate still fails closed.
         let harridan = json!({
             "all": [
                 {"field": "target_kind", "op": "eq", "value": "player"},
@@ -1975,7 +2195,43 @@ mod tests {
                 ]}
             ]
         });
-        assert!(lower_damage_dealt_condition(&harridan).is_err());
+        assert_eq!(
+            lower_damage_dealt_condition(&harridan).unwrap(),
+            DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::SourceOrControlledOther,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["tyranid".to_owned()],
+                    ..ObjectPredicate::default()
+                }),
+                recipient: DamageRecipientFilter::Player,
+                ..DamageDealtFilter::default()
+            }
+        );
+        let harridan_with_top_level_source = json!({
+            "all": [
+                {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true},
+                {"all": [
+                    {"field": "amount", "op": "gt", "value": 0},
+                    {"any": [
+                        {"all": [
+                            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+                            {"field": "source", "op": "eq", "value": "$source.ref"}
+                        ]},
+                        {"all": [
+                            {"field": "source_logical_object_id", "op": "ne", "value": "$source.logical_object_id"},
+                            {"field": "source", "op": "ne", "value": "$source.ref"},
+                            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "source_subtypes", "op": "contains_any", "value": ["tyranid"]}
+                        ]}
+                    ]}
+                ]}
+            ]
+        });
+        assert!(lower_damage_dealt_condition(&harridan_with_top_level_source).is_err());
 
         // Conflicting target_controller rejected
         let conflict_ctrl = json!({
@@ -2043,6 +2299,7 @@ mod tests {
                         },
                     ],
                 },
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -2076,6 +2333,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                 },
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -2105,6 +2363,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -2251,6 +2510,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::OpponentOfSourceController,
+                            ..DamageDealtFilter::default()
             }
         );
     }
@@ -2279,6 +2539,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                 },
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -2369,6 +2630,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -2412,8 +2674,8 @@ mod tests {
         });
         assert!(lower_damage_dealt_condition(&samut_dup).is_err());
 
-        // Audited wave6 shapes with no closed DamageDealtFilter representation stay Err:
         // Ghyrson Starn (exact amount == 1 + source != $source.ref + target_kind in [...])
+        // and Dragonborn Champion (amount >= 5) were promoted in Wave 7:
         let ghyrson = json!({
             "all": [
                 {"field": "source_controller", "op": "eq", "value": "$source.controller"},
@@ -2422,7 +2684,15 @@ mod tests {
                 {"field": "target_kind", "op": "in", "value": ["permanent", "player"]}
             ]
         });
-        assert!(lower_damage_dealt_condition(&ghyrson).is_err());
+        assert_eq!(
+            lower_damage_dealt_condition(&ghyrson).unwrap(),
+            DamageDealtFilter {
+                source_relation: DamageSourceRelation::OtherControlledBySourceController,
+                recipient: DamageRecipientFilter::Any,
+                amount_exact: Some(1),
+                ..DamageDealtFilter::default()
+            }
+        );
 
         // Dragonborn Champion (amount >= 5)
         let dragonborn = json!({
@@ -2432,7 +2702,17 @@ mod tests {
                 {"field": "amount", "op": "gte", "value": 5}
             ]
         });
-        assert!(lower_damage_dealt_condition(&dragonborn).is_err());
+        assert_eq!(
+            lower_damage_dealt_condition(&dragonborn).unwrap(),
+            DamageDealtFilter {
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                recipient: DamageRecipientFilter::Player,
+                amount_min: Some(5),
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Audited shapes with no closed DamageDealtFilter representation stay Err:
 
         // Phyrexian Obliterator / Screaming Nemesis (target == $source.ref)
         let obliterator = json!({
@@ -2494,6 +2774,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 }),
                 recipient: DamageRecipientFilter::OpponentOfSourceController,
+                            ..DamageDealtFilter::default()
             }
         );
 
@@ -2682,5 +2963,158 @@ mod tests {
                 "expected {ev} to stay None"
             );
         }
+    }
+
+    #[test]
+    fn wave7_dragonborn_ghyrson_harridan_griffin_kutzil() {
+        // Dragonborn Champion: amount >= 5
+        let dragonborn = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "amount", "op": "gte", "value": 5}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&dragonborn).unwrap(),
+            DamageDealtFilter {
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                recipient: DamageRecipientFilter::Player,
+                amount_min: Some(5),
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Ghyrson Starn, Kelermorph: other controlled source, amount == 1, permanent or player
+        let ghyrson = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source", "op": "ne", "value": "$source.ref"},
+                {"field": "amount", "op": "eq", "value": 1},
+                {"field": "target_kind", "op": "in", "value": ["permanent", "player"]}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&ghyrson).unwrap(),
+            DamageDealtFilter {
+                source_relation: DamageSourceRelation::OtherControlledBySourceController,
+                recipient: DamageRecipientFilter::Any,
+                amount_exact: Some(1),
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Tyranid Harridan: self or another Tyranid you control deals combat damage to a player
+        let harridan = json!({
+            "all": [
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true},
+                {"all": [
+                    {"field": "amount", "op": "gt", "value": 0},
+                    {"any": [
+                        {"all": [
+                            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+                            {"field": "source", "op": "eq", "value": "$source.ref"}
+                        ]},
+                        {"all": [
+                            {"field": "source_logical_object_id", "op": "ne", "value": "$source.logical_object_id"},
+                            {"field": "source", "op": "ne", "value": "$source.ref"},
+                            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "source_subtypes", "op": "contains_any", "value": ["tyranid"]}
+                        ]}
+                    ]}
+                ]}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&harridan).unwrap(),
+            DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::SourceOrControlledOther,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["tyranid".to_owned()],
+                    ..ObjectPredicate::default()
+                }),
+                recipient: DamageRecipientFilter::Player,
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Retaliator Griffin / Michiko Konda: zone-dependent opponent source
+        let griffin = json!({
+            "all": [
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "target", "op": "eq", "value": "$source.controller"},
+                {"any": [
+                    {"all": [
+                        {"field": "source_zone", "op": "in", "value": ["battlefield", "stack"]},
+                        {"field": "source_controller", "op": "truthy", "value": true},
+                        {"field": "source_controller", "op": "ne", "value": "$source.controller"}
+                    ]},
+                    {"all": [
+                        {"field": "source_zone", "op": "in", "value": ["graveyard", "exile", "command", "hand", "library"]},
+                        {"field": "source_owner", "op": "truthy", "value": true},
+                        {"field": "source_owner", "op": "ne", "value": "$source.controller"}
+                    ]}
+                ]}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&griffin).unwrap(),
+            DamageDealtFilter {
+                source_relation: DamageSourceRelation::OpponentByZone,
+                recipient: DamageRecipientFilter::SourceController,
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Kutzil / Ms. Marvel: source_power_above_base
+        let kutzil = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source_zone", "op": "eq", "value": "battlefield"},
+                {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true},
+                {"field": "source_power_above_base", "op": "eq", "value": true}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&kutzil).unwrap(),
+            DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }),
+                recipient: DamageRecipientFilter::Player,
+                source_power_above_base: Some(true),
+                ..DamageDealtFilter::default()
+            }
+        );
+
+        // Fail closed on invalid amount / conflicting amount
+        assert!(lower_damage_dealt_condition(&json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "amount", "op": "eq", "value": 0}
+            ]
+        })).is_err());
+        assert!(lower_damage_dealt_condition(&json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "amount", "op": "gte", "value": 5},
+                {"field": "amount", "op": "eq", "value": 5}
+            ]
+        })).is_err());
+        assert!(lower_damage_dealt_condition(&json!({
+            "all": [
+                {"field": "source", "op": "ne", "value": "$source.ref"},
+                {"field": "target_kind", "op": "eq", "value": "player"}
+            ]
+        })).is_err());
     }
 }

@@ -24,12 +24,19 @@ pub(crate) fn lower_choose_option_w7(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("venture") {
-        return missing_variant("choose_option `venture`", "Operation::VentureIntoDungeon");
+        return crate::lowering::choose_option::dungeon::lower_choose_option_venture(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
     }
     if map.contains_key("take_initiative") {
-        return missing_variant(
-            "choose_option `take_initiative`",
-            "Operation::TakeInitiative",
+        return crate::lowering::choose_option::dungeon::lower_choose_option_take_initiative(
+            ctx,
+            map,
+            targets,
+            derivatives,
         );
     }
     if map.contains_key("target_keyword_removal_choice_version") {
@@ -213,11 +220,11 @@ mod tests {
         for (payload, expected_substr) in [
             (
                 json!({"op": "choose_option", "venture": {}}),
-                "VentureIntoDungeon",
+                "venture",
             ),
             (
                 json!({"op": "choose_option", "take_initiative": {}}),
-                "TakeInitiative",
+                "take_initiative",
             ),
             (
                 json!({"op": "choose_option", "target_keyword_removal_choice_version": 1}),

@@ -794,6 +794,7 @@ mod v6_artifacts_tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -871,6 +872,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: generic_mana(generic),
                             tap_source,
+                            untap_source: false,
                             sacrifice_source: true,
                             exile_source: false,
                             discard_source: false,
@@ -992,6 +994,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1381,6 +1384,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1422,6 +1426,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1506,6 +1511,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: generic_mana(2),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1555,6 +1561,7 @@ mod v6_artifacts_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1781,6 +1788,7 @@ mod v6_artifacts_tests {
             destination: LinkedReturnDestination::BattlefieldOwner,
             tapped: true,
             delayed_next_end_step: false,
+            entry_counters: Vec::new(),
         };
         assert!(ret_ok.validate().is_ok());
         assert!(
@@ -1789,6 +1797,7 @@ mod v6_artifacts_tests {
                 destination: LinkedReturnDestination::Hand,
                 tapped: true,
                 delayed_next_end_step: false,
+                entry_counters: Vec::new(),
             }
             .validate()
             .is_err()

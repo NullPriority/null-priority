@@ -81,7 +81,12 @@ fn current_instruction(
     let executable = expected.clone().is_closed()
         || ((is_hand_revealed_search(&expected)
             || is_mill_followup(&expected)
-            || matches!(expected, LibraryInstruction::MillAmount { .. }))
+            || matches!(
+                expected,
+                LibraryInstruction::MillAmount { .. }
+                    | LibraryInstruction::RevealUntil { .. }
+                    | LibraryInstruction::ExileTop { .. }
+            ))
             && expected.clone().validate().is_ok());
     if !entry.targets_checked || !executable {
         return Err(invalid_state(
@@ -155,7 +160,7 @@ fn move_library_cards(
     move_library_cards_with_cause(state, catalog, entry, cards, destination, None).map(|_| ())
 }
 
-fn move_library_cards_with_cause(
+pub(super) fn move_library_cards_with_cause(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
@@ -244,6 +249,48 @@ fn mill_players(
                 .map(|_| arrival.object)
         })
         .collect())
+}
+
+/// Exile the top `count` cards of each resolved owner's library without
+/// granting a play permission. Empty libraries are clean no-ops. When
+/// `face_down` is true, cards arriving in exile are marked face-down.
+fn exile_top_players(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owners: &[SeatId],
+    count: usize,
+    face_down: bool,
+) -> Result<Vec<ObjectRef>, Error> {
+    if count == 0 || owners.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cards = Vec::new();
+    for &owner in owners {
+        let top = state
+            .scry_candidates(owner, count)
+            .map_err(|error| effect_error(entry, error))?;
+        cards.extend(top);
+    }
+    if cards.is_empty() {
+        return Ok(Vec::new());
+    }
+    let arrivals = move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Exile, None)?;
+    let mut exiled = Vec::new();
+    for arrival in arrivals {
+        if arrival.destination != Zone::Exile {
+            continue;
+        }
+        if let Ok(card) = state.object_mut(arrival.object) {
+            if card.zone == Zone::Exile {
+                if face_down {
+                    card.face_down = true;
+                }
+                exiled.push(arrival.object);
+            }
+        }
+    }
+    Ok(exiled)
 }
 
 /// Filter actually-milled graveyard references against `predicate` using live
@@ -518,13 +565,50 @@ pub(super) fn begin(
     instruction: LibraryInstruction,
 ) -> Result<LibraryProgress, Error> {
     current_instruction(catalog, entry, &path, instruction.clone())?;
-    match &instruction {
-        // Note: `LibraryInstruction::RevealUntil` is not yet defined in
-        // `crate::game::artifacts::library::LibraryInstruction`; once added,
-        // dispatch it here without altering existing Mill/Explore arms.
+    match &instruction.clone() {
+        LibraryInstruction::RevealUntil {
+            predicate_groups,
+            selection,
+            stop_count,
+            selected_destination,
+            entry_tapped,
+            remainder_destination,
+            remainder_order,
+        } => {
+            return super::reveal_until::begin(
+                state,
+                catalog,
+                entry,
+                path,
+                instruction,
+                predicate_groups,
+                *selection,
+                *stop_count,
+                *selected_destination,
+                *entry_tapped,
+                *remainder_destination,
+                *remainder_order,
+            );
+        }
         LibraryInstruction::Mill { count, player } => {
             let owners = resolve_mill_owners(state, entry, *player)?;
             mill_players(state, catalog, entry, &owners, usize::from(*count))?;
+            return Ok(LibraryProgress::Complete);
+        }
+        LibraryInstruction::ExileTop {
+            count,
+            player,
+            face_down,
+        } => {
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            exile_top_players(
+                state,
+                catalog,
+                entry,
+                &owners,
+                usize::from(*count),
+                *face_down,
+            )?;
             return Ok(LibraryProgress::Complete);
         }
         LibraryInstruction::MillAmount { amount, player } => {
@@ -606,7 +690,7 @@ pub(super) fn begin(
         _ => {}
     }
     let inspected = inspect(state, entry, instruction.clone())?;
-    match &instruction {
+    match &instruction.clone() {
         LibraryInstruction::Scry { count } => {
             state
                 .begin_scry_knowledge(entry.object.controller, usize::from(*count), &inspected)
@@ -658,6 +742,23 @@ impl LibraryRequest {
         &self.path
     }
 
+    pub(super) fn reveal_until_bottom_request(
+        entry: &StackEntry,
+        actor: SeatId,
+        path: InstructionPath,
+        instruction: LibraryInstruction,
+        remainder: Vec<ObjectRef>,
+    ) -> Self {
+        Self {
+            stack: entry.id,
+            actor,
+            path,
+            instruction,
+            inspected: remainder,
+            subject: None,
+        }
+    }
+
     pub(crate) fn validate(
         &self,
         state: &State,
@@ -703,6 +804,26 @@ impl LibraryRequest {
             {
                 return Err(invalid_state(
                     "held mill followup no longer matches its actor or milled graveyard candidates",
+                ));
+            }
+            return Ok(());
+        }
+        if matches!(self.instruction, LibraryInstruction::RevealUntil { .. }) {
+            let allowed: BTreeSet<ObjectRef> = self.inspected.iter().copied().collect();
+            if entry.object.controller != self.actor
+                || self.inspected.len() < 2
+                || allowed.len() != self.inspected.len()
+                || state
+                    .scry_candidates(self.actor, self.inspected.len())
+                    .map_err(|error| effect_error(entry, error))?
+                    != self.inspected
+                || !self
+                    .inspected
+                    .iter()
+                    .all(|&reference| state.library_known_to(self.actor, reference))
+            {
+                return Err(invalid_state(
+                    "held reveal-until remainder no longer matches its actor or library prefix",
                 ));
             }
             return Ok(());
@@ -877,6 +998,23 @@ impl LibraryRequest {
                     id: MILL_FOLLOWUP_CARDS.into(),
                     min,
                     max,
+                    options: self
+                        .inspected
+                        .iter()
+                        .map(|&object| ChoiceValue::Target {
+                            target: Target::Object { object },
+                        })
+                        .collect(),
+                }])
+            }
+            LibraryInstruction::RevealUntil { .. } => {
+                let count = u16::try_from(self.inspected.len()).map_err(|_| {
+                    invalid_state("reveal-until bottom order exceeds issued bound")
+                })?;
+                Ok(vec![ChoiceSlot {
+                    id: super::reveal_until::REVEAL_UNTIL_BOTTOM.into(),
+                    min: count,
+                    max: count,
                     options: self
                         .inspected
                         .iter()
@@ -1193,6 +1331,12 @@ impl LibraryRequest {
                     )?;
                 }
                 Ok(())
+            }
+            LibraryInstruction::RevealUntil { .. } => {
+                let bottom = super::reveal_until::decode_bottom_order(selection, &self.inspected)?;
+                state
+                    .finish_scry(self.actor, self.inspected.len(), &self.inspected, &[], &bottom)
+                    .map_err(|error| effect_error(entry, error))
             }
             _ => Err(invalid_state(
                 "current library instruction has no legacy reply",
@@ -1585,5 +1729,248 @@ mod tests {
         assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 3);
         assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 0);
         assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 0);
+    }
+
+    #[test]
+    fn exile_top_controller_moves_top_card_face_up_and_handles_empty_library() {
+        let instruction = LibraryInstruction::ExileTop {
+            count: 1,
+            player: MillPlayer::Controller,
+            face_down: false,
+        };
+        let (catalog, mut state, entry) = mill_fixture(2, instruction.clone(), vec![]);
+        let top_before = *state.objects_in(SeatId(0), Zone::Library).last().unwrap();
+
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction.clone(),
+        )
+        .unwrap();
+        assert!(matches!(progress, LibraryProgress::Complete));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 2);
+        let exiled = state.objects_in(SeatId(0), Zone::Exile);
+        assert_eq!(exiled.len(), 1);
+        let exiled_card = state.card(exiled[0]).unwrap();
+        assert_eq!(exiled_card.zone, Zone::Exile);
+        assert!(!exiled_card.face_down);
+        assert_eq!(exiled_card.id, top_before);
+
+        // Drain the rest and verify empty library is a clean no-op.
+        let _ = exile_top_players(&mut state, &catalog, &entry, &[SeatId(0)], 5, false).unwrap();
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 0);
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction,
+        )
+        .unwrap();
+        assert!(matches!(progress, LibraryProgress::Complete));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Exile).len(), 3);
+    }
+
+    #[test]
+    fn exile_top_opponents_and_face_down_visibility() {
+        let instruction = LibraryInstruction::ExileTop {
+            count: 2,
+            player: MillPlayer::Opponents,
+            face_down: true,
+        };
+        let (catalog, mut state, entry) = mill_fixture(3, instruction.clone(), vec![]);
+
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction,
+        )
+        .unwrap();
+        assert!(matches!(progress, LibraryProgress::Complete));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 3);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Exile).len(), 0);
+        for opp in [SeatId(1), SeatId(2)] {
+            assert_eq!(state.objects_in(opp, Zone::Library).len(), 1);
+            let exiled = state.objects_in(opp, Zone::Exile);
+            assert_eq!(exiled.len(), 2);
+            for id in exiled {
+                assert!(state.card(*id).unwrap().face_down);
+            }
+        }
+    }
+
+    #[test]
+    fn exile_top_event_recipient_resolves_damaged_player_on_ingest_trigger() {
+        let instruction = LibraryInstruction::ExileTop {
+            count: 1,
+            player: MillPlayer::EventRecipient,
+            face_down: false,
+        };
+        let pin = "1".repeat(64);
+        let trigger_id = format!("{MILL_SPELL}:ingest");
+        let trigger_card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: MILL_SPELL.into(),
+            name: MILL_SPELL.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{MILL_SPELL}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: trigger_id.clone(),
+                    kind: AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Library {
+                        instruction: instruction.clone(),
+                    }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                trigger_card,
+                card_def(MILL_CARD, CardType::Artifact, vec![], vec![]),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut cards = vec![FixtureCard {
+            definition: MILL_SPELL.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        }];
+        for seat in 0..2u16 {
+            for _ in 0..3 {
+                cards.push(FixtureCard {
+                    definition: MILL_CARD.into(),
+                    owner: SeatId(seat),
+                    controller: SeatId(seat),
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                });
+            }
+        }
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-mill-players".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: (0..2u16)
+                    .map(|seat| FixturePlayer {
+                        label: format!("P{seat}"),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        let source_id = state.objects_in(SeatId(0), Zone::Battlefield)[0];
+        let source_ref = state.card(source_id).unwrap().reference();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: crate::game::events::TriggerContext::CombatHits {
+                event: crate::game::events::EventId(0),
+                recipient: SeatId(1),
+            },
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::TriggeredAbility,
+                source: Some(source_ref),
+                program: ProgramRef {
+                    card: MILL_SPELL.into(),
+                    ability: Some(trigger_id),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction,
+        )
+        .unwrap();
+        assert!(matches!(progress, LibraryProgress::Complete));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 3);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Exile).len(), 0);
+        assert_eq!(state.objects_in(SeatId(1), Zone::Library).len(), 2);
+        let exiled = state.objects_in(SeatId(1), Zone::Exile);
+        assert_eq!(exiled.len(), 1);
+        assert!(!state.card(exiled[0]).unwrap().face_down);
     }
 }

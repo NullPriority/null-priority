@@ -127,6 +127,10 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
             | Operation::CreateTokenAmount {
                 recipient: Some(RecipientRef::TargetController { slot }),
                 ..
+            }
+            | Operation::CreateTokenDynamicPT {
+                recipient: Some(RecipientRef::TargetController { slot }),
+                ..
             },
             ..,
         ] if target == slot => (*target, Vec::new()),
@@ -149,11 +153,40 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
             | Operation::CreateTokenAmount {
                 recipient: Some(RecipientRef::TargetController { slot }),
                 ..
+            }
+            | Operation::CreateTokenDynamicPT {
+                recipient: Some(RecipientRef::TargetController { slot }),
+                ..
             },
             ..,
         ] if batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) => {
             (*slot, Vec::new())
         }
+        [
+            Operation::Reanimate { target, .. },
+            Operation::MovePublicZoneSet {
+                selection:
+                    crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                        scope:
+                            crate::game::artifacts::instruction::PublicZoneSeatScope::TargetOwner {
+                                slot,
+                            },
+                        ..
+                    },
+            }
+            | Operation::MovePublicZoneSetWithFollowup {
+                selection:
+                    crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                        scope:
+                            crate::game::artifacts::instruction::PublicZoneSeatScope::TargetOwner {
+                                slot,
+                            },
+                        ..
+                    },
+                ..
+            },
+            ..,
+        ] if target == slot => (*target, Vec::new()),
         [Operation::ReturnToHand { target }, Operation::LifeBatch { batch }, ..]
             if batch.losers == (RecipientRef::TargetController { slot: *target }) =>
         {
@@ -417,6 +450,22 @@ pub(super) fn public_moves(
                         None => return Ok(Vec::new()),
                     }
                 }
+                PublicZoneSeatScope::TargetOwner { slot } => {
+                    let owners = super::bindings::bound_player_set(
+                        state,
+                        entry,
+                        &RecipientRef::TargetOwner { slot },
+                    )?;
+                    match owners.as_slice() {
+                        [] => return Ok(Vec::new()),
+                        [seat] => Some(*seat),
+                        _ => {
+                            return Err(invalid_state(
+                                "public zone move target_owner slot resolved to multiple seats",
+                            ));
+                        }
+                    }
+                }
                 _ => None,
             };
             let seat_in_scope = |seat: SeatId| -> bool {
@@ -424,7 +473,8 @@ pub(super) fn public_moves(
                     PublicZoneSeatScope::Any => true,
                     PublicZoneSeatScope::Actor => seat == actor,
                     PublicZoneSeatScope::Opponents => seat != actor,
-                    PublicZoneSeatScope::TargetPlayer { .. } => target_seat == Some(seat),
+                    PublicZoneSeatScope::TargetPlayer { .. }
+                    | PublicZoneSeatScope::TargetOwner { .. } => target_seat == Some(seat),
                 }
             };
             match *origin {
@@ -436,7 +486,9 @@ pub(super) fn public_moves(
                     }
                     if *axis == PublicZoneRelationAxis::Controller {
                         effective.controller = match *scope {
-                            PublicZoneSeatScope::Any | PublicZoneSeatScope::TargetPlayer { .. } => {
+                            PublicZoneSeatScope::Any
+                            | PublicZoneSeatScope::TargetPlayer { .. }
+                            | PublicZoneSeatScope::TargetOwner { .. } => {
                                 ControllerRelation::Any
                             }
                             PublicZoneSeatScope::Actor => ControllerRelation::ContextController,
@@ -517,6 +569,139 @@ pub(super) fn public_moves(
                 _ => {
                     return Err(invalid_state(
                         "public zone move origin must be battlefield or graveyard",
+                    ));
+                }
+            }
+        }
+        PublicZoneSelection::SameName {
+            origin,
+            destination,
+            axis,
+            scope,
+            target,
+            predicate,
+        } => {
+            if !matches!(destination, Zone::Hand | Zone::Exile) {
+                return Err(invalid_state(
+                    "same-name public zone move destination must be hand or exile",
+                ));
+            }
+            let Some(bound) =
+                super::bindings::current_bound_target(state, entry, usize::from(*target))?
+            else {
+                return Ok(Vec::new());
+            };
+            let Target::Object { object: anchor } = bound else {
+                return Err(invalid_state(
+                    "same-name public zone move target slot did not bind an object",
+                ));
+            };
+            let Some(anchor_facts) = current_characteristics(state, catalog, anchor)? else {
+                return Ok(Vec::new());
+            };
+            let anchor_name = anchor_facts.name;
+            let seat_in_scope = |seat: SeatId| -> bool {
+                match *scope {
+                    PublicZoneSeatScope::Any => true,
+                    PublicZoneSeatScope::Actor => seat == actor,
+                    PublicZoneSeatScope::Opponents => seat != actor,
+                    PublicZoneSeatScope::TargetPlayer { .. }
+                    | PublicZoneSeatScope::TargetOwner { .. } => false,
+                }
+            };
+            let context = MatchContext {
+                controller: actor,
+                source: entry.object.source,
+            };
+            match *origin {
+                Zone::Battlefield => {
+                    let mut effective = predicate.clone();
+                    effective.zones = vec![Zone::Battlefield];
+                    if *axis == PublicZoneRelationAxis::Controller {
+                        effective.controller = match *scope {
+                            PublicZoneSeatScope::Any => ControllerRelation::Any,
+                            PublicZoneSeatScope::Actor => ControllerRelation::ContextController,
+                            PublicZoneSeatScope::Opponents => ControllerRelation::Opponent,
+                            PublicZoneSeatScope::TargetPlayer { .. }
+                            | PublicZoneSeatScope::TargetOwner { .. } => {
+                                return Err(invalid_state(
+                                    "same-name public zone move does not support target seat scope",
+                                ));
+                            }
+                        };
+                    }
+                    let mut objects = crate::game::layers::select_battlefield(
+                        state, catalog, &effective, context,
+                    )?;
+                    objects.retain(|object| {
+                        let Ok(card) = state.object(*object) else {
+                            return false;
+                        };
+                        let seat = match *axis {
+                            PublicZoneRelationAxis::Controller => card.controller,
+                            PublicZoneRelationAxis::Owner => card.owner,
+                        };
+                        if !seat_in_scope(seat) {
+                            return false;
+                        }
+                        if *object == anchor {
+                            return true;
+                        }
+                        // CR 201.2a: an object with no name cannot share a name with another object.
+                        if anchor_name.is_empty() {
+                            return false;
+                        }
+                        current_characteristics(state, catalog, *object)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|facts| facts.name == anchor_name)
+                    });
+                    (objects, *destination, None)
+                }
+                Zone::Graveyard => {
+                    if *axis != PublicZoneRelationAxis::Owner {
+                        return Err(invalid_state(
+                            "same-name graveyard move requires owner relation axis",
+                        ));
+                    }
+                    let mut graveyard_predicate = predicate.clone();
+                    graveyard_predicate.zones = vec![Zone::Graveyard];
+                    let mut objects = Vec::new();
+                    for seat in crate::game::scheduler::apnap_order(state) {
+                        if !seat_in_scope(seat) {
+                            continue;
+                        }
+                        for &id in state.objects_in(seat, Zone::Graveyard) {
+                            let card = state.card(id).ok_or_else(|| {
+                                invalid_state("public graveyard lost its checked object")
+                            })?;
+                            let reference = card.reference();
+                            let Some(facts) = current_characteristics(state, catalog, reference)?
+                            else {
+                                continue;
+                            };
+                            if !crate::game::layers::matches_with_state(
+                                state,
+                                catalog,
+                                card,
+                                &facts,
+                                &graveyard_predicate,
+                                context,
+                            ) {
+                                continue;
+                            }
+                            if reference == anchor
+                                || (!anchor_name.is_empty() && facts.name == anchor_name)
+                            {
+                                objects.push(reference);
+                            }
+                        }
+                    }
+                    (objects, *destination, None)
+                }
+                _ => {
+                    return Err(invalid_state(
+                        "same-name public zone move origin must be battlefield or graveyard",
                     ));
                 }
             }
@@ -1578,6 +1763,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2674,5 +2860,169 @@ mod tests {
             },
         ];
         assert_eq!(departure_demands_for_body(&wrong_losers), None);
+    }
+
+    #[test]
+    fn public_moves_same_name_and_target_owner_select_exact_objects() {
+        let creature_id = "30000000-0000-0000-0000-000000000001";
+        let artifact_id = "30000000-0000-0000-0000-000000000002";
+        let (catalog, state) = fixture_two_player(vec![
+            FixtureCard {
+                definition: creature_id.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: creature_id.into(),
+                owner: SeatId(1),
+                controller: SeatId(1),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: artifact_id.into(),
+                owner: SeatId(1),
+                controller: SeatId(1),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: creature_id.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Graveyard,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: creature_id.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Graveyard,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: artifact_id.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Graveyard,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: creature_id.into(),
+                owner: SeatId(1),
+                controller: SeatId(1),
+                zone: Zone::Graveyard,
+                tapped: false,
+                commander: false,
+            },
+        ]);
+        let bf_creature_0 = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let bf_creature_1 = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .copied()
+            .find(|id| state.card(*id).unwrap().definition.as_str() == creature_id)
+            .map(|id| state.card(id).unwrap().reference())
+            .unwrap();
+        let gy_0_creatures: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Graveyard)
+            .iter()
+            .copied()
+            .filter(|id| state.card(*id).unwrap().definition.as_str() == creature_id)
+            .map(|id| state.card(id).unwrap().reference())
+            .collect();
+        let gy_1_creature = state
+            .card(state.objects_in(SeatId(1), Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+
+        let bf_entry = test_entry(SeatId(0), None, vec![Target::Object { object: bf_creature_0 }]);
+        let echoing_truth = PublicZoneSelection::SameName {
+            origin: Zone::Battlefield,
+            destination: Zone::Hand,
+            axis: PublicZoneRelationAxis::Controller,
+            scope: PublicZoneSeatScope::Any,
+            target: 0,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        };
+        let moved_bf: Vec<ObjectRef> = public_moves(&state, &catalog, &bf_entry, &echoing_truth)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.object)
+            .collect();
+        assert_eq!(moved_bf.len(), 2);
+        assert!(moved_bf.contains(&bf_creature_0));
+        assert!(moved_bf.contains(&bf_creature_1));
+
+        let gy_entry = test_entry(
+            SeatId(0),
+            None,
+            vec![Target::Object {
+                object: gy_0_creatures[0],
+            }],
+        );
+        let echoing_return = PublicZoneSelection::SameName {
+            origin: Zone::Graveyard,
+            destination: Zone::Hand,
+            axis: PublicZoneRelationAxis::Owner,
+            scope: PublicZoneSeatScope::Actor,
+            target: 0,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                token: Some(false),
+                ..ObjectPredicate::default()
+            },
+        };
+        let moved_gy: Vec<ObjectRef> = public_moves(&state, &catalog, &gy_entry, &echoing_return)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.object)
+            .collect();
+        assert_eq!(moved_gy.len(), 2);
+        assert!(moved_gy.contains(&gy_0_creatures[0]));
+        assert!(moved_gy.contains(&gy_0_creatures[1]));
+
+        // TargetOwner exile scopes strictly to target card's owner's graveyard (Nurgle's Conscription).
+        let nurgle_entry = test_entry(
+            SeatId(0),
+            None,
+            vec![Target::Object {
+                object: gy_1_creature,
+            }],
+        );
+        let nurgle_sel = PublicZoneSelection::Filtered {
+            origin: Zone::Graveyard,
+            destination: Zone::Exile,
+            axis: PublicZoneRelationAxis::Owner,
+            scope: PublicZoneSeatScope::TargetOwner { slot: 0 },
+            exclude_source: false,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
+            battlefield_controller: None,
+            battlefield_tapped: false,
+        };
+        let moved_nurgle: Vec<ObjectRef> =
+            public_moves(&state, &catalog, &nurgle_entry, &nurgle_sel)
+                .unwrap()
+                .into_iter()
+                .map(|p| p.object)
+                .collect();
+        assert_eq!(moved_nurgle, vec![gy_1_creature]);
     }
 }

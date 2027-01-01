@@ -8,7 +8,7 @@
 //! | `granted_triggered`             | 46 / 46                        | 73           | Fail-closed after `bestow_granted::lower_granted_triggered_fragment` validation (no typed trigger body in corpus) |
 //! | `granted_activated`             | 63 / 62                        | 90           | **90/90 closed** (57 mana incl. tap/sac/restricted/`{T}, Sac`; 33 non-mana incl. Mercenary, Dragon, Equip `{1}`/`{2}`, Crew `N`, Worzel, Goldmeadow, Drudge, Triskelavus, Mage's Attendant) |
 //! | `declaration_restriction`       | 20 / 20                        | 68           | **50/68 closed** (`intrinsic-block-prohibition-v1` 47x, `intrinsic-unblockable-v1` 3x via `combat_restrictions::lower_declaration_restriction`); filter/only/not-alone/max-blockers fail closed |
-//! | `crew_power_bonus`              | 10 / 10                        | 12           | Fail-closed after v1/v2 validation (no `CrewPowerBonus` artifact/runtime variant) |
+//! | `crew_power_bonus`              | 10 / 10                        | 12           | 12/12 closed (v1 crew, v2 crew+saddle via `GrantedAbility::CrewPowerBonus`) |
 //! | `combat_keyword_trigger`        | 7 / 7                          | 15           | **15/15 closed** (`decayed` 14x, `training` 1x) when matching `Keyword` is already on the token |
 //! | `spell_cast_keyword_trigger`    | 8 / 7                          | 14           | **14/14 closed** (`prowess` 14x) when `Keyword::Prowess` is already on the token |
 //! | `query_characteristic_modifier` | 6 / 6                          | 8            | **7/8 closed** (v1 `controller_zone` `per_matching_object` via `quantities::lower_public_query`); v7 `all_zones` / `literal_name` fails closed |
@@ -134,7 +134,7 @@ pub(crate) const TOKEN_FRAGMENT_GAP_REPORT: &[TokenFragmentGap] = &[
         wave5_flagged: 19,
         wave5_blocked_findings: 10,
         corpus_total: 12,
-        status: "fail-closed after v1/v2 validation (no CrewPowerBonus runtime variant)",
+        status: "12/12 closed (v1 crew, v2 crew+saddle via GrantedAbility::CrewPowerBonus)",
     },
     TokenFragmentGap {
         kind: "combat_keyword_trigger",
@@ -358,8 +358,8 @@ pub(crate) fn lower_token_ability_fragment(
                 .map(TokenFragmentOutcome::Ability)
         }
         "crew_power_bonus" => {
-            reject_token_crew_power_bonus(value)?;
-            unreachable!("reject_token_crew_power_bonus always returns Err")
+            lower_token_crew_power_bonus(schema_version, token_id, fragment_index, value)
+                .map(TokenFragmentOutcome::Ability)
         }
         other => Err(LoweringError::native(format!(
             "unsupported token ability_fragment kind {other:?}"
@@ -774,6 +774,7 @@ pub(crate) fn lower_token_granted_activated(
                 colored: [0; 6],
             },
             tap_source,
+            untap_source: false,
             sacrifice_source,
             exile_source: false,
             discard_source: false,
@@ -1014,6 +1015,7 @@ fn lower_token_restricted_mana_activation(
                 colored: [0; 6],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -1325,6 +1327,7 @@ fn lower_token_non_mana_activation(
         cost: ActivationCost {
             mana,
             tap_source,
+            untap_source: false,
             sacrifice_source,
             exile_source: false,
             discard_source: false,
@@ -1404,6 +1407,7 @@ fn lower_token_crew_activation(
                 colored: [0; 6],
             },
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -1557,6 +1561,7 @@ pub(crate) fn lower_token_sacrifice_mana_activation(
                 colored: [0; 6],
             },
             tap_source,
+            untap_source: false,
             sacrifice_source: true,
             exile_source: false,
             discard_source: false,
@@ -1824,11 +1829,18 @@ pub(crate) fn reject_token_granted_triggered(value: &Value) -> LoweringResult<()
     )))
 }
 
-/// Fail-closed validator for `crew_power_bonus` token fragments (v1/v2 Pilot tokens).
+/// Lower a `crew_power_bonus` token fragment (v1/v2 Pilot tokens) into
+/// `AbilityKind::QualifiedContinuous` carrying `GrantedAbility::CrewPowerBonus`.
 ///
-/// Validates the exact shape and rejects because no `CrewPowerBonus` /
-/// `SaddlePowerBonus` field exists on `AbilityKind` or `QualifiedContinuousModifier`.
-pub(crate) fn reject_token_crew_power_bonus(value: &Value) -> LoweringResult<()> {
+/// Reuses `GrantedAbility::CrewPowerBonus`, consumed live by
+/// `game::actions::object_payment::crew_power_bonus_for_object` / `validate_crew_tap`.
+pub(crate) fn lower_token_crew_power_bonus(
+    schema_version: u16,
+    token_id: &str,
+    fragment_index: usize,
+    value: &Value,
+) -> LoweringResult<AbilityDefinition> {
+    require_v6_token_ability(schema_version, "crew_power_bonus")?;
     let obj = value
         .as_object()
         .ok_or_else(|| LoweringError::native("token crew_power_bonus must be an object"))?;
@@ -1836,32 +1848,48 @@ pub(crate) fn reject_token_crew_power_bonus(value: &Value) -> LoweringResult<()>
         obj.get("schema_version").unwrap_or(&Value::Null),
         "crew_power_bonus.schema_version",
     )?;
-    match version {
+    let saddle_mounts = match version {
         1 => {
             has_exact_keys(value, CREW_BONUS_V1_KEYS, "token crew_power_bonus v1")?;
+            false
         }
         2 => {
             let v2 = has_exact_keys(value, CREW_BONUS_V2_KEYS, "token crew_power_bonus v2")?;
-            let _ = exact_bool(&v2["saddle_mounts"], "crew_power_bonus.saddle_mounts")?;
+            exact_bool(&v2["saddle_mounts"], "crew_power_bonus.saddle_mounts")?
         }
         other => {
             return Err(LoweringError::native(format!(
                 "unsupported token crew_power_bonus schema_version {other}"
             )));
         }
-    }
-    let amount = exact_u64(
+    };
+    let raw_amount = exact_u64(
         obj.get("amount").unwrap_or(&Value::Null),
         "crew_power_bonus.amount",
     )?;
-    if amount == 0 {
-        return Err(LoweringError::native(
-            "token crew_power_bonus.amount must be positive",
-        ));
-    }
-    Err(LoweringError::native(format!(
-        "token crew_power_bonus (schema_version={version}, amount={amount}) requires a CrewPowerBonus/SaddlePowerBonus artifact variant"
-    )))
+    let amount = u32::try_from(raw_amount)
+        .ok()
+        .filter(|&v| v > 0)
+        .ok_or_else(|| {
+            LoweringError::native(format!(
+                "token crew_power_bonus.amount must be a positive u32, got {raw_amount}"
+            ))
+        })?;
+    let mut modifier = empty_self_continuous();
+    modifier
+        .granted_abilities
+        .push(GrantedAbility::CrewPowerBonus {
+            amount,
+            saddle_mounts,
+        });
+    modifier
+        .validate(schema_version)
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(wrap_ability(
+        token_id,
+        &format!("crew_power_bonus:{fragment_index}"),
+        AbilityKind::QualifiedContinuous { modifier },
+    ))
 }
 
 #[cfg(test)]
@@ -2078,12 +2106,68 @@ mod tests {
                 .unwrap_err();
         assert!(err.message.contains("lacks typed trigger effects"));
 
-        let crew = json!({
+    }
+
+    #[test]
+    fn crew_power_bonus_lowers_v1_and_v2_and_validates_strictly() {
+        let crew_v1 = json!({
+            "kind": "crew_power_bonus",
+            "value": { "amount": 2, "schema_version": 1 }
+        });
+        let TokenFragmentOutcome::Ability(ability_v1) =
+            lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &crew_v1).unwrap()
+        else {
+            panic!("expected Ability");
+        };
+        assert_eq!(ability_v1.id, "token:ab1:0:crew_power_bonus:0");
+        match ability_v1.kind {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::CrewPowerBonus {
+                        amount: 2,
+                        saddle_mounts: false,
+                    }]
+                );
+            }
+            other => panic!("expected QualifiedContinuous, got {other:?}"),
+        }
+
+        let crew_v2 = json!({
             "kind": "crew_power_bonus",
             "value": { "amount": 2, "saddle_mounts": true, "schema_version": 2 }
         });
-        let err = lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &crew).unwrap_err();
-        assert!(err.message.contains("CrewPowerBonus"));
+        let TokenFragmentOutcome::Ability(ability_v2) =
+            lower_token_ability_fragment(6, "token:ab1:1", 0, &[], &crew_v2).unwrap()
+        else {
+            panic!("expected Ability");
+        };
+        assert_eq!(ability_v2.id, "token:ab1:1:crew_power_bonus:0");
+        match ability_v2.kind {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::CrewPowerBonus {
+                        amount: 2,
+                        saddle_mounts: true,
+                    }]
+                );
+            }
+            other => panic!("expected QualifiedContinuous, got {other:?}"),
+        }
+
+        // Fail-closed on invalid amount, schema_version < 6, and unsupported fragment version.
+        let zero = json!({
+            "kind": "crew_power_bonus",
+            "value": { "amount": 0, "schema_version": 1 }
+        });
+        let v3 = json!({
+            "kind": "crew_power_bonus",
+            "value": { "amount": 2, "schema_version": 3 }
+        });
+        assert!(lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &zero).is_err());
+        assert!(lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &v3).is_err());
+        assert!(lower_token_ability_fragment(5, "token:ab1:0", 0, &[], &crew_v1).is_err());
     }
 
     #[test]

@@ -18,7 +18,8 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
-    DelayedScheduleTiming, Operation, RecipientRef,
+    DelayedScheduleTiming, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
+    ExtraCombatUntapScope, Operation, RecipientRef,
 };
 use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
 use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
@@ -154,7 +155,72 @@ pub(super) fn lower_delayed_trigger(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("fixed_combats_after_main") {
+        return lower_fixed_combats_after_main(ctx, map, targets);
+    }
     Ok(lower_delayed_trigger_with_companion(ctx, map, targets, derivatives)?.schedule)
+}
+
+fn lower_fixed_combats_after_main(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "delayed_trigger fixed_combats_after_main requires schema version 6+",
+        ));
+    }
+    if !map_has_exact_keys(map, &["op", "fixed_combats_after_main"]) {
+        return Err(err(
+            "delayed_trigger fixed_combats_after_main accepts only op and fixed_combats_after_main",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "delayed_trigger fixed_combats_after_main requires empty targets",
+        ));
+    }
+    if exact_str(&map["op"], "delayed_trigger.op")? != "delayed_trigger" {
+        return Err(err("delayed_trigger op mismatch"));
+    }
+    let code = map["fixed_combats_after_main"]
+        .as_u64()
+        .ok_or_else(|| err("fixed_combats_after_main must be an integer"))?;
+    let plan = match code {
+        1 => ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::None,
+            phase_mode: ExtraCombatPhaseMode::TwoCombatsAfterMainUntapTurnAttackersEachCombat,
+            rider: ExtraCombatRider::None,
+        },
+        2 => ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::TurnAttackers,
+            phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterMain,
+            rider: ExtraCombatRider::None,
+        },
+        3 => ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::ControlledTurnAttackers,
+            phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+            rider: ExtraCombatRider::None,
+        },
+        5 => ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::ControlledCreatures,
+            phase_mode: ExtraCombatPhaseMode::OneCombatAfterOwnMain,
+            rider: ExtraCombatRider::None,
+        },
+        7 => ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::None,
+            phase_mode:
+                ExtraCombatPhaseMode::CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers,
+            rider: ExtraCombatRider::None,
+        },
+        other => {
+            return Err(err(format!(
+                "delayed_trigger `fixed_combats_after_main` code {other} is not supported"
+            )));
+        }
+    };
+    Ok(Operation::ScheduleExtraCombat { plan })
 }
 
 /// Lower a Lane A `delayed_trigger` node into both its `ScheduleDelayedTrigger`
@@ -241,6 +307,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
                 timing: DelayedScheduleTiming::NextAnyUpkeep,
                 ability_id: companion_ability_id.clone(),
                 bind_source: false,
+                object_binding: None,
             },
             companion_ability_id,
             companion_instruction,
@@ -270,6 +337,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
                 timing: DelayedScheduleTiming::NextEndStep,
                 ability_id: companion_ability_id.clone(),
                 bind_source: false,
+                object_binding: None,
             },
             companion_ability_id,
             companion_instruction,
@@ -323,6 +391,7 @@ fn lower_next_end_step_destruction(
             timing: DelayedScheduleTiming::NextEndStep,
             ability_id: companion_ability_id.clone(),
             bind_source: false,
+            object_binding: None,
         },
         companion_ability_id,
         companion_instruction,
@@ -698,50 +767,17 @@ fn collect_from_effect_value(
                     map.get("timing").and_then(Value::as_str),
                     Some("end_of_combat" | "next_end_step")
                 )
-                && matches!(
-                    map.get("object").and_then(Value::as_str),
-                    Some("$source" | "$source.zone_object")
-                )
                 && map
                     .get("source")
                     .and_then(Value::as_str)
                     .is_none_or(|src| src == "$source")
             {
                 let timing = map.get("timing").and_then(Value::as_str);
-                let companion_op = match map.get("action").and_then(Value::as_str) {
-                    Some("place_counters") => map
-                        .get("amount")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .filter(|&n| n >= 1)
-                        .zip(map.get("counter").and_then(Value::as_str))
-                        .and_then(|(count, counter)| {
-                            super::quantities::lower_counter_kind(counter, ctx.schema_version)
-                                .ok()
-                                .map(|kind| Operation::AddSourceCounters { kind, count })
-                        }),
-                    Some("remove_counters") if timing == Some("end_of_combat") => map
-                        .get("amount")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .filter(|&n| n >= 1)
-                        .zip(map.get("counter").and_then(Value::as_str))
-                        .and_then(|(count, counter)| {
-                            super::quantities::lower_counter_kind(counter, ctx.schema_version)
-                                .ok()
-                                .map(|kind| Operation::RemoveCounters {
-                                    target: None,
-                                    kind,
-                                    count,
-                                })
-                        }),
-                    Some("sacrifice") => Some(Operation::SacrificeSource),
-                    Some("bounce") => Some(Operation::MoveSourceToOwnerZone {
-                        destination: Zone::Hand,
-                        position: None,
-                    }),
-                    _ => None,
-                };
+                let companion_op = scheduled_actions::companion_op_for_schedule_fixed_object_action(
+                    ctx,
+                    map,
+                    timing,
+                );
                 if let Some(op) = companion_op {
                     companions.push(AbilityDefinition {
                         id: companion_ability_id(ctx)?,
@@ -1022,6 +1058,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextAnyUpkeep,
                 ability_id: "ritual:enter:delayed:0".to_string(),
                 bind_source: false,
+                object_binding: None,
             }
         );
         assert_eq!(lowered.companion_instruction, Operation::Draw { amount: 1 });
@@ -1084,6 +1121,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextEndStep,
                 ability_id: "caterpillar:activate:delayed:0".to_string(),
                 bind_source: false,
+                object_binding: None,
             }
         );
         assert!(matches!(
@@ -1148,6 +1186,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextEndStep,
                 ability_id: "bearer:dies:delayed:0".to_string(),
                 bind_source: false,
+                object_binding: None,
             }
         );
         match lowered.companion_instruction {
@@ -1164,6 +1203,70 @@ mod tests {
             other => panic!("expected DestructionBatch, got {other:?}"),
         }
         assert!(derivatives.is_empty());
+    }
+
+
+    #[test]
+    fn lowers_closed_fixed_combats_after_main_codes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = make_ability("spell:resolve", "resolve", "stack");
+        let ctx_v6 = make_ctx(&record, &program, &ability, 6, 0);
+        let ctx_v5 = make_ctx(&record, &program, &ability, 5, 0);
+        let cases = [
+            (
+                1,
+                ExtraCombatUntapScope::None,
+                ExtraCombatPhaseMode::TwoCombatsAfterMainUntapTurnAttackersEachCombat,
+            ),
+            (
+                2,
+                ExtraCombatUntapScope::TurnAttackers,
+                ExtraCombatPhaseMode::CombatAndMainAfterMain,
+            ),
+            (
+                3,
+                ExtraCombatUntapScope::ControlledTurnAttackers,
+                ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+            ),
+            (
+                5,
+                ExtraCombatUntapScope::ControlledCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterOwnMain,
+            ),
+            (
+                7,
+                ExtraCombatUntapScope::None,
+                ExtraCombatPhaseMode::CombatAndMainAfterFirstPostcombatMainUntapTurnAttackers,
+            ),
+        ];
+        for (code, untap, phase_mode) in cases {
+            let node = json!({
+                "op": "delayed_trigger",
+                "fixed_combats_after_main": code
+            });
+            let op = lower_delayed_trigger(&ctx_v6, node.as_object().unwrap(), &[], &mut Vec::new())
+                .unwrap_or_else(|e| panic!("code {code}: {}", e.message));
+            assert_eq!(
+                op,
+                Operation::ScheduleExtraCombat {
+                    plan: ExtraCombatPlan {
+                        untap,
+                        phase_mode,
+                        rider: ExtraCombatRider::None,
+                    }
+                }
+            );
+            assert!(
+                lower_delayed_trigger(&ctx_v5, node.as_object().unwrap(), &[], &mut Vec::new())
+                    .is_err()
+            );
+        }
+        // Unknown code and extra keys fail closed.
+        let bad = json!({ "op": "delayed_trigger", "fixed_combats_after_main": 99 });
+        assert!(lower_delayed_trigger(&ctx_v6, bad.as_object().unwrap(), &[], &mut Vec::new()).is_err());
+        let extra = json!({ "op": "delayed_trigger", "fixed_combats_after_main": 2, "extra": true });
+        assert!(lower_delayed_trigger(&ctx_v6, extra.as_object().unwrap(), &[], &mut Vec::new()).is_err());
     }
 
     #[test]
@@ -1194,7 +1297,6 @@ mod tests {
 
         for (label, extra_key) in [
             ("next_cast_copy", "next_cast_copy"),
-            ("fixed_combats_after_main", "fixed_combats_after_main"),
             ("received_damage_watch", "received_damage_watch"),
             ("turn_creature_cast_draw", "turn_creature_cast_draw"),
             ("exile_count_reveal_v1", "exile_count_reveal_v1"),
@@ -1377,6 +1479,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextAnyUpkeep,
                 ability_id: expected_companion_id.clone(),
                 bind_source: false,
+                object_binding: None,
             }]
         );
         assert_eq!(card.abilities[1].id, expected_companion_id);

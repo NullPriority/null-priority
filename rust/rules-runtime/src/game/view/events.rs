@@ -312,6 +312,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::TurnDepartureReconciled { .. }
             | SchedulerEvent::DepartedTurnVisited { .. }
             | SchedulerEvent::BeginningPhaseAdvanced { .. }
+            | SchedulerEvent::ExtraCombatAdvanced { .. }
             | SchedulerEvent::TurnAgendaInitialized { .. }
             | SchedulerEvent::ExtraTurnDeparted { .. }
             | SchedulerEvent::TurnEntryBegan { .. } => return None,
@@ -319,6 +320,15 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 "turn.extra",
                 actor(entry.player),
                 format!("{} gained an extra turn.", player(entry.player)),
+                1,
+            ),
+            SchedulerEvent::ExtraCombatScheduled { boundary, .. } => (
+                "turn.extra_combat_scheduled",
+                actor(boundary.actor),
+                format!(
+                    "{} scheduled an additional combat phase.",
+                    player(boundary.actor)
+                ),
                 1,
             ),
             SchedulerEvent::BeginningPhaseScheduled { after_main, .. } => (
@@ -334,6 +344,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 "turn.skip",
                 actor(entry.player),
                 format!("{} skipped a turn.", player(entry.player)),
+                1,
+            ),
+            SchedulerEvent::ExtraTurnSkippedByStatic { entry, .. } => (
+                "turn.skip",
+                actor(entry.player),
+                format!("{} skipped an extra turn.", player(entry.player)),
                 1,
             ),
             SchedulerEvent::TurnSkipScheduled { player: seat, .. } => (
@@ -540,6 +556,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             "creature.exploited",
             actor(*controller),
             format!("{} exploited a creature.", player(*controller)),
+            1,
+        ),
+        EventKind::BecameMonstrous { controller, amount, .. } => (
+            "permanent.designated_monstrous",
+            actor(*controller),
+            format!("A permanent became monstrous {amount}."),
             1,
         ),
         EventKind::AbilityActivated { seat, .. } => (
@@ -857,6 +879,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
+        EventKind::BecameMonstrous { permanent, .. } => (Some(*permanent), None),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),

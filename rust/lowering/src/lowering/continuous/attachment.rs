@@ -2,6 +2,7 @@
 
 pub(crate) mod activation;
 pub(crate) mod base_stats;
+pub(crate) mod goad;
 
 pub(crate) mod type_changes;
 

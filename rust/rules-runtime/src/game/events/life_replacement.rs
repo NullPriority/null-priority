@@ -297,6 +297,27 @@ pub fn resolve_life_gain(
     apply_gain_rules_inner(seat, amount, state.active_player(), &rules, &mut used)
 }
 
+/// Returns whether an active battlefield static rule prohibits `seat` from
+/// gaining life (e.g. Sulfuric Vortex: `GainMultiply { multiplier: 0 }`).
+/// Under CR 119.7 / 701.12a, a player who can't gain life cannot complete a
+/// life exchange that would increase their life total.
+pub fn is_life_gain_prohibited(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Result<bool, EventError> {
+    let rules = collect_active_life_rules(state, catalog)?;
+    Ok(rules.iter().any(|entry| {
+        matches!(
+            entry.rule,
+            LifeReplacementRule::GainMultiply {
+                scope,
+                multiplier: 0,
+            } if scope.matches(seat, entry.controller)
+        )
+    }))
+}
+
 /// Resolve all active battlefield static replacement rules affecting a life loss
 /// by `seat` of `amount` (`is_radiation` enables radiation loss-to-gain rules).
 pub fn resolve_life_loss(
@@ -527,5 +548,53 @@ mod tests {
             .validate()
             .is_ok()
         );
+    }
+
+    #[test]
+    fn gain_prohibition_matches_only_zero_multiplier_rules() {
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let non_prohibiting = vec![
+            make_rule(
+                1,
+                b,
+                "remedy",
+                LifeReplacementRule::GainToLoss {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                },
+            ),
+            make_rule(
+                2,
+                a,
+                "rhox",
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Controller,
+                    multiplier: 2,
+                },
+            ),
+        ];
+        assert!(!non_prohibiting.iter().any(|entry| matches!(
+            entry.rule,
+            LifeReplacementRule::GainMultiply {
+                scope,
+                multiplier: 0,
+            } if scope.matches(a, entry.controller)
+        )));
+        let prohibiting = vec![make_rule(
+            3,
+            b,
+            "vortex",
+            LifeReplacementRule::GainMultiply {
+                scope: LifeReplacementPlayerScope::Any,
+                multiplier: 0,
+            },
+        )];
+        assert!(prohibiting.iter().any(|entry| matches!(
+            entry.rule,
+            LifeReplacementRule::GainMultiply {
+                scope,
+                multiplier: 0,
+            } if scope.matches(a, entry.controller)
+        )));
     }
 }

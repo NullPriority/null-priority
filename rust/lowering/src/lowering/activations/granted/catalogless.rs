@@ -390,6 +390,7 @@ pub(in crate::lowering::activations) fn lower_catalogless_granted_activation(
         cost: ActivationCost {
             mana,
             tap_source,
+            untap_source: false,
             sacrifice_source,
             exile_source,
             discard_source: false,

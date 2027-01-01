@@ -1,6 +1,6 @@
 //! Shared authored target groups, exact occurrence allocation and quoted dependent lanes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::payment::{QuoteDomainUpdate, invalid_selection, number_range_slot, single_number};
 use super::targets::{group_candidates, parse_canonical_usize};
@@ -16,7 +16,7 @@ use crate::game::scheduler::locked_allocation::{
     AllocatedTarget, IssuedAllocation, QuantityRule, validate_locked_allocation,
 };
 use crate::game::scheduler::replies::ReplyCompleteness;
-use crate::game::state::{SeatId, State};
+use crate::game::state::{SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Selection, Target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,6 +171,13 @@ fn controller(state: &State, target: Target) -> Option<SeatId> {
     state.object(object).ok().map(|card| card.controller)
 }
 
+fn owner(state: &State, target: Target) -> Option<SeatId> {
+    let Target::Object { object } = target else {
+        return None;
+    };
+    state.object(object).ok().map(|card| card.owner)
+}
+
 fn capacity(state: &State, group: &TargetGroup, options: &[Target]) -> u16 {
     let capacity = if group.distinct_controllers {
         options
@@ -178,6 +185,14 @@ fn capacity(state: &State, group: &TargetGroup, options: &[Target]) -> u16 {
             .filter_map(|&target| controller(state, target))
             .collect::<BTreeSet<_>>()
             .len()
+    } else if group.same_owner {
+        let mut counts = std::collections::BTreeMap::<SeatId, usize>::new();
+        for &target in options {
+            if let Some(seat) = owner(state, target) {
+                *counts.entry(seat).or_default() += 1;
+            }
+        }
+        counts.into_values().max().unwrap_or(0)
     } else {
         options.len()
     };
@@ -314,6 +329,72 @@ fn read_announced_x(selection: &Selection) -> Result<Option<u32>, Error> {
     )
 }
 
+/// Resolve the player associated with a target for `same_player_group`:
+/// a targeted player maps to themselves, a battlefield permanent to its
+/// current controller, and a card in another zone (e.g. graveyard) to its owner.
+fn player_of(state: &State, target: Target) -> Option<SeatId> {
+    match target {
+        Target::Player { seat } => Some(seat),
+        Target::Object { object } => state.object(object).ok().map(|card| {
+            if card.zone == Zone::Battlefield {
+                card.controller
+            } else {
+                card.owner
+            }
+        }),
+        Target::Stack { .. } => None,
+    }
+}
+
+fn shared_player_seat(state: &State, targets: &[Target]) -> Option<SeatId> {
+    let (&first, rest) = targets.split_first()?;
+    let seat = player_of(state, first)?;
+    rest.iter()
+        .all(|&target| player_of(state, target) == Some(seat))
+        .then_some(seat)
+}
+
+fn filter_same_player(state: &State, options: &[Target], required: SeatId) -> Vec<Target> {
+    options
+        .iter()
+        .copied()
+        .filter(|&target| player_of(state, target) == Some(required))
+        .collect()
+}
+
+fn filter_same_player_for_prior(
+    state: &State,
+    options: &[Target],
+    other_opts: &BTreeSet<Target>,
+    other_min: u16,
+) -> Vec<Target> {
+    let mut other_counts = BTreeMap::<SeatId, usize>::new();
+    for &target in other_opts {
+        if let Some(seat) = player_of(state, target) {
+            *other_counts.entry(seat).or_default() += 1;
+        }
+    }
+    let needed = usize::from(other_min.max(1));
+    options
+        .iter()
+        .copied()
+        .filter(|&target| {
+            player_of(state, target)
+                .is_some_and(|seat| other_counts.get(&seat).copied().unwrap_or(0) >= needed)
+        })
+        .collect()
+}
+
+fn max_count_sharing_player(state: &State, options: &[Target]) -> u16 {
+    let mut counts = BTreeMap::<SeatId, usize>::new();
+    for &target in options {
+        if let Some(seat) = player_of(state, target) {
+            *counts.entry(seat).or_default() += 1;
+        }
+    }
+    u16::try_from(counts.into_values().max().unwrap_or(0)).unwrap_or(u16::MAX)
+}
+
 fn excluded_targets_for_group(
     group: &TargetGroup,
     chosen_by_group: &[(TargetGroupId, Vec<Target>)],
@@ -417,9 +498,22 @@ pub(super) fn group_slots(
     let mut slots = Vec::new();
     let mut prior: Vec<(TargetGroupId, u16, bool, BTreeSet<Target>)> = Vec::new();
     for group in groups {
-        let options = group_candidates(frame, context, trigger, &group.requirement)?;
+        let mut options = group_candidates(frame, context, trigger, &group.requirement)?;
         let minimum = group_floor(group.count);
-        let group_capacity = capacity(frame.state(), group, &options);
+        let group_capacity = if let Some(other_id) = group.same_player_group {
+            let Some(&(_, other_min, _, ref other_opts)) =
+                prior.iter().find(|(id, _, _, _)| *id == other_id)
+            else {
+                return Ok(None);
+            };
+            let filtered =
+                filter_same_player_for_prior(frame.state(), &options, other_opts, other_min);
+            let cap = max_count_sharing_player(frame.state(), &filtered);
+            options = filtered;
+            cap
+        } else {
+            capacity(frame.state(), group, &options)
+        };
         let maximum = match group.count {
             TargetCount::Fixed(count) => count.min(group_capacity),
             TargetCount::UpTo(maximum) => maximum.min(group_capacity),
@@ -485,6 +579,7 @@ fn selected_targets(
 ) -> Result<Vec<Target>, Error> {
     let mut seen = BTreeSet::new();
     let mut controllers = BTreeSet::new();
+    let mut group_owner: Option<SeatId> = None;
     choice_values(selection, &target_slot(group.id))
         .iter()
         .map(|value| {
@@ -502,6 +597,20 @@ fn selected_targets(
                 return Err(invalid(
                     "This target group requires distinct current controllers",
                 ));
+            }
+            if group.same_owner {
+                let seat = owner(state, *target).ok_or_else(|| {
+                    invalid("This target group requires objects with an exact owner")
+                })?;
+                if let Some(expected) = group_owner {
+                    if seat != expected {
+                        return Err(invalid(
+                            "This target group requires all targets to share the same owner",
+                        ));
+                    }
+                } else {
+                    group_owner = Some(seat);
+                }
             }
             Ok(*target)
         })
@@ -561,6 +670,7 @@ pub(super) fn quote_groups(
         complete: true,
     };
     let mut chosen_by_group: Vec<(TargetGroupId, Vec<Target>)> = Vec::new();
+    let mut incomplete_groups: BTreeSet<TargetGroupId> = BTreeSet::new();
     let mut globally_locked = BTreeSet::new();
     let mut all_chosen: Vec<Target> = Vec::new();
     for group in groups {
@@ -577,6 +687,7 @@ pub(super) fn quote_groups(
                 ));
             }
             quote.complete = false;
+            incomplete_groups.insert(group.id);
             quote
                 .updates
                 .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
@@ -585,12 +696,11 @@ pub(super) fn quote_groups(
         let raw_options = group_candidates(frame, context, trigger, &group.requirement)?;
         let excluded =
             excluded_targets_for_group(group, &chosen_by_group, &globally_locked, &all_chosen);
-        let options = filter_globally_distinct(&raw_options, &excluded);
-        let group_capacity = capacity(frame.state(), group, &options);
-        let maximum = authored_maximum.min(group_capacity);
+        let mut options = filter_globally_distinct(&raw_options, &excluded);
         // Reject selections that collide with earlier distinct/globally-distinct groups
         // with an explicit diagnostic before validating against the filtered domain.
-        for value in choice_values(selection, &target_slot(group.id)) {
+        let submitted = choice_values(selection, &target_slot(group.id));
+        for value in submitted {
             if let ChoiceValue::Target { target } = value
                 && excluded.contains(target)
             {
@@ -599,6 +709,45 @@ pub(super) fn quote_groups(
                 ));
             }
         }
+        if let Some(other_id) = group.same_player_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == other_id)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for same-player relation",
+                ));
+            };
+            if other_targets.is_empty() {
+                if !submitted.is_empty() {
+                    return Err(invalid("Related target groups must both contain a target"));
+                }
+                if incomplete_groups.contains(&other_id) {
+                    quote.complete = false;
+                    incomplete_groups.insert(group.id);
+                    quote
+                        .updates
+                        .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
+                    chosen_by_group.push((group.id, Vec::new()));
+                    continue;
+                }
+                options.clear();
+            } else {
+                let required = shared_player_seat(frame.state(), other_targets).ok_or_else(|| {
+                    invalid("Related target group does not share a single player")
+                })?;
+                for value in submitted {
+                    if let ChoiceValue::Target { target } = value
+                        && player_of(frame.state(), *target) != Some(required)
+                    {
+                        return Err(invalid(
+                            "A target violates cross-group same-player constraints",
+                        ));
+                    }
+                }
+                options = filter_same_player(frame.state(), &options, required);
+            }
+        }
+        let group_capacity = capacity(frame.state(), group, &options);
+        let maximum = authored_maximum.min(group_capacity);
         let selected = selected_targets(frame.state(), group, &options, selection)?;
         let count =
             u16::try_from(selected.len()).map_err(|_| invalid("Target count out of range"))?;
@@ -609,6 +758,7 @@ pub(super) fn quote_groups(
         quote.updates.push(QuoteDomainUpdate::constrained(&offered));
         if count < minimum {
             quote.complete = false;
+            incomplete_groups.insert(group.id);
             quote.next.push(offered);
         }
         if group.globally_distinct {
@@ -730,14 +880,43 @@ pub(super) fn announce_groups(
             &globally_locked,
             &result.targets,
         );
-        let legal = filter_globally_distinct(&raw_legal, &excluded);
-        for value in choice_values(selection, &target_slot(group.id)) {
+        let mut legal = filter_globally_distinct(&raw_legal, &excluded);
+        let submitted = choice_values(selection, &target_slot(group.id));
+        for value in submitted {
             if let ChoiceValue::Target { target } = value
                 && excluded.contains(target)
             {
                 return Err(invalid(
                     "A target violates cross-group distinctness constraints",
                 ));
+            }
+        }
+        if let Some(other_id) = group.same_player_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == other_id)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for same-player relation",
+                ));
+            };
+            if other_targets.is_empty() {
+                if !submitted.is_empty() {
+                    return Err(invalid("Related target groups must both contain a target"));
+                }
+                legal.clear();
+            } else {
+                let required = shared_player_seat(frame.state(), other_targets).ok_or_else(|| {
+                    invalid("Related target group does not share a single player")
+                })?;
+                for value in submitted {
+                    if let ChoiceValue::Target { target } = value
+                        && player_of(frame.state(), *target) != Some(required)
+                    {
+                        return Err(invalid(
+                            "A target violates cross-group same-player constraints",
+                        ));
+                    }
+                }
+                legal = filter_same_player(frame.state(), &legal, required);
             }
         }
         let targets = selected_targets(frame.state(), group, &legal, selection)?;
@@ -925,6 +1104,29 @@ pub(super) fn validate_locked_groups_with_x(
                 ));
             }
         }
+        if let Some(other) = group.same_player_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == other)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for same-player relation",
+                ));
+            };
+            if !scoped_targets.is_empty() && other_targets.is_empty() {
+                return Err(invalid("Related target groups must both contain a target"));
+            }
+            if let Some(Target::Player { seat: left_seat }) = other_targets.first()
+                && other_targets
+                    .iter()
+                    .all(|target| matches!(target, Target::Player { seat } if seat == left_seat))
+                && scoped_targets
+                    .iter()
+                    .any(|target| matches!(target, Target::Player { seat } if seat != left_seat))
+            {
+                return Err(invalid(
+                    "Saved target group violates cross-group same-player relation",
+                ));
+            }
+        }
         if group.globally_distinct {
             globally_locked.extend(scoped_targets.iter().copied());
         }
@@ -1022,6 +1224,7 @@ mod tests {
             division: None,
             division_spec: None,
             distinct_controllers: true,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
@@ -1872,6 +2075,115 @@ mod tests {
         assert_eq!(
             division_group_bounds(&coeff2_group, &[], Some(2)).unwrap(),
             Some((4, 4))
+        );
+    }
+
+    #[test]
+    fn validate_locked_groups_enforces_same_player_group_structure() {
+        let p0 = Target::Player { seat: SeatId(0) };
+        let p1 = Target::Player { seat: SeatId(1) };
+        let authored = [
+            TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::Player,
+                TargetCount::up_to(1),
+            ),
+            TargetGroup {
+                same_player_group: Some(TargetGroupId(0)),
+                ..TargetGroup::new(
+                    TargetGroupId(1),
+                    TargetRequirement::Player,
+                    TargetCount::up_to(1),
+                )
+            },
+        ];
+        // Both empty is valid for optional groups.
+        assert!(
+            validate_locked_groups(
+                &authored,
+                &[
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(0),
+                        count: 0,
+                        controllers: Vec::new(),
+                    },
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(1),
+                        count: 0,
+                        controllers: Vec::new(),
+                    },
+                ],
+                &[],
+                &[],
+                &[],
+            )
+            .is_ok()
+        );
+        // Right non-empty while left empty is rejected.
+        assert!(
+            validate_locked_groups(
+                &authored,
+                &[
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(0),
+                        count: 0,
+                        controllers: Vec::new(),
+                    },
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(1),
+                        count: 1,
+                        controllers: Vec::new(),
+                    },
+                ],
+                &[p0],
+                &[],
+                &[],
+            )
+            .is_err()
+        );
+        // Mismatched player seats rejected.
+        assert!(
+            validate_locked_groups(
+                &authored,
+                &[
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(0),
+                        count: 1,
+                        controllers: Vec::new(),
+                    },
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(1),
+                        count: 1,
+                        controllers: Vec::new(),
+                    },
+                ],
+                &[p0, p1],
+                &[],
+                &[],
+            )
+            .is_err()
+        );
+        // Matching player seats accepted.
+        assert!(
+            validate_locked_groups(
+                &authored,
+                &[
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(0),
+                        count: 1,
+                        controllers: Vec::new(),
+                    },
+                    DeclaredTargetGroup {
+                        group: TargetGroupId(1),
+                        count: 1,
+                        controllers: Vec::new(),
+                    },
+                ],
+                &[p0, p0],
+                &[],
+                &[],
+            )
+            .is_ok()
         );
     }
 }

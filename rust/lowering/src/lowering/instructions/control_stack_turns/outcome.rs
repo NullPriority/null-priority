@@ -47,6 +47,10 @@ const V6_OCCURRENCE_EVENTS: &[&str] = &[
     "card.second_draw",
     "card.discarded",
     "card.leave_graveyard",
+    "card.enter_graveyard",
+    "land.played",
+    "creature.exploits.self",
+    "object.became_target",
     "life.gained",
 ];
 
@@ -353,7 +357,13 @@ pub(crate) fn require_admitted_source_frame(
     if allow_activated
         && ctx.schema_version >= 6
         && ab.event == "activate"
-        && ab.active_zone == "battlefield"
+        && (ab.active_zone == "battlefield"
+            || (ab.active_zone == "hand"
+                && ab.cost_schema
+                    .as_ref()
+                    .and_then(|c| c.get("discard_source"))
+                    .and_then(Value::as_bool)
+                    == Some(true)))
     {
         return Ok(());
     }
@@ -783,6 +793,49 @@ mod tests {
         let mut bad_cycle_ctx = LoweringContext::new(&record, &program, 6);
         bad_cycle_ctx.current_ability = Some(&bad_cycle);
         assert!(require_admitted_source_frame(&bad_cycle_ctx, false, false).is_err());
+
+        // W7F admitted occurrence events (battlefield, v6 only)
+        for event in [
+            "land.played",
+            "creature.exploits.self",
+            "object.became_target",
+            "card.enter_graveyard",
+        ] {
+            let ev_ab = make_ability(
+                event,
+                "battlefield",
+                &["current_ability_fragment_required"],
+                &[],
+            );
+            let mut ev_v6 = LoweringContext::new(&record, &program, 6);
+            ev_v6.current_ability = Some(&ev_ab);
+            assert!(
+                require_admitted_source_frame(&ev_v6, false, false).is_ok(),
+                "expected v6 source frame ok for ({event}, battlefield)"
+            );
+            let mut ev_v5 = LoweringContext::new(&record, &program, 5);
+            ev_v5.current_ability = Some(&ev_ab);
+            assert!(
+                require_admitted_source_frame(&ev_v5, false, false).is_err(),
+                "expected v5 source frame reject for ({event}, battlefield)"
+            );
+        }
+
+        // Hand discard_source activation (Channel) admitted only with discard_source: true
+        let mut hand_discard = make_ability("activate", "hand", &[], &[]);
+        hand_discard.cost_schema = Some(json!({ "discard_source": true }));
+        let mut hd_v6 = LoweringContext::new(&record, &program, 6);
+        hd_v6.current_ability = Some(&hand_discard);
+        assert!(require_admitted_source_frame(&hd_v6, false, true).is_ok());
+        assert!(require_admitted_source_frame(&hd_v6, false, false).is_err());
+        let mut hd_v5 = LoweringContext::new(&record, &program, 5);
+        hd_v5.current_ability = Some(&hand_discard);
+        assert!(require_admitted_source_frame(&hd_v5, false, true).is_err());
+
+        let hand_plain = make_ability("activate", "hand", &[], &[]);
+        let mut hp_v6 = LoweringContext::new(&record, &program, 6);
+        hp_v6.current_ability = Some(&hand_plain);
+        assert!(require_admitted_source_frame(&hp_v6, false, true).is_err());
     }
 
     #[test]

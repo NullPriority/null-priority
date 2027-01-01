@@ -181,3 +181,241 @@ pub(crate) fn turn_manifested_face_up(
         .turn_face_down_face_up(catalog, actor, occurrence, None)
         .map(|_| ())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardLayout, CardProvenance, CardType,
+        ManaColor, ManaCost, Operation, fixture_catalog_v6,
+    };
+    use crate::game::state::{
+        FaceDownForm, Fixture, FixtureCard, FixturePlayer, GameConfig, PrivateZoneScope,
+    };
+
+    const CASTER: SeatId = SeatId(0);
+    const OPPONENT: SeatId = SeatId(1);
+    const SPELL_ID: &str = "30000000-0000-0000-0000-000000000101";
+    const CARD_A_ID: &str = "30000000-0000-0000-0000-000000000102";
+    const CARD_B_ID: &str = "30000000-0000-0000-0000-000000000103";
+    const CARD_C_ID: &str = "30000000-0000-0000-0000-000000000104";
+
+    fn card_def(id: &str, types: Vec<CardType>, mana_cost: Option<ManaCost>, spell: bool) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let is_creature = types.contains(&CardType::Creature);
+        let is_land = types.contains(&CardType::Land);
+        let abilities = if spell {
+            vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![Operation::ManifestDread],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![],
+            }]
+        } else if is_land {
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{id}:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec {
+                        access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: crate::game::artifacts::ActivationResult::Mana(
+                            crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                        ),
+                        spend_restriction: None,
+                        requirements: crate::game::artifacts::ActivationRequirements::default(),
+                    },
+                },
+                vec![],
+                vec![],
+            )]
+        } else {
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )]
+        };
+        CardDefinition {
+            layout: CardLayout::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: id.into(),
+            card_types: types,
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost,
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn test_catalog() -> Catalog {
+        let green = Some(ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 0, 1, 0],
+        });
+        fixture_catalog_v6(vec![
+            card_def(SPELL_ID, vec![CardType::Sorcery], green, true),
+            card_def(CARD_A_ID, vec![CardType::Creature], green, false),
+            card_def(CARD_B_ID, vec![CardType::Creature], green, false),
+            card_def(CARD_C_ID, vec![CardType::Land], None, false),
+        ])
+        .unwrap()
+    }
+
+    fn test_state(catalog: &Catalog, library_bottom_to_top: &[&str]) -> State {
+        let cards = library_bottom_to_top
+            .iter()
+            .map(|&def| FixtureCard {
+                definition: def.into(),
+                owner: CASTER,
+                controller: CASTER,
+                zone: Zone::Library,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+        let mut state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "manifest-dread-test".into(),
+                seed: 7,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        state
+    }
+
+    #[test]
+    fn manifest_dread_empty_library_is_noop() {
+        let catalog = test_catalog();
+        let mut state = test_state(&catalog, &[]);
+        let res = execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, 0, None).unwrap();
+        assert_eq!(res, ManifestDreadResult::default());
+        assert!(state.objects_in(CASTER, Zone::Battlefield).is_empty());
+        assert!(state.objects_in(CASTER, Zone::Graveyard).is_empty());
+    }
+
+    #[test]
+    fn manifest_dread_single_card_manifests_without_graveyard() {
+        let catalog = test_catalog();
+        let mut state = test_state(&catalog, &[CARD_A_ID]);
+        let res = execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, 1, None).unwrap();
+        let manifested = res.manifested.expect("single card must be manifested");
+        assert!(res.graveyarded.is_empty());
+        assert!(state.objects_in(CASTER, Zone::Library).is_empty());
+        assert!(state.objects_in(CASTER, Zone::Graveyard).is_empty());
+        assert_eq!(state.face_down_form(manifested.arrival), Some(FaceDownForm::Manifest));
+        let card = state.object(manifested.arrival).unwrap();
+        assert!(card.face_down);
+        assert_eq!(card.definition.as_str(), CARD_A_ID);
+        assert!(card.known_to.contains(&CASTER));
+        assert!(!card.known_to.contains(&OPPONENT));
+        assert!(card.revealed_to.is_empty());
+    }
+
+    #[test]
+    fn manifest_dread_two_cards_respects_choice_index_and_private_scope() {
+        let catalog = test_catalog();
+        // Bottom -> top: [CARD_C_ID, CARD_B_ID, CARD_A_ID], so top 2 are [A, B].
+        for (choice_index, expected_bf, expected_gy) in [
+            (0usize, CARD_A_ID, CARD_B_ID),
+            (1usize, CARD_B_ID, CARD_A_ID),
+        ] {
+            let mut state = test_state(&catalog, &[CARD_C_ID, CARD_B_ID, CARD_A_ID]);
+            let domain = state
+                .inspect_private_domain(
+                    CASTER,
+                    CASTER,
+                    PrivateZoneScope::LibraryTop { requested: 2 },
+                )
+                .unwrap();
+            assert_eq!(domain.subjects().len(), 2);
+            let top = domain.subjects()[0];
+            let second = domain.subjects()[1];
+            state.begin_scry_knowledge(CASTER, 2, domain.subjects()).unwrap();
+            assert!(state.library_known_to(CASTER, top));
+            assert!(state.library_known_to(CASTER, second));
+            assert!(!state.library_known_to(OPPONENT, top));
+            assert!(!state.library_known_to(OPPONENT, second));
+            assert!(state.validate_private_selection(&domain, &[top]).is_ok());
+            assert!(state.validate_private_selection(&domain, &[top, top]).is_err());
+
+            let res =
+                execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, choice_index, None)
+                    .unwrap();
+            let manifested = res.manifested.expect("chosen card must be manifested");
+            assert_eq!(res.graveyarded.len(), 1);
+            assert_eq!(state.face_down_form(manifested.arrival), Some(FaceDownForm::Manifest));
+            let bf_card = state.object(manifested.arrival).unwrap();
+            assert!(bf_card.face_down);
+            assert_eq!(bf_card.definition.as_str(), expected_bf);
+            assert!(bf_card.known_to.contains(&CASTER));
+            assert!(!bf_card.known_to.contains(&OPPONENT));
+
+            let gy_card = state.object(res.graveyarded[0]).unwrap();
+            assert_eq!(gy_card.zone, Zone::Graveyard);
+            assert_eq!(gy_card.definition.as_str(), expected_gy);
+
+            // Both looked-at cards left the library; prior library knowledge no longer applies.
+            assert!(!state.library_known_to(CASTER, top));
+            assert!(!state.library_known_to(CASTER, second));
+            assert_eq!(state.objects_in(CASTER, Zone::Library).len(), 1);
+        }
+    }
+}

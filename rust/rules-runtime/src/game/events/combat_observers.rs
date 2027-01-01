@@ -474,6 +474,7 @@ fn controller_player_hits(
     rows: &[PlayerHit<'_>],
     controller: SeatId,
     excluded_subtype: Option<&str>,
+    required_subtype: Option<&str>,
 ) -> BTreeSet<SeatId> {
     rows.iter()
         .filter(|row| {
@@ -483,6 +484,11 @@ fn controller_player_hits(
                         .iter()
                         .any(|name| name.eq_ignore_ascii_case(excluded))
                 })
+                && required_subtype.is_none_or(|required| {
+                    row.subtypes
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(required))
+                })
         })
         .map(|row| row.recipient)
         .collect()
@@ -490,7 +496,7 @@ fn controller_player_hits(
 
 #[cfg(test)]
 fn recipients(rows: &[PlayerHit<'_>], controller: SeatId, excluded: &str) -> BTreeSet<SeatId> {
-    controller_player_hits(rows, controller, Some(excluded))
+    controller_player_hits(rows, controller, Some(excluded), None)
 }
 
 /// The receipt identifies one damage step. First strike and the ordinary step
@@ -520,20 +526,32 @@ pub fn publish_damage(
             };
             for ability in programs {
                 let AbilityKind::Triggered {
-                    event: TriggerEvent::Subscription(sub),
+                    event: trigger_event,
                 } = &ability.kind
                 else {
                     continue;
                 };
-                let Timing::ControlledCombatDamageToPlayer { excluded_subtype } = &sub.timing
+                let Some(Timing::ControlledCombatDamageToPlayer {
+                    excluded_subtype,
+                    required_subtype,
+                }) = trigger_event
+                    .subscriptions()
+                    .iter()
+                    .find_map(|sub| match &sub.timing {
+                        timing @ Timing::ControlledCombatDamageToPlayer { .. } => Some(timing),
+                        _ => None,
+                    })
                 else {
                     continue;
                 };
                 let source = card.reference();
                 let mut damage = None;
-                for recipient in
-                    controller_player_hits(&rows, controller, excluded_subtype.as_deref())
-                {
+                for recipient in controller_player_hits(
+                    &rows,
+                    controller,
+                    excluded_subtype.as_deref(),
+                    required_subtype.as_deref(),
+                ) {
                     let source_damage = match damage {
                         Some(cached) => cached,
                         None => {
@@ -579,14 +597,18 @@ pub(super) fn matches_receipt(
                 .is_some_and(|row| observes_attacker(row, source, trigger.controller)))
         }
         (
-            Timing::ControlledCombatDamageToPlayer { excluded_subtype },
+            Timing::ControlledCombatDamageToPlayer {
+                excluded_subtype,
+                required_subtype,
+            },
             TriggerContext::CombatHits { event, recipient },
-        ) if event == trigger.cause => {
-            Ok(
-                controller_player_hits(&hits(state, event)?, trigger.controller, excluded_subtype.as_deref())
-                    .contains(&recipient),
-            )
-        }
+        ) if event == trigger.cause => Ok(controller_player_hits(
+            &hits(state, event)?,
+            trigger.controller,
+            excluded_subtype.as_deref(),
+            required_subtype.as_deref(),
+        )
+        .contains(&recipient)),
         _ => Ok(false),
     }
 }
@@ -620,9 +642,18 @@ mod tests {
         assert_eq!(recipients(&rows, b, "human"), BTreeSet::from([c]));
         assert!(recipients(&rows, c, "human").is_empty());
         assert_eq!(
-            controller_player_hits(&rows, b, None),
+            controller_player_hits(&rows, b, None, None),
             BTreeSet::from([a, c]),
         );
+        assert_eq!(
+            controller_player_hits(&rows, b, None, Some("human")),
+            BTreeSet::from([a]),
+        );
+        assert_eq!(
+            controller_player_hits(&rows, a, None, Some("elf")),
+            BTreeSet::from([b, c]),
+        );
+        assert!(controller_player_hits(&rows, a, None, Some("assassin")).is_empty());
     }
 
     #[test]

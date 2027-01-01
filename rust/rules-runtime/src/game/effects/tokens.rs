@@ -2,7 +2,7 @@
 
 use super::{EffectProgress, completed, effect_error};
 use crate::game::artifacts::instruction::{
-    CopySpecOrigin, TokenCleanup, TokenCopyException, TokenKeywordDuration,
+    CopySpecOrigin, InvestigateCount, TokenCleanup, TokenCopyException, TokenKeywordDuration,
 };
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::recipient::RecipientRef;
@@ -928,6 +928,7 @@ fn resolve_token_creation_count(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_checked(
     state: &mut State,
     catalog: &Catalog,
@@ -939,6 +940,35 @@ fn create_checked(
     attacking: bool,
     cleanup: Option<TokenCleanup>,
     attack_this_combat: bool,
+) -> Result<Vec<ObjectRef>, Error> {
+    create_checked_with_base_pt(
+        state,
+        catalog,
+        entry,
+        definition,
+        actor,
+        count,
+        tapped,
+        attacking,
+        cleanup,
+        attack_this_combat,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_checked_with_base_pt(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    definition: &CardId,
+    actor: SeatId,
+    count: u32,
+    tapped: bool,
+    attacking: bool,
+    cleanup: Option<TokenCleanup>,
+    attack_this_combat: bool,
+    base_pt: Option<(i32, i32)>,
 ) -> Result<Vec<ObjectRef>, Error> {
     validate_creation_flags(catalog, tapped, attacking, cleanup)?;
     if count == 0 {
@@ -959,11 +989,14 @@ fn create_checked(
     };
     let mut created = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
     for _ in 0..count {
-        created.push(
-            state
-                .create_token(definition.clone(), actor)
-                .map_err(|error| effect_error(entry, error))?,
-        );
+        let token_ref = state
+            .create_token(definition.clone(), actor)
+            .map_err(|error| effect_error(entry, error))?;
+        // Install persistent Layer 7b base P/T before ETB publication, combat, or SBA.
+        if let Some((base_power, base_toughness)) = base_pt {
+            layers::set_base_pt_persistent(state, catalog, token_ref, base_power, base_toughness)?;
+        }
+        created.push(token_ref);
     }
     finalize_created_tokens(
         state,
@@ -1014,8 +1047,7 @@ pub(super) fn create_with_flags(
     cleanup: Option<TokenCleanup>,
     attack_this_combat: bool,
 ) -> Result<Vec<ObjectRef>, Error> {
-    require_token(catalog, definition)?;
-    create_checked(
+    create_with_flags_and_base_pt(
         state,
         catalog,
         entry,
@@ -1026,6 +1058,37 @@ pub(super) fn create_with_flags(
         attacking,
         cleanup,
         attack_this_combat,
+        None,
+    )
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub(super) fn create_with_flags_and_base_pt(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    definition: &CardId,
+    actor: SeatId,
+    count: u32,
+    tapped: bool,
+    attacking: bool,
+    cleanup: Option<TokenCleanup>,
+    attack_this_combat: bool,
+    base_pt: Option<(i32, i32)>,
+) -> Result<Vec<ObjectRef>, Error> {
+    require_token(catalog, definition)?;
+    create_checked_with_base_pt(
+        state,
+        catalog,
+        entry,
+        definition,
+        actor,
+        count,
+        tapped,
+        attacking,
+        cleanup,
+        attack_this_combat,
+        base_pt,
     )
 }
 
@@ -1322,6 +1385,56 @@ pub(super) fn populate(
             "populate with multiple creature tokens requires a PendingInstruction choice API",
         )),
     }
+}
+
+/// CR 701.35 (Investigate sequentially): investigate N separate times.
+///
+/// Each repetition executes `create_predefined_ability_tokens` with `count = 1`,
+/// so token-creation replacements evaluate once per investigate and each Clue
+/// commits as its own distinct `TokensCreated` + `ZoneChanged` event pair.
+#[allow(dead_code)]
+pub(super) fn investigate_sequential(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    clue_token: &CardId,
+    count: &InvestigateCount,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "investigate_sequential requires catalog schema v6 or newer",
+        ));
+    }
+    let controller = entry.object.controller;
+    let repetitions = match count {
+        InvestigateCount::Amount { expr } => {
+            super::amounts::magnitude(state, catalog, entry, expr)?
+        }
+        InvestigateCount::OpponentsWithLargerHands => {
+            let controller_hand = state.objects_in(controller, Zone::Hand).len();
+            let raw = state
+                .players()
+                .iter()
+                .filter(|player| player.in_game && player.id != controller)
+                .filter(|player| state.objects_in(player.id, Zone::Hand).len() > controller_hand)
+                .count();
+            u32::try_from(raw)
+                .map_err(|_| Error::new(ErrorCode::InvalidState, "investigate count overflow"))?
+        }
+    };
+    if repetitions == 0 {
+        return Ok(completed(false));
+    }
+    let mut created_any = false;
+    for _ in 0..repetitions {
+        let created =
+            create_predefined_ability_tokens(state, catalog, entry, clue_token, None, 1)?;
+        if !created.is_empty() {
+            created_any = true;
+        }
+    }
+    Ok(completed(created_any))
 }
 
 /// CR 701.44a (Amass): if the controller controls no Army creature, create a
@@ -2037,5 +2150,170 @@ mod tests {
         .err()
         .expect("origin=source arbitrary exiled card must be rejected");
         assert_eq!(origin_err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn dynamic_base_pt_tokens_distinct_persist_roundtrip_and_zero_dies_to_sba() {
+        let token_id = format!("token:{SPELL_ID}:spell:0");
+        let mut ooze_def = elemental_token_def(&token_id);
+        ooze_def.name = "Ooze Token".into();
+        ooze_def.subtypes = vec!["ooze".into()];
+        ooze_def.colors = vec![ManaColor::Green];
+        ooze_def.power = Some(0);
+        ooze_def.toughness = Some(0);
+
+        // Operation::CreateTokenDynamicPT serde roundtrip omits absent optional fields.
+        let op = crate::game::artifacts::Operation::CreateTokenDynamicPT {
+            token: token_id.clone(),
+            amount: AmountExpr::Fixed(1),
+            power_expr: Some(AmountExpr::Fixed(5)),
+            toughness_expr: None,
+            recipient: None,
+            tapped: false,
+            attacking: false,
+            cleanup: None,
+        };
+        let mut spawner = dummy_card(SPELL_ID);
+        spawner.card_types = vec![CardType::Sorcery];
+        spawner.power = None;
+        spawner.toughness = None;
+        spawner.abilities = vec![fixture_ability(
+            format!("{SPELL_ID}:spell"),
+            AbilityKind::Spell,
+            vec![],
+            vec![op.clone()],
+        )];
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![spawner],
+            vec![ooze_def],
+        )
+        .unwrap();
+        let (mut state, source) = graveyard_card_state(&catalog, Zone::Battlefield);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let entry = graveyard_copy_entry(source, None);
+        let op_json = serde_json::to_value(&op).expect("serialize CreateTokenDynamicPT");
+        assert!(op_json.get("toughness_expr").is_none());
+        let op_round: crate::game::artifacts::Operation =
+            serde_json::from_value(op_json).expect("deserialize CreateTokenDynamicPT");
+        assert_eq!(op_round, op);
+
+        // Create dynamic X/X token (X = 5).
+        let five = create_with_flags_and_base_pt(
+            &mut state,
+            &catalog,
+            &entry,
+            &token_id,
+            SeatId(0),
+            1,
+            false,
+            false,
+            None,
+            false,
+            Some((5, 5)),
+        )
+        .unwrap();
+        let [tok_5] = five.as_slice() else {
+            panic!("expected one 5/5 token");
+        };
+        let facts_5 = layers::current_characteristics(&state, &catalog, *tok_5)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts_5.power, facts_5.toughness), (Some(5), Some(5)));
+
+        // Different tokens from the same TokenDefinition keep distinct base P/T.
+        let pair = create_with_flags_and_base_pt(
+            &mut state,
+            &catalog,
+            &entry,
+            &token_id,
+            SeatId(0),
+            1,
+            false,
+            false,
+            None,
+            false,
+            Some((2, 7)),
+        )
+        .unwrap();
+        let [tok_2_7] = pair.as_slice() else {
+            panic!("expected one 2/7 token");
+        };
+        let facts_5_after = layers::current_characteristics(&state, &catalog, *tok_5)
+            .unwrap()
+            .unwrap();
+        let facts_2_7 = layers::current_characteristics(&state, &catalog, *tok_2_7)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (facts_5_after.power, facts_5_after.toughness),
+            (Some(5), Some(5))
+        );
+        assert_eq!((facts_2_7.power, facts_2_7.toughness), (Some(2), Some(7)));
+
+        // Duration::ZoneObject persists across end-of-turn cleanup.
+        layers::expire_end_of_turn(&mut state);
+        let facts_5_eot = layers::current_characteristics(&state, &catalog, *tok_5)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts_5_eot.power, facts_5_eot.toughness), (Some(5), Some(5)));
+
+        // Snapshot roundtrip preserves continuous_effects and validates cleanly.
+        let json = serde_json::to_string(&state).expect("serialize state");
+        let restored: State = serde_json::from_str(&json).expect("deserialize state");
+        layers::validate_journal(&restored, &catalog).expect("journal validates after roundtrip");
+        let r5 = layers::current_characteristics(&restored, &catalog, *tok_5)
+            .unwrap()
+            .unwrap();
+        let r27 = layers::current_characteristics(&restored, &catalog, *tok_2_7)
+            .unwrap()
+            .unwrap();
+        assert_eq!((r5.power, r5.toughness), (Some(5), Some(5)));
+        assert_eq!((r27.power, r27.toughness), (Some(2), Some(7)));
+
+        // Dynamic 0/0 token dies to SBA (CR 704.5f).
+        let zero = create_with_flags_and_base_pt(
+            &mut state,
+            &catalog,
+            &entry,
+            &token_id,
+            SeatId(0),
+            1,
+            false,
+            false,
+            None,
+            false,
+            Some((0, 0)),
+        )
+        .unwrap();
+        let [tok_0] = zero.as_slice() else {
+            panic!("expected one 0/0 token");
+        };
+        let facts_0 = layers::current_characteristics(&state, &catalog, *tok_0)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts_0.power, facts_0.toughness), (Some(0), Some(0)));
+        let crate::game::sba::SbaProgress::Ready(plan) =
+            crate::game::sba::prepare(&catalog, &state, &[SeatId(0), SeatId(1)]).unwrap()
+        else {
+            panic!("expected SBA to remove 0/0 dynamic token");
+        };
+        let commit = crate::game::sba::commit(&catalog, &mut state, plan).unwrap();
+        assert!(commit.performed);
+        assert!(
+            !state.battlefield().any(|card| card.reference() == *tok_0),
+            "0/0 dynamic token must leave the battlefield on SBA"
+        );
+        // Zone departure during SBA commit already prunes stale modifiers
+        // (`events::zone` calls `layers::prune_stale_modifiers`).
+        assert_eq!(layers::prune_stale_modifiers(&mut state), 0);
+        layers::validate_journal(&state, &catalog).expect("journal validates after prune");
+        assert_eq!(
+            layers::current_characteristics(&state, &catalog, *tok_5)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(5)
+        );
     }
 }

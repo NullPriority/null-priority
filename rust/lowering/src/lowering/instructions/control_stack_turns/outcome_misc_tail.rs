@@ -96,15 +96,6 @@ pub(crate) const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         blocker: "requires earthbend land-animation + delayed-return Operation",
     },
     MiscTailGap {
-        opcode: "variable_library_selection",
-        tier: "P2_10_49",
-        distinct: 20,
-        solo: 18,
-        corpus_cards: 24,
-        owner: "lowering/instructions.rs",
-        blocker: "requires dynamic look_count AmountExpr on LibraryInstruction",
-    },
-    MiscTailGap {
         opcode: "reveal_until_library_selection",
         tier: "P2_10_49",
         distinct: 18,
@@ -177,15 +168,6 @@ pub(crate) const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         blocker: "requires {W/B} optional hybrid payment + multiplayer drain Operation (CR 702.101)",
     },
     MiscTailGap {
-        opcode: "choose_untap_lands",
-        tier: "P2_10_49",
-        distinct: 13,
-        solo: 9,
-        corpus_cards: 13,
-        owner: "lowering/instructions.rs",
-        blocker: "requires interactive land-selection untap Operation",
-    },
-    MiscTailGap {
         opcode: "inspect_target_library",
         tier: "P2_10_49",
         distinct: 12,
@@ -193,15 +175,6 @@ pub(crate) const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         corpus_cards: 12,
         owner: "lowering/instructions.rs",
         blocker: "requires private target-library inspection Operation",
-    },
-    MiscTailGap {
-        opcode: "reveal_colored_hand_then_effect",
-        tier: "P2_10_49",
-        distinct: 12,
-        solo: 11,
-        corpus_cards: 12,
-        owner: "lowering/instructions.rs",
-        blocker: "requires selected_hand_reveal_count dynamic binding for Scent-cycle spells",
     },
     MiscTailGap {
         opcode: "gain_control_set",

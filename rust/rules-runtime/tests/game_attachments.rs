@@ -1798,6 +1798,7 @@ mod v6_attachments_tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -1871,6 +1872,7 @@ mod v6_attachments_tests {
                     cost: ActivationCost {
                         mana: generic_mana(generic),
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -2295,6 +2297,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2329,6 +2332,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2859,6 +2863,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2893,6 +2898,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2927,6 +2933,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -3348,6 +3355,7 @@ mod v6_attachments_tests {
                         cost: ActivationCost {
                             mana: generic_mana(1),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

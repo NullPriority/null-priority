@@ -41,6 +41,7 @@ pub(super) fn selection(
                         | "explore_top"
                         | "explore_graveyard"
                         | "search_cards"
+                        | "reveal_until_bottom"
                 )
             })
             .then_some(None);
@@ -121,6 +122,21 @@ pub(super) fn selection(
                     Some(8 - i32::try_from(matching.min(6)).ok()?)
                 };
                 vec![basic_search(slot, value)?]
+            }
+            LibraryInstruction::RevealUntil { .. } => {
+                let [slot] = offer.choices.as_slice() else {
+                    return None;
+                };
+                if slot.id != "reveal_until_bottom"
+                    || slot.min != slot.max
+                    || usize::from(slot.min) != slot.options.len()
+                {
+                    return None;
+                }
+                vec![ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: slot.options.clone(),
+                }]
             }
             _ => return None,
         };

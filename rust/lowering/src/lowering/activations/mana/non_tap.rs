@@ -68,6 +68,7 @@ pub(crate) fn lower_tap_free_mana_activation(
                 cost: ActivationCost {
                     mana: spec.mana_cost,
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: true,
                     exile_source: false,
                     discard_source: false,
@@ -97,6 +98,7 @@ pub(crate) fn lower_tap_free_mana_activation(
                 cost: ActivationCost {
                     mana: spec.mana_cost,
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -126,6 +128,7 @@ pub(crate) fn lower_tap_free_mana_activation(
                 cost: ActivationCost {
                     mana: spec.mana_cost,
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,

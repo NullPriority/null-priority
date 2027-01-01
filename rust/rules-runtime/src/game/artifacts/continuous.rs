@@ -402,6 +402,13 @@ pub enum GrantedAbility {
         event: String,
         label: String,
     },
+    /// "This creature crews Vehicles [and saddles Mounts] as though its power were N greater"
+    /// (CR 702.122 / CR 702.171).
+    CrewPowerBonus {
+        amount: u32,
+        #[serde(default)]
+        saddle_mounts: bool,
+    },
 }
 
 impl GrantedAbility {
@@ -414,6 +421,10 @@ impl GrantedAbility {
             Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent => Ok(()),
             Self::Toxic { value } if *value > 0 => Ok(()),
             Self::Toxic { .. } => Err(invalid("toxic grant value must be positive")),
+            Self::CrewPowerBonus { amount, .. } if *amount > 0 => Ok(()),
+            Self::CrewPowerBonus { .. } => {
+                Err(invalid("crew power bonus grant amount must be positive"))
+            }
             Self::WardGeneric { mana_cost } if *mana_cost > 0 => Ok(()),
             Self::WardGeneric { .. } => Err(invalid("generic ward grant cost must be positive")),
             Self::WardLife { life } if *life > 0 => Ok(()),
@@ -1682,6 +1693,41 @@ mod tests {
         let back: GrantedAbility =
             serde_json::from_str(&json).expect("deserialize granted triggered ability");
         assert_eq!(back, valid);
+
+        assert!(
+            GrantedAbility::CrewPowerBonus {
+                amount: 2,
+                saddle_mounts: false,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            GrantedAbility::CrewPowerBonus {
+                amount: 0,
+                saddle_mounts: true,
+            }
+            .validate()
+            .is_err()
+        );
+        let crew_bonus = GrantedAbility::CrewPowerBonus {
+            amount: 2,
+            saddle_mounts: true,
+        };
+        let crew_json = serde_json::to_string(&crew_bonus).expect("serialize crew power bonus");
+        let crew_back: GrantedAbility =
+            serde_json::from_str(&crew_json).expect("deserialize crew power bonus");
+        assert_eq!(crew_back, crew_bonus);
+        let crew_v1_back: GrantedAbility =
+            serde_json::from_str(r#"{"kind":"crew_power_bonus","amount":2}"#)
+                .expect("deserialize crew power bonus without saddle_mounts");
+        assert_eq!(
+            crew_v1_back,
+            GrantedAbility::CrewPowerBonus {
+                amount: 2,
+                saddle_mounts: false,
+            }
+        );
 
         for invalid_case in [
             GrantedAbility::Triggered {

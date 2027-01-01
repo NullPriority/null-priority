@@ -5,7 +5,7 @@ use super::payment::{Price, invalid_selection, number_range_slot, single_number}
 use super::{cast_costs::CastQuote, choice_values, funding};
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::cast_permissions::CastMethod;
-use crate::game::artifacts::cost::{ConspirePayment, CostSpec, DeclaredAddon};
+use crate::game::artifacts::cost::{CasualtyPayment, ConspirePayment, CostSpec, DeclaredAddon};
 use crate::game::state::{ObjectRef, Player, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
@@ -14,6 +14,7 @@ pub(super) const KICKER_SLOT: &str = "kicker";
 pub(super) const ENTWINE_SLOT: &str = "entwine";
 pub(super) const CONSPIRE_SLOT: &str = "conspire";
 pub(super) const BARGAIN_SLOT: &str = "bargain";
+pub(super) const CASUALTY_SLOT: &str = "casualty";
 pub(super) const SPLICE_SLOT: &str = "splice";
 const BASE: &str = "base";
 const PAID: &str = "pay";
@@ -37,6 +38,22 @@ pub(super) fn is_conspire_slot(id: &str) -> bool {
 #[allow(dead_code)]
 pub(super) fn is_bargain_slot(id: &str) -> bool {
     id == BARGAIN_SLOT
+}
+
+pub(super) fn casualty_slot_name(index: usize) -> String {
+    if index == 0 {
+        CASUALTY_SLOT.to_owned()
+    } else {
+        format!("{CASUALTY_SLOT}_{index}")
+    }
+}
+
+pub(super) fn is_casualty_slot(id: &str) -> bool {
+    id == CASUALTY_SLOT
+        || id
+            .strip_prefix("casualty_")
+            .and_then(|rest| rest.parse::<usize>().ok())
+            .is_some_and(|idx| idx > 0 && casualty_slot_name(idx) == id)
 }
 
 #[allow(dead_code)]
@@ -122,6 +139,42 @@ pub(super) fn read_bargain_sacrifice(
             "The selected bargain sacrifice was not admitted",
         )),
     }
+}
+
+pub(super) fn read_casualty_payments(
+    spec: Option<&CostSpec>,
+    selection: &Selection,
+) -> Result<Vec<CasualtyPayment>, Error> {
+    let casualty_specs = spec.map_or(&[][..], |cost| cost.casualty.as_slice());
+    for input in &selection.choices {
+        if is_casualty_slot(&input.slot) {
+            let allowed =
+                (0..casualty_specs.len()).any(|idx| casualty_slot_name(idx) == input.slot);
+            if !allowed {
+                return Err(invalid_selection(
+                    "The selected casualty slot was not admitted",
+                ));
+            }
+        }
+    }
+    let mut payments = Vec::new();
+    for (idx, casualty) in casualty_specs.iter().enumerate() {
+        match choice_values(selection, &casualty_slot_name(idx)) {
+            [] => {}
+            [ChoiceValue::CostObject { object }] => {
+                payments.push(CasualtyPayment {
+                    instance_id: casualty.instance_id.clone(),
+                    creature: *object,
+                });
+            }
+            _ => {
+                return Err(invalid_selection(
+                    "Casualty requires either zero or one cost object choice",
+                ));
+            }
+        }
+    }
+    Ok(payments)
 }
 
 /// Reports whether this exact issued cast has an affordable paid Kicker branch.
@@ -828,6 +881,66 @@ mod tests {
     }
 
     #[test]
+    fn casualty_slot_reader_validates_arity_and_admission() {
+        use crate::game::artifacts::cost::CasualtyCostSpec;
+
+        let obj = |id: u64| ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        };
+        let empty = Selection {
+            choices: Vec::new(),
+        };
+        assert!(read_casualty_payments(None, &empty).unwrap().is_empty());
+
+        let spec = CostSpec {
+            casualty: vec![
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:1".into(),
+                    minimum_power: 1,
+                },
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:2".into(),
+                    minimum_power: 3,
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(read_casualty_payments(Some(&spec), &empty).unwrap().is_empty());
+
+        let one = Selection {
+            choices: vec![ChoiceInput {
+                slot: CASUALTY_SLOT.into(),
+                values: vec![ChoiceValue::CostObject { object: obj(5) }],
+            }],
+        };
+        assert!(read_casualty_payments(None, &one).is_err());
+        let parsed = read_casualty_payments(Some(&spec), &one).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].instance_id, "front:casualty:line:1");
+        assert_eq!(parsed[0].creature, obj(5));
+
+        let two_in_one_slot = Selection {
+            choices: vec![ChoiceInput {
+                slot: CASUALTY_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(5) },
+                    ChoiceValue::CostObject { object: obj(6) },
+                ],
+            }],
+        };
+        assert!(read_casualty_payments(Some(&spec), &two_in_one_slot).is_err());
+
+        let bad_slot = Selection {
+            choices: vec![ChoiceInput {
+                slot: casualty_slot_name(2),
+                values: vec![ChoiceValue::CostObject { object: obj(7) }],
+            }],
+        };
+        assert!(read_casualty_payments(Some(&spec), &bad_slot).is_err());
+    }
+
+    #[test]
     fn splice_slot_reader_preserves_order_and_rejects_duplicates() {
         let obj = |id: u64, incarnation: u32| ObjectRef {
             id: ObjectId(id),
@@ -872,5 +985,257 @@ mod tests {
             }],
         };
         assert!(read_splice_sources(&wrong_variant).is_err());
+    }
+
+    #[test]
+    fn replicate_pricing_accepts_zero_one_two_and_rejects_insufficient_mana() {
+        use crate::game::actions::cast_paths::{CastPath, OriginAuthority};
+        use crate::game::actions::resources::SpendScope;
+        use crate::game::artifacts::cast_permissions::CastMethod;
+        use crate::game::artifacts::cost::{CostSlotId, RepeatableAddon, ReplicateCostSpec};
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+            Operation,
+        };
+        use crate::game::state::{
+            FaceState, Fixture, FixtureCard, FixturePlayer, GameConfig, ManaSourceLot, SeatId,
+            Zone,
+        };
+
+        let spell_id = "00000000-0000-0000-0000-000000000403";
+        let land_id = "00000000-0000-0000-0000-000000000404";
+        let base_mana = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let rep_mana = ManaCost {
+            generic: 0,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let ability = AbilityDefinition {
+            id: format!("{spell_id}:spell"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: Some(CostSpec {
+                addons: vec![RepeatableAddon {
+                    slot: CostSlotId(0),
+                    mana: rep_mana,
+                }],
+                replicate: Some(ReplicateCostSpec {
+                    instance_id: "front:replicate:line:1".into(),
+                    slot: CostSlotId(0),
+                }),
+                ..CostSpec::default()
+            }),
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let spell_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: spell_id.into(),
+            name: "Lose Focus Fixture".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(base_mana),
+            aura_enchant: None,
+            abilities: vec![ability.clone()],
+            source: CardProvenance {
+                oracle_source_hash: "5".repeat(64),
+                rulings_source_hash: "5".repeat(64),
+                card_program_fingerprint: "5".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let land_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: land_id.into(),
+            name: "Mana Source Fixture".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{land_id}:fixture:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec {
+                        access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: crate::game::artifacts::ActivationResult::Mana(
+                            crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                        ),
+                        spend_restriction: None,
+                        requirements: crate::game::artifacts::ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: "5".repeat(64),
+                rulings_source_hash: "5".repeat(64),
+                card_program_fingerprint: "5".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def, land_def]).unwrap();
+        let quote = CastQuote {
+            ability: &ability,
+            price: Price::new(&base_mana, 0),
+            before_reduction: Price::new(&base_mana, 0),
+            reduction: 0,
+            spend_scope: SpendScope::Other,
+            default_destination: Zone::Graveyard,
+            path: CastPath {
+                method: CastMethod::Printed,
+                authority: OriginAuthority::Ordinary,
+                base: base_mana,
+                alternate_ability: None,
+                face: FaceState::Front,
+            },
+        };
+        let make_state = |blue_mana: u32| {
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "replicate-mana-test".into(),
+                    seed: 13,
+                    first_player: SeatId(0),
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "P0".into(),
+                            life: 20,
+                        },
+                        FixturePlayer {
+                            label: "P1".into(),
+                            life: 20,
+                        },
+                    ],
+                    cards: vec![
+                        FixtureCard {
+                            definition: spell_id.into(),
+                            owner: SeatId(0),
+                            controller: SeatId(0),
+                            zone: Zone::Hand,
+                            tapped: false,
+                            commander: false,
+                        },
+                        FixtureCard {
+                            definition: land_id.into(),
+                            owner: SeatId(0),
+                            controller: SeatId(0),
+                            zone: Zone::Battlefield,
+                            tapped: false,
+                            commander: false,
+                        },
+                    ],
+                },
+            )
+            .unwrap();
+            let land_ref = state
+                .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+                .unwrap()
+                .reference();
+            state
+                .commit_mana_production(
+                    SeatId(0),
+                    Some(land_ref),
+                    &[ManaSourceLot {
+                        source: land_ref,
+                        bundle: [0, blue_mana, 0, 0, 0, 0],
+                        snow: false,
+                        production_event: None,
+                        restriction: None,
+                        retain_until: None,
+                        reversible: None,
+                    }],
+                )
+                .unwrap();
+            state
+        };
+
+        // 2 blue mana covers base {1}{U} only -> max replicate count is 0.
+        let s2 = make_state(2);
+        let p2 = s2.player(SeatId(0)).unwrap();
+        assert_eq!(
+            addon_bound(&s2, &quote, p2, &catalog, &[], Terms::default(), None).unwrap(),
+            0
+        );
+        let price_1 = Terms {
+            addon: Some(DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions: 1,
+            }),
+            ..Terms::default()
+        }
+        .checked_price(&quote)
+        .unwrap();
+        assert!(
+            !super::super::spell_payment(&s2, p2, &catalog, price_1, SpendScope::Other, &[])
+                .unwrap()
+                .payable()
+        );
+
+        // 3 blue mana covers base + 1 replicate -> max is 1, 2 is unaffordable.
+        let s3 = make_state(3);
+        let p3 = s3.player(SeatId(0)).unwrap();
+        assert_eq!(
+            addon_bound(&s3, &quote, p3, &catalog, &[], Terms::default(), None).unwrap(),
+            1
+        );
+
+        // 4 blue mana covers base + 2 replicates -> max is 2.
+        let s4 = make_state(4);
+        let p4 = s4.player(SeatId(0)).unwrap();
+        assert_eq!(
+            addon_bound(&s4, &quote, p4, &catalog, &[], Terms::default(), None).unwrap(),
+            2
+        );
     }
 }

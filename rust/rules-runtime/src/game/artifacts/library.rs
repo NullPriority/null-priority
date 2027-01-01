@@ -129,6 +129,22 @@ pub enum RemainderOrder {
     Chosen,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevealUntilSelection {
+    #[default]
+    Matching,
+    AllRevealed,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevealUntilSelectedDestination {
+    #[default]
+    Hand,
+    Battlefield,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LibraryInstruction {
@@ -152,6 +168,15 @@ pub enum LibraryInstruction {
         graveyard_free: bool,
         #[serde(default, skip_serializing_if = "ImpulseDuration::is_default")]
         duration: ImpulseDuration,
+    },
+    /// Exile the top `count` cards of the selected player's library without
+    /// granting a play permission. Reuses [`MillPlayer`] for target resolution.
+    ExileTop {
+        count: u16,
+        #[serde(default)]
+        player: MillPlayer,
+        #[serde(default, skip_serializing_if = "is_false")]
+        face_down: bool,
     },
     /// Look at the top `count` cards of your library, put any number into your
     /// graveyard, and put the rest back on top in any order (CR 701.42).
@@ -220,6 +245,25 @@ pub enum LibraryInstruction {
         #[serde(default)]
         remainder_order: RemainderOrder,
     },
+    /// Reveal cards from the top of the controller's library until `stop_count`
+    /// cards match `predicate_groups` (or the library runs out). Publicly reveal
+    /// every card exposed, move selected cards (`Matching` or `AllRevealed`) to
+    /// `selected_destination` (optionally tapped on battlefield), and route the
+    /// remaining revealed cards to `remainder_destination` in `remainder_order`.
+    RevealUntil {
+        predicate_groups: Vec<Vec<ObjectPredicate>>,
+        #[serde(default)]
+        selection: RevealUntilSelection,
+        stop_count: u16,
+        #[serde(default)]
+        selected_destination: RevealUntilSelectedDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        entry_tapped: bool,
+        #[serde(default)]
+        remainder_destination: LibraryRestDestination,
+        #[serde(default)]
+        remainder_order: RemainderOrder,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -250,7 +294,9 @@ impl LibraryInstruction {
             Self::MillAndFollowup { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
-            | Self::VariableSelection { .. } => false,
+            | Self::VariableSelection { .. }
+            | Self::RevealUntil { .. }
+            | Self::ExileTop { .. } => false,
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
@@ -276,7 +322,9 @@ impl LibraryInstruction {
             | Self::MillAndFollowup { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
-            | Self::VariableSelection { .. } => true,
+            | Self::VariableSelection { .. }
+            | Self::RevealUntil { .. }
+            | Self::ExileTop { .. } => true,
             Self::Selection { selection } => {
                 matches!(selection, LibrarySelection::TopToHand { look: 3 })
                     || selection.requires_v6()
@@ -321,6 +369,10 @@ impl LibraryInstruction {
                 validate_positive_u16(count, "impulse exile count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::ExileTop { count, .. } => {
+                validate_positive_u16(count, "exile-top count must be positive")
+                    .map_err(invalid_artifact)
+            }
             Self::Selection { selection } => selection.validate(),
             Self::VariableSelection {
                 look_count,
@@ -349,6 +401,49 @@ impl LibraryInstruction {
                 }
                 Ok(())
             }
+            Self::RevealUntil {
+                predicate_groups,
+                stop_count,
+                selected_destination,
+                entry_tapped,
+                remainder_destination,
+                remainder_order,
+                ..
+            } => {
+                validate_positive_u16(
+                    stop_count,
+                    "reveal-until stop_count must be positive",
+                )
+                .map_err(invalid_artifact)?;
+                if predicate_groups.is_empty() {
+                    return Err(invalid_artifact(
+                        "reveal-until predicate_groups must be non-empty",
+                    ));
+                }
+                for group in &predicate_groups {
+                    if group.is_empty() {
+                        return Err(invalid_artifact(
+                            "reveal-until predicate group must be non-empty",
+                        ));
+                    }
+                    for predicate in group {
+                        validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)?;
+                    }
+                }
+                if entry_tapped && selected_destination == RevealUntilSelectedDestination::Hand {
+                    return Err(invalid_artifact(
+                        "reveal-until cannot set entry_tapped=true when selected_destination is hand",
+                    ));
+                }
+                if remainder_order == RemainderOrder::Random
+                    && remainder_destination != LibraryRestDestination::Bottom
+                {
+                    return Err(invalid_artifact(
+                        "reveal-until random remainder_order requires remainder_destination bottom",
+                    ));
+                }
+                Ok(())
+            }
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::SearchTargetControllerBasic { .. }
@@ -362,7 +457,8 @@ impl LibraryInstruction {
             Self::Mill { player, .. }
             | Self::MillAndFollowup { player, .. }
             | Self::MillAmount { player, .. }
-            | Self::MillAmountAndFollowup { player, .. } => player.target_slot(),
+            | Self::MillAmountAndFollowup { player, .. }
+            | Self::ExileTop { player, .. } => player.target_slot(),
             Self::SearchTargetControllerBasic { slot } => Some(usize::from(slot)),
             Self::Explore { target } => target.map(usize::from),
             Self::Selection {
@@ -986,5 +1082,40 @@ mod tests {
             "extra": true
         }))
         .is_err());
+    }
+
+    #[test]
+    fn exile_top_requires_v6_validates_positive_count_and_preserves_target_slot() {
+        let plain = LibraryInstruction::ExileTop {
+            count: 1,
+            player: MillPlayer::EventRecipient,
+            face_down: false,
+        };
+        assert!(!plain.clone().is_closed());
+        assert!(plain.clone().requires_v6());
+        assert!(plain.clone().validate().is_ok());
+        assert_eq!(plain.clone().target_slot(), None);
+
+        let targeted = LibraryInstruction::ExileTop {
+            count: 2,
+            player: MillPlayer::Target { slot: 0 },
+            face_down: true,
+        };
+        assert!(!targeted.clone().is_closed());
+        assert!(targeted.clone().requires_v6());
+        assert!(targeted.clone().validate().is_ok());
+        assert_eq!(targeted.target_slot(), Some(0));
+
+        assert!(LibraryInstruction::ExileTop {
+            count: 0,
+            player: MillPlayer::Controller,
+            face_down: false,
+        }
+        .validate()
+        .is_err());
+
+        let round_trip: LibraryInstruction =
+            serde_json::from_value(serde_json::to_value(plain.clone()).unwrap()).unwrap();
+        assert_eq!(round_trip, plain);
     }
 }

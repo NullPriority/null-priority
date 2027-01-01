@@ -18,6 +18,7 @@
 pub(crate) mod apnap_draw_hand;
 pub(crate) mod damage_source;
 pub(crate) mod designations;
+pub(crate) mod dungeon;
 pub(crate) mod keep_permanents;
 pub(crate) mod mana_payment;
 pub(crate) mod mana_payment_sacrifice_opt;
@@ -1446,7 +1447,7 @@ pub(super) fn lower_choose_option(
         return lower_chosen_permanent_type_destruction(ctx, map, targets, derivatives);
     }
     if map.contains_key("venture") {
-        return crate::lowering::choose_option::modes_emblems_choice::lower_choose_option_venture(
+        return crate::lowering::choose_option::dungeon::lower_choose_option_venture(
             ctx,
             map,
             targets,
@@ -1454,10 +1455,12 @@ pub(super) fn lower_choose_option(
         );
     }
     if map.contains_key("take_initiative") {
-        let _spec = crate::lowering::instructions::control_stack_turns::initiative::lower_take_initiative_instruction(ctx, map)?;
-        return Err(err(
-            "`choose_option` has unsupported field or marker subsystem `take_initiative` (requires Operation::TakeInitiative)",
-        ));
+        return crate::lowering::choose_option::dungeon::lower_choose_option_take_initiative(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
     }
 
     for key in map.keys() {
@@ -1927,8 +1930,6 @@ mod tests {
         let mut derivatives = Vec::new();
 
         for marker in [
-            "venture",
-            "take_initiative",
             "entry_return_payment_version",
             "optional_source_damage",
             "collective_source_damage",
@@ -2788,16 +2789,9 @@ mod tests {
             "player": "$controller",
             "venture": { "mode": "ordinary", "schema_version": 1 }
         });
-        let venture_err =
-            lower_choose_option(&v6_plain, as_map(&venture), &[], &mut derivatives).unwrap_err();
-        assert!(
-            venture_err.message.contains("venture")
-                && venture_err
-                    .message
-                    .contains("Operation::VentureIntoDungeon"),
-            "unexpected venture diagnostic: {}",
-            venture_err.message
-        );
+        let venture_op =
+            lower_choose_option(&v6_plain, as_map(&venture), &[], &mut derivatives).unwrap();
+        assert_eq!(venture_op, Operation::VentureIntoDungeon);
         assert!(lower_choose_option(&v5_init, as_map(&venture), &[], &mut derivatives).is_err());
 
         let bad_venture = json!({
@@ -2814,14 +2808,9 @@ mod tests {
             "player": "$controller",
             "take_initiative": { "schema_version": 1 }
         });
-        let init_err =
-            lower_choose_option(&v6_init, as_map(&initiative), &[], &mut derivatives).unwrap_err();
-        assert!(
-            init_err.message.contains("take_initiative")
-                && init_err.message.contains("Operation::TakeInitiative"),
-            "unexpected take_initiative diagnostic: {}",
-            init_err.message
-        );
+        let init_op =
+            lower_choose_option(&v6_init, as_map(&initiative), &[], &mut derivatives).unwrap();
+        assert_eq!(init_op, Operation::TakeInitiative);
 
         let init_no_cap =
             lower_choose_option(&v6_plain, as_map(&initiative), &[], &mut derivatives).unwrap_err();

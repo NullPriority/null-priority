@@ -32,7 +32,7 @@ use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
 
 use self::combat::{lower_combat_trigger_extension, lower_legacy_life_or_damage};
-use self::common::{condition_opt, conjuncts, controller_conjuncts, eligible_shell, has_modal_body, is_atom, is_self_spell_cast_envelope, json_exact_eq, non_null_opt, source_object_clause};
+use self::common::{condition_opt, conjuncts, controller_conjuncts, eligible_shell, has_modal_body, is_atom, is_self_spell_cast_envelope, json_exact_eq, non_null_opt, parse_live_limit, source_object_clause};
 use self::entry_and_zone::{lower_entry_trigger_extension, lower_permanent_graveyard_self, lower_self_card_discarded, lower_self_enter_tapped_subscription, lower_soulbond_timing, lower_zone_subscription, w8_permanent_enter_is_lossless};
 use self::events::{lower_v5_timing, lower_v6_event_subscription};
 use self::predicates::{PredicateAccumulator, PredicateFields, lower_attack_predicate, lower_bare_attack_predicate, lower_spell_cast_predicate};
@@ -99,6 +99,9 @@ pub fn lower_trigger(
     }
     if ability.event == "permanent.mutated.self" {
         return entry_and_zone::mutate::lower_self_mutated(ctx, ability);
+    }
+    if ability.event == "permanent.designated_monstrous.self" {
+        return lower_self_became_monstrous(schema_version, ability).map(Some);
     }
     if ability.event == "card.discarded.batch" {
         return Err(LoweringError::native(
@@ -213,6 +216,65 @@ pub fn lower_trigger(
         }
     }
 
+    // V6 filtered damage.dealt with exact intervening-if (Farsight Mask / Samut).
+    if schema_version >= 6
+        && ability.event == "damage.dealt"
+        && ability.has_coverage(COVERAGE_INTERVENING)
+        && eligible_shell(
+            ability,
+            &["battlefield"],
+            !allow_modal,
+            true,
+            true,
+            true,
+            true,
+            false,
+        )
+        && let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit))
+    {
+        if ability.has_coverage("combat-damage-dealer-entry-this-turn")
+            && let Ok(Some((filter, batch))) =
+                crate::lowering::triggers::combat::damage::lower_damage_dealt_filter_allowing_batch(ctx, ability)
+        {
+            let event = TriggerEvent::DamageDealtFiltered {
+                filter,
+                batch,
+                limit,
+                intervening: None,
+            };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+        if !ability.has_coverage(COVERAGE_BATCH)
+            && let Some(cond_obj) = condition_opt(ability).and_then(Value::as_object)
+            && cond_obj.len() == 1
+            && let Some(items) = cond_obj.get("all").and_then(Value::as_array)
+            && items.len() == 2
+        {
+            let split = intervening::lower_fixed_public_intervening(schema_version, &items[1])
+                .map(|ic| (&items[0], ic))
+                .or_else(|| {
+                    intervening::lower_fixed_public_intervening(schema_version, &items[0])
+                        .map(|ic| (&items[1], ic))
+                });
+            if let Some((damage_cond, ic)) = split
+                && let Ok(filter) =
+                    crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(damage_cond)
+            {
+                let event = TriggerEvent::DamageDealtFiltered {
+                    filter,
+                    batch: false,
+                    limit,
+                    intervening: Some(ic),
+                };
+                if event.is_closed() {
+                    return Ok(Some(AbilityKind::Triggered { event }));
+                }
+            }
+        }
+    }
+
     // V6 filtered damage.dealt / damage.received fallback after exact legacy / V5 / V6 combat timings.
     if schema_version >= 6
         && !ability.has_coverage(COVERAGE_INTERVENING)
@@ -228,6 +290,7 @@ pub fn lower_trigger(
         )
     {
         if matches!(ability.event.as_str(), "damage.dealt" | "damage.dealt.self")
+            && let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit))
             && let Ok(Some((mut filter, batch))) =
                 crate::lowering::triggers::combat::damage::lower_damage_dealt_filter_allowing_batch(ctx, ability)
         {
@@ -244,7 +307,12 @@ pub fn lower_trigger(
                 true
             };
             if source_ok {
-                let event = TriggerEvent::DamageDealtFiltered { filter, batch };
+                let event = TriggerEvent::DamageDealtFiltered {
+                    filter,
+                    batch,
+                    limit,
+                    intervening: None,
+                };
                 if event.is_closed() {
                     return Ok(Some(AbilityKind::Triggered { event }));
                 }
@@ -252,6 +320,7 @@ pub fn lower_trigger(
         }
         if ability.event == "damage.received"
             && !ability.has_coverage(COVERAGE_BATCH)
+            && let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit))
         {
             match crate::lowering::triggers::combat::damage::lower_damage_received_filter(
                 ctx, ability,
@@ -260,6 +329,8 @@ pub fn lower_trigger(
                     let event = TriggerEvent::DamageDealtFiltered {
                         filter,
                         batch: false,
+                        limit,
+                        intervening: None,
                     };
                     if event.is_closed() {
                         return Ok(Some(AbilityKind::Triggered { event }));
@@ -273,6 +344,7 @@ pub fn lower_trigger(
         }
         if ability.event == "combat.damage.received"
             && !ability.has_coverage(COVERAGE_BATCH)
+            && let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit))
             && let Some(condition) = condition_opt(ability)
             && let Ok(mut filter) = crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(condition)
             && filter.combat_only != Some(false)
@@ -281,17 +353,25 @@ pub fn lower_trigger(
             let event = TriggerEvent::DamageDealtFiltered {
                 filter,
                 batch: false,
+                limit,
+                intervening: None,
             };
             if event.is_closed() {
                 return Ok(Some(AbilityKind::Triggered { event }));
             }
         }
-        if let Some((filter, batch)) =
-            crate::lowering::triggers::combat::damage::lower_specialized_damage_event(
-                ctx, ability,
-            )?
+        if let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit))
+            && let Some((filter, batch)) =
+                crate::lowering::triggers::combat::damage::lower_specialized_damage_event(
+                    ctx, ability,
+                )?
         {
-            let event = TriggerEvent::DamageDealtFiltered { filter, batch };
+            let event = TriggerEvent::DamageDealtFiltered {
+                filter,
+                batch,
+                limit,
+                intervening: None,
+            };
             if event.is_closed() {
                 return Ok(Some(AbilityKind::Triggered { event }));
             }
@@ -311,6 +391,23 @@ pub fn lower_trigger(
         && !ability.has_coverage(COVERAGE_BATCH)
         && !ability.has_coverage(COVERAGE_INTERVENING)
         && let Ok(Some(lowered)) = crate::lowering::triggers::entry_and_zone::death::lower_dies_observer(ability)
+    {
+        let event = TriggerEvent::DiesObserverFiltered {
+            source: lowered.source,
+            filter: lowered.filter,
+        };
+        if event.is_closed() {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+    }
+
+    // Wave 7 extended creature.dies observer fallback (covers Arnyn, Village Pillagers,
+    // Caldaia Guardian, Wilhelt, and Hawkeye; fails closed on all other shapes).
+    if schema_version >= 6
+        && ability.event == "creature.dies"
+        && !ability.has_coverage(COVERAGE_BATCH)
+        && let Ok(Some(lowered)) =
+            crate::lowering::triggers::entry_and_zone::death::lower_dies_observer_extended(ability)
     {
         let event = TriggerEvent::DiesObserverFiltered {
             source: lowered.source,
@@ -588,6 +685,66 @@ pub(super) fn lower_legacy_trigger(
         }
         _ => Ok(None),
     }
+}
+
+fn lower_self_became_monstrous(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger requires schema version 6+",
+        ));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger requires battlefield active_zone",
+        ));
+    }
+    if !ability.handlers.is_empty()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || ability.destination.is_some()
+    {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger rejects handlers, cost_schema, and destination",
+        ));
+    }
+    if !has_modal_body(ability, schema_version) && ability.effects.is_empty() {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger requires effects or modal body",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_BATCH) {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger does not accept batch coverage",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_INTERVENING) {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger does not accept intervening condition coverage",
+        ));
+    }
+    if condition_opt(ability).is_some() {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger does not accept an event_condition envelope",
+        ));
+    }
+    if non_null_opt(&ability.trigger_limit).is_some() {
+        return Err(LoweringError::native(
+            "permanent.designated_monstrous.self trigger does not accept a trigger_limit",
+        ));
+    }
+    Ok(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(
+            _np_rules_native::game::events::Subscription {
+                source: _np_rules_native::game::events::SourceRoster::Battlefield,
+                timing: _np_rules_native::game::events::Timing::SelfBecameMonstrous,
+                cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+                intervening: None,
+                limit: None,
+            },
+        ),
+    })
 }
 
 #[cfg(test)]

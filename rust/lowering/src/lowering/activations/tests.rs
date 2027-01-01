@@ -4638,11 +4638,6 @@ fn describes_cluster4_unported_catalog_fields_precisely() {
     for (key, value, expected) in [
         (
             "fixed_mana_result",
-            json!({ "kind": "skip_actor_untap", "schema_version": 1, "amount": 0 }),
-            "fixed_mana_result.skip_actor_untap (missing from ActivationResult)",
-        ),
-        (
-            "fixed_mana_result",
             json!({ "kind": "gain_controller_life", "schema_version": 3, "amount": 1 }),
             "fixed_mana_result.gain_controller_life (missing from ActivationResult)",
         ),
@@ -5663,4 +5658,118 @@ fn lower_fixed_modes_supports_complete_combinations_and_rejects_incomplete_sets(
     let mut incomplete = expand_combination_bundles(2, &five, true).expect("pairs");
     incomplete.pop();
     assert!(lower_fixed_modes(&modes_json(&incomplete)).is_err());
+}
+
+#[test]
+fn lowers_fixed_mana_result_skip_actor_untap_and_rejects_mismatch() {
+    let flags = ActivationFlags {
+        tap_source: true,
+        sacrifice_source: false,
+        mana_ability: true,
+        sorcery_speed: false,
+    };
+    let modes = json!([
+        { "bundle": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0 } },
+        { "bundle": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 1, "C": 0 } },
+    ]);
+    let result = json!({
+        "schema_version": 1,
+        "kind": "skip_actor_untap",
+        "amount": 0,
+    });
+    let handler = json!({
+        "handler_id": FIXED_RESULT,
+        "schema_version": 2,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}: Effect.",
+            "cost_text": "{T}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": modes,
+            "result": result,
+        }
+    });
+    let ability = catalog_ability(
+        zero_mana(),
+        "{T}",
+        flags,
+        &[
+            ("fixed_mana_outputs", modes.clone()),
+            ("fixed_mana_result", result.clone()),
+        ],
+        &[],
+        vec![handler],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY],
+        vec![],
+        "battlefield",
+    );
+    let (record, program) = base_ctx("Land", vec![ability]);
+    let ctx_v6 = LoweringContext::new(&record, &program, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx_v6, &program.abilities[0])
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected Activated");
+    };
+    assert!(activation.requirements.skip_actor_untap);
+    assert_eq!(activation.requirements.mana_self_damage, None);
+    assert_eq!(
+        activation.result,
+        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+            ManaColor::Red,
+            ManaColor::Green,
+        ])))
+    );
+
+    // Schema v5 must reject skip_actor_untap.
+    let ctx_v5 = LoweringContext::new(&record, &program, 5);
+    assert!(lower_activation(&ctx_v5, &program.abilities[0]).is_err());
+
+    // Non-zero amount fails closed.
+    let bad_result = json!({
+        "schema_version": 1,
+        "kind": "skip_actor_untap",
+        "amount": 1,
+    });
+    let bad_handler = json!({
+        "handler_id": FIXED_RESULT,
+        "schema_version": 2,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}: Effect.",
+            "cost_text": "{T}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": modes,
+            "result": bad_result,
+        }
+    });
+    let bad_ability = catalog_ability(
+        zero_mana(),
+        "{T}",
+        flags,
+        &[
+            ("fixed_mana_outputs", modes),
+            ("fixed_mana_result", bad_result),
+        ],
+        &[],
+        vec![bad_handler],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY],
+        vec![],
+        "battlefield",
+    );
+    let (bad_record, bad_program) = base_ctx("Land", vec![bad_ability]);
+    let bad_ctx = LoweringContext::new(&bad_record, &bad_program, 6);
+    assert!(lower_activation(&bad_ctx, &bad_program.abilities[0]).is_err());
 }

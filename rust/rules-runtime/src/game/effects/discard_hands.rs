@@ -12,7 +12,9 @@ use super::{completed, effect_error, invalid_state, path, pending_effect, Effect
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::{Catalog, Operation, RecipientRef};
 use crate::game::events::{
-    self, DepartureDemand, ZoneContinuation, ZoneOptions, ZoneProgress, ZoneProposal, ZoneSelection,
+    self, DepartureDemand, DrawMode, DrawProgress, DrawReplacementOutcome, DrawResult,
+    DrawWithReplacementResult, EventKind, ZoneContinuation, ZoneOptions, ZoneProgress,
+    ZoneProposal, ZoneSelection,
 };
 use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
@@ -31,6 +33,8 @@ pub(crate) struct DiscardHandsMove {
     order: Vec<SeatId>,
     owners: Vec<SeatId>,
     objects: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draw_offset: Option<i32>,
     continuation: ZoneContinuation,
 }
 
@@ -59,11 +63,16 @@ impl DiscardHandsMove {
                 "held discard-hands move no longer matches its active stack entry",
             ));
         }
-        let Operation::DiscardHands { .. } = path::operation_at(catalog, entry, &self.path)? else {
-            return Err(invalid_state(
-                "held discard-hands move no longer matches its authored operand",
-            ));
-        };
+        match path::operation_at(catalog, entry, &self.path)? {
+            Operation::DiscardHands { .. } if self.draw_offset.is_none() => {}
+            Operation::DiscardHandsThenDraw { draw_offset, .. }
+                if self.draw_offset == Some(*draw_offset) => {}
+            _ => {
+                return Err(invalid_state(
+                    "held discard-hands move no longer matches its authored operand",
+                ));
+            }
+        }
         if self.objects.is_empty() || self.owners.len() != self.objects.len() {
             return Err(invalid_state(
                 "held discard-hands move has mismatched owners and objects",
@@ -97,6 +106,7 @@ impl DiscardHandsMove {
             self.order,
             self.owners,
             self.objects,
+            self.draw_offset,
             progress,
         )
     }
@@ -136,8 +146,138 @@ pub(super) fn execute(
         order,
         owners,
         objects,
+        None,
         progress,
     )
+}
+
+/// Whole-hand discard wheel with per-player count capture and draw offset (CR 701.8).
+///
+/// Each resolved live player discards their entire hand simultaneously. After
+/// committed zone-change arrivals and `EventKind::EffectDiscarded` events are
+/// published, each resolved player draws `max(0, committed_discarded + draw_offset)`
+/// cards in APNAP order. An empty hand with a positive `draw_offset` (e.g.
+/// Heartwarming Redemption) still draws `draw_offset` cards with zero discard events.
+pub(super) fn execute_then_draw(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    players: &RecipientRef,
+    draw_offset: i32,
+) -> Result<EffectProgress, Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state(
+            "discard hands then draw has not passed resolution preflight",
+        ));
+    }
+    let actor = entry.object.controller;
+    let order = resolve_live_players_apnap(state, catalog, entry, players)?;
+    let (owners, objects) = collect_discard_objects(state, entry, &order, None)?;
+    if objects.is_empty() {
+        let discarded_counts = BTreeMap::new();
+        let drew_any =
+            draw_wheel_cards(state, catalog, entry, &order, &discarded_counts, draw_offset)?;
+        return Ok(completed(drew_any));
+    }
+    let (proposals, options, _) = build_batch(state, entry, actor, &objects)?;
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+        .map_err(|error| effect_error(entry, error))?;
+    finish_commit(
+        state,
+        catalog,
+        entry,
+        path.clone(),
+        actor,
+        order,
+        owners,
+        objects,
+        Some(draw_offset),
+        progress,
+    )
+}
+
+fn draw_wheel_cards(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    order: &[SeatId],
+    discarded_counts: &BTreeMap<SeatId, usize>,
+    draw_offset: i32,
+) -> Result<bool, Error> {
+    let cause = super::cause(entry);
+    let mut drew_any = false;
+    for &seat in order {
+        let discarded = discarded_counts.get(&seat).copied().unwrap_or(0);
+        let raw_amount = (discarded as i64) + i64::from(draw_offset);
+        if raw_amount <= 0 {
+            continue;
+        }
+        let amount = raw_amount.min(i64::from(u32::MAX)) as u32;
+        let total = events::effective_draw_amount(state, catalog, seat, amount)
+            .map_err(|error| effect_error(entry, error))?;
+        for _ in 0..total {
+            drew_any = true;
+            let progress = events::prepare_draw_one(state, catalog, seat, cause)
+                .map_err(|error| effect_error(entry, error))?;
+            let draft = match progress {
+                DrawProgress::Empty => None,
+                DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+                DrawProgress::Zone(ZoneProgress::Awaiting(_)) => {
+                    return Err(invalid_state(
+                        "wheel discard-and-draw encountered a pending draw replacement choice",
+                    ));
+                }
+            };
+            match events::commit_draw_one_with_replacements(
+                state,
+                catalog,
+                seat,
+                DrawMode::DuringPlay,
+                draft,
+                cause,
+                None,
+            )
+            .map_err(|error| effect_error(entry, error))?
+            {
+                DrawWithReplacementResult::Draw(DrawResult::Empty) => {
+                    if !state
+                        .player(seat)
+                        .map_err(|error| effect_error(entry, error))?
+                        .attempted_empty_draw
+                    {
+                        return Err(invalid_state(
+                            "empty draw attempt did not record the empty-library loss mark",
+                        ));
+                    }
+                    break;
+                }
+                DrawWithReplacementResult::Draw(DrawResult::Drawn { event, arrival, .. }) => {
+                    let valid_observer = matches!(
+                        events::event_at(state, event).map(|row| &row.kind),
+                        Some(EventKind::CardDrawn { seat: actual, .. }) if *actual == seat
+                    ) && events::drawn_card_matches(state, seat, arrival.object, event);
+                    if !valid_observer {
+                        return Err(invalid_state(
+                            "committed wheel draw failed to publish its draw-count observer event",
+                        ));
+                    }
+                }
+                DrawWithReplacementResult::Draw(DrawResult::Replaced { .. }) => {}
+                DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
+                    ..
+                }) => {
+                    break;
+                }
+                DrawWithReplacementResult::Replaced(DrawReplacementOutcome::Dredged { .. }) => {
+                    return Err(invalid_state(
+                        "unexpected dredge replacement without a selected dredge source",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(drew_any)
 }
 
 fn resolve_live_players_apnap(
@@ -227,6 +367,7 @@ fn finish_commit(
     order: Vec<SeatId>,
     owners: Vec<SeatId>,
     objects: Vec<ObjectRef>,
+    draw_offset: Option<i32>,
     progress: ZoneProgress,
 ) -> Result<EffectProgress, Error> {
     let draft = match progress {
@@ -242,6 +383,7 @@ fn finish_commit(
                         order,
                         owners,
                         objects,
+                        draw_offset,
                         continuation,
                     },
                 },
@@ -259,6 +401,7 @@ fn finish_commit(
             "discard hands commit returned a mismatched arrival count",
         ));
     }
+    let mut discarded_counts = BTreeMap::new();
     for &seat in &order {
         let seat_arrivals: Vec<_> = arrivals
             .iter()
@@ -267,6 +410,7 @@ fn finish_commit(
             .map(|(arrival, _)| arrival.clone())
             .collect();
         if !seat_arrivals.is_empty() {
+            discarded_counts.insert(seat, seat_arrivals.len());
             events::publish_effect_discard(
                 state,
                 catalog,
@@ -278,6 +422,9 @@ fn finish_commit(
             .map_err(|error| effect_error(entry, error))?;
         }
     }
+    if let Some(offset) = draw_offset {
+        draw_wheel_cards(state, catalog, entry, &order, &discarded_counts, offset)?;
+    }
     Ok(completed(true))
 }
 
@@ -286,7 +433,7 @@ mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, fixture_catalog_with_tokens,
+        ManaCost, fixture_catalog_v6_with_tokens, fixture_catalog_with_tokens,
     };
     use crate::game::effects::InstructionOutcome;
     use crate::game::events::EventKind;
@@ -629,5 +776,190 @@ mod tests {
             effect_discard_events(&state),
             vec![(SeatId(0), SeatId(0), 1), (SeatId(0), SeatId(2), 1)]
         );
+    }
+
+    fn build_wheel_state(
+        seed: u64,
+        player_count: usize,
+        hands: &[(SeatId, usize)],
+        libraries: &[(SeatId, usize)],
+    ) -> (Catalog, State, String) {
+        let card_id = "20000000-0000-0000-0000-000000000050";
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![test_card_def(card_id, "Wheel Card")], vec![])
+                .unwrap();
+        let players = (0..player_count)
+            .map(|i| FixturePlayer {
+                label: format!("P{i}"),
+                life: 40,
+            })
+            .collect();
+        let mut cards = Vec::new();
+        for &(owner, count) in hands {
+            for _ in 0..count {
+                cards.push(FixtureCard {
+                    definition: card_id.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                });
+            }
+        }
+        for &(owner, count) in libraries {
+            for _ in 0..count {
+                cards.push(FixtureCard {
+                    definition: card_id.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                });
+            }
+        }
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "discard-hands-wheel-test".into(),
+                seed,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players,
+                cards,
+            },
+        )
+        .unwrap();
+        (catalog, state, card_id.into())
+    }
+
+    fn card_drawn_counts(state: &State) -> BTreeMap<SeatId, usize> {
+        let mut counts = BTreeMap::new();
+        for event in events::journal(state) {
+            if let EventKind::CardDrawn { seat, .. } = event.kind {
+                *counts.entry(seat).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
+    #[test]
+    fn wheel_all_players_captures_per_player_discard_count() {
+        let (catalog, mut state, card_id) = build_wheel_state(
+            21,
+            3,
+            &[(SeatId(0), 2), (SeatId(1), 0), (SeatId(2), 3)],
+            &[(SeatId(0), 5), (SeatId(1), 5), (SeatId(2), 5)],
+        );
+        let entry = test_entry(&card_id, SeatId(0));
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute_then_draw(
+            &mut state,
+            &catalog,
+            &entry,
+            &path,
+            &RecipientRef::AllPlayers,
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 2);
+        assert_eq!(state.objects_in(SeatId(1), Zone::Graveyard).len(), 0);
+        assert_eq!(state.objects_in(SeatId(2), Zone::Graveyard).len(), 3);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 2);
+        assert_eq!(state.objects_in(SeatId(1), Zone::Hand).len(), 0);
+        assert_eq!(state.objects_in(SeatId(2), Zone::Hand).len(), 3);
+        assert_eq!(
+            effect_discard_events(&state),
+            vec![(SeatId(0), SeatId(0), 2), (SeatId(0), SeatId(2), 3)]
+        );
+        let drawn = card_drawn_counts(&state);
+        assert_eq!(drawn.get(&SeatId(0)).copied(), Some(2));
+        assert_eq!(drawn.get(&SeatId(1)).copied(), None);
+        assert_eq!(drawn.get(&SeatId(2)).copied(), Some(3));
+    }
+
+    #[test]
+    fn wheel_empty_hand_with_positive_offset_still_draws() {
+        let (catalog, mut state, card_id) =
+            build_wheel_state(23, 2, &[(SeatId(0), 0)], &[(SeatId(0), 3)]);
+        let entry = test_entry(&card_id, SeatId(0));
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute_then_draw(
+            &mut state,
+            &catalog,
+            &entry,
+            &path,
+            &RecipientRef::Controller,
+            1,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 0);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 1);
+        assert!(effect_discard_events(&state).is_empty());
+        assert_eq!(card_drawn_counts(&state).get(&SeatId(0)).copied(), Some(1));
+    }
+
+    #[test]
+    fn wheel_empty_hand_with_zero_offset_is_skipped() {
+        let (catalog, mut state, card_id) =
+            build_wheel_state(25, 2, &[(SeatId(0), 0)], &[(SeatId(0), 3)]);
+        let entry = test_entry(&card_id, SeatId(0));
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute_then_draw(
+            &mut state,
+            &catalog,
+            &entry,
+            &path,
+            &RecipientRef::Controller,
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(effect_discard_events(&state).is_empty());
+        assert!(card_drawn_counts(&state).is_empty());
+    }
+
+    #[test]
+    fn wheel_nonempty_hand_with_offset_one_draws_count_plus_one() {
+        let (catalog, mut state, card_id) =
+            build_wheel_state(27, 2, &[(SeatId(0), 2)], &[(SeatId(0), 5)]);
+        let entry = test_entry(&card_id, SeatId(0));
+        let path = InstructionPath::flat(0).unwrap();
+
+        let progress = execute_then_draw(
+            &mut state,
+            &catalog,
+            &entry,
+            &path,
+            &RecipientRef::Controller,
+            1,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 2);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 3);
+        assert_eq!(
+            effect_discard_events(&state),
+            vec![(SeatId(0), SeatId(0), 2)]
+        );
+        assert_eq!(card_drawn_counts(&state).get(&SeatId(0)).copied(), Some(3));
     }
 }

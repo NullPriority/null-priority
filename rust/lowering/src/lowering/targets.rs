@@ -21,6 +21,7 @@ use _np_rules_native::game::artifacts::object_predicate::{
     DamageHistoryFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
     ObjectStatePredicate, SeatRelation,
 };
+use _np_rules_native::game::artifacts::cost::{CastModeLimitCondition, CastModeLimitSpec};
 use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
 use _np_rules_native::game::state::Zone;
 
@@ -39,6 +40,7 @@ pub struct ModeSchema {
     pub min_modes: u16,
     pub max_modes: u16,
     pub allow_repeat_modes: bool,
+    pub cast_mode_limit: Option<CastModeLimitSpec>,
     pub branches: Vec<ModeBranch>,
 }
 
@@ -275,6 +277,41 @@ fn parse_unique_group_labels(value: &Value) -> LoweringResult<Vec<String>> {
             return Err(LoweringError::native(message));
         }
         out.push(s.to_string());
+    }
+    Ok(out)
+}
+
+fn parse_same_player_groups(value: &Value) -> LoweringResult<Vec<(String, String)>> {
+    let message = "same_player_groups must be a non-empty list of unique [left, right] group id pairs";
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(message))?;
+    if items.is_empty() {
+        return Err(LoweringError::native(message));
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let pair = item
+            .as_array()
+            .ok_or_else(|| LoweringError::native(message))?;
+        if pair.len() != 2 {
+            return Err(LoweringError::native(message));
+        }
+        let left = exact_str(&pair[0], "target.same_player_groups[][0]")?;
+        let right = exact_str(&pair[1], "target.same_player_groups[][1]")?;
+        if left.is_empty()
+            || left.trim() != left
+            || right.is_empty()
+            || right.trim() != right
+            || left == right
+        {
+            return Err(LoweringError::native(message));
+        }
+        let key = (left.to_string(), right.to_string());
+        if out.contains(&key) {
+            return Err(LoweringError::native(message));
+        }
+        out.push(key);
     }
     Ok(out)
 }
@@ -2842,14 +2879,10 @@ fn lower_target_group_internal(
     }
 
     let domain = validate_object_domain(version, &body, true, true)?;
-    if domain.same_owner && domain.count.fixed_maximum() != Some(1) {
-        return Err(LoweringError::native(
-            "unsupported target schema field `same_owner`: multi-card graveyard group requires `TargetGroup::same_owner` runtime support",
-        ));
-    }
     let group = TargetGroup {
         division_spec,
         distinct_controllers: domain.distinct_controllers,
+        same_owner: domain.same_owner,
         globally_distinct,
         different_from_groups,
         ..TargetGroup::new(id, domain.requirement, domain.count)
@@ -2890,6 +2923,7 @@ pub fn lower_target_groups(
         &[
             "groups",
             "globally_distinct",
+            "same_player_groups",
             "damage_allocation",
             "counter_allocation",
             "target_counter_allocation",
@@ -2940,7 +2974,102 @@ pub fn lower_target_groups(
         }
         groups.push(group);
     }
+    if let Some(raw_pairs) = map.get("same_player_groups") {
+        let pairs = parse_same_player_groups(raw_pairs)?;
+        for (left_label, right_label) in pairs {
+            let left_idx = prior_ids
+                .iter()
+                .position(|(known, _)| known == &left_label)
+                .ok_or_else(|| {
+                    LoweringError::native(format!(
+                        "unknown group id `{left_label}` in same_player_groups"
+                    ))
+                })?;
+            let right_idx = prior_ids
+                .iter()
+                .position(|(known, _)| known == &right_label)
+                .ok_or_else(|| {
+                    LoweringError::native(format!(
+                        "unknown group id `{right_label}` in same_player_groups"
+                    ))
+                })?;
+            if left_idx >= right_idx {
+                return Err(LoweringError::native(
+                    "same_player_groups must reference an earlier target group",
+                ));
+            }
+            if groups[right_idx].same_player_group.is_some() {
+                return Err(LoweringError::native(format!(
+                    "duplicate same_player_groups binding for group `{right_label}`"
+                )));
+            }
+            if groups[right_idx].distinct_controllers {
+                return Err(LoweringError::native(
+                    "same_player_groups cannot be combined with distinct_controllers",
+                ));
+            }
+            let left_id = groups[left_idx].id;
+            groups[right_idx].same_player_group = Some(left_id);
+            groups[right_idx]
+                .validate()
+                .map_err(LoweringError::native)?;
+        }
+    }
     Ok(groups)
+}
+
+/// Lower a single `multikicker_target_cost` target schema into a distinct
+/// `TargetGroup` backed by `TargetCount::PaidAddon { slot, base: 1 }`.
+pub(crate) fn lower_multikicker_target_group(
+    ctx: &LoweringContext<'_>,
+    ability: &super::input::AbilityIR,
+    schema: &Value,
+) -> LoweringResult<Vec<TargetGroup>> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "multikicker_target_cost requires schema version 6+",
+        ));
+    }
+    let map = schema.as_object().ok_or_else(|| {
+        LoweringError::native("multikicker target schema must be a mapping")
+    })?;
+    let raw_cost = map.get("multikicker_target_cost").ok_or_else(|| {
+        LoweringError::native("multikicker target schema missing `multikicker_target_cost`")
+    })?;
+    let cost_spec =
+        super::costs::multikicker::parse_multikicker_target_cost(ctx.schema_version, raw_cost)?;
+    if cost_spec.requirements.generic != 1 || cost_spec.requirements.colored != [0; 6] {
+        return Err(LoweringError::native(
+            "multikicker_target_cost must be {GENERIC: 1}",
+        ));
+    }
+    let slot = super::costs::multikicker::resolve_multikicker_addon_slot(
+        ctx,
+        ability,
+        &cost_spec.instance_id,
+    )?;
+    let mut base_schema = map.clone();
+    base_schema.remove("multikicker_target_cost");
+    base_schema.insert("count".to_string(), Value::from(1u64));
+    let requirements = lower_targets(ctx, &Value::Object(base_schema))?;
+    let [requirement] = requirements.as_slice() else {
+        return Err(LoweringError::native(
+            "multikicker target schema must lower to exactly one target requirement",
+        ));
+    };
+    let group = TargetGroup {
+        globally_distinct: true,
+        ..TargetGroup::new(
+            TargetGroupId(0),
+            requirement.clone(),
+            TargetCount::PaidAddon {
+                slot: _np_rules_native::game::artifacts::cost::CostSlotId(slot),
+                base: 1,
+            },
+        )
+    };
+    group.validate().map_err(LoweringError::native)?;
+    Ok(vec![group])
 }
 
 /// Lower a target schema (simple, object domain, or grouped roles) into `Vec<TargetRequirement>`.
@@ -2958,7 +3087,18 @@ pub fn lower_targets(
             return Ok(roles);
         }
         let groups = lower_target_groups(ctx, schema)?;
-        return Ok(groups.into_iter().map(|group| group.requirement).collect());
+        let mut expanded = Vec::new();
+        for group in groups {
+            if group.division_spec.is_none()
+                && let TargetCount::Fixed(count) = group.count
+                && count > 1
+            {
+                expanded.extend(std::iter::repeat_n(group.requirement, usize::from(count)));
+            } else {
+                expanded.push(group.requirement);
+            }
+        }
+        return Ok(expanded);
     }
 
     if is_count_one(map)
@@ -2980,6 +3120,11 @@ pub fn lower_targets(
         if group.distinct_controllers {
             return Err(LoweringError::native(
                 "distinct_controllers requires grouped target lowering",
+            ));
+        }
+        if group.same_owner && group.count.fixed_maximum() != Some(1) {
+            return Err(LoweringError::native(
+                "same_owner requires grouped target lowering",
             ));
         }
         if group.division_spec.is_none()
@@ -3096,9 +3241,47 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
             "min_modes",
             "max_modes",
             "allow_repeat_modes",
+            "cast_mode_limit",
         ],
         "native mode entry requires one declared mode from a bounded domain",
     )?;
+
+    let cast_mode_limit = match map.get("cast_mode_limit") {
+        None => None,
+        Some(value) => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "cast_mode_limit requires schema version 6+",
+                ));
+            }
+            let limit_map = value
+                .as_object()
+                .ok_or_else(|| LoweringError::native("cast_mode_limit must be an object"))?;
+            reject_unknown_keys(
+                limit_map,
+                &["condition", "schema_version"],
+                "cast_mode_limit contains unknown fields",
+            )?;
+            let condition_raw = limit_map
+                .get("condition")
+                .ok_or_else(|| LoweringError::native("cast_mode_limit requires condition"))?;
+            let condition_str = exact_str(condition_raw, "modes.cast_mode_limit.condition")?;
+            let version_raw = limit_map.get("schema_version").ok_or_else(|| {
+                LoweringError::native("cast_mode_limit requires schema_version")
+            })?;
+            let version = exact_u32(version_raw, "modes.cast_mode_limit.schema_version")?;
+            let condition = match (condition_str, version) {
+                ("controls_commander", 1) => CastModeLimitCondition::ControlsCommander,
+                ("controls_wizard", 2) => CastModeLimitCondition::ControlsWizard,
+                _ => {
+                    return Err(LoweringError::native(
+                        "unsupported cast_mode_limit condition or schema_version",
+                    ));
+                }
+            };
+            Some(CastModeLimitSpec { condition })
+        }
+    };
 
     let allow_repeat_modes = match map.get("allow_repeat_modes") {
         None => false,
@@ -3143,6 +3326,13 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
             "native mode entry requires one declared mode from a bounded domain",
         ));
     }
+    if cast_mode_limit.is_some()
+        && (allow_repeat_modes || count != 1 || min_modes != 1 || max_modes != 2)
+    {
+        return Err(LoweringError::native(
+            "cast_mode_limit requires non-repeating bounds mode_count=1, min_modes=1, max_modes=2",
+        ));
+    }
 
     for ordinal in 1..=total {
         let key = format!("mode_{ordinal}");
@@ -3164,6 +3354,7 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         min_modes: min_modes as u16,
         max_modes: max_modes as u16,
         allow_repeat_modes,
+        cast_mode_limit,
         branches,
     })
 }
@@ -6460,15 +6651,14 @@ mod tests {
             });
             assert!(lower_target_group(ctx, &single_up_to).is_ok());
 
-            // Cross-owner / multi-card negative: until `TargetGroup::same_owner` and
-            // `grouped_targets.rs` enforcement land, multi-card lowering must fail closed
-            // rather than silently dropping `same_owner`.
+            // Multi-card `same_owner: true` lowers into `TargetGroup { same_owner: true }`,
+            // while flat `lower_targets` still rejects multi-card `same_owner`.
             for multi in [&any_up_to_2, &opp_fixed_2, &range_0_3] {
-                let err = lower_target_group(ctx, multi)
-                    .expect_err("multi-card same_owner must fail closed without runtime carrier");
+                let group = lower_target_group(ctx, multi)
+                    .expect("multi-card same_owner lowers into TargetGroup::same_owner");
                 assert!(
-                    err.to_string().contains("TargetGroup::same_owner"),
-                    "unexpected error for {multi}: {err}"
+                    group.same_owner,
+                    "lowered group must preserve same_owner for {multi}"
                 );
                 assert!(
                     lower_targets(ctx, multi).is_err(),
@@ -6631,22 +6821,6 @@ mod tests {
                         "max": 1
                     }]
                 }),
-                // P37 / Md12a3a288243e2: Dwell on the Past (`target-player-selected-graveyard-shuffle-v1`)
-                json!({
-                    "groups": [
-                        {"id": "player", "zones": ["player"], "categories": ["player"], "count": 1},
-                        {
-                            "id": "cards",
-                            "zones": ["graveyard"],
-                            "categories": ["card"],
-                            "min": 0,
-                            "max": 4,
-                            "predicate": "target_player_graveyard_cards_v1",
-                            "same_owner": true
-                        }
-                    ],
-                    "same_player_groups": [["player", "cards"]]
-                }),
                 // P37 / Ma25f4cf395c5ea: Keeper of the Dead (`activation-relative-opponent-v1`)
                 json!({
                     "activation_opponent_comparison": "two_fewer_creature_cards",
@@ -6715,6 +6889,220 @@ mod tests {
                 err.message,
                 "native mode entry requires one declared mode from a bounded domain"
             );
+        });
+    }
+
+    #[test]
+    fn lowers_cast_mode_limit_and_rejects_invalid_envelopes() {
+        let mode_body = json!({
+            "effects": [{"op": "draw", "count": 1}],
+            "mechanics": ["cr-121-drawing"]
+        });
+        with_ctx(6, |ctx| {
+            let cmd = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 2,
+                "cast_mode_limit": {"condition": "controls_commander", "schema_version": 1},
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            let lowered_cmd = lower_mode_schema(ctx, &cmd).expect("controls_commander v1");
+            assert_eq!(
+                lowered_cmd.cast_mode_limit,
+                Some(CastModeLimitSpec {
+                    condition: CastModeLimitCondition::ControlsCommander,
+                })
+            );
+
+            let wiz = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 2,
+                "cast_mode_limit": {"condition": "controls_wizard", "schema_version": 2},
+                "modes": {"mode_1": mode_body, "mode_2": mode_body, "mode_3": mode_body}
+            });
+            let lowered_wiz = lower_mode_schema(ctx, &wiz).expect("controls_wizard v2");
+            assert_eq!(
+                lowered_wiz.cast_mode_limit,
+                Some(CastModeLimitSpec {
+                    condition: CastModeLimitCondition::ControlsWizard,
+                })
+            );
+
+            for bad in [
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 2,
+                    "cast_mode_limit": {"condition": "controls_commander", "schema_version": 2},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 2,
+                    "cast_mode_limit": {"condition": "controls_wizard", "schema_version": 1},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 2,
+                    "cast_mode_limit": {"condition": "controls_dragon", "schema_version": 1},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 2,
+                    "cast_mode_limit": {"condition": "controls_commander", "schema_version": 1, "extra": true},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 3,
+                    "cast_mode_limit": {"condition": "controls_commander", "schema_version": 1},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body, "mode_3": mode_body}
+                }),
+                json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 2,
+                    "allow_repeat_modes": true,
+                    "cast_mode_limit": {"condition": "controls_commander", "schema_version": 1},
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+            ] {
+                assert!(lower_mode_schema(ctx, &bad).is_err(), "expected error for {bad}");
+            }
+        });
+        with_ctx(5, |ctx| {
+            let cmd = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 2,
+                "cast_mode_limit": {"condition": "controls_commander", "schema_version": 1},
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            assert!(lower_mode_schema(ctx, &cmd).is_err());
+        });
+    }
+
+    #[test]
+    fn lowers_same_player_groups_envelope_and_rejects_malformed_pairs() {
+        with_ctx(6, |ctx| {
+            // Yosei, the Morning Star
+            let yosei = json!({
+                "groups": [
+                    {
+                        "id": "target_0",
+                        "zones": ["player"],
+                        "categories": ["player"],
+                        "player_relation": "any",
+                        "count": 1
+                    },
+                    {
+                        "id": "target_1",
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "up_to": 5
+                    }
+                ],
+                "same_player_groups": [["target_0", "target_1"]]
+            });
+            let yosei_groups = lower_target_groups(ctx, &yosei).expect("yosei same_player_groups");
+            assert_eq!(yosei_groups.len(), 2);
+            assert_eq!(yosei_groups[0].same_player_group, None);
+            assert_eq!(yosei_groups[1].same_player_group, Some(TargetGroupId(0)));
+            assert_eq!(yosei_groups[1].count, TargetCount::up_to(5));
+
+            // Goblin Welder
+            let welder = json!({
+                "groups": [
+                    {
+                        "id": "battlefield_artifact",
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "types_any": ["artifact"],
+                        "count": 1
+                    },
+                    {
+                        "id": "graveyard_artifact",
+                        "zones": ["graveyard"],
+                        "categories": ["card"],
+                        "types_any": ["artifact"],
+                        "count": 1
+                    }
+                ],
+                "same_player_groups": [["battlefield_artifact", "graveyard_artifact"]]
+            });
+            let welder_groups =
+                lower_target_groups(ctx, &welder).expect("goblin welder same_player_groups");
+            assert_eq!(welder_groups.len(), 2);
+            assert_eq!(welder_groups[0].same_player_group, None);
+            assert_eq!(welder_groups[1].same_player_group, Some(TargetGroupId(0)));
+            assert_eq!(welder_groups[1].count, TargetCount::Fixed(1));
+
+            // Dwell on the Past passes envelope validation and fails closed on inner predicate/same_owner.
+            let dwell = json!({
+                "groups": [
+                    {"id": "player", "zones": ["player"], "categories": ["player"], "count": 1},
+                    {
+                        "id": "cards",
+                        "zones": ["graveyard"],
+                        "categories": ["card"],
+                        "min": 0,
+                        "max": 4,
+                        "predicate": "target_player_graveyard_cards_v1",
+                        "same_owner": true
+                    }
+                ],
+                "same_player_groups": [["player", "cards"]]
+            });
+            let dwell_err = lower_target_groups(ctx, &dwell).unwrap_err();
+            assert_ne!(
+                dwell_err.message,
+                "unsupported grouped target schema envelope",
+                "dwell envelope should be accepted; got {dwell_err}"
+            );
+
+            // Malformed same_player_groups fail closed.
+            let base_groups = json!([
+                {"id": "a", "zones": ["player"], "categories": ["player"], "count": 1},
+                {"id": "b", "zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+                {"id": "c", "zones": ["graveyard"], "categories": ["card"], "count": 1}
+            ]);
+            for bad_pairs in [
+                json!([]),
+                json!([["a"]]),
+                json!([["a", "missing"]]),
+                json!([["a", "a"]]),
+                json!([["b", "a"]]),
+                json!([["a", "c"], ["b", "c"]]),
+                json!([["a", "b"], ["a", "b"]]),
+            ] {
+                let schema = json!({
+                    "groups": base_groups,
+                    "same_player_groups": bad_pairs
+                });
+                assert!(
+                    lower_target_groups(ctx, &schema).is_err(),
+                    "expected rejection for same_player_groups={bad_pairs}"
+                );
+            }
+        });
+
+        // Schema v5 rejects same_player_groups.
+        with_ctx(5, |ctx| {
+            let schema = json!({
+                "groups": [
+                    {"id": "target_0", "zones": ["player"], "categories": ["player"], "count": 1},
+                    {"id": "target_1", "zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+                ],
+                "same_player_groups": [["target_0", "target_1"]]
+            });
+            assert!(lower_target_groups(ctx, &schema).is_err());
         });
     }
 }

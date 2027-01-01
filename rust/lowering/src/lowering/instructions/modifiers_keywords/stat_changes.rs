@@ -850,6 +850,7 @@ mod tests {
                 retain_types: false,
                 retain_creature_subtypes: false,
                 remove_all_abilities: false,
+                persistent: false,
             }
         );
 

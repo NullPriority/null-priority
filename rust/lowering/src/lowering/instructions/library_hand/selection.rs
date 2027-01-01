@@ -4,12 +4,16 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
+use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+use _np_rules_native::game::artifacts::quantity::{
+    AmountExpr, ObjectRead, PublicCondition, QueryDomain, QueryQuantity,
+};
 use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ObjectPredicate};
 use _np_rules_native::game::artifacts::{
     ImpulseDuration, LibraryInstruction, LibraryRestDestination, LibrarySelection,
-    LibrarySelectionMax, RemainderOrder, TokenDefinition, VariableSelectedDestination,
-    VariableSelectionPolicy,
+    LibrarySelectionMax, MillPlayer, RemainderOrder, RevealUntilSelectedDestination,
+    RevealUntilSelection, TokenDefinition, VariableSelectedDestination, VariableSelectionPolicy,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -663,22 +667,61 @@ pub(crate) fn lower_fixed_impulse_access(
     ))
 }
 
-/// Fail-closed stub for `exile_top` / `exile_top_library_card`.
+/// Lower `exile_top` / `exile_top_library_card`.
 ///
-/// In schema v6+, `exile_top_library_card` shapes are strictly validated via
-/// [`crate::lowering::w8_lib_impulsive::parse_exile_top_library_card`] before failing
-/// closed on the missing permanent/linked `LibraryInstruction::ExileTop` variant.
+/// In schema v6+, `ExileTopLibraryCardSpec::Plain` lowers directly to
+/// [`LibraryInstruction::ExileTop`] (face-up, no play permission). Linked and
+/// play-until-next-exile variants remain fail-closed until their dedicated
+/// exile-permission bindings are represented.
 pub(crate) fn lower_exile_top(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let op = str_field(map, "op").unwrap_or("exile_top");
-    if ctx.schema_version >= 6 && op == crate::lowering::cast_permissions::impulse::OP_EXILE_TOP_LIBRARY_CARD {
-        let spec = crate::lowering::cast_permissions::impulse::parse_exile_top_library_card(map, ctx.schema_version)?;
+    if ctx.schema_version >= 6
+        && op == crate::lowering::cast_permissions::impulse::OP_EXILE_TOP_LIBRARY_CARD
+    {
+        let spec = crate::lowering::cast_permissions::impulse::parse_exile_top_library_card(
+            map,
+            ctx.schema_version,
+        )?;
         let shape = match spec {
-            crate::lowering::cast_permissions::impulse::ExileTopLibraryCardSpec::Plain { .. } => "plain",
+            crate::lowering::cast_permissions::impulse::ExileTopLibraryCardSpec::Plain {
+                player,
+            } => {
+                let mill_player = match player.as_str() {
+                    "$controller" => MillPlayer::Controller,
+                    "$context.target" | "$context.player" => MillPlayer::EventRecipient,
+                    "$target.0" => {
+                        if !matches!(
+                            targets.first(),
+                            Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                        ) {
+                            return Err(err(
+                                "exile_top_library_card player `$target.0` requires a declared player target at slot 0",
+                            ));
+                        }
+                        MillPlayer::Target { slot: 0 }
+                    }
+                    other => {
+                        return Err(err(format!(
+                            "exile_top_library_card has unsupported player binding `{other}`"
+                        )));
+                    }
+                };
+                let instruction = LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: mill_player,
+                    face_down: false,
+                };
+                instruction
+                    .clone()
+                    .validate()
+                    .map_err(|e| err(format!("invalid ExileTop instruction: {e}")))?;
+                return Ok(Operation::Library { instruction });
+            }
             crate::lowering::cast_permissions::impulse::ExileTopLibraryCardSpec::LinkedExilePlay { .. } => {
                 "linked_exile_play"
             }
@@ -696,21 +739,22 @@ pub(crate) fn lower_exile_top(
             }
         };
         return Err(err(format!(
-            "opcode `{op}` (`{shape}`) is unrepresented: no permanent or linked LibraryInstruction::ExileTop variant without cast permission"
+            "opcode `{op}` (`{shape}`) is unrepresented: no linked LibraryInstruction::ExileTop variant with cast permission"
         )));
     }
     Err(err(format!(
-        "opcode `{op}` is unrepresented: no permanent LibraryInstruction::ExileTop variant without cast permission"
+        "opcode `{op}` is unrepresented: requires schema version 6+ and LibraryInstruction::ExileTop"
     )))
 }
 
 /// Validate and lower `reveal_until` / `reveal_until_library_selection`.
 ///
-/// In schema v6+, `reveal_until_library_selection` shapes are strictly
-/// validated via [`selection_lib_impulsive::parse_reveal_until_library_selection`],
-/// and `Standard` shapes additionally validate the `Library`-scoped predicate
-/// group, `entry_tapped`/destination pairing, and remainder destination/order
-/// before failing closed on the missing `LibrarySelection::RevealUntil` variant.
+/// In schema v6+, `Standard` `reveal_until_library_selection` shapes with a
+/// fixed positive `stop_count`, `Library`-scoped predicate groups,
+/// `selected_destination` in `{hand, battlefield}`, and `remainder_destination`
+/// in `{library_bottom, graveyard}` lower directly to
+/// [`LibraryInstruction::RevealUntil`]. Extended variants (`$x` stop count,
+/// `exile_count`, `bare`, and `grouped_assimilation`) fail closed.
 pub(crate) fn lower_reveal_until(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -720,18 +764,20 @@ pub(crate) fn lower_reveal_until(
     let op = str_field(map, "op").unwrap_or("reveal_until");
     if ctx.schema_version < 6 {
         return Err(err(format!(
-            "opcode `{op}` requires schema version 6+ and is unrepresented: missing LibrarySelection::RevealUntil variant"
+            "opcode `{op}` requires schema version 6+"
         )));
     }
     if op == crate::lowering::instructions::library_hand::selection_lib_impulsive::OP_REVEAL_UNTIL_LIBRARY_SELECTION {
         use crate::lowering::instructions::library_hand::selection_lib_impulsive::{
-            RemainderDestination, RemainderOrder, RevealUntilLibrarySelectionSpec,
-            RevealUntilSelection, SelectedDestination, StopCountSpec,
+            RemainderDestination as SpecRemainderDest, RemainderOrder as SpecRemainderOrder,
+            RevealUntilLibrarySelectionSpec, RevealUntilSelection as SpecSelection,
+            SelectedDestination as SpecSelectedDest, StopCountSpec,
             parse_reveal_until_library_selection,
         };
         let spec = parse_reveal_until_library_selection(map, ctx.schema_version)?;
         let detail = match spec {
             RevealUntilLibrarySelectionSpec::Standard {
+                predicate_groups: raw_groups,
                 selection,
                 stop_count,
                 selected_destination,
@@ -740,46 +786,85 @@ pub(crate) fn lower_reveal_until(
                 remainder_order,
                 ..
             } => {
-                if entry_tapped && selected_destination == SelectedDestination::Hand {
+                require_library_event_zone(ctx, op)?;
+                if entry_tapped && selected_destination == SpecSelectedDest::Hand {
                     return Err(err(
                         "reveal_until_library_selection cannot set entry_tapped=true when selected_destination is `hand`",
                     ));
                 }
-                let _predicate =
-                    lower_filtered_predicate_groups(&map["predicate_groups"], ctx.schema_version)?;
-                let sel_label = match selection {
-                    RevealUntilSelection::Matching => "matching",
-                    RevealUntilSelection::AllRevealed => "all_revealed",
+                let stop_count = match stop_count {
+                    StopCountSpec::Fixed(n) => n,
+                    StopCountSpec::X => {
+                        return Err(err(
+                            "opcode `reveal_until_library_selection` (`$x` stop_count) is unrepresented on LibraryInstruction::RevealUntil",
+                        ));
+                    }
                 };
-                let stop_label = match stop_count {
-                    StopCountSpec::Fixed(n) => format!("{n}"),
-                    StopCountSpec::X => "$x".to_owned(),
+                let selection = match selection {
+                    SpecSelection::Matching => RevealUntilSelection::Matching,
+                    SpecSelection::AllRevealed => RevealUntilSelection::AllRevealed,
                 };
-                let dest_label = match selected_destination {
-                    SelectedDestination::Hand => "hand",
-                    SelectedDestination::Battlefield => "battlefield",
+                let selected_destination = match selected_destination {
+                    SpecSelectedDest::Hand => RevealUntilSelectedDestination::Hand,
+                    SpecSelectedDest::Battlefield => RevealUntilSelectedDestination::Battlefield,
                     other => {
                         return Err(err(format!(
                             "reveal_until_library_selection unsupported selected_destination {other:?}"
                         )));
                     }
                 };
-                let rem_dest_label = match remainder_destination {
-                    RemainderDestination::LibraryBottom => "library_bottom",
-                    RemainderDestination::Graveyard => "graveyard",
+                let remainder_destination = match remainder_destination {
+                    SpecRemainderDest::LibraryBottom => LibraryRestDestination::Bottom,
+                    SpecRemainderDest::Graveyard => LibraryRestDestination::Graveyard,
                     other => {
                         return Err(err(format!(
                             "reveal_until_library_selection unsupported remainder_destination {other:?}"
                         )));
                     }
                 };
-                let rem_order_label = match remainder_order {
-                    RemainderOrder::Random => "random",
-                    RemainderOrder::Chosen => "chosen",
+                let remainder_order = match remainder_order {
+                    SpecRemainderOrder::Random => RemainderOrder::Random,
+                    SpecRemainderOrder::Chosen => RemainderOrder::Chosen,
                 };
-                format!(
-                    "`standard` (selection={sel_label}, stop_count={stop_label}, selected_destination={dest_label}, entry_tapped={entry_tapped}, remainder_destination={rem_dest_label}, remainder_order={rem_order_label})"
-                )
+                let mut predicate_groups = Vec::with_capacity(raw_groups.len());
+                for group in &raw_groups {
+                    if group.is_empty() {
+                        return Err(err(
+                            "reveal_until_library_selection predicate group must be non-empty",
+                        ));
+                    }
+                    let mut lowered_group = Vec::with_capacity(group.len());
+                    for raw_pred in group {
+                        let pred = lower_object_predicate_ext(
+                            raw_pred,
+                            Some(&[Zone::Library]),
+                            None,
+                            None,
+                            ctx.schema_version,
+                            true,
+                            true,
+                            false,
+                        )?;
+                        pred.validate()
+                            .map_err(|e| err(format!("invalid reveal-until predicate: {e}")))?;
+                        lowered_group.push(pred);
+                    }
+                    predicate_groups.push(lowered_group);
+                }
+                let op = Operation::Library {
+                    instruction: LibraryInstruction::RevealUntil {
+                        predicate_groups,
+                        selection,
+                        stop_count,
+                        selected_destination,
+                        entry_tapped,
+                        remainder_destination,
+                        remainder_order,
+                    },
+                };
+                op.validate()
+                    .map_err(|e| err(format!("invalid LibraryInstruction::RevealUntil: {e}")))?;
+                return Ok(op);
             }
             RevealUntilLibrarySelectionSpec::ExileCount { exile_count, .. } => {
                 format!("`exile_count` (exile_count={exile_count})")
@@ -791,11 +876,11 @@ pub(crate) fn lower_reveal_until(
             } => format!("`grouped_assimilation` (grouped_assimilation={grouped_assimilation})"),
         };
         return Err(err(format!(
-            "opcode `{op}` ({detail}) is unrepresented: missing LibrarySelection::RevealUntil variant"
+            "opcode `{op}` ({detail}) is unrepresented on LibraryInstruction::RevealUntil"
         )));
     }
     Err(err(format!(
-        "opcode `{op}` is unrepresented: missing LibrarySelection::RevealUntil variant"
+        "opcode `{op}` is unrepresented on LibraryInstruction::RevealUntil"
     )))
 }
 
@@ -820,17 +905,11 @@ pub(crate) fn lower_variable_library_selection(
     let spec = parse_variable_library_selection(map, ctx.schema_version)?;
     require_library_event_zone(ctx, "variable_library_selection")?;
 
-    if spec.stage.is_some() {
-        return Err(err(
-            "opcode `variable_library_selection` (`stage`) is unrepresented on LibraryInstruction::VariableSelection",
-        ));
-    }
-    if spec.kicked.is_some() {
-        return Err(err(
-            "opcode `variable_library_selection` (`kicked`) is unrepresented on LibraryInstruction::VariableSelection",
-        ));
-    }
-    if spec.mana_value_limit.is_some() {
+    if spec
+        .mana_value_limit
+        .as_ref()
+        .is_some_and(|value| !value.is_null())
+    {
         return Err(err(
             "opcode `variable_library_selection` (`mana_value_limit`) is unrepresented on LibraryInstruction::VariableSelection",
         ));
@@ -930,12 +1009,12 @@ pub(crate) fn lower_variable_library_selection(
         predicate_groups.push(lowered_group);
     }
 
-    let op = Operation::Library {
+    let base_op = Operation::Library {
         instruction: LibraryInstruction::VariableSelection {
-            look_count,
+            look_count: look_count.clone(),
             minimum: spec.minimum,
             maximum,
-            predicate_groups,
+            predicate_groups: predicate_groups.clone(),
             selection_policy,
             selected_destination,
             entry_tapped,
@@ -945,9 +1024,101 @@ pub(crate) fn lower_variable_library_selection(
             remainder_order,
         },
     };
-    op.validate()
+    base_op
+        .validate()
         .map_err(|e| err(format!("invalid LibraryInstruction::VariableSelection: {e}")))?;
-    Ok(op)
+
+    if let Some(stage) = spec.stage.as_deref() {
+        // Thassa's Oracle: stage="inspect" devotion top-1 selection followed by devotion >= library size win check.
+        let devotion_color = match &look_count {
+            AmountExpr::PublicQuery {
+                quantity:
+                    QueryQuantity {
+                        domain: QueryDomain::ControllerDevotion(color),
+                        ..
+                    },
+                read: ObjectRead::Current,
+            } => Some(*color),
+            _ => None,
+        };
+        if stage == "inspect"
+            && spec.schema_version == 5
+            && selection_policy == VariableSelectionPolicy::UpToAny
+            && spec.minimum == 0
+            && matches!(maximum, LibrarySelectionMax::Fixed(1))
+            && selected_destination == VariableSelectedDestination::LibraryTop
+            && remainder_destination == LibraryRestDestination::Bottom
+            && remainder_order == RemainderOrder::Random
+            && predicate_groups.is_empty()
+            && !spec.public_reveal
+            && !spec.selected_reveal
+            && spec.kicked.is_none()
+            && let Some(color) = devotion_color
+        {
+            let win_check = Operation::Conditional {
+                condition: EffectCondition::PublicCondition(
+                    PublicCondition::ControllerDevotionAtLeastLibrarySize { color },
+                ),
+                then_body: vec![Operation::WinGame {
+                    recipient: RecipientRef::Controller,
+                }],
+                else_body: Vec::new(),
+            };
+            let seq = Operation::Sequence {
+                body: vec![base_op, win_check],
+            };
+            seq.validate()
+                .map_err(|e| err(format!("invalid devotion library win sequence: {e}")))?;
+            return Ok(seq);
+        }
+        return Err(err(
+            "opcode `variable_library_selection` (`stage`) is unrepresented on LibraryInstruction::VariableSelection",
+        ));
+    }
+
+    if let Some(kicked) = spec.kicked.as_deref() {
+        // Consult the Star Charts: kicked puts 2 cards into hand instead of 1.
+        if kicked == "$context.kicked"
+            && selection_policy == VariableSelectionPolicy::FixedAny
+            && spec.minimum == 1
+            && matches!(maximum, LibrarySelectionMax::Fixed(1))
+            && selected_destination == VariableSelectedDestination::Hand
+            && predicate_groups.is_empty()
+        {
+            let kicked_op = Operation::Library {
+                instruction: LibraryInstruction::VariableSelection {
+                    look_count,
+                    minimum: 2,
+                    maximum: LibrarySelectionMax::Fixed(2),
+                    predicate_groups,
+                    selection_policy,
+                    selected_destination,
+                    entry_tapped,
+                    public_reveal: spec.public_reveal,
+                    selected_reveal: spec.selected_reveal,
+                    remainder_destination,
+                    remainder_order,
+                },
+            };
+            kicked_op
+                .validate()
+                .map_err(|e| err(format!("invalid kicked VariableSelection: {e}")))?;
+            let conditional = Operation::Conditional {
+                condition: EffectCondition::PaidKicker,
+                then_body: vec![kicked_op],
+                else_body: vec![base_op],
+            };
+            conditional
+                .validate()
+                .map_err(|e| err(format!("invalid kicked VariableSelection conditional: {e}")))?;
+            return Ok(conditional);
+        }
+        return Err(err(
+            "opcode `variable_library_selection` (`kicked`) is unrepresented on LibraryInstruction::VariableSelection",
+        ));
+    }
+
+    Ok(base_op)
 }
 
 /// Fail-closed schema-v6 validator for `discard_hands_then_draw`.
@@ -967,7 +1138,14 @@ pub(crate) fn lower_discard_hands_then_draw(
     )))
 }
 
-/// Fail-closed schema-v6 validator for `exile_fixed_library_tops_and_cast`.
+/// Lower `exile_fixed_library_tops_and_cast` for supported V6 scopes.
+///
+/// `controller_chosen_impulse` (schema_version 2, fixed positive count,
+/// `until_end_of_turn` or `until_end_of_next_turn`, no supplier/decline/source)
+/// lowers to `Operation::ExileTopAndChooseForPlay`. All other scopes
+/// (`opponent_chosen_impulse`, `each_library`, `cast_event_library`, etc.)
+/// remain fail-closed until their foreign-owner/any-mana/resolving-cast
+/// runtime carriers exist.
 pub(crate) fn lower_exile_fixed_library_tops_and_cast(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -975,25 +1153,77 @@ pub(crate) fn lower_exile_fixed_library_tops_and_cast(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let spec =
-        crate::lowering::cast_permissions::impulse::parse_exile_fixed_library_tops_and_cast(map, ctx.schema_version)?;
+        crate::lowering::cast_permissions::impulse::parse_exile_fixed_library_tops_and_cast(
+            map,
+            ctx.schema_version,
+        )?;
+    if spec.scope == "controller_chosen_impulse" {
+        if spec.schema_version != Some(2)
+            || spec.player != "$controller"
+            || spec.supplier.is_some()
+            || spec.decline.is_some()
+            || spec.source.is_some()
+            || spec.minimum_total.is_some()
+            || spec.wand_of_wonder_d20_version.is_some()
+        {
+            return Err(err(
+                "exile_fixed_library_tops_and_cast controller_chosen_impulse requires schema_version 2 controller-only fields",
+            ));
+        }
+        let Some(crate::lowering::cast_permissions::impulse::ExileTopsCountSpec::Fixed(count)) =
+            spec.count
+        else {
+            return Err(err(
+                "exile_fixed_library_tops_and_cast controller_chosen_impulse requires fixed positive count",
+            ));
+        };
+        let duration = match spec.duration.as_deref() {
+            Some("until_end_of_turn") => ImpulseDuration::ThisTurn,
+            Some("until_end_of_next_turn") => ImpulseDuration::UntilEndOfNextTurn,
+            other => {
+                return Err(err(format!(
+                    "exile_fixed_library_tops_and_cast controller_chosen_impulse has unsupported duration {other:?}"
+                )));
+            }
+        };
+        let op = Operation::ExileTopAndChooseForPlay { count, duration };
+        op.validate()
+            .map_err(|e| err(format!("invalid Operation::ExileTopAndChooseForPlay: {e}")))?;
+        return Ok(op);
+    }
     Err(err(format!(
         "opcode `exile_fixed_library_tops_and_cast` (scope `{}`) is unrepresented: LibraryInstruction::ExileTopAndPermit permits all exiled cards rather than chosen/linked/multi-library subsets",
         spec.scope
     )))
 }
 
-/// Fail-closed schema-v6 validator for `discover`.
+/// Lower schema-v6 `discover` (CR 701.55 / CR 701.57) into [`Operation::Discover`].
+///
+/// Admits `schema_version: 1`, `player: "$controller"`, with a fixed positive
+/// integer `amount`. Keeps `schema_version: 2` (`tapped_treasure_difference`,
+/// e.g. Hit the Mother Lode) and dynamic `amount` expressions fail-closed.
 pub(crate) fn lower_discover(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    use crate::lowering::cast_permissions::impulse::DiscoverAmountSpec;
     let spec = crate::lowering::cast_permissions::impulse::parse_discover(map, ctx.schema_version)?;
-    Err(err(format!(
-        "opcode `discover` (schema_version {}) is unrepresented: no Operation::Discover or LibraryInstruction::Discover variant exists",
-        spec.schema_version
-    )))
+    if spec.schema_version != 1 {
+        return Err(err(format!(
+            "opcode `discover` (schema_version {}) is unrepresented: tapped_treasure_difference rider is not yet supported on Operation::Discover",
+            spec.schema_version
+        )));
+    }
+    match spec.amount {
+        DiscoverAmountSpec::Fixed(n) => Ok(Operation::Discover {
+            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(n)),
+        }),
+        DiscoverAmountSpec::Dynamic(_) => Err(err(
+            "opcode `discover` with dynamic amount expression is not yet supported by lower_discover",
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -1809,12 +2039,13 @@ mod tests {
             "remainder_destination": "library_bottom",
             "remainder_order": "random"
         });
-        assert!(
+        assert!(matches!(
             lower_reveal_until(&v6_ctx, reveal_until.as_object().unwrap(), &[], &mut derivs)
-                .unwrap_err()
-                .message
-                .contains("standard")
-        );
+                .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil { .. }
+            }
+        ));
 
         let var_sel = json!({
             "op": "variable_library_selection",
@@ -1876,6 +2107,327 @@ mod tests {
             .contains("kicked")
         );
 
+        // Worldly Counsel: domain distinct_basic_land_types, fixed_any 1..1, library_bottom/chosen.
+        let worldly_counsel = json!({
+            "op": "variable_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "look_count": {
+                "binding_id": "front:front:n1:x:4bb7d6aad632cf531b332b5b",
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "mana_colors": [],
+                    "multiplier": 1,
+                    "offset": 0,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["land"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "reduction": "distinct_basic_land_types",
+                    "schema_version": 2,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            },
+            "minimum": 1,
+            "maximum": 1,
+            "predicate_groups": [],
+            "public_reveal": false,
+            "selected_reveal": false,
+            "selection_policy": "fixed_any",
+            "remainder_destination": "library_bottom",
+            "remainder_order": "chosen"
+        });
+        assert!(matches!(
+            lower_variable_library_selection(
+                &v6_ctx,
+                worldly_counsel.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::VariableSelection {
+                    minimum: 1,
+                    maximum: LibrarySelectionMax::Fixed(1),
+                    selection_policy: VariableSelectionPolicy::FixedAny,
+                    selected_destination: VariableSelectedDestination::Hand,
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Chosen,
+                    ..
+                },
+            }
+        ));
+
+        // Thassa's Oracle: devotion-to-blue stage="inspect" lowers to Sequence([VariableSelection, Conditional(Devotion>=Lib, [WinGame])])
+        let (etb_rec, etb_prog) = make_ctx_data(
+            "permanent.enter.self",
+            "battlefield",
+            vec![
+                "effect.player.game_win",
+                "library.select.devotion_top_then_win",
+                "library.select.fixed_controller",
+                "library.select.variable_controller",
+                "quantity_expression.public_query_effect_amount",
+                "state_query.devotion.current",
+            ],
+            vec![],
+        );
+        let etb_base = LoweringContext::new(&etb_rec, &etb_prog, 6);
+        let etb_ctx = etb_base
+            .for_ability(&etb_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let thassas_oracle = json!({
+            "op": "variable_library_selection",
+            "schema_version": 5,
+            "player": "$controller",
+            "look_count": {
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "mana_colors": ["U"],
+                    "multiplier": 1,
+                    "offset": 0,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "reduction": "devotion",
+                    "schema_version": 2,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 1
+            },
+            "minimum": 0,
+            "maximum": 1,
+            "predicate_groups": [],
+            "public_reveal": false,
+            "selected_reveal": false,
+            "selection_policy": "up_to_any",
+            "selected_destination": "library_top",
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random",
+            "stage": "inspect"
+        });
+        match lower_variable_library_selection(
+            &etb_ctx,
+            thassas_oracle.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .unwrap()
+        {
+            Operation::Sequence { body } => {
+                assert_eq!(body.len(), 2);
+                assert!(matches!(
+                    body[0],
+                    Operation::Library {
+                        instruction: LibraryInstruction::VariableSelection {
+                            selected_destination: VariableSelectedDestination::LibraryTop,
+                            remainder_order: RemainderOrder::Random,
+                            ..
+                        }
+                    }
+                ));
+                assert!(matches!(
+                    body[1],
+                    Operation::Conditional {
+                        condition: EffectCondition::PublicCondition(
+                            PublicCondition::ControllerDevotionAtLeastLibrarySize {
+                                color: _np_rules_native::game::artifacts::ManaColor::Blue,
+                            }
+                        ),
+                        ..
+                    }
+                ));
+            }
+            other => panic!("expected Thassa's Oracle sequence, got {other:?}"),
+        }
+
+        // Gishath: mana_value_limit=null must be accepted (not rejected as Some(Value::Null)).
+        let (dmg_rec, dmg_prog) = make_ctx_data(
+            "damage.dealt.self",
+            "battlefield",
+            vec!["library.select.fixed_controller", "library.select.variable_controller"],
+            vec![],
+        );
+        let dmg_base = LoweringContext::new(&dmg_rec, &dmg_prog, 6);
+        let dmg_ctx = dmg_base
+            .for_ability(&dmg_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let gishath = json!({
+            "op": "variable_library_selection",
+            "schema_version": 8,
+            "player": "$controller",
+            "look_count": {
+                "binding_id": null,
+                "characteristic": null,
+                "coefficient": 1,
+                "history_fact": null,
+                "kind": "scalar_effect_amount",
+                "origin": "committed_event_amount",
+                "schema_version": 1
+            },
+            "minimum": 0,
+            "maximum": "all_looked",
+            "predicate_groups": [[{
+                "colorless": null,
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_subtypes": [],
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "state_predicate": null,
+                "subtypes_all": [],
+                "subtypes_any": ["dinosaur"],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": ["creature"],
+                "types_any": [],
+                "zones": ["library"]
+            }]],
+            "public_reveal": true,
+            "selected_reveal": false,
+            "selection_policy": "up_to_matching",
+            "selected_destination": "battlefield",
+            "entry_tapped": false,
+            "mana_value_limit": null,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        assert!(matches!(
+            lower_variable_library_selection(
+                &dmg_ctx,
+                gishath.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::VariableSelection {
+                    selected_destination: VariableSelectedDestination::Battlefield,
+                    public_reveal: true,
+                    maximum: LibrarySelectionMax::AllLooked,
+                    ..
+                }
+            }
+        ));
+        let mut gishath_mv = gishath;
+        gishath_mv["mana_value_limit"] = json!({"max": 3});
+        assert!(
+            lower_variable_library_selection(
+                &dmg_ctx,
+                gishath_mv.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .unwrap_err()
+            .message
+            .contains("mana_value_limit")
+        );
+
+        // Consult the Star Charts: kicked lowers to PaidKicker conditional (2 vs 1).
+        let consult = json!({
+            "op": "variable_library_selection",
+            "schema_version": 7,
+            "player": "$controller",
+            "look_count": {
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["land"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 1
+            },
+            "minimum": 1,
+            "maximum": 1,
+            "predicate_groups": [],
+            "public_reveal": false,
+            "selected_reveal": false,
+            "selection_policy": "fixed_any",
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random",
+            "kicked": "$context.kicked"
+        });
+        assert!(matches!(
+            lower_variable_library_selection(
+                &v6_ctx,
+                consult.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Conditional {
+                condition: EffectCondition::PaidKicker,
+                ..
+            }
+        ));
+
         let wheel = json!({
             "op": "discard_hands_then_draw",
             "schema_version": 1,
@@ -1899,16 +2451,37 @@ mod tests {
             "count": 2,
             "duration": "until_end_of_next_turn"
         });
-        assert!(
+        assert_eq!(
             lower_exile_fixed_library_tops_and_cast(
                 &v6_ctx,
                 chosen_imp.as_object().unwrap(),
                 &[],
                 &mut derivs,
             )
+            .unwrap(),
+            Operation::ExileTopAndChooseForPlay {
+                count: 2,
+                duration: ImpulseDuration::UntilEndOfNextTurn,
+            }
+        );
+        let each_lib = json!({
+            "op": "exile_fixed_library_tops_and_cast",
+            "schema_version": 1,
+            "player": "$controller",
+            "scope": "each_library",
+            "supplier": null,
+            "decline": null
+        });
+        assert!(
+            lower_exile_fixed_library_tops_and_cast(
+                &v6_ctx,
+                each_lib.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
             .unwrap_err()
             .message
-            .contains("controller_chosen_impulse")
+            .contains("each_library")
         );
 
         let lib_pos = json!({
@@ -1957,11 +2530,23 @@ mod tests {
             "player": "$controller",
             "amount": 4
         });
+        assert_eq!(
+            lower_discover(&v6_ctx, disc.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Discover {
+                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(4),
+            }
+        );
+        let disc_v2 = json!({
+            "op": "discover",
+            "schema_version": 2,
+            "player": "$controller",
+            "amount": 10
+        });
         assert!(
-            lower_discover(&v6_ctx, disc.as_object().unwrap(), &[], &mut derivs)
+            lower_discover(&v6_ctx, disc_v2.as_object().unwrap(), &[], &mut derivs)
                 .unwrap_err()
                 .message
-                .contains("discover")
+                .contains("tapped_treasure_difference")
         );
 
         let curr_ctrl_mill = json!({
@@ -2287,26 +2872,22 @@ mod tests {
             .for_instruction(0);
         let mut derivs = Vec::new();
 
-        let err = lower_reveal_until(&ctx, creature_hand.as_object().unwrap(), &[], &mut derivs)
-            .unwrap_err()
-            .message;
-        assert!(err.contains("`standard`"), "unexpected error: {err}");
-        assert!(
-            err.contains("selected_destination=hand"),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.contains("remainder_destination=library_bottom"),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.contains("remainder_order=random"),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.contains("LibrarySelection::RevealUntil"),
-            "unexpected error: {err}"
-        );
+        let lowered = lower_reveal_until(&ctx, creature_hand.as_object().unwrap(), &[], &mut derivs)
+            .expect("standard reveal_until creature->hand should lower");
+        assert!(matches!(
+            lowered,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selection: RevealUntilSelection::Matching,
+                    stop_count: 1,
+                    selected_destination: RevealUntilSelectedDestination::Hand,
+                    entry_tapped: false,
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Random,
+                    ..
+                }
+            }
+        ));
 
         let nonlegendary_bf = json!({
             "op": "reveal_until_library_selection",
@@ -2324,17 +2905,75 @@ mod tests {
             "remainder_destination": "library_bottom",
             "remainder_order": "random"
         });
-        let err = lower_reveal_until(&ctx, nonlegendary_bf.as_object().unwrap(), &[], &mut derivs)
-            .unwrap_err()
-            .message;
-        assert!(
-            err.contains("selected_destination=battlefield"),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.contains("entry_tapped=false"),
-            "unexpected error: {err}"
-        );
+        let lowered_bf =
+            lower_reveal_until(&ctx, nonlegendary_bf.as_object().unwrap(), &[], &mut derivs)
+                .expect("jalira nonlegendary creature->battlefield should lower");
+        assert!(matches!(
+            lowered_bf,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selection: RevealUntilSelection::Matching,
+                    stop_count: 1,
+                    selected_destination: RevealUntilSelectedDestination::Battlefield,
+                    entry_tapped: false,
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Random,
+                    ..
+                }
+            }
+        ));
+
+        // Treasure Hunt: all_revealed nonland -> hand.
+        let treasure_hunt = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"zones": ["library"], "excluded_types": ["land"]}]],
+            "selection": "all_revealed",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen"
+        });
+        assert!(matches!(
+            lower_reveal_until(&ctx, treasure_hunt.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selection: RevealUntilSelection::AllRevealed,
+                    selected_destination: RevealUntilSelectedDestination::Hand,
+                    remainder_destination: LibraryRestDestination::Graveyard,
+                    remainder_order: RemainderOrder::Chosen,
+                    ..
+                }
+            }
+        ));
+
+        // Hermit Druid: basic land -> hand, rest -> graveyard.
+        let hermit_druid = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"zones": ["library"], "supertypes_all": ["basic"], "types_any": ["land"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen"
+        });
+        assert!(matches!(
+            lower_reveal_until(&ctx, hermit_druid.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selection: RevealUntilSelection::Matching,
+                    selected_destination: RevealUntilSelectedDestination::Hand,
+                    remainder_destination: LibraryRestDestination::Graveyard,
+                    remainder_order: RemainderOrder::Chosen,
+                    ..
+                }
+            }
+        ));
     }
 
     #[test]
@@ -2364,18 +3003,19 @@ mod tests {
             .for_instruction(0);
         let mut derivs = Vec::new();
 
-        // Bottom-order preservation distinguishes `chosen` from `random`.
-        let err = lower_reveal_until(&ctx, base_spec.as_object().unwrap(), &[], &mut derivs)
-            .unwrap_err()
-            .message;
-        assert!(
-            err.contains("remainder_destination=library_bottom"),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.contains("remainder_order=chosen"),
-            "unexpected error: {err}"
-        );
+        // Bottom-order preservation lowers `chosen` distinctly from `random`.
+        let lowered = lower_reveal_until(&ctx, base_spec.as_object().unwrap(), &[], &mut derivs)
+            .expect("chosen bottom-order reveal_until should lower");
+        assert!(matches!(
+            lowered,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Chosen,
+                    ..
+                }
+            }
+        ));
 
         // Hand destination cannot be entered tapped.
         let mut tapped_hand = base_spec.clone();
@@ -2501,5 +3141,89 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(err.contains("`bare`"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn exile_top_library_card_lowers_plain_shapes_and_defers_play_until_next() {
+        // Ingest shape: Ruination Guide & 7 other ingest creatures.
+        let ingest = json!({
+            "op": "exile_top_library_card",
+            "player": "$context.target"
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", vec![], vec![ingest.clone()]);
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_exile_top(&v6_ctx, ingest.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: MillPlayer::EventRecipient,
+                    face_down: false,
+                },
+            }
+        );
+
+        // Controller shape: Precognition Field.
+        let controller = json!({
+            "op": "exile_top_library_card",
+            "player": "$controller"
+        });
+        assert_eq!(
+            lower_exile_top(&v6_ctx, controller.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: MillPlayer::Controller,
+                    face_down: false,
+                },
+            }
+        );
+
+        // Targeted player shape requires player target at slot 0.
+        let targeted = json!({
+            "op": "exile_top_library_card",
+            "player": "$target.0"
+        });
+        assert_eq!(
+            lower_exile_top(
+                &v6_ctx,
+                targeted.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: MillPlayer::Target { slot: 0 },
+                    face_down: false,
+                },
+            }
+        );
+        assert!(lower_exile_top(&v6_ctx, targeted.as_object().unwrap(), &[], &mut derivs).is_err());
+
+        // Schema v5 remains rejected.
+        assert!(lower_exile_top(&v5_ctx, ingest.as_object().unwrap(), &[], &mut derivs).is_err());
+
+        // Deferred shape: Unstable Amulet (play_until_next_exile_by_actor).
+        let unstable = json!({
+            "op": "exile_top_library_card",
+            "player": "$controller",
+            "play_until_next_exile_by_actor": 1
+        });
+        let err = lower_exile_top(&v6_ctx, unstable.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("play_until_next_exile"), "unexpected error: {err}");
     }
 }

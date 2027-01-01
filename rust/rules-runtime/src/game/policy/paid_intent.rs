@@ -251,6 +251,15 @@ fn branch_value(
                 recipient: None,
                 ..
             } => Some(52),
+            Operation::CreateTokenDynamicPT {
+                power_expr,
+                toughness_expr,
+                recipient: None,
+                ..
+            } if power_expr.as_ref() == Some(&AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                || toughness_expr.as_ref() == Some(&AmountExpr::Captured(BoundAmountRef::AnnouncedX)) => {
+                Some(52)
+            }
             _ => None,
         })
         .max();
@@ -1076,7 +1085,20 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 .map_or(1, |(_, health)| health);
         }
         if effects.iter().any(|operation| {
-            matches!(operation, Operation::CreateTokenAmount { amount, .. } if amount == &announced)
+            matches!(
+                operation,
+                Operation::CreateTokenAmount { amount, .. } if amount == &announced
+            ) || matches!(
+                operation,
+                Operation::CreateTokenDynamicPT {
+                    amount,
+                    power_expr,
+                    toughness_expr,
+                    ..
+                } if amount == &announced
+                    || power_expr.as_ref() == Some(&announced)
+                    || toughness_expr.as_ref() == Some(&announced)
+            )
         }) {
             return 2;
         }
@@ -1141,6 +1163,18 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                         recipient: None,
                         ..
                     } => amount == &announced && x > 0,
+                    Operation::CreateTokenDynamicPT {
+                        amount,
+                        power_expr,
+                        toughness_expr,
+                        recipient: None,
+                        ..
+                    } => {
+                        (amount == &announced
+                            || power_expr.as_ref() == Some(&announced)
+                            || toughness_expr.as_ref() == Some(&announced))
+                            && x > 0
+                    }
                     Operation::AllocatedDamage {
                         allocation:
                             super::super::artifacts::allocated_damage::AllocatedDamage::SplitAmount {

@@ -197,16 +197,7 @@ pub fn lower_offer_optional_payment(
 
     let payer = parse_optional_payment_payer(map, targets)?;
 
-    let payment_obj = map
-        .get("payment")
-        .or_else(|| map.get("cost"))
-        .and_then(Value::as_object)
-        .ok_or_else(|| err("offer_optional_payment requires a `payment` or `cost` object"))?;
-    if map.contains_key("payment") && map.contains_key("cost") {
-        return Err(err(
-            "offer_optional_payment accepts at most one of `payment` or `cost`",
-        ));
-    }
+    let payment_obj = resolve_optional_payment_object(map)?;
     let cost = parse_optional_payment_cost(payment_obj, ctx.schema_version)?;
     cost.validate()
         .map_err(|e| err(format!("invalid optional payment cost: {}", e.detail)))?;
@@ -268,6 +259,28 @@ pub fn lower_offer_optional_payment(
         then_body,
         else_body,
     })
+}
+
+fn resolve_optional_payment_object(map: &Map<String, Value>) -> LoweringResult<&Map<String, Value>> {
+    match (map.get("payment"), map.get("cost")) {
+        (Some(p), None) | (None, Some(p)) => p
+            .as_object()
+            .ok_or_else(|| err("offer_optional_payment requires a `payment` or `cost` object")),
+        (Some(p), Some(c)) => match (p.as_object(), c.as_object()) {
+            (Some(p_obj), None) if c.is_null() => Ok(p_obj),
+            (None, Some(c_obj)) if p.is_null() => Ok(c_obj),
+            (Some(p_obj), Some(c_obj)) if p_obj == c_obj => Ok(p_obj),
+            (Some(_), Some(_)) => Err(err(
+                "offer_optional_payment conflicting non-null `payment` and `cost` objects",
+            )),
+            _ => Err(err(
+                "offer_optional_payment accepts at most one of `payment` or `cost`",
+            )),
+        },
+        (None, None) => Err(err(
+            "offer_optional_payment requires a `payment` or `cost` object",
+        )),
+    }
 }
 
 fn parse_optional_payment_payer(
@@ -2370,5 +2383,80 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn offer_optional_payment_mirror_keys_accept_identical_or_null_and_reject_conflicts() {
+        let pay_life_2 = json!({ "kind": "pay_life", "amount": 2 });
+        let pay_life_3 = json!({ "kind": "pay_life", "amount": 3 });
+        let draw_effect = json!([{ "op": "draw", "player": "$controller", "count": 1, "private": true }]);
+
+        // Exact identical mirror accepted.
+        let identical = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "payment": pay_life_2,
+            "cost": pay_life_2,
+            "effects": draw_effect,
+        });
+        // Non-null payment + null cost accepted.
+        let null_cost = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "payment": pay_life_2,
+            "cost": null,
+            "effects": draw_effect,
+        });
+        // Null payment + non-null cost accepted.
+        let null_payment = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "payment": null,
+            "cost": pay_life_2,
+            "effects": draw_effect,
+        });
+        // Conflicting non-null payment vs cost rejected (fail closed).
+        let conflict = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "payment": pay_life_2,
+            "cost": pay_life_3,
+            "effects": draw_effect,
+        });
+        // Both null rejected.
+        let both_null = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "payment": null,
+            "cost": null,
+            "effects": draw_effect,
+        });
+
+        let mut derivs = Vec::new();
+        for case in [identical, null_cost, null_payment] {
+            let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![case.clone()]);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base
+                .for_ability(&prog.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            assert!(matches!(
+                lower_offer_optional_payment(&ctx, as_map(&case), &[], &mut derivs).unwrap(),
+                Operation::OfferOptionalPayment {
+                    cost: OptionalPaymentCost::PayLife { amount: 2 },
+                    ..
+                }
+            ));
+        }
+
+        for bad in [conflict, both_null] {
+            let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![bad.clone()]);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base
+                .for_ability(&prog.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            assert!(lower_offer_optional_payment(&ctx, as_map(&bad), &[], &mut derivs).is_err());
+        }
     }
 }

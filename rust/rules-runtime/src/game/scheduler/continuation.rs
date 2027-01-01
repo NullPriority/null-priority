@@ -20,6 +20,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         super::opening::validate_round_history(state)?;
     }
     super::phase_insertion::validate_restored_beginning(catalog, state)?;
+    super::phase_insertion::validate_restored_extra_combats(catalog, state)?;
     events::validate_waiting_trigger_receipts(state, catalog)?;
     let scheduler = &state.scheduler;
     state.scheduler.validate(|seat| state.player(seat).is_ok())?;
@@ -915,6 +916,50 @@ fn validate_paid_action(
             ));
         }
     }
+    if !paid.declaration.casualty_paid.is_empty() {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state("Casualty sacrifice requires schema version 6"));
+        }
+        let spec = ability
+            .costs
+            .as_ref()
+            .ok_or_else(|| invalid_state("Casualty sacrifice lacks an authored CostSpec"))?;
+        for (occ_idx, payment) in paid.declaration.casualty_paid.iter().enumerate() {
+            if !spec
+                .casualty
+                .iter()
+                .any(|entry| entry.instance_id == payment.instance_id)
+            {
+                return Err(invalid_state(
+                    "Casualty sacrifice names an unauthored instance_id",
+                ));
+            }
+            let occ = u16::try_from(occ_idx)
+                .map_err(|_| invalid_state("Casualty sacrifice occurrence overflow"))?;
+            let matched = events::journal(state).iter().any(|ev| {
+                ev.id < action.id
+                    && events::paid_selected_departure(
+                        state,
+                        payment.creature,
+                        ev.id,
+                        paid.payer,
+                        &paid.ability,
+                        CostSlotId::CASUALTY_SACRIFICE,
+                        occ,
+                        PaidDepartureKind::Sacrifice,
+                    )
+                    .is_ok_and(|receipt| {
+                        receipt.before.origin == Zone::Battlefield
+                            && receipt.before.controller == paid.payer
+                    })
+            });
+            if !matched {
+                return Err(invalid_state(
+                    "Casualty sacrifice lacks a matching pre-announcement sacrifice event",
+                ));
+            }
+        }
+    }
     let _ = crate::game::actions::ninjutsu::validate_paid_ninjutsu_return(
         state, catalog, entry, ability, paid, action.id,
     )?;
@@ -975,6 +1020,7 @@ mod tests {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: true,
                         discard_source: false,

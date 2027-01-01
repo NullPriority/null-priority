@@ -229,6 +229,42 @@ pub(super) fn lower_offer_draw(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version >= 6
+        && is_event_zone(ctx, "creature.attacks", "battlefield")
+        && targets.is_empty()
+        && map.contains_key("event_optional_draw_version")
+    {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "drawer",
+                "player",
+                "count",
+                "private",
+                "event_optional_draw_version",
+            ],
+        )?;
+        if as_u16(&map["event_optional_draw_version"]) != Some(1)
+            || str_field(map, "drawer") != Some("$context.defending_player")
+            || str_field(map, "player") != Some("$context.defending_player")
+            || as_u16(&map["count"]) != Some(1)
+            || map["private"].as_bool() != Some(true)
+        {
+            return Err(err(
+                "offer_draw on creature.attacks requires event_optional_draw_version 1 private defending player draw 1",
+            ));
+        }
+        return Ok(Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::ContextPlayer,
+                body: vec![Operation::DrawFor {
+                    amount: 1,
+                    recipient: RecipientRef::ContextPlayer,
+                }],
+            },
+        });
+    }
     let allowed_event = is_event_zone(ctx, "creature.dies.self", "battlefield")
         || is_v6_damage_trigger(ctx);
     if ctx.schema_version < 5 || !allowed_event || !targets.is_empty() {
@@ -892,10 +928,7 @@ pub(super) fn lower_counter_unless_pay(
         .and_then(|c| c.get("GENERIC"))
         .is_some_and(Value::is_object)
     {
-        counterspell::validate_counter_unless_pay_dynamic_cost(map)?;
-        return Err(err(
-            "dynamic counter_unless_pay requires Operation::CounterUnlessPaidAmount lowering",
-        ));
+        return counterspell::lower_counter_unless_pay_dynamic_cost(ctx.schema_version, map);
     }
     require_exact_keys(map, &["op", "cost", "player", "schema_version", "stack"])?;
     let binding_ok = (str_field(map, "stack") == Some(counterspell::TARGET_ZERO_BINDING)
@@ -1198,20 +1231,31 @@ pub(super) fn lower_optional_mana_payment(
     }
     match lower_optional_mana_payment_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(_) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
-            ctx,
-            map,
-            targets,
-            derivatives,
-        )
-        .or_else(|_| {
-            super::super::choose_option::payments::lower_offer_optional_payment_w7(
+        Err(base_err) => {
+            let is_non_mana_payment = map
+                .get("payment")
+                .and_then(Value::as_object)
+                .and_then(|p| str_field(p, "kind"))
+                .is_some_and(|k| k != "mana");
+            let has_source = map.contains_key("source");
+            if !is_non_mana_payment && !has_source {
+                return Err(base_err);
+            }
+            crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
                 ctx,
                 map,
                 targets,
                 derivatives,
             )
-        }),
+            .or_else(|_| {
+                super::super::choose_option::payments::lower_offer_optional_payment_w7(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            })
+        }
     }
 }
 
@@ -1268,6 +1312,7 @@ fn lower_optional_mana_payment_base(
         "else_body",
         "else_effects",
         "declined_effects",
+        "reflexive_program",
         "schema_version",
         "kind",
         "reason",
@@ -1340,24 +1385,47 @@ fn lower_optional_mana_payment_base(
     if price.generic == 0 && price.colored == [0; 6] {
         return Err(err("offer_optional_mana_payment cost must be non-zero"));
     }
-    let then_items = match (map.get("effects"), map.get("then_body")) {
-        (Some(a), None) | (None, Some(a)) => a
-            .as_array()
-            .ok_or_else(|| err("offer_optional_mana_payment body must be an array"))?,
+    let reflexive_op = if let Some(reflexive_val) = map.get("reflexive_program") {
+        let reflexive_map = reflexive_val.as_object().ok_or_else(|| {
+            err("offer_optional_mana_payment `reflexive_program` must be an object")
+        })?;
+        Some(super::super::triggers::reflexive::parse_reflexive_program_v4(
+            ctx,
+            reflexive_map,
+            targets,
+            derivatives,
+        )?)
+    } else {
+        None
+    };
+    let mut then_body = match (map.get("effects"), map.get("then_body")) {
+        (Some(a), None) | (None, Some(a)) => {
+            let then_items = a
+                .as_array()
+                .ok_or_else(|| err("offer_optional_mana_payment body must be an array"))?;
+            if then_items.is_empty() {
+                Vec::new()
+            } else {
+                lower_child_ops(
+                    ctx,
+                    InstructionBranch::Then,
+                    then_items,
+                    targets,
+                    derivatives,
+                    1,
+                )?
+            }
+        }
+        (None, None) if reflexive_op.is_some() => Vec::with_capacity(1),
         _ => {
             return Err(err(
                 "offer_optional_mana_payment requires exactly one of `effects` or `then_body`",
             ));
         }
     };
-    let then_body = lower_child_ops(
-        ctx,
-        InstructionBranch::Then,
-        then_items,
-        targets,
-        derivatives,
-        1,
-    )?;
+    if let Some(op) = reflexive_op {
+        then_body.push(op);
+    }
     let else_body = match (
         map.get("else_body"),
         map.get("else_effects"),
@@ -1380,6 +1448,11 @@ fn lower_optional_mana_payment_base(
             ));
         }
     };
+    if then_body.is_empty() && else_body.is_empty() {
+        return Err(err(
+            "offer_optional_mana_payment requires a non-empty then or else body",
+        ));
+    }
     Ok(Operation::OfferOptionalManaPayment {
         payer,
         price,

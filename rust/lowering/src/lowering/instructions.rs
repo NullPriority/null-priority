@@ -23,6 +23,7 @@ pub use super::quantities::lower_counter_kind;
 pub(crate) mod control_stack_turns;
 pub(crate) mod counters_tokens;
 pub(crate) mod damage_life;
+pub(crate) mod give_control;
 mod helpers;
 pub(crate) mod library_hand;
 pub(crate) mod modifiers_keywords;
@@ -52,6 +53,7 @@ use counters_tokens::{
     lower_create_token,
     lower_create_token_then_counters,
     lower_incubate,
+    lower_investigate_sequential,
     lower_living_weapon,
     lower_place_counters,
     lower_place_counters_on_set,
@@ -163,6 +165,14 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "return_graveyard_targets_to_owner_hand",
         crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::lower_return_graveyard_targets_to_owner_hand,
     ),
+    (
+        "put_graveyard_targets_in_library",
+        crate::lowering::instructions::zone_moves::put_graveyard_targets_in_library::lower_put_graveyard_targets_in_library,
+    ),
+    (
+        "choose_own_graveyard_return",
+        crate::lowering::instructions::zone_moves::graveyard_return::lower_choose_own_graveyard_return,
+    ),
     ("exile", lower_exile),
     ("exile_permanent", lower_exile_permanent),
     (
@@ -178,6 +188,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         lower_exile_public_graveyard_card_result,
     ),
     ("reanimate", lower_reanimate),
+    (
+        "cast_targeted_graveyard_spell",
+        crate::lowering::cast_permissions::targeted_graveyard::lower_cast_targeted_graveyard_spell,
+    ),
     ("reanimate_targets", lower_reanimate_targets),
     ("unearth", zone_moves::unearth::lower_unearth),
     ("self_zone_move", lower_self_zone_move),
@@ -217,6 +231,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("untap_targets", permanent_state::untap::lower_untap_targets),
     ("regenerate", lower_regenerate),
     (
+        "remove_from_combat",
+        control_stack_turns::combat_steps::lower_remove_from_combat,
+    ),
+    (
         "grant_declaration_restriction_until_end_of_turn",
         lower_declaration_restriction,
     ),
@@ -225,6 +243,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("surveil", lower_surveil),
     ("mill", lower_mill),
     ("explore", lower_explore),
+    (
+        "discover",
+        crate::lowering::instructions::library_hand::selection::lower_discover,
+    ),
     ("search", lower_search),
     ("order_library_top", lower_order_library_top),
     (
@@ -233,10 +255,18 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("fixed_library_selection", lower_fixed_library_selection),
     (
+        "variable_library_selection",
+        library_hand::selection::lower_variable_library_selection,
+    ),
+    (
         "shuffle_controller_library",
         lower_shuffle_controller_library,
     ),
     ("fixed_impulse_access", lower_fixed_impulse_access),
+    (
+        "exile_fixed_library_tops_and_cast",
+        library_hand::selection::lower_exile_fixed_library_tops_and_cast,
+    ),
     (
         "reveal_controller_library_top_for_placement",
         lower_reveal_land_or_hand,
@@ -278,6 +308,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     (
         "create_damage_prevention_shield",
         super::prevention::lower_create_damage_prevention_shield,
+    ),
+    (
+        "create_damage_redirection",
+        super::prevention::lower_create_damage_redirection,
     ),
     ("gain_control", super::gain_control::lower_gain_control),
     (
@@ -459,6 +493,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("death_return_with_counter", lower_death_return_with_counter),
     ("populate", lower_populate),
+    ("investigate_sequential", lower_investigate_sequential),
     ("incubate", lower_incubate),
     (
         "earthbend_land",
@@ -532,6 +567,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::library_hand::inspection_draw_hand::lower_fixed_hand_inspection_delegate,
     ),
     (
+        "inspect_target_library",
+        crate::lowering::instructions::library_hand::selection_hand_inspection::lower_inspect_target_library,
+    ),
+    (
         "choose_champion_exile",
         crate::lowering::linked_exile::hideaway::lower_choose_champion_exile,
     ),
@@ -577,7 +616,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "give_control",
-        super::gain_control::transfer::lower_give_control,
+        give_control::lower_give_control,
     ),
     (
         "exchange_permanent_control",
@@ -622,11 +661,11 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "gain_control_set",
-        crate::lowering::gain_control::transfer_life::lower_gain_control_set_gap_w7,
+        crate::lowering::gain_control::gain_control_set::lower_gain_control_set,
     ),
     (
         "exchange_two_life_totals",
-        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_two_life_totals_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_two_life_totals_w7,
     ),
     (
         "cumulative_upkeep_life",
@@ -635,7 +674,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("lose_game", crate::lowering::instructions::control_stack_turns::outcome_life::lower_lose_game_gap_w7),
     (
         "exchange_life_and_source_characteristic",
-        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_life_and_source_characteristic_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_life_and_source_characteristic_w7,
     ),
     (
         "tap_any_number_creatures_gain_life",
@@ -695,6 +734,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::library_hand::discard_draw_hand::lower_discard_hands_then_draw_none,
     ),
     (
+        "discard_draw_up_to",
+        crate::lowering::instructions::library_hand::discard_draw_up_to::lower_discard_draw_up_to,
+    ),
+    (
         "offer_modular_counter_transfer",
         crate::lowering::instructions::counters_tokens::transfer_s01_keywords::lower_offer_modular_counter_transfer,
     ),
@@ -723,7 +766,15 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "recycle_graveyards_into_libraries",
         crate::lowering::instructions::library_hand::recycle_gy_exact_ops::lower_recycle_graveyards_into_libraries,
     ),
+    (
+        "return_random_graveyard_cards",
+        crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::lower_return_random_graveyard_cards,
+    ),
     ("ninjutsu_entry", lower_ninjutsu_entry),
+    (
+        "exile_top_library_card",
+        library_hand::selection::lower_exile_top,
+    ),
 ];
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`.

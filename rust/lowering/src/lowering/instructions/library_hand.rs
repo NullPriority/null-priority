@@ -1,6 +1,7 @@
 //! Library manipulation (scry, surveil, mill, explore, search, impulse, reveal) and hand/discard ops.
 
 pub(crate) mod discard_draw_hand;
+pub(crate) mod discard_draw_up_to;
 pub(crate) mod discard_lib_impulsive;
 pub(crate) mod draw_mill_draw_life;
 pub(crate) mod inspection_draw_hand;

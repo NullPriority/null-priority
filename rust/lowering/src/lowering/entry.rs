@@ -21,8 +21,8 @@ use _np_rules_native::game::artifacts::cost::{KickerEntryCounterSpec, KickerEntr
 use _np_rules_native::game::artifacts::entry::{
     BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
     EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
-    ExternalEntryCounterAmount, ExternalEntryRelation, GraveyardExileScope,
-    IntrinsicCounterType, LandCountMetric,
+    ExternalEntryCounterAmount, ExternalEntryRelation, ExternalEntrySubjectQuery,
+    GraveyardExileScope, IntrinsicCounterType, LandCountMetric,
 };
 use _np_rules_native::game::artifacts::instruction::CounterKind;
 use _np_rules_native::game::artifacts::quantity::{
@@ -134,7 +134,58 @@ const PERMANENT_CARD_TYPES: &[&str] = &[
     "land",
     "planeswalker",
 ];
+const EXTERNAL_ENTRY_STATE_V2_HANDLER_ID: &str = "replacement.zone.external-entry-state.v2";
+const EXTERNAL_ENTRY_STATE_V2_CAPABILITY: &str = "zone.entry.tapped_state.qualified_external_source";
+const EXTERNAL_ENTRY_STATE_V2_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "source_relation",
+    "source_tapped",
+    "exclude_source",
+    "subject_queries",
+    "tapped",
+];
+const EXTERNAL_ENTRY_STATE_V2_QUERY_ALLOWED_KEYS: &[&str] = &[
+    "colorless",
+    "colors_all",
+    "colors_any",
+    "commander",
+    "controller",
+    "exclude_ref",
+    "excluded_controllers",
+    "excluded_subtypes",
+    "excluded_supertypes",
+    "excluded_types",
+    "include_phased_out",
+    "keywords_all",
+    "keywords_none",
+    "known_to_actor",
+    "minimum_color_count",
+    "numeric_characteristic",
+    "owner",
+    "state_predicate",
+    "subtypes_all",
+    "subtypes_any",
+    "supertypes_all",
+    "tapped",
+    "token",
+    "types_all",
+    "types_any",
+    "zones",
+];
+const KNOWN_SUPERTYPES: &[&str] = &["basic", "legendary", "snow", "world"];
 const EXTERNAL_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.external-entry-counter.v1";
+const EXTERNAL_ENTRY_DEATH_COUNT_V4_HANDLER_ID: &str =
+    "replacement.zone.external-nontoken-death-count-entry-counter.v4";
+const EXTERNAL_ENTRY_DEATH_COUNT_CAPABILITY: &str =
+    "counter.producer.external_nontoken_controller_death_entry";
+const EXTERNAL_ENTRY_NONTOKEN_CREATURE_CAPABILITY: &str =
+    "counter.producer.external_nontoken_creature_entry";
+const EXTERNAL_ENTRY_SUBTYPE_COUNT_V5_HANDLER_ID: &str =
+    "replacement.zone.external-subtype-count-entry-counter.v5";
+const EXTERNAL_ENTRY_SUBTYPE_COUNT_CAPABILITY: &str =
+    "counter.producer.external_controlled_subtype_count_entry";
 const EXTERNAL_ENTRY_COUNTER_CAPABILITY: &str = "counter.producer.external_additional_entry";
 const EXTERNAL_ENTRY_COUNTER_KEYS: &[&str] = &[
     "handler_id",
@@ -159,6 +210,28 @@ const GRAVEYARD_EXILE_KEYS: &[&str] = &[
     "destination",
 ];
 const GRAVEYARD_EXILE_SUBJECT_KEYS: &[&str] = &["schema_version", "scope"];
+const STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER_ID: &str =
+    "replacement.zone.static-source-damage-death-exile.v1";
+const STATIC_SOURCE_DAMAGE_DEATH_EXILE_CAPABILITY: &str =
+    "zone.change.static_source_damage_death_exile";
+const SOURCE_DAMAGE_DEATH_HISTORY_CAPABILITY: &str = "trigger.event.source_damage_death_history";
+const STATIC_SOURCE_DAMAGE_DEATH_EXILE_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "dealer_scope",
+    "destination",
+];
+const NONCAST_CREATURE_ENTRY_EXILE_HANDLER_ID: &str =
+    "replacement.zone.noncast-creature-entry-exile.v1";
+const NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY: &str =
+    "zone.entry.noncast_creature_exile_replacement";
+const NONCAST_CREATURE_ENTRY_EXILE_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "nontoken_only",
+];
 const SELF_GRAVEYARD_EXILE_HANDLER_ID: &str = "replacement.zone.self-graveyard-exile.v1";
 const SELF_GRAVEYARD_EXILE_CAPABILITY: &str = "zone.change.self_graveyard_exile";
 const SELF_GRAVEYARD_EXILE_KEYS: &[&str] = &[
@@ -2492,6 +2565,156 @@ fn lower_external_entry_tapped(
     validate_entry_rule(EntryRule::ExternalEntryTapped {
         source_relation,
         types_any,
+        subject_queries: Vec::new(),
+    })
+}
+
+fn lower_external_entry_state_v2(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "qualified external entry tapped replacement")?;
+    require_capabilities(
+        ability,
+        &[EXTERNAL_ENTRY_STATE_V2_CAPABILITY],
+        "qualified external entry tapped replacement",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        EXTERNAL_ENTRY_STATE_V2_KEYS,
+        "external-entry-state.v2 handler",
+    )?;
+    if exact_u32(&map["schema_version"], "external-entry-state.v2 schema_version")? != 2
+        || map["event"].as_str() != Some("zone.change")
+        || !exact_bool(&map["tapped"], "external-entry-state.v2 tapped")?
+        || exact_bool(&map["exclude_source"], "external-entry-state.v2 exclude_source")?
+        || !map["source_tapped"].is_null()
+    {
+        return Err(LoweringError::native(
+            "invalid external-entry-state.v2 schema_version, event, or flags",
+        ));
+    }
+    let source_relation = match exact_str(
+        &map["source_relation"],
+        "external-entry-state.v2 source_relation",
+    )? {
+        "all" => ExternalEntryRelation::All,
+        "controller" => ExternalEntryRelation::Controller,
+        "opponents" => ExternalEntryRelation::Opponents,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported external-entry-state.v2 source_relation {other:?}"
+            )));
+        }
+    };
+    let raw_queries = map["subject_queries"].as_array().ok_or_else(|| {
+        LoweringError::native("external-entry-state.v2 subject_queries must be an array")
+    })?;
+    if raw_queries.is_empty() {
+        return Err(LoweringError::native(
+            "external-entry-state.v2 subject_queries must be nonempty",
+        ));
+    }
+    let mut subject_queries = Vec::with_capacity(raw_queries.len());
+    for raw_query in raw_queries {
+        let q = raw_query.as_object().ok_or_else(|| {
+            LoweringError::native("external-entry-state.v2 subject query must be an object")
+        })?;
+        for key in q.keys() {
+            if !EXTERNAL_ENTRY_STATE_V2_QUERY_ALLOWED_KEYS.contains(&key.as_str()) {
+                return Err(LoweringError::native(format!(
+                    "unsupported external-entry-state.v2 query field {key:?}"
+                )));
+            }
+        }
+        let zones = q
+            .get("zones")
+            .and_then(Value::as_array)
+            .ok_or_else(|| LoweringError::native("external-entry-state.v2 query requires zones"))?;
+        if zones.len() != 1 || zones[0].as_str() != Some("battlefield") {
+            return Err(LoweringError::native(
+                "external-entry-state.v2 query zones must equal [\"battlefield\"]",
+            ));
+        }
+        let raw_types = q
+            .get("types_all")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                LoweringError::native("external-entry-state.v2 query requires types_all")
+            })?;
+        if raw_types.is_empty() {
+            return Err(LoweringError::native(
+                "external-entry-state.v2 query types_all must be nonempty",
+            ));
+        }
+        let mut types_all: Vec<String> = Vec::with_capacity(raw_types.len());
+        for item in raw_types {
+            let name = exact_str(item, "external-entry-state.v2 types_all")?;
+            if !PERMANENT_CARD_TYPES.contains(&name) {
+                return Err(LoweringError::native(format!(
+                    "unsupported external-entry-state.v2 type {name:?}"
+                )));
+            }
+            if let Some(prev) = types_all.last()
+                && prev.as_str() >= name
+            {
+                return Err(LoweringError::native(
+                    "external-entry-state.v2 types_all must be strictly sorted and unique",
+                ));
+            }
+            types_all.push(name.to_string());
+        }
+        let mut excluded_supertypes: Vec<String> = Vec::new();
+        if let Some(raw_exc) = q.get("excluded_supertypes") {
+            let arr = raw_exc.as_array().ok_or_else(|| {
+                LoweringError::native(
+                    "external-entry-state.v2 excluded_supertypes must be an array",
+                )
+            })?;
+            for item in arr {
+                let name = exact_str(item, "external-entry-state.v2 excluded_supertypes")?;
+                if !KNOWN_SUPERTYPES.contains(&name) {
+                    return Err(LoweringError::native(format!(
+                        "unsupported external-entry-state.v2 excluded_supertype {name:?}"
+                    )));
+                }
+                if let Some(prev) = excluded_supertypes.last()
+                    && prev.as_str() >= name
+                {
+                    return Err(LoweringError::native(
+                        "external-entry-state.v2 excluded_supertypes must be strictly sorted and unique",
+                    ));
+                }
+                excluded_supertypes.push(name.to_string());
+            }
+        }
+        // Fail closed if any other filter field carries a non-default constraint.
+        for (key, val) in q {
+            if matches!(key.as_str(), "zones" | "types_all" | "excluded_supertypes") {
+                continue;
+            }
+            let is_default = match (key.as_str(), val) {
+                ("include_phased_out", Value::Bool(false)) => true,
+                (_, Value::Null) => true,
+                (_, Value::Array(a)) => a.is_empty(),
+                _ => false,
+            };
+            if !is_default {
+                return Err(LoweringError::native(format!(
+                    "unsupported non-default external-entry-state.v2 filter {key:?}"
+                )));
+            }
+        }
+        subject_queries.push(ExternalEntrySubjectQuery {
+            types_all,
+            excluded_supertypes,
+        });
+    }
+    validate_entry_rule(EntryRule::ExternalEntryTapped {
+        source_relation,
+        types_any: Vec::new(),
+        subject_queries,
     })
 }
 
@@ -2652,7 +2875,178 @@ fn lower_external_entry_counters(
         required_subtype,
         excluded_subtype,
         add_mutant,
+        nontoken_only: false,
     })
+}
+
+fn lower_external_entry_counter_v4_or_v5(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    expected_version: u32,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "external entry counter replacement")?;
+    let required_caps: &[&str] = if expected_version == 4 {
+        &[
+            EXTERNAL_ENTRY_COUNTER_CAPABILITY,
+            COUNTER_QUANTITY_CAPABILITY,
+            EXTERNAL_ENTRY_DEATH_COUNT_CAPABILITY,
+            EXTERNAL_ENTRY_NONTOKEN_CREATURE_CAPABILITY,
+        ]
+    } else {
+        &[
+            EXTERNAL_ENTRY_COUNTER_CAPABILITY,
+            COUNTER_QUANTITY_CAPABILITY,
+            EXTERNAL_ENTRY_SUBTYPE_COUNT_CAPABILITY,
+        ]
+    };
+    require_capabilities(ability, required_caps, "external entry counter replacement")?;
+    let map = has_exact_keys(
+        handler,
+        EXTERNAL_ENTRY_COUNTER_KEYS,
+        "external-entry-counter handler",
+    )?;
+    if exact_u32(&map["schema_version"], "external-entry-counter schema_version")?
+        != expected_version
+        || map["event"].as_str() != Some("zone.change")
+    {
+        return Err(LoweringError::native(
+            "invalid external-entry-counter schema_version or event",
+        ));
+    }
+    let spec = has_exact_keys(
+        &map["entry_counter"],
+        EXTERNAL_ENTRY_COUNTER_SPEC_KEYS,
+        "external-entry-counter spec",
+    )?;
+    if !is_version_one(&spec["schema_version"]) {
+        return Err(LoweringError::native(
+            "external-entry-counter v4/v5 requires entry_counter.schema_version == 1",
+        ));
+    }
+    if exact_bool(&spec["add_mutant"], "external-entry-counter add_mutant")?
+        || !spec["excluded_subtype"].is_null()
+    {
+        return Err(LoweringError::native(
+            "external-entry-counter v4/v5 forbids add_mutant and excluded_subtype",
+        ));
+    }
+    let (amount_source, required_subtype, nontoken_only) = if expected_version == 4 {
+        if exact_str(&spec["amount_source"], "external-entry-counter amount_source")?
+            != "controller_creature_deaths_this_turn"
+            || !spec["required_subtype"].is_null()
+        {
+            return Err(LoweringError::native(
+                "external-entry-counter v4 requires controller_creature_deaths_this_turn with no subtype",
+            ));
+        }
+        (
+            ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn,
+            None,
+            true,
+        )
+    } else {
+        if exact_str(&spec["amount_source"], "external-entry-counter amount_source")?
+            != "controlled_subtype_already_present"
+        {
+            return Err(LoweringError::native(
+                "external-entry-counter v5 requires controlled_subtype_already_present",
+            ));
+        }
+        let subtype = parse_optional_canonical_subtype(
+            &spec["required_subtype"],
+            "external-entry-counter required_subtype",
+        )?
+        .ok_or_else(|| {
+            LoweringError::native("external-entry-counter v5 requires required_subtype")
+        })?;
+        (
+            ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent,
+            Some(subtype),
+            false,
+        )
+    };
+    validate_entry_rule(EntryRule::ExternalEntryCounters {
+        amount_source,
+        required_subtype,
+        excluded_subtype: None,
+        add_mutant: false,
+        nontoken_only,
+    })
+}
+
+fn lower_static_source_damage_death_exile(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "static source-damage death exile replacement")?;
+    require_capabilities(
+        ability,
+        &[
+            STATIC_SOURCE_DAMAGE_DEATH_EXILE_CAPABILITY,
+            DESTINATION_REPLACEMENT_CAPABILITY,
+            SOURCE_DAMAGE_DEATH_HISTORY_CAPABILITY,
+        ],
+        "static source-damage death exile replacement",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_KEYS,
+        "static-source-damage-death-exile handler",
+    )?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["destination"].as_str() != Some("exile")
+    {
+        return Err(LoweringError::native(
+            "invalid static-source-damage-death-exile schema_version, event, or destination",
+        ));
+    }
+    let scope = match exact_str(
+        &map["dealer_scope"],
+        "static-source-damage-death-exile dealer_scope",
+    )? {
+        "self" => GraveyardExileScope::DamagedBySelfThisTurn,
+        "enchanted_creature" => GraveyardExileScope::DamagedByEnchantedCreatureThisTurn,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported static-source-damage-death-exile dealer_scope {other:?}"
+            )));
+        }
+    };
+    validate_entry_rule(EntryRule::GraveyardExileReplacement { scope })
+}
+
+fn lower_noncast_creature_entry_exile(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "non-cast creature entry exile replacement")?;
+    require_capabilities(
+        ability,
+        &[
+            NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
+            DESTINATION_REPLACEMENT_CAPABILITY,
+        ],
+        "non-cast creature entry exile replacement",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        NONCAST_CREATURE_ENTRY_EXILE_KEYS,
+        "noncast-creature-entry-exile handler",
+    )?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid noncast-creature-entry-exile schema_version or event",
+        ));
+    }
+    let nontoken_only = exact_bool(
+        &map["nontoken_only"],
+        "noncast-creature-entry-exile nontoken_only",
+    )?;
+    validate_entry_rule(EntryRule::NoncastCreatureEntryExile { nontoken_only })
 }
 
 fn lower_graveyard_exile_replacement(
@@ -2791,11 +3185,26 @@ pub fn lower_battlefield_zone_replacement(
         EXTERNAL_ENTRY_TAPPED_HANDLER_ID => {
             Some(lower_external_entry_tapped(ctx, ability, handler)?)
         }
+        EXTERNAL_ENTRY_STATE_V2_HANDLER_ID => {
+            Some(lower_external_entry_state_v2(ctx, ability, handler)?)
+        }
         EXTERNAL_ENTRY_COUNTER_HANDLER_ID => {
             Some(lower_external_entry_counters(ctx, ability, handler)?)
         }
+        EXTERNAL_ENTRY_DEATH_COUNT_V4_HANDLER_ID => {
+            Some(lower_external_entry_counter_v4_or_v5(ctx, ability, handler, 4)?)
+        }
+        EXTERNAL_ENTRY_SUBTYPE_COUNT_V5_HANDLER_ID => {
+            Some(lower_external_entry_counter_v4_or_v5(ctx, ability, handler, 5)?)
+        }
         GRAVEYARD_EXILE_HANDLER_ID => {
             Some(lower_graveyard_exile_replacement(ctx, ability, handler)?)
+        }
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER_ID => {
+            Some(lower_static_source_damage_death_exile(ctx, ability, handler)?)
+        }
+        NONCAST_CREATURE_ENTRY_EXILE_HANDLER_ID => {
+            Some(lower_noncast_creature_entry_exile(ctx, ability, handler)?)
         }
         _ => None,
     };
@@ -5108,6 +5517,7 @@ mod tests {
                 rule: EntryRule::ExternalEntryTapped {
                     source_relation: ExternalEntryRelation::Opponents,
                     types_any: vec!["artifact".into(), "creature".into()],
+                    subject_queries: vec![],
                 },
             })
         );
@@ -5135,6 +5545,7 @@ mod tests {
                 rule: EntryRule::ExternalEntryTapped {
                     source_relation: ExternalEntryRelation::All,
                     types_any: vec![],
+                    subject_queries: vec![],
                 },
             })
         );
@@ -5189,6 +5600,7 @@ mod tests {
                     required_subtype: None,
                     excluded_subtype: None,
                     add_mutant: false,
+                    nontoken_only: false,
                 },
             })
         );
@@ -5212,6 +5624,7 @@ mod tests {
                     required_subtype: Some("sliver".into()),
                     excluded_subtype: None,
                     add_mutant: false,
+                    nontoken_only: false,
                 },
             })
         );
@@ -5231,6 +5644,7 @@ mod tests {
                     required_subtype: None,
                     excluded_subtype: None,
                     add_mutant: false,
+                    nontoken_only: false,
                 },
             })
         );
@@ -5250,6 +5664,7 @@ mod tests {
                     required_subtype: None,
                     excluded_subtype: None,
                     add_mutant: false,
+                    nontoken_only: false,
                 },
             })
         );
@@ -5269,6 +5684,7 @@ mod tests {
                     required_subtype: None,
                     excluded_subtype: None,
                     add_mutant: true,
+                    nontoken_only: false,
                 },
             })
         );
@@ -5373,6 +5789,190 @@ mod tests {
         assert_eq!(
             lower_battlefield_zone_replacement(&ctx, &all_zone).unwrap(),
             None
+        );
+    }
+
+    #[test]
+    fn lowers_w7_016_battlefield_zone_change_replacements() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        // external-entry-state.v2 (Thalia, Heretic Cathar / Archon of Emeria)
+        let thalia = battlefield_zone_ability(
+            json!({
+                "handler_id": EXTERNAL_ENTRY_STATE_V2_HANDLER_ID,
+                "schema_version": 2,
+                "event": "zone.change",
+                "source_relation": "opponents",
+                "source_tapped": null,
+                "exclude_source": false,
+                "tapped": true,
+                "subject_queries": [
+                    {
+                        "colors_all": [], "colors_any": [], "controller": null,
+                        "exclude_ref": null, "excluded_types": [], "include_phased_out": false,
+                        "keywords_all": [], "known_to_actor": null, "owner": null,
+                        "subtypes_all": [], "supertypes_all": [], "tapped": null,
+                        "token": null, "types_all": ["creature"], "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    {
+                        "colorless": null, "colors_all": [], "colors_any": [], "controller": null,
+                        "exclude_ref": null, "excluded_controllers": [], "excluded_subtypes": [],
+                        "excluded_supertypes": ["basic"], "excluded_types": [],
+                        "include_phased_out": false, "keywords_all": [], "keywords_none": [],
+                        "known_to_actor": null, "minimum_color_count": null,
+                        "numeric_characteristic": null, "owner": null, "state_predicate": null,
+                        "subtypes_all": [], "subtypes_any": [], "supertypes_all": [],
+                        "tapped": null, "token": null, "types_all": ["land"], "types_any": [],
+                        "zones": ["battlefield"]
+                    }
+                ]
+            }),
+            &[EXTERNAL_ENTRY_STATE_V2_CAPABILITY],
+        );
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &thalia).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ExternalEntryTapped {
+                    source_relation: ExternalEntryRelation::Opponents,
+                    types_any: vec![],
+                    subject_queries: vec![
+                        ExternalEntrySubjectQuery {
+                            types_all: vec!["creature".into()],
+                            excluded_supertypes: vec![],
+                        },
+                        ExternalEntrySubjectQuery {
+                            types_all: vec!["land".into()],
+                            excluded_supertypes: vec!["basic".into()],
+                        },
+                    ],
+                },
+            })
+        );
+        // Non-default filter fails closed
+        let mut bad_filter = thalia.clone();
+        bad_filter.handlers[0]["subject_queries"][0]["token"] = json!(false);
+        assert!(lower_battlefield_zone_replacement(&ctx, &bad_filter).is_err());
+
+        // static-source-damage-death-exile.v1 (self & enchanted_creature)
+        for (raw_scope, expected) in [
+            ("self", GraveyardExileScope::DamagedBySelfThisTurn),
+            (
+                "enchanted_creature",
+                GraveyardExileScope::DamagedByEnchantedCreatureThisTurn,
+            ),
+        ] {
+            let ab = battlefield_zone_ability(
+                json!({
+                    "handler_id": STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "zone.change",
+                    "dealer_scope": raw_scope,
+                    "destination": "exile"
+                }),
+                &[
+                    STATIC_SOURCE_DAMAGE_DEATH_EXILE_CAPABILITY,
+                    DESTINATION_REPLACEMENT_CAPABILITY,
+                    SOURCE_DAMAGE_DEATH_HISTORY_CAPABILITY,
+                ],
+            );
+            assert_eq!(
+                lower_battlefield_zone_replacement(&ctx, &ab).unwrap(),
+                Some(AbilityKind::Entry {
+                    rule: EntryRule::GraveyardExileReplacement { scope: expected },
+                })
+            );
+        }
+
+        // noncast-creature-entry-exile.v1 (Containment Priest)
+        let priest = battlefield_zone_ability(
+            json!({
+                "handler_id": NONCAST_CREATURE_ENTRY_EXILE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "nontoken_only": true
+            }),
+            &[
+                NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
+                DESTINATION_REPLACEMENT_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &priest).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::NoncastCreatureEntryExile {
+                    nontoken_only: true,
+                },
+            })
+        );
+
+        // external-nontoken-death-count-entry-counter.v4 (Gorma, the Gullet)
+        let gorma = battlefield_zone_ability(
+            json!({
+                "handler_id": EXTERNAL_ENTRY_DEATH_COUNT_V4_HANDLER_ID,
+                "schema_version": 4,
+                "event": "zone.change",
+                "entry_counter": {
+                    "schema_version": 1,
+                    "amount_source": "controller_creature_deaths_this_turn",
+                    "required_subtype": null,
+                    "excluded_subtype": null,
+                    "add_mutant": false
+                }
+            }),
+            &[
+                EXTERNAL_ENTRY_COUNTER_CAPABILITY,
+                COUNTER_QUANTITY_CAPABILITY,
+                EXTERNAL_ENTRY_DEATH_COUNT_CAPABILITY,
+                EXTERNAL_ENTRY_NONTOKEN_CREATURE_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &gorma).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ExternalEntryCounters {
+                    amount_source: ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn,
+                    required_subtype: None,
+                    excluded_subtype: None,
+                    add_mutant: false,
+                    nontoken_only: true,
+                },
+            })
+        );
+
+        // external-subtype-count-entry-counter.v5 (Giada, Font of Hope)
+        let giada = battlefield_zone_ability(
+            json!({
+                "handler_id": EXTERNAL_ENTRY_SUBTYPE_COUNT_V5_HANDLER_ID,
+                "schema_version": 5,
+                "event": "zone.change",
+                "entry_counter": {
+                    "schema_version": 1,
+                    "amount_source": "controlled_subtype_already_present",
+                    "required_subtype": "angel",
+                    "excluded_subtype": null,
+                    "add_mutant": false
+                }
+            }),
+            &[
+                EXTERNAL_ENTRY_COUNTER_CAPABILITY,
+                COUNTER_QUANTITY_CAPABILITY,
+                EXTERNAL_ENTRY_SUBTYPE_COUNT_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &giada).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ExternalEntryCounters {
+                    amount_source: ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent,
+                    required_subtype: Some("angel".into()),
+                    excluded_subtype: None,
+                    add_mutant: false,
+                    nontoken_only: false,
+                },
+            })
         );
     }
 

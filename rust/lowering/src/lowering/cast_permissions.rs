@@ -16,6 +16,7 @@ pub(crate) mod restrictions;
 pub(crate) mod static_rules;
 
 pub(crate) mod graveyard;
+pub(crate) mod targeted_graveyard;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -28,15 +29,15 @@ use super::context::{
     exact_u16, exact_u32, exact_u64, is_version_one, keyword_from_name,
 };
 use super::costs::{
-    checked_mana_vector, fold_singleton_subtypes_all, parse_printed_mana_cost,
-    require_matching_ordinary_cost_text,
+    checked_mana_vector, fold_singleton_subtypes_all, other_query_fields_are_default,
+    parse_printed_mana_cost, require_matching_ordinary_cost_text,
 };
 use super::input::AbilityIR;
 use super::predicates::lower_object_predicate;
 use _np_rules_native::game::artifacts::cast_permissions::{
     AlternativeCastCondition, BattlefieldGrantOrigin, BattlefieldGrantTurnLimitedScope,
-    CastPermission, CastRestriction, ExileCastTiming, FlashCondition, SourceCastOrigin,
-    TopOfLibraryFilter,
+    BuybackAdditionalCost, CastPermission, CastRestriction, ExileCastTiming, FlashCondition,
+    MorphAdditionalCost, SourceCastOrigin, TopOfLibraryFilter,
 };
 use _np_rules_native::game::artifacts::cost::{
     ExtendedManaCost, SpecialManaSymbol, parse_special_mana_symbol,
@@ -64,6 +65,18 @@ const FLASH_TEMPLATE_ID: &str = "printed-flash-cast-permission-v1";
 
 const CONDITIONAL_FLASH_PERMISSION_HANDLER_ID: &str = "ability.static.conditional-flash.v1";
 const CONDITIONAL_FLASH_CAPABILITY: &str = "timing.cast.conditional_self_flash";
+
+const CLASSIC_FLASH_CLEANUP_HANDLER_ID: &str = "permission.cast.classic-flash-cleanup.v1";
+const CLASSIC_FLASH_CLEANUP_CAPABILITY: &str = "casting.permission.classic_flash_cleanup";
+
+const MANA_SURCHARGE_FLASH_HANDLER_ID: &str = "permission.cast.mana-surcharge-flash.v1";
+const MANA_SURCHARGE_FLASH_CAPABILITY: &str = "timing.cast.mana_surcharge_flash";
+
+const TAP_PERMANENTS_FLASH_HANDLER_ID: &str = "permission.cast.tap-permanents-flash.v1";
+const TAP_PERMANENTS_FLASH_CAPABILITY: &str = "timing.cast.tap_permanents_flash";
+
+const COMMANDER_TARGET_FLASH_HANDLER_ID: &str = "permission.cast.commander-target-flash.v1";
+const COMMANDER_TARGET_FLASH_CAPABILITY: &str = "timing.cast.commander_target_flash";
 
 const FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-mana.v1";
 const FLASHBACK_CAPABILITY: &str = "casting.flashback.fixed_mana";
@@ -105,6 +118,9 @@ const FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID: &str = "casting.lifecycle.fixed_z
 const SNEAK_COMBAT_ENTRY_CAPABILITY: &str = "combat.entry.lifecycle.fixed_public";
 const ESCAPE_EXILE_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_exile";
 const RETRACE_DISCARD_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_discard";
+const BUYBACK_NONMANA_CAPABILITY: &str = "casting.buyback.fixed_nonmana";
+const BUYBACK_SACRIFICE_CAPABILITY: &str = "casting.additional_cost.fixed_sacrifice";
+const BUYBACK_RANDOM_DISCARD_CAPABILITY: &str = "casting.additional_cost.fixed_random_discard";
 
 const EVOKE_HANDLER_ID: &str = "casting.evoke.fixed-mana.v1";
 const EVOKE_CAPABILITY_ID: &str = "casting.evoke.fixed_mana";
@@ -181,6 +197,7 @@ const MEGAMORPH_HANDLER_ID: &str = "casting.megamorph.fixed-mana.v1";
 const DISGUISE_HANDLER_ID: &str = "casting.disguise.fixed-mana.v1";
 const CLOAK_HANDLER_ID: &str = "casting.cloak.fixed-mana.v1";
 const NONMANA_MORPH_HANDLER_ID: &str = "casting.morph.fixed-nonmana.v1";
+const NONMANA_MORPH_CAPABILITY: &str = "casting.morph.fixed_nonmana";
 const VARIABLE_X_MORPH_HANDLER_ID: &str = "casting.morph.variable-x.v1";
 const VARIABLE_X_MEGAMORPH_HANDLER_ID: &str = "casting.megamorph.variable-x.v1";
 const VARIABLE_X_DISGUISE_HANDLER_ID: &str = "casting.disguise.variable-x.v1";
@@ -208,6 +225,10 @@ const STATIC_ACTION_PERMISSION_HANDLERS: &[&str] = &[
 const CAST_PERMISSION_HANDLERS: &[&str] = &[
     FLASH_CAST_PERMISSION_HANDLER_ID,
     CONDITIONAL_FLASH_PERMISSION_HANDLER_ID,
+    CLASSIC_FLASH_CLEANUP_HANDLER_ID,
+    MANA_SURCHARGE_FLASH_HANDLER_ID,
+    TAP_PERMANENTS_FLASH_HANDLER_ID,
+    COMMANDER_TARGET_FLASH_HANDLER_ID,
     FLASHBACK_HANDLER_ID,
     COMMANDER_FLASHBACK_HANDLER_ID,
     SACRIFICE_FLASHBACK_HANDLER_ID,
@@ -592,6 +613,10 @@ pub fn lower_cast_permission(
     })?;
     match first_id {
         CONDITIONAL_FLASH_PERMISSION_HANDLER_ID => lower_conditional_flash(ability),
+        CLASSIC_FLASH_CLEANUP_HANDLER_ID => lower_classic_flash_cleanup(ability),
+        MANA_SURCHARGE_FLASH_HANDLER_ID => lower_mana_surcharge_flash(ability),
+        TAP_PERMANENTS_FLASH_HANDLER_ID => lower_tap_permanents_flash(ability),
+        COMMANDER_TARGET_FLASH_HANDLER_ID => lower_commander_target_flash(ability),
         FIXED_CAST_LIFECYCLE_HANDLER_ID => lower_fixed_lifecycle(ctx, ability, raw),
         EVOKE_HANDLER_ID => lower_evoke_permission(ctx, ability, raw),
         DISTURB_HANDLER_ID => {
@@ -651,9 +676,7 @@ pub fn lower_cast_permission(
         GRANTED_ESCAPE_HANDLER_ID => Err(LoweringError::native(
             "Source-granted Escape requires dynamic printed-cost Escape permission support",
         )),
-        NONMANA_MORPH_HANDLER_ID => Err(LoweringError::native(
-            "Nonmana Morph requires nonmana additional-cost support on CastPermission::Morph",
-        )),
+        NONMANA_MORPH_HANDLER_ID => lower_nonmana_morph(ability),
         VARIABLE_X_MORPH_HANDLER_ID | VARIABLE_X_MEGAMORPH_HANDLER_ID => {
             Err(LoweringError::native(format!(
                 "Variable-X face-down handler {first_id:?} is not yet represented on CastPermission"
@@ -1055,6 +1078,209 @@ fn lower_printed_flash(
     wrap_permission(CastPermission::PrintedFlash)
 }
 
+fn lower_classic_flash_cleanup(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[CLASSIC_FLASH_CLEANUP_HANDLER_ID],
+        Some("cast.permission"),
+        Some("playable"),
+        &[CLASSIC_FLASH_CLEANUP_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !require_exact_capability_set(ability, &[CLASSIC_FLASH_CLEANUP_CAPABILITY])
+        || !has_exact_keys(
+            checked,
+            &["event", "handler_id", "permission", "schema_version"],
+        )
+        || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.permission")
+    {
+        return Err(LoweringError::native(
+            "Classic flash cleanup permission requires a closed v1 carrier",
+        ));
+    }
+    let perm = checked["permission"].as_object().ok_or_else(|| {
+        LoweringError::native("Classic flash cleanup permission payload must be an object")
+    })?;
+    if !has_exact_keys(perm, &["schema_version", "scope", "timing"])
+        || !is_version_one(&perm["schema_version"])
+        || perm.get("scope").and_then(Value::as_str) != Some("this_face")
+        || perm.get("timing").and_then(Value::as_str) != Some("instant")
+    {
+        return Err(LoweringError::native(
+            "Classic flash cleanup permission payload is outside the closed envelope",
+        ));
+    }
+    wrap_permission(CastPermission::ClassicFlashCleanup)
+}
+
+fn lower_mana_surcharge_flash(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[MANA_SURCHARGE_FLASH_HANDLER_ID],
+        Some("cast.permission"),
+        Some("playable"),
+        &[MANA_SURCHARGE_FLASH_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !require_exact_capability_set(ability, &[MANA_SURCHARGE_FLASH_CAPABILITY])
+        || !has_exact_keys(
+            checked,
+            &["event", "handler_id", "schema_version", "surcharge"],
+        )
+        || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.permission")
+    {
+        return Err(LoweringError::native(
+            "Mana surcharge flash permission requires a closed v1 carrier",
+        ));
+    }
+    let surcharge = checked["surcharge"].as_object().ok_or_else(|| {
+        LoweringError::native("Mana surcharge flash payload must be an object")
+    })?;
+    if !has_exact_keys(surcharge, &["generic", "schema_version"])
+        || !is_version_one(&surcharge["schema_version"])
+    {
+        return Err(LoweringError::native(
+            "Mana surcharge flash surcharge must specify only schema_version=1 and generic",
+        ));
+    }
+    let generic = exact_u16(&surcharge["generic"], "mana surcharge flash generic")?;
+    if generic == 0 {
+        return Err(LoweringError::native(
+            "Mana surcharge flash generic cost must be at least 1",
+        ));
+    }
+    wrap_permission(CastPermission::ManaSurchargeFlash {
+        mana: ManaCost {
+            generic,
+            colored: [0; 6],
+        },
+    })
+}
+
+fn lower_tap_permanents_flash(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let expected_caps = [
+        FIXED_TAP_ADDITIONAL_COST_CAPABILITY,
+        FLASH_CAPABILITY,
+        TAP_PERMANENTS_FLASH_CAPABILITY,
+    ];
+    let Some(checked) = closed_carrier(
+        ability,
+        &[TAP_PERMANENTS_FLASH_HANDLER_ID],
+        Some("cast.permission"),
+        Some("playable"),
+        &expected_caps,
+    )?
+    else {
+        return Ok(None);
+    };
+    if !require_exact_capability_set(ability, &expected_caps)
+        || !has_exact_keys(
+            checked,
+            &["event", "handler_id", "schema_version", "tap_cost"],
+        )
+        || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.permission")
+    {
+        return Err(LoweringError::native(
+            "Tap permanents flash permission requires a closed v1 carrier",
+        ));
+    }
+    let tap_cost = checked["tap_cost"].as_object().ok_or_else(|| {
+        LoweringError::native("Tap permanents flash tap_cost must be an object")
+    })?;
+    if !has_exact_keys(
+        tap_cost,
+        &["count", "keywords_all", "permanent_types", "schema_version"],
+    ) || !is_version_one(&tap_cost["schema_version"])
+    {
+        return Err(LoweringError::native(
+            "Tap permanents flash tap_cost is outside the closed v1 envelope",
+        ));
+    }
+    let count = exact_u16(&tap_cost["count"], "tap permanents flash count")?;
+    let raw_types = tap_cost["permanent_types"].as_array().ok_or_else(|| {
+        LoweringError::native("Tap permanents flash permanent_types must be an array")
+    })?;
+    let mut permanent_types = Vec::with_capacity(raw_types.len());
+    for item in raw_types {
+        let name = exact_str(item, "tap permanents flash permanent_type")?;
+        let card_type = card_type_from_name(name).ok_or_else(|| {
+            LoweringError::native(format!(
+                "Tap permanents flash unsupported card type {name:?}"
+            ))
+        })?;
+        if !permanent_types.contains(&card_type) {
+            permanent_types.push(card_type);
+        }
+    }
+    permanent_types.sort();
+    let raw_keywords = tap_cost["keywords_all"].as_array().ok_or_else(|| {
+        LoweringError::native("Tap permanents flash keywords_all must be an array")
+    })?;
+    let mut keywords_all = Vec::with_capacity(raw_keywords.len());
+    for item in raw_keywords {
+        let name = exact_str(item, "tap permanents flash keyword")?;
+        let keyword = keyword_from_name(name).ok_or_else(|| {
+            LoweringError::native(format!(
+                "Tap permanents flash unsupported keyword {name:?}"
+            ))
+        })?;
+        if !keywords_all.contains(&keyword) {
+            keywords_all.push(keyword);
+        }
+    }
+    keywords_all.sort();
+    wrap_permission(CastPermission::TapPermanentsFlash {
+        count,
+        permanent_types,
+        keywords_all,
+    })
+}
+
+fn lower_commander_target_flash(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[COMMANDER_TARGET_FLASH_HANDLER_ID],
+        Some("cast.permission"),
+        Some("playable"),
+        &[COMMANDER_TARGET_FLASH_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !require_exact_capability_set(ability, &[COMMANDER_TARGET_FLASH_CAPABILITY])
+        || !has_exact_keys(
+            checked,
+            &["event", "handler_id", "permission", "schema_version"],
+        )
+        || !is_version_one(&checked["schema_version"])
+        || checked["event"].as_str() != Some("cast.permission")
+    {
+        return Err(LoweringError::native(
+            "Commander target flash permission requires a closed v1 carrier",
+        ));
+    }
+    let perm = checked["permission"].as_object().ok_or_else(|| {
+        LoweringError::native("Commander target flash permission payload must be an object")
+    })?;
+    if !has_exact_keys(perm, &["schema_version", "scope", "timing"])
+        || perm.get("schema_version").and_then(Value::as_u64) != Some(2)
+        || perm.get("scope").and_then(Value::as_str) != Some("commander_target_this_face")
+        || perm.get("timing").and_then(Value::as_str) != Some("instant")
+    {
+        return Err(LoweringError::native(
+            "Commander target flash permission payload is outside the closed v2 envelope",
+        ));
+    }
+    wrap_permission(CastPermission::CommanderTargetFlash)
+}
+
 fn lower_conditional_flash(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
     let Some(checked) = closed_carrier(
         ability,
@@ -1222,6 +1448,169 @@ fn lower_fixed_flashback(
         ));
     }
     wrap_permission(CastPermission::Flashback { mana, life_payment })
+}
+
+fn parse_nonmana_morph_color(raw: &Value) -> LoweringResult<Option<ManaColor>> {
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let code = exact_str(raw, "Nonmana Morph color")?;
+    let color = match code {
+        "W" => ManaColor::White,
+        "U" => ManaColor::Blue,
+        "B" => ManaColor::Black,
+        "R" => ManaColor::Red,
+        "G" => ManaColor::Green,
+        _ => {
+            return Err(LoweringError::native(format!(
+                "Nonmana Morph color {code:?} is unsupported"
+            )));
+        }
+    };
+    Ok(Some(color))
+}
+
+fn parse_nonmana_morph_subtype(raw: &Value) -> LoweringResult<Option<String>> {
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let subtype = exact_str(raw, "Nonmana Morph subtype")?;
+    if subtype.is_empty() || subtype.trim() != subtype {
+        return Err(LoweringError::native(
+            "Nonmana Morph subtype must be a non-empty trimmed string",
+        ));
+    }
+    Ok(Some(subtype.to_string()))
+}
+
+fn build_nonmana_morph_predicate(
+    zone: Zone,
+    color: Option<ManaColor>,
+    subtype: Option<String>,
+) -> Option<ObjectPredicate> {
+    if color.is_none() && subtype.is_none() {
+        return None;
+    }
+    Some(ObjectPredicate {
+        zones: vec![zone],
+        colors_any: color.into_iter().collect(),
+        subtypes_all: subtype.into_iter().collect(),
+        ..ObjectPredicate::default()
+    })
+}
+
+fn lower_nonmana_morph(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+    let Some(checked) = closed_carrier(
+        ability,
+        &[NONMANA_MORPH_HANDLER_ID],
+        Some("morph.action"),
+        None,
+        &[],
+    )?
+    else {
+        return Ok(None);
+    };
+    if !ability.has_capability(NONMANA_MORPH_CAPABILITY) {
+        return Err(LoweringError::native(format!(
+            "Nonmana Morph lacks required capability {NONMANA_MORPH_CAPABILITY:?}"
+        )));
+    }
+    super::context::has_exact_keys(
+        &Value::Object(checked.clone()),
+        &[
+            "event",
+            "handler_id",
+            "morph",
+            "requires_complete_card_program",
+            "schema_version",
+        ],
+        "Nonmana Morph handler",
+    )?;
+    if !is_version_one(&checked["schema_version"])
+        || !exact_bool(&checked["requires_complete_card_program"], "Nonmana Morph")?
+        || exact_str(&checked["event"], "Nonmana Morph")? != "morph.action"
+    {
+        return Err(LoweringError::native(
+            "Nonmana Morph requires closed v1 morph.action handler envelope",
+        ));
+    }
+    let morph = super::context::has_exact_keys(
+        &checked["morph"],
+        &["nonmana_cost", "requirements", "schema_version"],
+        "Nonmana Morph descriptor",
+    )?;
+    if morph["schema_version"].as_u64() != Some(3) {
+        return Err(LoweringError::native(
+            "Nonmana Morph descriptor requires schema_version 3",
+        ));
+    }
+    let mana = checked_mana_vector(&morph["requirements"], true, "Nonmana Morph")?;
+    let cost_obj = super::context::has_exact_keys(
+        &morph["nonmana_cost"],
+        &["color", "count", "kind", "schema_version", "subtype"],
+        "Nonmana Morph nonmana_cost",
+    )?;
+    if !is_version_one(&cost_obj["schema_version"]) {
+        return Err(LoweringError::native(
+            "Nonmana Morph nonmana_cost requires schema_version 1",
+        ));
+    }
+    let kind = exact_str(&cost_obj["kind"], "Nonmana Morph kind")?;
+    let count = exact_u16(&cost_obj["count"], "Nonmana Morph count")?;
+    if count == 0 {
+        return Err(LoweringError::native(
+            "Nonmana Morph count must be at least 1",
+        ));
+    }
+    let color = parse_nonmana_morph_color(&cost_obj["color"])?;
+    let subtype = parse_nonmana_morph_subtype(&cost_obj["subtype"])?;
+    let additional_cost = match kind {
+        "discard" => MorphAdditionalCost::Selected {
+            term: SelectedCost {
+                operation: SelectedOperation::Discard,
+                access: PayerAccess::OwnHand,
+                source_relation: SourceRelation::Eligible,
+                count,
+                predicate: build_nonmana_morph_predicate(Zone::Hand, color, subtype),
+            },
+        },
+        "return" => MorphAdditionalCost::Selected {
+            term: SelectedCost {
+                operation: SelectedOperation::ReturnToOwnerHand,
+                access: PayerAccess::ControlledBattlefield,
+                source_relation: SourceRelation::Eligible,
+                count,
+                predicate: build_nonmana_morph_predicate(Zone::Battlefield, color, subtype),
+            },
+        },
+        "reveal" => MorphAdditionalCost::RevealFromHand {
+            count,
+            predicate: build_nonmana_morph_predicate(Zone::Hand, color, subtype),
+        },
+        "life" => {
+            if color.is_some() || subtype.is_some() {
+                return Err(LoweringError::native(
+                    "Nonmana Morph life cost does not accept color or subtype filters",
+                ));
+            }
+            MorphAdditionalCost::LifePayment {
+                amount: u32::from(count),
+            }
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "Nonmana Morph cost kind {other:?} is unsupported"
+            )));
+        }
+    };
+    let permission = CastPermission::Morph {
+        mana,
+        additional_costs: vec![additional_cost],
+    };
+    permission
+        .validate()
+        .map_err(|msg| LoweringError::native(msg.to_string()))?;
+    wrap_permission(permission)
 }
 
 fn lower_sacrifice_flashback(
@@ -2626,9 +3015,7 @@ fn lower_fixed_lifecycle(
     let raw_version = lifecycle.get("schema_version").and_then(Value::as_u64);
     match (kind, raw_version) {
         ("buyback", Some(5)) => {
-            return Err(LoweringError::native(
-                "Nonmana Buyback (lifecycle schema_version 5) requires nonmana additional-cost support on CastPermission::Buyback",
-            ));
+            return lower_buyback_nonmana_lifecycle(ctx, ability, raw, lifecycle);
         }
         ("escape", Some(6)) => {
             return Err(LoweringError::native(
@@ -2855,12 +3242,293 @@ fn lower_fixed_lifecycle(
         "madness" => CastPermission::Madness { mana },
         "warp" => CastPermission::Warp { mana },
         "sneak" => CastPermission::Sneak { mana },
-        "buyback" => CastPermission::Buyback { mana },
+        "buyback" => CastPermission::Buyback {
+            mana,
+            additional_costs: Vec::new(),
+        },
         "dash" => CastPermission::Dash { mana },
         "blitz" => CastPermission::Blitz { mana },
         _ => return Ok(None),
     };
     wrap_permission(permission)
+}
+
+fn lower_buyback_additional_cost(
+    raw: &Value,
+    schema_version: u16,
+) -> LoweringResult<(BuybackAdditionalCost, &'static str)> {
+    let label = "Native Buyback additional_cost";
+    let map = raw
+        .as_object()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an object")))?;
+    let kind = exact_str(
+        map.get("kind")
+            .ok_or_else(|| LoweringError::native(format!("{label} missing required key `kind`")))?,
+        &format!("{label}.kind"),
+    )?;
+    match kind {
+        "fixed_life_payment" => {
+            if !has_exact_keys(map, &["schema_version", "kind", "amount"]) {
+                return Err(LoweringError::native(format!(
+                    "{label} fixed_life_payment requires closed keys"
+                )));
+            }
+            if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 1 {
+                return Err(LoweringError::native(format!(
+                    "{label} fixed_life_payment requires schema_version 1"
+                )));
+            }
+            let amount = exact_u32(&map["amount"], &format!("{label}.amount"))?;
+            if amount == 0 {
+                return Err(LoweringError::native(format!(
+                    "{label} fixed_life_payment.amount must be >= 1"
+                )));
+            }
+            Ok((
+                BuybackAdditionalCost::LifePayment { amount },
+                FIXED_LIFE_PAYMENT_CAPABILITY,
+            ))
+        }
+        "random_discard" => {
+            if !has_exact_keys(map, &["schema_version", "kind", "count"]) {
+                return Err(LoweringError::native(format!(
+                    "{label} random_discard requires closed keys"
+                )));
+            }
+            if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 1 {
+                return Err(LoweringError::native(format!(
+                    "{label} random_discard requires schema_version 1"
+                )));
+            }
+            let count = exact_u16(&map["count"], &format!("{label}.count"))?;
+            if count == 0 {
+                return Err(LoweringError::native(format!(
+                    "{label} random_discard.count must be >= 1"
+                )));
+            }
+            Ok((
+                BuybackAdditionalCost::RandomDiscard { count },
+                BUYBACK_RANDOM_DISCARD_CAPABILITY,
+            ))
+        }
+        "zone_change" => {
+            if !has_exact_keys(
+                map,
+                &[
+                    "schema_version",
+                    "kind",
+                    "operation",
+                    "choice_field",
+                    "count",
+                    "predicate",
+                ],
+            ) {
+                return Err(LoweringError::native(format!(
+                    "{label} zone_change requires closed keys"
+                )));
+            }
+            if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 1 {
+                return Err(LoweringError::native(format!(
+                    "{label} zone_change requires schema_version 1"
+                )));
+            }
+            let operation = exact_str(&map["operation"], &format!("{label}.operation"))?;
+            let choice_field = exact_str(&map["choice_field"], &format!("{label}.choice_field"))?;
+            let count = exact_u16(&map["count"], &format!("{label}.count"))?;
+            if count == 0 {
+                return Err(LoweringError::native(format!(
+                    "{label} zone_change.count must be >= 1"
+                )));
+            }
+            let raw_pred = map["predicate"]
+                .as_object()
+                .ok_or_else(|| LoweringError::native(format!("{label}.predicate must be an object")))?;
+            match (operation, choice_field) {
+                ("sacrifice_one", "sacrifice_cards") => {
+                    let zones = raw_pred
+                        .get("zones")
+                        .and_then(Value::as_array)
+                        .filter(|arr| arr.len() == 1 && arr[0].as_str() == Some("battlefield"));
+                    let controller = raw_pred.get("controller").and_then(Value::as_str);
+                    let known = raw_pred.get("known_to_actor").and_then(Value::as_bool);
+                    if zones.is_none() || controller != Some("$actor") || known != Some(true) {
+                        return Err(LoweringError::native(format!(
+                            "{label} sacrifice requires controlled permanents on the battlefield"
+                        )));
+                    }
+                    let mut cleaned = raw_pred.clone();
+                    cleaned.remove("known_to_actor");
+                    cleaned.remove("controller");
+                    let predicate = lower_object_predicate(
+                        &Value::Object(cleaned),
+                        &[Zone::Battlefield],
+                        ControllerRelation::Any,
+                        false,
+                        schema_version,
+                        false,
+                        false,
+                    )?;
+                    let term = SelectedCost {
+                        operation: SelectedOperation::Sacrifice,
+                        access: PayerAccess::ControlledBattlefield,
+                        source_relation: SourceRelation::Eligible,
+                        count,
+                        predicate: Some(predicate),
+                    };
+                    term.validate()
+                        .map_err(|err| LoweringError::native(err.to_string()))?;
+                    Ok((
+                        BuybackAdditionalCost::Selected { term },
+                        BUYBACK_SACRIFICE_CAPABILITY,
+                    ))
+                }
+                ("discard_one", "discard_cards") => {
+                    let zones = raw_pred
+                        .get("zones")
+                        .and_then(Value::as_array)
+                        .filter(|arr| arr.len() == 1 && arr[0].as_str() == Some("hand"));
+                    let owner = raw_pred.get("owner").and_then(Value::as_str);
+                    let known = raw_pred.get("known_to_actor").and_then(Value::as_bool);
+                    if zones.is_none() || owner != Some("$actor") || known != Some(true) {
+                        return Err(LoweringError::native(format!(
+                            "{label} discard requires cards in the payer's hand"
+                        )));
+                    }
+                    let is_default = other_query_fields_are_default(
+                        raw_pred,
+                        &["zones", "owner", "known_to_actor"],
+                    );
+                    let predicate = if is_default {
+                        None
+                    } else {
+                        let mut cleaned = raw_pred.clone();
+                        cleaned.remove("owner");
+                        cleaned.remove("known_to_actor");
+                        Some(lower_object_predicate(
+                            &Value::Object(cleaned),
+                            &[Zone::Hand],
+                            ControllerRelation::Any,
+                            false,
+                            schema_version,
+                            false,
+                            false,
+                        )?)
+                    };
+                    let term = SelectedCost {
+                        operation: SelectedOperation::Discard,
+                        access: PayerAccess::OwnHand,
+                        source_relation: SourceRelation::Another,
+                        count,
+                        predicate,
+                    };
+                    term.validate()
+                        .map_err(|err| LoweringError::native(err.to_string()))?;
+                    Ok((
+                        BuybackAdditionalCost::Selected { term },
+                        RETRACE_DISCARD_CAPABILITY,
+                    ))
+                }
+                _ => Err(LoweringError::native(format!(
+                    "{label} unsupported zone_change operation/choice_field ({operation:?}, {choice_field:?})"
+                ))),
+            }
+        }
+        other => Err(LoweringError::native(format!(
+            "{label} unsupported kind {other:?}"
+        ))),
+    }
+}
+
+fn lower_buyback_nonmana_lifecycle(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    _raw: &Map<String, Value>,
+    lifecycle: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    let label = "Native Buyback";
+    let expected_keys: &[&str] = &[
+        "schema_version",
+        "ability_id",
+        "line_index",
+        "oracle_line",
+        "kind",
+        "cost_text",
+        "mana_cost",
+        "counter_count",
+        "exile_count",
+        "additional_costs",
+    ];
+    if !has_exact_keys(lifecycle, expected_keys) {
+        return Err(LoweringError::native(
+            "Native nonmana Buyback requires closed schema_version 5 lifecycle fields",
+        ));
+    }
+    if !lifecycle["counter_count"].is_null() || !lifecycle["exile_count"].is_null() {
+        return Err(LoweringError::native(
+            "Native nonmana Buyback cannot carry counter_count or exile_count",
+        ));
+    }
+    let cost_text = exact_str(&lifecycle["cost_text"], label)?;
+    if cost_text.trim().is_empty() {
+        return Err(LoweringError::native(
+            "Native nonmana Buyback requires non-empty cost_text",
+        ));
+    }
+    let mana = checked_mana_vector(&lifecycle["mana_cost"], true, label)?;
+    let raw_costs = lifecycle["additional_costs"].as_array().ok_or_else(|| {
+        LoweringError::native("Native nonmana Buyback additional_costs must be an array")
+    })?;
+    if raw_costs.is_empty() {
+        return Err(LoweringError::native(
+            "Native nonmana Buyback requires at least one additional cost",
+        ));
+    }
+
+    let mut additional_costs = Vec::with_capacity(raw_costs.len());
+    let mut required_caps = vec![
+        FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+        FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+        BUYBACK_NONMANA_CAPABILITY,
+    ];
+    for entry in raw_costs {
+        let (cost, cap) = lower_buyback_additional_cost(entry, ctx.schema_version)?;
+        cost.validate().map_err(LoweringError::native)?;
+        if !required_caps.contains(&cap) {
+            required_caps.push(cap);
+        }
+        additional_costs.push(cost);
+    }
+
+    let Some(checked) = closed_carrier(
+        ability,
+        &[FIXED_CAST_LIFECYCLE_HANDLER_ID],
+        Some("cast.cost"),
+        Some("all"),
+        &required_caps,
+    )?
+    else {
+        return Ok(None);
+    };
+    validate_complete_card_carrier(
+        checked,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+            "lifecycle",
+        ],
+        FIXED_CAST_LIFECYCLE_HANDLER_ID,
+        "cast.cost",
+        label,
+    )?;
+    let (line, oracle_line) = validate_ab_line(lifecycle, label)?;
+    verify_front_source_line(ctx, ability, line, oracle_line, label)?;
+
+    wrap_permission(CastPermission::Buyback {
+        mana,
+        additional_costs,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -4846,6 +5514,180 @@ mod tests {
     }
 
     #[test]
+    fn lowers_flash_envelope_families_and_rejects_drift() {
+        let text = "You may cast this spell as though it had flash.";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+
+        let classic = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[CLASSIC_FLASH_CLEANUP_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": CLASSIC_FLASH_CLEANUP_HANDLER_ID,
+                "permission": {
+                    "schema_version": 1,
+                    "scope": "this_face",
+                    "timing": "instant"
+                },
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(lower_cast_permission(&ctx_v5, &classic).unwrap(), None);
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &classic).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::ClassicFlashCleanup
+            })
+        );
+
+        let surcharge = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[MANA_SURCHARGE_FLASH_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": MANA_SURCHARGE_FLASH_HANDLER_ID,
+                "schema_version": 1,
+                "surcharge": {
+                    "generic": 2,
+                    "schema_version": 1
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &surcharge).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::ManaSurchargeFlash {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6]
+                    }
+                }
+            })
+        );
+
+        let zero_surcharge = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[MANA_SURCHARGE_FLASH_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": MANA_SURCHARGE_FLASH_HANDLER_ID,
+                "schema_version": 1,
+                "surcharge": {
+                    "generic": 0,
+                    "schema_version": 1
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx_v6, &zero_surcharge).is_err());
+
+        let tap_flash = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[
+                FIXED_TAP_ADDITIONAL_COST_CAPABILITY,
+                FLASH_CAPABILITY,
+                TAP_PERMANENTS_FLASH_CAPABILITY,
+            ],
+            json!({
+                "event": "cast.permission",
+                "handler_id": TAP_PERMANENTS_FLASH_HANDLER_ID,
+                "schema_version": 1,
+                "tap_cost": {
+                    "count": 3,
+                    "keywords_all": ["flying"],
+                    "permanent_types": ["creature"],
+                    "schema_version": 1
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &tap_flash).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::TapPermanentsFlash {
+                    count: 3,
+                    permanent_types: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying]
+                }
+            })
+        );
+
+        let commander_flash = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[COMMANDER_TARGET_FLASH_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": COMMANDER_TARGET_FLASH_HANDLER_ID,
+                "permission": {
+                    "schema_version": 2,
+                    "scope": "commander_target_this_face",
+                    "timing": "instant"
+                },
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &commander_flash).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::CommanderTargetFlash
+            })
+        );
+
+        let bad_scope = static_ability(
+            "static:front:n1",
+            "cast.permission",
+            "playable",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &[COMMANDER_TARGET_FLASH_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": COMMANDER_TARGET_FLASH_HANDLER_ID,
+                "permission": {
+                    "schema_version": 2,
+                    "scope": "this_face",
+                    "timing": "instant"
+                },
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_cast_permission(&ctx_v6, &bad_scope).is_err());
+    }
+
+    #[test]
     fn lowers_payment_keywords_and_affinity() {
         let text = "Convoke";
         let rec = base_record("oid", text);
@@ -5516,7 +6358,8 @@ mod tests {
                     mana: ManaCost {
                         generic: 1,
                         colored: [0, 0, 0, 0, 0, 1],
-                    }
+                    },
+                    additional_costs: Vec::new(),
                 }
             })
         );
@@ -7148,7 +7991,141 @@ mod tests {
                 .contains("Variable-X")
         );
 
-        let nonmana_morph = static_ability(
+        let zero_mana = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let mk_nonmana_morph = |kind: &str, count: u64, color: Value, subtype: Value| {
+            static_ability(
+                "static:front:n1",
+                "morph.action",
+                "all",
+                None,
+                1,
+                0,
+                text.chars().count() as u64,
+                &["casting.morph.fixed_nonmana"],
+                json!({
+                    "handler_id": NONMANA_MORPH_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "morph.action",
+                    "requires_complete_card_program": true,
+                    "morph": {
+                        "schema_version": 3,
+                        "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                        "nonmana_cost": {
+                            "schema_version": 1,
+                            "kind": kind,
+                            "count": count,
+                            "color": color,
+                            "subtype": subtype
+                        }
+                    }
+                }),
+            )
+        };
+
+        // Putrid Raptor: Discard a Zombie card.
+        let putrid = mk_nonmana_morph("discard", 1, Value::Null, json!("zombie"));
+        assert_eq!(
+            lower_cast_permission(&ctx, &putrid).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: zero_mana,
+                    additional_costs: vec![MorphAdditionalCost::Selected {
+                        term: SelectedCost {
+                            operation: SelectedOperation::Discard,
+                            access: PayerAccess::OwnHand,
+                            source_relation: SourceRelation::Eligible,
+                            count: 1,
+                            predicate: Some(ObjectPredicate {
+                                zones: vec![Zone::Hand],
+                                subtypes_all: vec!["zombie".into()],
+                                ..ObjectPredicate::default()
+                            }),
+                        },
+                    }],
+                },
+            })
+        );
+
+        // Gathan Raiders: Discard a card.
+        let raiders = mk_nonmana_morph("discard", 1, Value::Null, Value::Null);
+        assert_eq!(
+            lower_cast_permission(&ctx, &raiders).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: zero_mana,
+                    additional_costs: vec![MorphAdditionalCost::Selected {
+                        term: SelectedCost {
+                            operation: SelectedOperation::Discard,
+                            access: PayerAccess::OwnHand,
+                            source_relation: SourceRelation::Eligible,
+                            count: 1,
+                            predicate: None,
+                        },
+                    }],
+                },
+            })
+        );
+
+        // Fathom Seer: Return two Islands you control to their owner's hand.
+        let fathom = mk_nonmana_morph("return", 2, Value::Null, json!("island"));
+        assert_eq!(
+            lower_cast_permission(&ctx, &fathom).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: zero_mana,
+                    additional_costs: vec![MorphAdditionalCost::Selected {
+                        term: SelectedCost {
+                            operation: SelectedOperation::ReturnToOwnerHand,
+                            access: PayerAccess::ControlledBattlefield,
+                            source_relation: SourceRelation::Eligible,
+                            count: 2,
+                            predicate: Some(ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                subtypes_all: vec!["island".into()],
+                                ..ObjectPredicate::default()
+                            }),
+                        },
+                    }],
+                },
+            })
+        );
+
+        // Watcher of the Roost: Reveal a white card in your hand.
+        let watcher = mk_nonmana_morph("reveal", 1, json!("W"), Value::Null);
+        assert_eq!(
+            lower_cast_permission(&ctx, &watcher).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: zero_mana,
+                    additional_costs: vec![MorphAdditionalCost::RevealFromHand {
+                        count: 1,
+                        predicate: Some(ObjectPredicate {
+                            zones: vec![Zone::Hand],
+                            colors_any: vec![ManaColor::White],
+                            ..ObjectPredicate::default()
+                        }),
+                    }],
+                },
+            })
+        );
+
+        // Zombie Cutthroat: Pay 5 life.
+        let cutthroat = mk_nonmana_morph("life", 5, Value::Null, Value::Null);
+        assert_eq!(
+            lower_cast_permission(&ctx, &cutthroat).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Morph {
+                    mana: zero_mana,
+                    additional_costs: vec![MorphAdditionalCost::LifePayment { amount: 5 }],
+                },
+            })
+        );
+
+        // Reject missing nonmana_cost, zero count, bad kind, color filter on life, and colorless reveal.
+        let missing_nonmana = static_ability(
             "static:front:n1",
             "morph.action",
             "all",
@@ -7168,12 +8145,11 @@ mod tests {
                 }
             }),
         );
-        assert!(
-            lower_cast_permission(&ctx, &nonmana_morph)
-                .unwrap_err()
-                .message
-                .contains("Nonmana Morph")
-        );
+        assert!(lower_cast_permission(&ctx, &missing_nonmana).is_err());
+        assert!(lower_cast_permission(&ctx, &mk_nonmana_morph("discard", 0, Value::Null, Value::Null)).is_err());
+        assert!(lower_cast_permission(&ctx, &mk_nonmana_morph("sacrifice", 1, Value::Null, Value::Null)).is_err());
+        assert!(lower_cast_permission(&ctx, &mk_nonmana_morph("life", 5, json!("B"), Value::Null)).is_err());
+        assert!(lower_cast_permission(&ctx, &mk_nonmana_morph("reveal", 1, json!("C"), Value::Null)).is_err());
     }
 
     #[test]
@@ -8900,5 +9876,161 @@ mod tests {
             }),
         );
         assert!(parse_fixed_battlefield_grant_spec(&ctx_v6, &bad_scope).is_err());
+    }
+
+    #[test]
+    fn lowers_nonmana_buyback_schema_v5_all_cost_kinds() {
+        let sac_line = "Buyback—Sacrifice three Islands. (You may sacrifice three Islands in addition to any other costs as you cast this spell. If you do, put this card into your hand as it resolves.)";
+        let mut rec = base_record("0ec36301-6282-49d4-85ea-6a46708e2f60", sac_line);
+        rec.name = "Walk the Aeons".to_string();
+        let prog = base_program("0ec36301-6282-49d4-85ea-6a46708e2f60", sac_line, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let sac_handler = json!({
+            "handler_id": FIXED_CAST_LIFECYCLE_HANDLER_ID,
+            "schema_version": 1,
+            "event": "cast.cost",
+            "requires_complete_card_program": true,
+            "lifecycle": {
+                "schema_version": 5,
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": sac_line,
+                "kind": "buyback",
+                "cost_text": "Sacrifice three Islands",
+                "mana_cost": mana_json(0, 0, 0, 0, 0, 0, 0),
+                "counter_count": null,
+                "exile_count": null,
+                "additional_costs": [{
+                    "schema_version": 1,
+                    "kind": "zone_change",
+                    "operation": "sacrifice_one",
+                    "choice_field": "sacrifice_cards",
+                    "count": 3,
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": ["island"],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["land"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    }
+                }]
+            }
+        });
+        let sac_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            sac_line.chars().count() as u64,
+            &[
+                BUYBACK_SACRIFICE_CAPABILITY,
+                BUYBACK_NONMANA_CAPABILITY,
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+            ],
+            sac_handler.clone(),
+        );
+        let lowered = lower_cast_permission(&ctx, &sac_ab)
+            .expect("Walk the Aeons buyback lowers")
+            .expect("returns CastPermission");
+        assert!(matches!(
+            lowered,
+            AbilityKind::CastPermission {
+                permission: CastPermission::Buyback { mana, additional_costs }
+            } if mana == ManaCost { generic: 0, colored: [0; 6] }
+                && additional_costs.len() == 1
+                && matches!(
+                    &additional_costs[0],
+                    BuybackAdditionalCost::Selected { term }
+                    if term.operation == SelectedOperation::Sacrifice && term.count == 3
+                )
+        ));
+
+        let missing_cap_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            sac_line.chars().count() as u64,
+            &[
+                BUYBACK_NONMANA_CAPABILITY,
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+            ],
+            sac_handler,
+        );
+        assert!(lower_cast_permission(&ctx, &missing_cap_ab).is_err());
+
+        // Flowstone Flood shape: life payment + random discard
+        let flood_line = "Buyback—Pay 3 life, Discard a card at random.";
+        let mut flood_rec = base_record("7f77de5d-1088-42d0-8f68-5633aeab0d74", flood_line);
+        flood_rec.name = "Flowstone Flood".to_string();
+        let flood_prog = base_program("7f77de5d-1088-42d0-8f68-5633aeab0d74", flood_line, vec![]);
+        let flood_ctx = LoweringContext::new(&flood_rec, &flood_prog, 6);
+        let flood_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-public-cast-lifecycle-v1"),
+            1,
+            0,
+            flood_line.chars().count() as u64,
+            &[
+                FIXED_LIFE_PAYMENT_CAPABILITY,
+                BUYBACK_RANDOM_DISCARD_CAPABILITY,
+                RETRACE_DISCARD_CAPABILITY,
+                BUYBACK_NONMANA_CAPABILITY,
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+            ],
+            json!({
+                "handler_id": FIXED_CAST_LIFECYCLE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "requires_complete_card_program": true,
+                "lifecycle": {
+                    "schema_version": 5,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": flood_line,
+                    "kind": "buyback",
+                    "cost_text": "Pay 3 life, Discard a card at random",
+                    "mana_cost": mana_json(0, 0, 0, 0, 0, 0, 0),
+                    "counter_count": null,
+                    "exile_count": null,
+                    "additional_costs": [
+                        { "schema_version": 1, "kind": "fixed_life_payment", "amount": 3 },
+                        { "schema_version": 1, "kind": "random_discard", "count": 1 }
+                    ]
+                }
+            }),
+        );
+        let flood_lowered = lower_cast_permission(&flood_ctx, &flood_ab)
+            .expect("Flowstone Flood buyback lowers")
+            .expect("returns CastPermission");
+        assert!(matches!(
+            flood_lowered,
+            AbilityKind::CastPermission {
+                permission: CastPermission::Buyback { additional_costs, .. }
+            } if additional_costs == vec![
+                BuybackAdditionalCost::LifePayment { amount: 3 },
+                BuybackAdditionalCost::RandomDiscard { count: 1 },
+            ]
+        ));
     }
 }

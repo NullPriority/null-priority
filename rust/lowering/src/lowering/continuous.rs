@@ -30,6 +30,7 @@ pub(crate) mod attachment;
 mod anthem;
 mod declarations;
 mod conditionals;
+mod graveyard;
 pub(crate) mod land_type;
 pub(crate) mod printed_keywords;
 pub(crate) mod static_effects;
@@ -359,8 +360,28 @@ pub fn lower_continuous(
     if ability.event != EVENT_EVALUATE {
         return Ok(None);
     }
-    // Keep battlefield-only until `layers/modifiers.rs` `StaticSources::collect` scans `Zone::Command`.
-    require_static_shell(ability, EVENT_EVALUATE)?;
+    if ability.active_zone == "graveyard" {
+        return graveyard::lower_graveyard_continuous(ctx, ability).map(Some);
+    }
+    let emblem_command_static = ability.active_zone == "command"
+        && ability.ability_id.contains(":emblem:")
+        && ability.has_capability("object.emblem.compiled_abilities")
+        && ability.handlers.len() == 1
+        && matches!(
+            (
+                ability.handlers[0].get("handler_id").and_then(Value::as_str),
+                ability.handlers[0].get("schema_version").and_then(Value::as_u64),
+            ),
+            (Some(HANDLER_ANTHEM), Some(2))
+                | (Some(HANDLER_FIXED_QUERY_CHAR_GRANT), Some(1))
+                | (Some(HANDLER_KEYWORD_GRANT), Some(1))
+        );
+    if emblem_command_static {
+        // CR 114: `layers/modifiers.rs` `StaticSources::collect` already collects live `state.emblems`.
+        common::require_static_shell_in(ability, EVENT_EVALUATE, "command")?;
+    } else {
+        require_static_shell(ability, EVENT_EVALUATE)?;
+    }
 
     if ability.handlers.len() != 1 {
         let ids = ability.handler_ids();
@@ -568,6 +589,14 @@ pub fn lower_continuous(
                 },
             }))
         }
+        (static_effects::combat_assignment::HANDLER_AS_UNBLOCKED_ASSIGNMENT_V1, 1)
+            if ctx.schema_version >= 6 =>
+        {
+            static_effects::combat_assignment::lower_as_unblocked_assignment_v1(
+                ctx, ability, handler,
+            )?;
+            Ok(Some(AbilityKind::AssignCombatDamageAsUnblocked))
+        }
         (attachment::activation::HANDLER_ATTACHED_ACTIVATION_RULE_V1, 1)
             if ctx.schema_version >= 6 =>
         {
@@ -584,6 +613,17 @@ pub fn lower_continuous(
                 }
             };
             Ok(Some(AbilityKind::AttachedActivationRule { scope }))
+        }
+        (attachment::goad::HANDLER_ATTACHED_GOAD_V1, 1) if ctx.schema_version >= 6 => {
+            use _np_rules_native::game::artifacts::AttachedGoadSubtype;
+            let spec = attachment::goad::lower_attached_goad_v1(ctx, ability, handler)?;
+            let source_subtype = match spec.source_subtype {
+                attachment::goad::AttachedGoadSubtype::Aura => AttachedGoadSubtype::Aura,
+                attachment::goad::AttachedGoadSubtype::Equipment => {
+                    AttachedGoadSubtype::Equipment
+                }
+            };
+            Ok(Some(AbilityKind::AttachedGoad { source_subtype }))
         }
         (static_effects::prohibitions_static_ascend_init::HANDLER_TARGET_PROHIBITION_V1, 1)
             if ctx.schema_version >= 6 =>
@@ -643,6 +683,23 @@ pub fn lower_continuous(
             rule.validate()
                 .map_err(|err| LoweringError::native(err.to_string()))?;
             Ok(Some(AbilityKind::TargetProhibition { rule }))
+        }
+        (
+            static_effects::prohibitions_static_ascend_init::HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,
+            1,
+        ) if ctx.schema_version >= 6 => {
+            use _np_rules_native::game::artifacts::PlayerTargetProtection;
+            use static_effects::prohibitions_static_ascend_init::{
+                PlayerProtectionKeyword, lower_controller_player_target_protection_v1,
+            };
+            let spec = lower_controller_player_target_protection_v1(ctx, ability, handler)?;
+            let protection = match spec.keyword {
+                PlayerProtectionKeyword::Hexproof => PlayerTargetProtection::Hexproof,
+                PlayerProtectionKeyword::Shroud => PlayerTargetProtection::Shroud,
+            };
+            Ok(Some(AbilityKind::ControllerPlayerTargetProtection {
+                protection,
+            }))
         }
         _ => {
             let map = has_exact_keys(
@@ -1499,6 +1556,84 @@ mod token_replacement_tests {
             }),
         );
         assert!(lower_continuous(&ctx_v6, &manufactor).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod player_target_protection_tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::PlayerTargetProtection;
+    use serde_json::json;
+    use static_effects::prohibitions_static_ascend_init::{
+        CAP_PLAYER_STATIC_HEXPROOF_SHROUD, HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,
+    };
+
+    fn test_ctx() -> (CardRecord, CardProgram) {
+        let record = CardRecord {
+            oracle_id: "00000000-0000-0000-0000-000000000074".to_string(),
+            name: "Leyline of Sanctity".to_string(),
+            type_line: "Enchantment".to_string(),
+            mana_cost: Some("{2}{W}{W}".to_string()),
+            colors: vec!["W".to_string()],
+            color_identity: vec!["W".to_string()],
+            layout: "normal".to_string(),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: record.oracle_id.clone(),
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    fn make_ability(keyword: &str) -> AbilityIR {
+        AbilityIR {
+            key: "static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: EVENT_EVALUATE.to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![CAP_PLAYER_STATIC_HEXPROOF_SHROUD.to_string()],
+            handlers: vec![json!({
+                "event": EVENT_EVALUATE,
+                "handler_id": HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,
+                "keyword": keyword,
+                "schema_version": 1
+            })],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn dispatches_controller_player_target_protection_without_fallback() {
+        let (record, program) = test_ctx();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let hexproof = make_ability("hexproof");
+        assert_eq!(
+            lower_continuous(&ctx_v6, &hexproof).unwrap(),
+            Some(AbilityKind::ControllerPlayerTargetProtection {
+                protection: PlayerTargetProtection::Hexproof,
+            })
+        );
+
+        let shroud = make_ability("shroud");
+        assert_eq!(
+            lower_continuous(&ctx_v6, &shroud).unwrap(),
+            Some(AbilityKind::ControllerPlayerTargetProtection {
+                protection: PlayerTargetProtection::Shroud,
+            })
+        );
+
+        assert!(lower_continuous(&ctx_v5, &hexproof).is_err());
+        assert!(lower_continuous(&ctx_v6, &make_ability("ward")).is_err());
+
+        let mut no_cap = hexproof;
+        no_cap.capability_dependencies.clear();
+        assert!(lower_continuous(&ctx_v6, &no_cap).is_err());
     }
 }
 

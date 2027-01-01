@@ -130,6 +130,7 @@ pub(super) enum OriginAuthority {
     Escape,
     AlternateCost,
     GrantedExile(PlayPermissionId),
+    GrantedGraveyard,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -644,6 +645,18 @@ pub(super) fn cast_permission_disposition(
         }
         CastPermission::BattlefieldAltCostGrant { .. } => {
             CastPermissionDisposition::RequiresExternalHook("battlefield_alt_cost_grant")
+        }
+        CastPermission::ClassicFlashCleanup => {
+            CastPermissionDisposition::RequiresExternalHook("classic_flash_cleanup_sacrifice")
+        }
+        CastPermission::ManaSurchargeFlash { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("mana_surcharge_flash_cost")
+        }
+        CastPermission::TapPermanentsFlash { .. } => {
+            CastPermissionDisposition::RequiresExternalHook("tap_permanents_flash_cost")
+        }
+        CastPermission::CommanderTargetFlash => {
+            CastPermissionDisposition::RequiresExternalHook("commander_target_flash_check")
         }
     }
 }
@@ -1555,6 +1568,9 @@ pub(super) fn source_paths<'a>(
         let static_spell_view = static_rule_world
             .as_ref()
             .map(|_| build_spell_query_view(card, definition, face_state, face, is_live_foretold));
+        if state.has_spell_cast_lock_this_turn(player.id) {
+            continue;
+        }
         if let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view) {
             let x_unannounced = spell_view.mana_value_per_x > 0;
             if cast_prohibition(world, player.id, spell_view, None, x_unannounced).is_some() {
@@ -1595,7 +1611,14 @@ pub(super) fn source_paths<'a>(
             && card.owner == player.id
             && !card.face_down
             && state.has_live_rebound(player.id, card.reference());
-        if !allow_ordinary_timing && !can_cast_madness_now && !can_cast_rebound_now {
+        let resolution_graveyard_grant = (card.zone == Zone::Graveyard && !card.face_down)
+            .then(|| state.resolution_graveyard_cast(player.id, card.reference()))
+            .flatten();
+        if !allow_ordinary_timing
+            && !can_cast_madness_now
+            && !can_cast_rebound_now
+            && resolution_graveyard_grant.is_none()
+        {
             continue;
         }
 
@@ -1752,6 +1775,23 @@ pub(super) fn source_paths<'a>(
                         face: face_state,
                     });
                 }
+            }
+        }
+
+        if let Some(gy_grant) = resolution_graveyard_grant {
+            if gy_grant.without_mana_cost {
+                paths.push(CastPath {
+                    method: CastMethod::WithoutManaCost,
+                    authority: OriginAuthority::GrantedGraveyard,
+                    base: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    alternate_ability: None,
+                    face: face_state,
+                });
+            } else if let Some(path) = printed(OriginAuthority::GrantedGraveyard) {
+                paths.push(path);
             }
         }
 
@@ -2665,7 +2705,10 @@ mod tests {
                 mana,
                 time_counters: 3,
             },
-            CastPermission::Buyback { mana },
+            CastPermission::Buyback {
+                mana,
+                additional_costs: Vec::new(),
+            },
             CastPermission::Dash { mana },
             CastPermission::Blitz { mana },
             CastPermission::Retrace,
@@ -2673,7 +2716,10 @@ mod tests {
             CastPermission::Rebound,
             CastPermission::Aftermath,
             CastPermission::Mayhem { mana: Some(mana) },
-            CastPermission::Morph { mana },
+            CastPermission::Morph {
+                mana,
+                additional_costs: Vec::new(),
+            },
             CastPermission::Megamorph { mana },
             CastPermission::Disguise {
                 mana,
@@ -2789,6 +2835,7 @@ mod tests {
                         cost: crate::game::artifacts::activation::ActivationCost {
                             mana: ManaCost { generic: 0, colored: [0; 6] },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

@@ -103,10 +103,12 @@ pub(super) fn validate_ordered_leaf(
                                 | crate::game::artifacts::private_selection::LibrarySelection::SearchTargetedLibrary { .. },
                         }
                         | LibraryInstruction::VariableSelection { .. }
+                        | LibraryInstruction::RevealUntil { .. }
                         | LibraryInstruction::Mill { .. }
                         | LibraryInstruction::MillAndFollowup { .. }
                         | LibraryInstruction::MillAmount { .. }
                         | LibraryInstruction::MillAmountAndFollowup { .. }
+                        | LibraryInstruction::ExileTop { .. }
                         | LibraryInstruction::ExileTopAndPermit {
                             count: 1..,
                             graveyard_free: false,
@@ -115,7 +117,8 @@ pub(super) fn validate_ordered_leaf(
                     )))
                 && (matches!(ability.kind, AbilityKind::Spell)
                     || stack_activation(&ability.kind)
-                    || version >= 5 && matches!(ability.kind, AbilityKind::Triggered { .. })) =>
+                    || version >= 5 && matches!(ability.kind, AbilityKind::Triggered { .. })
+                    || version >= 6 && matches!(ability.kind, AbilityKind::OpeningHandReveal { .. })) =>
         {
             instruction.clone().validate()?;
             if matches!(instruction, LibraryInstruction::SearchBasicLand { .. })
@@ -129,7 +132,8 @@ pub(super) fn validate_ordered_leaf(
             if let LibraryInstruction::Mill { player, .. }
             | LibraryInstruction::MillAndFollowup { player, .. }
             | LibraryInstruction::MillAmount { player, .. }
-            | LibraryInstruction::MillAmountAndFollowup { player, .. } = instruction
+            | LibraryInstruction::MillAmountAndFollowup { player, .. }
+            | LibraryInstruction::ExileTop { player, .. } = instruction
             {
                 validate_mill_player(ability, targets, *player, version)?;
             }
@@ -168,6 +172,25 @@ pub(super) fn validate_ordered_leaf(
             }
         }
         Operation::Sequence { body } if !body.is_empty() => {}
+        Operation::WinGame {
+            recipient: RecipientRef::Controller,
+        } if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::Conditional {
+            condition: crate::game::artifacts::instruction_path::EffectCondition::PublicCondition(_),
+            then_body,
+            else_body,
+        } if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) && !then_body.is_empty() => {
+            for child in then_body.iter().chain(else_body.iter()) {
+                validate_ordered_leaf(
+                    ability,
+                    targets,
+                    child,
+                    depth + 1,
+                    then_body.len() > 1 || else_body.len() > 1,
+                    version,
+                )?;
+            }
+        }
         Operation::Conditional {
             condition: crate::game::artifacts::instruction_path::EffectCondition::PaidKicker,
             then_body,
@@ -182,6 +205,7 @@ pub(super) fn validate_ordered_leaf(
                 || (version >= 6 && !then_body.is_empty())) => {}
         Operation::Draw { amount } if depth > 0 && *amount > 0 => {}
         Operation::DrawFor { amount, .. } if version >= 6 && depth > 0 && *amount > 0 => {}
+        Operation::DiscardDrawUpTo { .. } if version >= 6 && depth > 0 => {}
         Operation::GainLife { amount }
             if version >= 6 && depth > 0 && *amount > 0 && i32::try_from(*amount).is_ok() => {}
         Operation::CreateToken {
@@ -201,6 +225,8 @@ pub(super) fn validate_ordered_leaf(
             }) => {}
         Operation::TapTarget { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::TapTargetWhileSourceRemainsTapped { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::UntapTarget { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::ModifyTargetSubtypes { .. }
@@ -211,6 +237,10 @@ pub(super) fn validate_ordered_leaf(
                 && usize::from(*target) < targets.len()
                 && is_resolving_kind(&ability.kind) => {}
         Operation::GainControl { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ExchangePermanentControl { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::GiveControl { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::DestructionBatch { batch }
             if version >= 6 && depth > 0 && batch.has_closed_recipients() => {}
@@ -235,22 +265,43 @@ pub(super) fn validate_ordered_leaf(
         | Operation::TapSourceAttachment { .. }
         | Operation::AddCountersToAttached { .. }
         | Operation::TapEventObject { .. }
+        | Operation::ProhibitNextUntapEventObject { .. }
         | Operation::DestroyEventObject { .. }
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
         | Operation::ExileDiscardedCardForPlay { .. }
+        | Operation::CastTargetedGraveyardSpell { .. }
+        | Operation::ExileTopAndChooseForPlay { .. }
+        | Operation::GrantDeclarationRestriction { .. }
         | Operation::GrantSetDeclarationRestriction { .. }
         | Operation::DestroyAllWithFollowup { .. }
+        | Operation::MovePublicZoneSetWithFollowup { .. }
         | Operation::AttachTargetToEntry { .. }
         | Operation::AttachSourceToEntry
         | Operation::AttachEntryToTarget { .. }
         | Operation::CopyUntilEndOfTurn { .. }
         | Operation::SwitchPowerToughness { .. }
+        | Operation::MultiplyStats { .. }
+        | Operation::ChooseGraveyardCardToZone { .. }
+        | Operation::ExchangeLifeTotals { .. }
         | Operation::RequireBlockingThisCombat { .. }
+        | Operation::RemoveFromCombat { .. }
         | Operation::NinjutsuEntry
         | Operation::ChooseDamageSource { .. }
+        | Operation::Discover { .. }
+        | Operation::RevealColoredHandThenEffect { .. }
+        | Operation::ChooseUntapLands { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ApplyDelayedReferredObject { .. }
+            if version >= 6
+                && depth > 0
+                && matches!(
+                    ability.kind,
+                    AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::DelayedBoundary,
+                    }
+                ) => {}
         Operation::ReflexiveTrigger {
             targets: rt_targets,
             target_groups: rt_target_groups,
@@ -322,6 +373,11 @@ pub(super) fn validate_ordered_leaf(
                 && depth > 0
                 && matches!(*steps, 1 | 2)
                 && is_resolving_kind(&ability.kind) => {}
+        Operation::ScheduleExtraCombat { plan }
+            if version >= 6
+                && depth > 0
+                && plan.validate().is_ok()
+                && is_resolving_kind(&ability.kind) => {}
         Operation::AddCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddSourceCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddEventObjectCounters { count, .. } if version >= 6 && depth > 0 && *count > 0 => {}
@@ -331,6 +387,7 @@ pub(super) fn validate_ordered_leaf(
                 && matches!(ability.kind, AbilityKind::Triggered { .. })
                 && modifier.is_valid() => {}
         Operation::PlaceCountersOnSet { .. } if version >= 6 && depth > 0 => {}
+        Operation::GainControlSet { .. } if version >= 6 && depth > 0 => {}
         Operation::AddCountersAmount { .. }
         | Operation::AddSourceCountersAmount { .. }
         | Operation::PlaceCountersOnSetAmount { .. }

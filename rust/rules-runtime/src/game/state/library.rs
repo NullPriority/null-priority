@@ -33,6 +33,8 @@ pub(crate) struct LibrarySearchReceipt {
 #[serde(deny_unknown_fields)]
 pub(super) struct LibraryKnowledge {
     pub(super) viewer: SeatId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) owner: Option<SeatId>,
     incarnation: u32,
     issued_revision: u64,
 }
@@ -149,8 +151,37 @@ impl State {
                 reference.id,
                 LibraryKnowledge {
                     viewer: owner,
+                    owner: None,
                     incarnation: reference.incarnation,
                     issued_revision: revision,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// Record private knowledge of the exact `inspected` occurrences currently in
+    /// `owner`'s library for `viewer` (including cross-seat target-library looks).
+    pub(crate) fn record_library_knowledge(
+        &mut self,
+        viewer: SeatId,
+        owner: SeatId,
+        inspected: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        self.require_live_seat(viewer, "library knowledge viewer is out of the game")?;
+        self.require_live_seat(owner, "library owner is out of the game")?;
+        for &reference in inspected {
+            self.library_candidate(owner, reference)?;
+        }
+        let issued_revision = self.revision();
+        for &reference in inspected {
+            self.library_knowledge.insert(
+                reference.id,
+                LibraryKnowledge {
+                    viewer,
+                    owner: (viewer != owner).then_some(owner),
+                    incarnation: reference.incarnation,
+                    issued_revision,
                 },
             );
         }
@@ -161,9 +192,10 @@ impl State {
         self.library_knowledge
             .get(&reference.id)
             .is_some_and(|look| {
+                let owner = look.owner.unwrap_or(look.viewer);
                 look.viewer == viewer
                     && look.incarnation == reference.incarnation
-                    && self.library_candidate(viewer, reference).is_ok()
+                    && self.library_candidate(owner, reference).is_ok()
             })
     }
 
@@ -183,6 +215,7 @@ impl State {
                 old.id,
                 LibraryKnowledge {
                     viewer: owner,
+                    owner: None,
                     incarnation,
                     issued_revision,
                 },
@@ -801,5 +834,28 @@ mod tests {
         let forged = state.library_knowledge.get_mut(&looked[0].id).unwrap();
         forged.viewer = SeatId(1);
         assert!(state.validate_library_knowledge().is_err());
+    }
+
+    #[test]
+    fn cross_seat_library_knowledge_is_private_to_viewer_and_clears_on_shuffle_or_move() {
+        let mut state = super::super::tests::match_state(109, 3);
+        let viewer = SeatId(0);
+        let owner = SeatId(1);
+        let bystander = SeatId(2);
+        let top = library_card(&mut state, owner);
+        let looked = state.scry_candidates(owner, 1).unwrap();
+        assert_eq!(looked, vec![top]);
+        state.record_library_knowledge(viewer, owner, &looked).unwrap();
+        assert!(state.library_known_to(viewer, top));
+        assert!(!state.library_known_to(owner, top));
+        assert!(!state.library_known_to(bystander, top));
+        state.validate_library_knowledge().unwrap();
+        let json = serde_json::to_string(&state).unwrap();
+        let round: State = serde_json::from_str(&json).unwrap();
+        assert!(round.library_known_to(viewer, top));
+        assert!(!round.library_known_to(owner, top));
+        state.move_object(top, Zone::Graveyard, None).unwrap();
+        assert!(!state.library_known_to(viewer, top));
+        state.validate_library_knowledge().unwrap();
     }
 }

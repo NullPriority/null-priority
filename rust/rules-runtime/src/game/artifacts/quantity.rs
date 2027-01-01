@@ -176,6 +176,7 @@ pub enum TurnMetric {
     },
     CreaturesAttacked { scope: ZoneScope },
     SpellsWarped { scope: ZoneScope },
+    NonhandSpellsCast { scope: ZoneScope },
     CardsDiscarded { scope: ZoneScope },
     CardsLeftGraveyard { scope: ZoneScope },
     PermanentsSacrificed {
@@ -184,6 +185,9 @@ pub enum TurnMetric {
         card_type: Option<CardType>,
     },
     ControlsGreatestPowerCreature,
+    SpellsCastFromOrigin { scope: ZoneScope, origin: Zone },
+    CardsArrivedExile { scope: ZoneScope },
+    PermanentsArrivedHand { scope: ZoneScope },
     CommittedCrime { scope: ZoneScope },
     CompletedDungeon { scope: ZoneScope },
 }
@@ -209,6 +213,10 @@ pub enum QueryDomain {
     ControllerSpeed,
     OpponentCount,
     PartySize,
+    OpponentPoisonCounters,
+    ControllerLifeTotal,
+    ControllerCommanderCastCount,
+    PlayersAtOrBelowHalfStartingLife,
 }
 
 impl QueryDomain {
@@ -230,7 +238,11 @@ impl QueryDomain {
             | Self::ControllerExperienceCounters
             | Self::ControllerSpeed
             | Self::OpponentCount
-            | Self::PartySize => None,
+            | Self::PartySize
+            | Self::OpponentPoisonCounters
+            | Self::ControllerLifeTotal
+            | Self::ControllerCommanderCastCount
+            | Self::PlayersAtOrBelowHalfStartingLife => None,
         }
     }
 
@@ -253,9 +265,11 @@ pub enum QueryReduction {
     DistinctTypes,
     DistinctSubtypes,
     DistinctColors,
+    DistinctPublicNames,
     Distinct(EffectiveStat),
     MaximumManaValue,
     SumManaValue,
+    DistinctManaValues,
 }
 
 impl QueryReduction {
@@ -359,7 +373,13 @@ impl QueryQuantity {
         }
         if matches!(
             &self.domain,
-            QueryDomain::ControllerSpeed | QueryDomain::OpponentCount | QueryDomain::PartySize
+            QueryDomain::ControllerSpeed
+                | QueryDomain::OpponentCount
+                | QueryDomain::PartySize
+                | QueryDomain::OpponentPoisonCounters
+                | QueryDomain::ControllerLifeTotal
+                | QueryDomain::ControllerCommanderCastCount
+                | QueryDomain::PlayersAtOrBelowHalfStartingLife
         ) {
             return if self.reduction == QueryReduction::Count
                 && self.predicate == ObjectPredicate::default()
@@ -493,7 +513,11 @@ impl QueryQuantity {
             | QueryDomain::ControllerExperienceCounters
             | QueryDomain::ControllerSpeed
             | QueryDomain::OpponentCount
-            | QueryDomain::PartySize => unreachable!("handled above"),
+            | QueryDomain::PartySize
+            | QueryDomain::OpponentPoisonCounters
+            | QueryDomain::ControllerLifeTotal
+            | QueryDomain::ControllerCommanderCastCount
+            | QueryDomain::PlayersAtOrBelowHalfStartingLife => unreachable!("handled above"),
         }
     }
 
@@ -515,9 +539,11 @@ impl QueryQuantity {
                     | QueryReduction::DistinctTypes
                     | QueryReduction::DistinctSubtypes
                     | QueryReduction::DistinctColors
+                    | QueryReduction::DistinctPublicNames
                     | QueryReduction::Distinct(_)
                     | QueryReduction::MaximumManaValue
                     | QueryReduction::SumManaValue
+                    | QueryReduction::DistinctManaValues
             )
             || self.predicate.requires_v6()
     }
@@ -573,6 +599,10 @@ pub enum BoundAmountRef {
     TargetCharacteristic {
         slot: u8,
         characteristic: PaidObjectCharacteristic,
+    },
+    EventObjectCharacteristic {
+        characteristic: PaidObjectCharacteristic,
+        read: ObjectRead,
     },
     TargetPlayerHandCount {
         slot: u8,
@@ -767,6 +797,7 @@ impl AmountExpr {
                 | BoundAmountRef::TargetPlayerHandCount { .. }
                 | BoundAmountRef::CounterTargetManaValue
                 | BoundAmountRef::CounterTargetPaidMana
+                | BoundAmountRef::EventObjectCharacteristic { .. }
                 | BoundAmountRef::PaidObject {
                     characteristic: PaidObjectCharacteristic::ManaValue,
                     ..
@@ -1028,6 +1059,46 @@ pub enum PublicCondition {
     TargetEnteredThisTurn {
         slot: u8,
     },
+    TargetCharacteristicAtMost {
+        slot: u8,
+        characteristic: PaidObjectCharacteristic,
+        maximum: i32,
+    },
+    OriginalTargetControllerEqualsResolver {
+        slot: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        optional: bool,
+    },
+    ControllerDevotionAtLeastLibrarySize {
+        color: ManaColor,
+    },
+    SourceDealtDamageToOpponentThisTurn {
+        #[serde(default)]
+        require_combat: bool,
+    },
+    SourceEnteredBeforeThisTurn,
+    ControllerLifeAboveStartingAtLeast {
+        minimum: i32,
+    },
+    OpponentIsMonarch,
+    AnyOpponentCreatureCountAtLeast {
+        minimum: i32,
+    },
+    SourceReceivedCounterThisTurn,
+    OtherCreatureEnteredThisTurnAtLeast {
+        minimum: i32,
+    },
+    ControlsGreatestManaValueArtifact,
+    ControlsEachGreatestPowerCreature,
+    OtherPermanentSubtypeEnteredThisTurn {
+        subtype: String,
+    },
+    OtherPermanentSubtypeDiedThisTurn {
+        subtype: String,
+    },
+    ArtifactSubtypeSacrificedThisTurn {
+        subtype: String,
+    },
 }
 
 impl PublicCondition {
@@ -1069,7 +1140,22 @@ impl PublicCondition {
             | Self::UniquePlayerMaximum { .. }
             | Self::IsNight
             | Self::TargetMatches { .. }
-            | Self::TargetEnteredThisTurn { .. } => true,
+            | Self::TargetEnteredThisTurn { .. }
+            | Self::TargetCharacteristicAtMost { .. }
+            | Self::OriginalTargetControllerEqualsResolver { .. }
+            | Self::ControllerDevotionAtLeastLibrarySize { .. }
+            | Self::SourceDealtDamageToOpponentThisTurn { .. }
+            | Self::SourceEnteredBeforeThisTurn
+            | Self::ControllerLifeAboveStartingAtLeast { .. }
+            | Self::OpponentIsMonarch
+            | Self::AnyOpponentCreatureCountAtLeast { .. }
+            | Self::SourceReceivedCounterThisTurn
+            | Self::OtherCreatureEnteredThisTurnAtLeast { .. }
+            | Self::ControlsGreatestManaValueArtifact
+            | Self::ControlsEachGreatestPowerCreature
+            | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
+            | Self::OtherPermanentSubtypeDiedThisTurn { .. }
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => true,
         }
     }
 
@@ -1113,7 +1199,22 @@ impl PublicCondition {
             | Self::UniquePlayerMaximum { .. }
             | Self::IsNight
             | Self::TargetMatches { .. }
-            | Self::TargetEnteredThisTurn { .. } => false,
+            | Self::TargetEnteredThisTurn { .. }
+            | Self::TargetCharacteristicAtMost { .. }
+            | Self::OriginalTargetControllerEqualsResolver { .. }
+            | Self::ControllerDevotionAtLeastLibrarySize { .. }
+            | Self::SourceDealtDamageToOpponentThisTurn { .. }
+            | Self::SourceEnteredBeforeThisTurn
+            | Self::ControllerLifeAboveStartingAtLeast { .. }
+            | Self::OpponentIsMonarch
+            | Self::AnyOpponentCreatureCountAtLeast { .. }
+            | Self::SourceReceivedCounterThisTurn
+            | Self::OtherCreatureEnteredThisTurnAtLeast { .. }
+            | Self::ControlsGreatestManaValueArtifact
+            | Self::ControlsEachGreatestPowerCreature
+            | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
+            | Self::OtherPermanentSubtypeDiedThisTurn { .. }
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => false,
         }
     }
 
@@ -1158,7 +1259,22 @@ impl PublicCondition {
             | Self::UniquePlayerMaximum { .. }
             | Self::IsNight
             | Self::TargetMatches { .. }
-            | Self::TargetEnteredThisTurn { .. } => false,
+            | Self::TargetEnteredThisTurn { .. }
+            | Self::TargetCharacteristicAtMost { .. }
+            | Self::OriginalTargetControllerEqualsResolver { .. }
+            | Self::ControllerDevotionAtLeastLibrarySize { .. }
+            | Self::SourceDealtDamageToOpponentThisTurn { .. }
+            | Self::SourceEnteredBeforeThisTurn
+            | Self::ControllerLifeAboveStartingAtLeast { .. }
+            | Self::OpponentIsMonarch
+            | Self::AnyOpponentCreatureCountAtLeast { .. }
+            | Self::SourceReceivedCounterThisTurn
+            | Self::OtherCreatureEnteredThisTurnAtLeast { .. }
+            | Self::ControlsGreatestManaValueArtifact
+            | Self::ControlsEachGreatestPowerCreature
+            | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
+            | Self::OtherPermanentSubtypeDiedThisTurn { .. }
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => false,
         }
     }
 
@@ -1247,6 +1363,22 @@ impl PublicCondition {
                     ));
                 }
             }
+            Self::TargetCharacteristicAtMost {
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum,
+                ..
+            } if *maximum < 0 => {
+                return Err(unsupported(
+                    "target mana value threshold must be non-negative",
+                ));
+            }
+            Self::ControllerDevotionAtLeastLibrarySize { color } => {
+                if *color == ManaColor::Colorless {
+                    return Err(unsupported(
+                        "devotion-to-library-size condition requires an actual color",
+                    ));
+                }
+            }
             Self::All { conditions } | Self::Any { conditions } => {
                 if conditions.is_empty() {
                     return Err(unsupported("compound public condition cannot be empty"));
@@ -1291,7 +1423,33 @@ impl PublicCondition {
             | Self::ControllerMoreLifeThanOpponent
             | Self::UniquePlayerMaximum { .. }
             | Self::IsNight
-            | Self::TargetEnteredThisTurn { .. } => {}
+            | Self::TargetEnteredThisTurn { .. }
+            | Self::TargetCharacteristicAtMost { .. }
+            | Self::OriginalTargetControllerEqualsResolver { .. }
+            | Self::SourceDealtDamageToOpponentThisTurn { .. }
+            | Self::SourceEnteredBeforeThisTurn
+            | Self::ControllerLifeAboveStartingAtLeast { .. }
+            | Self::OpponentIsMonarch
+            | Self::SourceReceivedCounterThisTurn
+            | Self::ControlsGreatestManaValueArtifact
+            | Self::ControlsEachGreatestPowerCreature => {}
+            Self::AnyOpponentCreatureCountAtLeast { minimum }
+            | Self::OtherCreatureEnteredThisTurnAtLeast { minimum } => {
+                if *minimum < 0 {
+                    return Err(unsupported(
+                        "public condition count threshold must be non-negative",
+                    ));
+                }
+            }
+            Self::OtherPermanentSubtypeEnteredThisTurn { subtype }
+            | Self::OtherPermanentSubtypeDiedThisTurn { subtype }
+            | Self::ArtifactSubtypeSacrificedThisTurn { subtype } => {
+                if !is_valid_player_maximum_subtype(subtype) {
+                    return Err(unsupported(
+                        "public condition subtype must be a normalized lowercase name",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -2541,6 +2699,21 @@ mod tests {
                 scope: ZoneScope::Controller,
             }
         );
+
+        let nonhand_json = serde_json::to_string(&TurnMetric::NonhandSpellsCast {
+            scope: ZoneScope::Controller,
+        })
+        .unwrap();
+        assert_eq!(
+            nonhand_json,
+            "{\"nonhand_spells_cast\":{\"scope\":\"controller\"}}"
+        );
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&nonhand_json).unwrap(),
+            TurnMetric::NonhandSpellsCast {
+                scope: ZoneScope::Controller,
+            }
+        );
     }
 
     #[test]
@@ -2549,6 +2722,22 @@ mod tests {
             (QueryDomain::ControllerSpeed, "\"controller_speed\""),
             (QueryDomain::OpponentCount, "\"opponent_count\""),
             (QueryDomain::PartySize, "\"party_size\""),
+            (
+                QueryDomain::OpponentPoisonCounters,
+                "\"opponent_poison_counters\"",
+            ),
+            (
+                QueryDomain::ControllerLifeTotal,
+                "\"controller_life_total\"",
+            ),
+            (
+                QueryDomain::ControllerCommanderCastCount,
+                "\"controller_commander_cast_count\"",
+            ),
+            (
+                QueryDomain::PlayersAtOrBelowHalfStartingLife,
+                "\"players_at_or_below_half_starting_life\"",
+            ),
         ] {
             assert_eq!(domain.expected_zone(), None);
             assert!(domain.requires_v6());
@@ -2609,6 +2798,35 @@ mod tests {
             sum_mv
         );
         assert!(QueryReduction::SumManaValue.eval_stats([1, 2]).is_err());
+
+        let event_obj_power = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Power,
+            read: ObjectRead::CurrentOrDeparture,
+        });
+        assert!(event_obj_power.validate().is_ok());
+        assert!(!event_obj_power.requires_v4());
+        assert!(!event_obj_power.requires_v5());
+        assert!(event_obj_power.requires_v6());
+        let event_obj_json = serde_json::to_string(&event_obj_power).unwrap();
+        assert!(event_obj_json.contains("\"event_object_characteristic\""));
+        assert!(event_obj_json.contains("\"power\""));
+        assert!(event_obj_json.contains("\"current_or_departure\""));
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&event_obj_json).unwrap(),
+            event_obj_power
+        );
+
+        let event_obj_mv = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::ManaValue,
+            read: ObjectRead::Current,
+        });
+        assert!(event_obj_mv.validate().is_ok());
+        assert!(event_obj_mv.requires_v6());
+        let event_obj_mv_json = serde_json::to_string(&event_obj_mv).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&event_obj_mv_json).unwrap(),
+            event_obj_mv
+        );
 
         let entry_x = AmountExpr::Captured(BoundAmountRef::SourceEntryX);
         assert!(entry_x.validate().is_ok());
@@ -2866,5 +3084,51 @@ mod tests {
                 metric
             );
         }
+    }
+
+    #[test]
+    fn public_condition_target_characteristic_and_original_controller_roundtrip() {
+        let mv_at_most = PublicCondition::TargetCharacteristicAtMost {
+            slot: 0,
+            characteristic: PaidObjectCharacteristic::ManaValue,
+            maximum: 2,
+        };
+        assert!(mv_at_most.validate_stable().is_ok());
+        assert!(!mv_at_most.requires_v4());
+        assert!(!mv_at_most.requires_v5());
+        assert!(mv_at_most.requires_v6());
+        let mv_json = serde_json::to_string(&mv_at_most).unwrap();
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&mv_json).unwrap(),
+            mv_at_most
+        );
+        assert!(
+            PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: -1,
+            }
+            .validate_stable()
+            .is_err()
+        );
+
+        let ctrl_eq = PublicCondition::OriginalTargetControllerEqualsResolver {
+            slot: 0,
+            optional: false,
+        };
+        let ctrl_opt = PublicCondition::OriginalTargetControllerEqualsResolver {
+            slot: 0,
+            optional: true,
+        };
+        for cond in [&ctrl_eq, &ctrl_opt] {
+            assert!(cond.validate_stable().is_ok());
+            assert!(cond.requires_v6());
+            let encoded = serde_json::to_string(cond).unwrap();
+            assert_eq!(
+                serde_json::from_str::<PublicCondition>(&encoded).unwrap(),
+                *cond
+            );
+        }
+        assert!(!serde_json::to_string(&ctrl_eq).unwrap().contains("optional"));
     }
 }

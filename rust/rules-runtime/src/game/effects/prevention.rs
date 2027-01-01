@@ -2,20 +2,21 @@
 //! durable damage-modifier queue in `events::damage`.
 
 use super::{amounts, bindings, effect_error, invalid_state};
-use crate::game::artifacts::Catalog;
 use crate::game::artifacts::instruction::{
     DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
+    DamageRedirectionDestination, DamageRedirectionScope, ShieldAftermath,
 };
+use crate::game::artifacts::{CardId, CardType, Catalog};
 use crate::game::artifacts::prevention_scope::{
     DamagePreventionScope, ResolvedScopeRefs, ScopeObjectRef,
 };
 use crate::game::events::{
-    self, DamageModifierEffect, DamageScope, DamageTarget, DynamicShieldFilter, NewDamageModifier,
-    PreventionAmount,
+    self, DamageKeywords, DamageModifierEffect, DamageScope, DamageSource, DamageTarget,
+    DynamicShieldFilter, NewDamageModifier, PreventionAftermath, PreventionAmount, SourceColors,
 };
 use crate::game::layers::Duration;
 use crate::game::scheduler::{self, StackEntry};
-use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
 use crate::game::wire::{Error, Target};
 
 fn resolve_scope_ref(
@@ -82,6 +83,98 @@ fn resolve_scope_refs(
     }))
 }
 
+fn resolve_shield_damage_source(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<DamageSource, Error> {
+    if let Some(source_obj) = entry.object.source
+        && let Some(facts) =
+            crate::game::layers::current_characteristics(state, catalog, source_obj)?
+    {
+        let commander = state.object(source_obj).ok().and_then(|c| c.commander);
+        return Ok(DamageSource::from_facts_for_catalog(
+            &facts, commander, catalog,
+        ));
+    }
+    let card_def = catalog.card(&entry.object.program.card);
+    let colors = card_def.map_or(SourceColors::default(), |def| {
+        SourceColors::from_colors(&def.colors)
+    });
+    let protection_creature =
+        card_def.map(|def| def.card_types.contains(&CardType::Creature));
+    Ok(DamageSource {
+        object: entry.object.source,
+        controller: entry.object.controller,
+        keywords: DamageKeywords::default(),
+        colors,
+        protection_creature,
+    })
+}
+
+fn resolve_aftermath(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    aftermath: Option<&ShieldAftermath>,
+) -> Result<Option<(PreventionAftermath, Option<CardId>)>, Error> {
+    let Some(aftermath) = aftermath else {
+        return Ok(None);
+    };
+    aftermath.validate(if matches!(aftermath, ShieldAftermath::PutCountersOnRecipient { .. }) {
+        DamagePreventionSubject::Source
+    } else {
+        DamagePreventionSubject::Any
+    })?;
+    let controller = entry.object.controller;
+    match aftermath {
+        ShieldAftermath::GainLifeToController { per_prevented: 1 } => Ok(Some((
+            PreventionAftermath::GainLife { seat: controller },
+            None,
+        ))),
+        ShieldAftermath::GainLifeToController { .. } => Err(invalid_state(
+            "damage prevention gain-life aftermath currently requires per_prevented == 1",
+        )),
+        ShieldAftermath::PutCountersOnRecipient {
+            counter,
+            per_prevented,
+        } => Ok(Some((
+            PreventionAftermath::PutCountersOnRecipient {
+                counter: *counter,
+                per_damage: *per_prevented,
+            },
+            None,
+        ))),
+        ShieldAftermath::CreateTokens {
+            token,
+            per_prevented,
+        } => {
+            if catalog.token(token).is_none() {
+                return Err(invalid_state(
+                    "damage prevention token aftermath references unknown token definition",
+                ));
+            }
+            Ok(Some((
+                PreventionAftermath::CreateTokens {
+                    controller,
+                    per_damage: *per_prevented,
+                },
+                Some(token.clone()),
+            )))
+        }
+        ShieldAftermath::DealDamageToPreventedSourceCreatureOrController { per_prevented } => {
+            let source = resolve_shield_damage_source(state, catalog, entry)?;
+            Ok(Some((
+                PreventionAftermath::ReflectToSourceCreatureOrController {
+                    source,
+                    per_damage: *per_prevented,
+                },
+                None,
+            )))
+        }
+    }
+}
+
 pub(super) fn apply(
     state: &mut State,
     catalog: &Catalog,
@@ -91,6 +184,7 @@ pub(super) fn apply(
     damage_kind: DamagePreventionKind,
     application_group: Option<&str>,
     scope: Option<&DamagePreventionScope>,
+    aftermath: Option<&ShieldAftermath>,
 ) -> Result<bool, Error> {
     if catalog.schema_version() < 6 {
         return Err(invalid_state(
@@ -179,6 +273,16 @@ pub(super) fn apply(
     } else {
         label
     };
+    let resolved_aftermath = resolve_aftermath(state, catalog, entry, aftermath)?;
+    let (runtime_aftermath, aftermath_token) = match resolved_aftermath {
+        Some((runtime, token)) => (Some(runtime), token),
+        None => (None, None),
+    };
+    let resolved_application_group = match application_group {
+        Some("$stack") => Some(format!("$stack:{}", entry.id.0)),
+        Some(other) => Some(other.to_string()),
+        None => None,
+    };
     let turn = scheduler::turn(state).number;
     events::register_damage_modifier(
         state,
@@ -186,14 +290,15 @@ pub(super) fn apply(
             scope: damage_scope,
             effect: DamageModifierEffect::Prevent {
                 amount,
-                aftermath: None,
+                aftermath: runtime_aftermath,
             },
             label,
             expires_after_turn: Some(turn),
             combat,
-            application_group: application_group.map(str::to_string),
+            application_group: resolved_application_group,
             source: None,
             scope_filter,
+            aftermath_token,
         },
     )
     .map_err(|error| effect_error(entry, error))?;
@@ -330,6 +435,154 @@ pub(super) fn apply_chosen_source_redirection(
         chosen_source_redirection_version,
         expires_after_turn,
         "Redirect damage from chosen source".to_string(),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
+fn resolve_redirection_destination(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    destination: DamageRedirectionDestination,
+) -> Result<Option<DamageTarget>, Error> {
+    match destination {
+        DamageRedirectionDestination::Source => {
+            Ok(bindings::live_battlefield_source(state, entry).map(DamageTarget::Object))
+        }
+        DamageRedirectionDestination::Controller => {
+            if !state
+                .player(entry.object.controller)
+                .is_ok_and(|player| player.in_game)
+            {
+                return Ok(None);
+            }
+            Ok(Some(DamageTarget::Player(entry.object.controller)))
+        }
+        DamageRedirectionDestination::Target { slot } => {
+            let Some(target) = bindings::current_bound_target(state, entry, usize::from(slot))?
+            else {
+                return Ok(None);
+            };
+            match target {
+                Target::Player { seat } => {
+                    if !state.player(seat).is_ok_and(|player| player.in_game) {
+                        return Ok(None);
+                    }
+                    Ok(Some(DamageTarget::Player(seat)))
+                }
+                Target::Object { object } => {
+                    if !state.object(object).is_ok_and(|card| {
+                        card.zone == Zone::Battlefield && !card.phased_out
+                    }) {
+                        return Ok(None);
+                    }
+                    Ok(Some(DamageTarget::Object(object)))
+                }
+                Target::Stack { .. } => Ok(None),
+            }
+        }
+        DamageRedirectionDestination::EnchantedCreature => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(None);
+            };
+            let Ok(source_card) = state.object(source) else {
+                return Ok(None);
+            };
+            let Some(AttachmentTarget::Object(host)) = source_card.attached_to else {
+                return Ok(None);
+            };
+            if !state
+                .object(host)
+                .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+            {
+                return Ok(None);
+            }
+            let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+            let Ok(Some(facts)) = read.current(host) else {
+                return Ok(None);
+            };
+            if !facts.has_type(CardType::Creature) {
+                return Ok(None);
+            }
+            Ok(Some(DamageTarget::Object(host)))
+        }
+    }
+}
+
+/// Execute `Operation::CreateDamageRedirection` using the existing durable
+/// damage-modifier queue in `events::damage` (CR 614.9).
+pub(super) fn apply_redirection(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    scope: DamageRedirectionScope,
+    destination: DamageRedirectionDestination,
+    maximum_damage: Option<u32>,
+    consume_on_application: bool,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(invalid_state(
+            "damage redirection requires artifact schema 6",
+        ));
+    }
+    let Some(target) = resolve_redirection_destination(state, catalog, entry, destination)? else {
+        return Ok(false);
+    };
+    let damage_scope = match scope {
+        DamageRedirectionScope::Subject { subject } => {
+            let Some(subject_target) = resolve_subject_target(state, entry, &subject)? else {
+                return Ok(false);
+            };
+            DamageScope::Target(subject_target)
+        }
+        DamageRedirectionScope::ControllerAndControlledCreatures => {
+            if !state
+                .player(entry.object.controller)
+                .is_ok_and(|player| player.in_game)
+            {
+                return Ok(false);
+            }
+            DamageScope::ControllerAndCreatures(entry.object.controller)
+        }
+        DamageRedirectionScope::ControllerAndControlledPermanents => {
+            if !state
+                .player(entry.object.controller)
+                .is_ok_and(|player| player.in_game)
+            {
+                return Ok(false);
+            }
+            DamageScope::ControlledBy(entry.object.controller)
+        }
+    };
+    let (effect, label) = if consume_on_application {
+        let Some(remaining) = maximum_damage.filter(|&n| n > 0) else {
+            return Ok(false);
+        };
+        (
+            DamageModifierEffect::RedirectRemaining { target, remaining },
+            format!("Redirect the next {remaining} damage"),
+        )
+    } else {
+        (
+            DamageModifierEffect::Redirect { target },
+            "Redirect damage".to_string(),
+        )
+    };
+    let turn = scheduler::turn(state).number;
+    events::register_damage_modifier(
+        state,
+        NewDamageModifier {
+            scope: damage_scope,
+            effect,
+            label,
+            expires_after_turn: Some(turn),
+            combat: None,
+            application_group: None,
+            source: None,
+            scope_filter: None,
+            aftermath_token: None,
+        },
     )
     .map_err(|error| effect_error(entry, error))?;
     Ok(true)
@@ -526,6 +779,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
             vec![],
         );
@@ -537,6 +791,7 @@ mod tests {
             &DamagePreventionSubject::Any,
             &DamagePreventionMode::All,
             DamagePreventionKind::Combat,
+            None,
             None,
             None,
         )
@@ -564,6 +819,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
             vec![Target::Player { seat: OPPONENT }],
         );
@@ -577,6 +833,7 @@ mod tests {
                 amount: AmountExpr::Fixed(3),
             },
             DamagePreventionKind::Any,
+            None,
             None,
             None,
         )
@@ -606,6 +863,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
             vec![Target::Player { seat: OPPONENT }],
         );
@@ -619,6 +877,7 @@ mod tests {
                 amount: AmountExpr::Fixed(0),
             },
             DamagePreventionKind::Any,
+            None,
             None,
             None,
         )
@@ -640,6 +899,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
             vec![],
         );
@@ -651,6 +911,7 @@ mod tests {
             &DamagePreventionSubject::Controller,
             &DamagePreventionMode::All,
             DamagePreventionKind::Any,
+            None,
             None,
             None,
         )
@@ -677,6 +938,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
             vec![],
         );
@@ -689,6 +951,7 @@ mod tests {
             &DamagePreventionSubject::Any,
             &DamagePreventionMode::All,
             DamagePreventionKind::Combat,
+            None,
             None,
             None,
         )
@@ -901,6 +1164,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: Some(scope.clone()),
+                aftermath: None,
             },
         );
 
@@ -913,6 +1177,7 @@ mod tests {
             DamagePreventionKind::Combat,
             None,
             Some(&scope),
+            None,
         )
         .unwrap();
         assert!(applied);
@@ -968,6 +1233,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: Some(scope.clone()),
+                aftermath: None,
             },
         );
         entry.object.targets = vec![Target::Object { object: creature_a }];
@@ -981,6 +1247,7 @@ mod tests {
             DamagePreventionKind::Combat,
             None,
             Some(&scope),
+            None,
         )
         .unwrap();
         assert!(applied);
@@ -1035,6 +1302,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: Some("$stack".to_string()),
                 scope: Some(from_scope.clone()),
+                aftermath: None,
             },
         );
         // Stack source is not on the battlefield, so the source_ref shield must fail closed.
@@ -1047,6 +1315,7 @@ mod tests {
             DamagePreventionKind::Combat,
             Some("$stack"),
             Some(&from_scope),
+            None,
         )
         .unwrap();
         assert!(!skipped);
@@ -1063,6 +1332,7 @@ mod tests {
                 DamagePreventionKind::Combat,
                 Some("$stack"),
                 None,
+                None,
             )
             .unwrap()
         );
@@ -1077,6 +1347,7 @@ mod tests {
                 DamagePreventionKind::Combat,
                 Some("$stack"),
                 Some(&from_scope),
+                None,
             )
             .unwrap()
         );
@@ -1134,6 +1405,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: Some(scope.clone()),
+                aftermath: None,
             },
         );
 
@@ -1147,6 +1419,7 @@ mod tests {
                 DamagePreventionKind::Combat,
                 None,
                 Some(&scope),
+                None,
             )
             .unwrap()
         );
@@ -1184,6 +1457,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
         );
         let _turn = scheduler::turn(&state).number;
@@ -1273,6 +1547,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
         );
         entry.object.targets = vec![Target::Player { seat: OPPONENT }];
@@ -1330,5 +1605,551 @@ mod tests {
         );
         assert_eq!(state.player(CASTER).unwrap().life, 38);
         assert_eq!(state.player(OPPONENT).unwrap().life, 36);
+    }
+
+    #[test]
+    fn create_damage_redirection_splits_next_1_damage_and_preserves_lifelink() {
+        let (catalog, mut state, entry) = setup(
+            vec![TargetRequirement::AnyTarget],
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::Subject {
+                    subject: DamagePreventionSubject::Target { slot: 0 },
+                },
+                destination: DamageRedirectionDestination::Controller,
+                maximum_damage: Some(1),
+                consume_on_application: true,
+            },
+            vec![Target::Player { seat: OPPONENT }],
+        );
+        let applied = apply_redirection(
+            &mut state,
+            &catalog,
+            &entry,
+            DamageRedirectionScope::Subject {
+                subject: DamagePreventionSubject::Target { slot: 0 },
+            },
+            DamageRedirectionDestination::Controller,
+            Some(1),
+            true,
+        )
+        .unwrap();
+        assert!(applied);
+        // Deal 3 lifelink damage to OPPONENT: 1 redirects to CASTER, 2 stays on OPPONENT,
+        // and source controller gains 3 life total (CR 614.9 metadata preserved).
+        let source = crate::game::events::DamageSource {
+            object: None,
+            controller: OPPONENT,
+            keywords: DamageKeywords {
+                lifelink: true,
+                ..DamageKeywords::default()
+            },
+            colors: SourceColors::default(),
+            protection_creature: None,
+        };
+        let progress = events::prepare_damage_with_catalog(
+            &state,
+            &catalog,
+            vec![DamageProposal {
+                source,
+                target: DamageTarget::Player(OPPONENT),
+                amount: 3,
+                combat: false,
+            }],
+        )
+        .unwrap();
+        let DamageProgress::Complete(draft) = progress else {
+            panic!("expected Complete damage progress");
+        };
+        events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(state.player(CASTER).unwrap().life, 39);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 41);
+    }
+
+    #[test]
+    fn create_damage_redirection_controller_scope_redirects_player_and_remains_active() {
+        let (catalog, mut state, entry) = setup(
+            vec![TargetRequirement::AnyTarget],
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::ControllerAndControlledPermanents,
+                destination: DamageRedirectionDestination::Target { slot: 0 },
+                maximum_damage: None,
+                consume_on_application: false,
+            },
+            vec![Target::Player { seat: OPPONENT }],
+        );
+        let applied = apply_redirection(
+            &mut state,
+            &catalog,
+            &entry,
+            DamageRedirectionScope::ControllerAndControlledPermanents,
+            DamageRedirectionDestination::Target { slot: 0 },
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(applied);
+        deal_damage_from(&mut state, &catalog, None, OPPONENT, DamageTarget::Player(CASTER), 2, false);
+        deal_damage_from(&mut state, &catalog, None, OPPONENT, DamageTarget::Player(CASTER), 3, false);
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 35);
+    }
+
+    fn creature_definition_with_stats(
+        id: &str,
+        name: &str,
+        power: i32,
+        toughness: i32,
+    ) -> CardDefinition {
+        let pin = "2".repeat(64);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Bear".into()],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn put_counters_aftermath_adds_plus_one_counters_to_target_creature() {
+        use crate::game::artifacts::CounterKind;
+        let aftermath = ShieldAftermath::PutCountersOnRecipient {
+            counter: CounterKind::PlusOnePlusOne,
+            per_prevented: 1,
+        };
+        let bear_id = "20000000-0000-0000-0000-0000000000b1";
+        let op = Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Target { slot: 0 },
+            mode: DamagePreventionMode::Amount {
+                amount: AmountExpr::Fixed(3),
+            },
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None,
+            scope: None,
+            aftermath: Some(aftermath.clone()),
+        };
+        let catalog = fixture_catalog_v6(vec![
+            spell_definition(vec![TargetRequirement::Creature], op),
+            creature_definition_with_stats(bear_id, "Bear", 2, 2),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-test-of-faith".into(),
+                seed: 11,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 20 },
+                    FixturePlayer { label: "B".into(), life: 20 },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: bear_id.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(CASTER, Zone::Hand)[0];
+        let spell_ref = state.card(hand_id).unwrap().reference();
+        let stack_source = state.move_object(spell_ref, Zone::Stack, Some(CASTER)).unwrap();
+        let bear_id_obj = state.objects_in(CASTER, Zone::Battlefield)[0];
+        let bear = state.card(bear_id_obj).unwrap().reference();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}{ABILITY_SUFFIX}")),
+                },
+                targets: vec![Target::Object { object: bear }],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        assert!(apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Target { slot: 0 },
+            &DamagePreventionMode::Amount {
+                amount: AmountExpr::Fixed(3),
+            },
+            DamagePreventionKind::Any,
+            None,
+            None,
+            Some(&aftermath),
+        )
+        .unwrap());
+        let proposal = DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: OPPONENT,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: Some(false),
+            },
+            target: DamageTarget::Object(bear),
+            amount: 2,
+            combat: false,
+        };
+        let DamageProgress::Complete(draft) =
+            events::prepare_damage_with_catalog(&state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("expected unambiguous damage resolution");
+        };
+        events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(
+            state.object(bear).unwrap().counters.get("+1/+1").copied(),
+            Some(2)
+        );
+        assert_eq!(state.object(bear).unwrap().marked_damage, 0);
+    }
+
+    #[test]
+    fn gain_life_aftermath_heals_controller_for_prevented_damage() {
+        let aftermath = ShieldAftermath::GainLifeToController { per_prevented: 1 };
+        let (catalog, mut state, entry) = setup(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Controller,
+                mode: DamagePreventionMode::Amount {
+                    amount: AmountExpr::Fixed(3),
+                },
+                damage_kind: DamagePreventionKind::Any,
+                application_group: None,
+                scope: None,
+                aftermath: Some(aftermath.clone()),
+            },
+            vec![],
+        );
+        assert!(apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Controller,
+            &DamagePreventionMode::Amount {
+                amount: AmountExpr::Fixed(3),
+            },
+            DamagePreventionKind::Any,
+            None,
+            None,
+            Some(&aftermath),
+        )
+        .unwrap());
+        deal_damage(&mut state, &catalog, CASTER, 5, false);
+        // 3 prevented, 2 dealt, +3 life gained => 40 - 2 + 3 = 41.
+        assert_eq!(state.player(CASTER).unwrap().life, 41);
+    }
+
+    #[test]
+    fn comeuppance_reflects_to_creature_or_source_controller() {
+        let aftermath =
+            ShieldAftermath::DealDamageToPreventedSourceCreatureOrController { per_prevented: 1 };
+        let attacker_id = "20000000-0000-0000-0000-0000000000c1";
+        let op = Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Controller,
+            mode: DamagePreventionMode::All,
+            damage_kind: DamagePreventionKind::Any,
+            application_group: Some("$stack".into()),
+            scope: None,
+            aftermath: Some(aftermath.clone()),
+        };
+        let catalog = fixture_catalog_v6(vec![
+            spell_definition(vec![], op),
+            creature_definition_with_stats(attacker_id, "Attacker", 3, 4),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-comeuppance".into(),
+                seed: 13,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: attacker_id.into(),
+                        owner: OPPONENT,
+                        controller: OPPONENT,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(CASTER, Zone::Hand)[0];
+        let spell_ref = state.card(hand_id).unwrap().reference();
+        let stack_source = state.move_object(spell_ref, Zone::Stack, Some(CASTER)).unwrap();
+        let atk_obj_id = state.objects_in(OPPONENT, Zone::Battlefield)[0];
+        let attacker = state.card(atk_obj_id).unwrap().reference();
+        let entry = StackEntry {
+            id: StackId(7),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}{ABILITY_SUFFIX}")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        assert!(apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Controller,
+            &DamagePreventionMode::All,
+            DamagePreventionKind::Any,
+            Some("$stack"),
+            None,
+            Some(&aftermath),
+        )
+        .unwrap());
+
+        // Creature source reflects 3 damage back onto the creature.
+        let creature_hit = DamageProposal {
+            source: DamageSource {
+                object: Some(attacker),
+                controller: OPPONENT,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: Some(true),
+            },
+            target: DamageTarget::Player(CASTER),
+            amount: 3,
+            combat: true,
+        };
+        // Noncreature source reflects 4 damage back onto the source's controller.
+        let bolt_hit = DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: OPPONENT,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: Some(false),
+            },
+            target: DamageTarget::Player(CASTER),
+            amount: 4,
+            combat: false,
+        };
+        let DamageProgress::Complete(draft) =
+            events::prepare_damage_with_catalog(&state, &catalog, vec![creature_hit, bolt_hit])
+                .unwrap()
+        else {
+            panic!("expected unambiguous comeuppance resolution");
+        };
+        events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        assert_eq!(state.object(attacker).unwrap().marked_damage, 3);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 36);
+    }
+
+    #[test]
+    fn inkshield_aftermath_creates_tokens_for_prevented_combat_damage() {
+        use crate::game::artifacts::{Keyword, TokenDefinition, fixture_catalog_v6_with_tokens};
+        let token_id = format!("token:{SPELL}{ABILITY_SUFFIX}:0");
+        let aftermath = ShieldAftermath::CreateTokens {
+            token: token_id.clone().into(),
+            per_prevented: 1,
+        };
+        let token_def = TokenDefinition {
+            id: token_id.into(),
+            parent_card: SPELL.into(),
+            parent_ability: format!("{SPELL}{ABILITY_SUFFIX}"),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Inkling Token".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            subtypes: vec!["Inkling".into()],
+            colors: vec![ManaColor::White, ManaColor::Black],
+            power: Some(2),
+            toughness: Some(1),
+            keywords: vec![Keyword::Flying],
+            abilities: vec![],
+        };
+        let op = Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Controller,
+            mode: DamagePreventionMode::All,
+            damage_kind: DamagePreventionKind::Combat,
+            application_group: None,
+            scope: None,
+            aftermath: Some(aftermath.clone()),
+        };
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![spell_definition(vec![], op)], vec![token_def])
+                .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-inkshield".into(),
+                seed: 17,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![FixtureCard {
+                    definition: SPELL.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(CASTER, Zone::Hand)[0];
+        let spell_ref = state.card(hand_id).unwrap().reference();
+        let stack_source = state.move_object(spell_ref, Zone::Stack, Some(CASTER)).unwrap();
+        let entry = StackEntry {
+            id: StackId(9),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}{ABILITY_SUFFIX}")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        assert!(apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Controller,
+            &DamagePreventionMode::All,
+            DamagePreventionKind::Combat,
+            None,
+            None,
+            Some(&aftermath),
+        )
+        .unwrap());
+        deal_damage(&mut state, &catalog, CASTER, 3, true);
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        assert_eq!(state.objects_in(CASTER, Zone::Battlefield).len(), 3);
     }
 }

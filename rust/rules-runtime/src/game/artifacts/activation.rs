@@ -243,6 +243,8 @@ impl StationCost {
 pub struct ActivationCost {
     pub mana: ManaCost,
     pub tap_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untap_source: bool,
     pub sacrifice_source: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exile_source: bool,
@@ -511,7 +513,11 @@ impl QuantityManaBinding {
 
 impl ActivationCost {
     pub fn reserves_source(&self) -> bool {
-        self.tap_source || self.sacrifice_source || self.exile_source || self.discard_source
+        self.tap_source
+            || self.untap_source
+            || self.sacrifice_source
+            || self.exile_source
+            || self.discard_source
     }
 
     pub fn costs_mana(&self) -> bool {
@@ -528,15 +534,23 @@ impl ActivationCost {
     }
 
     pub const fn requires_v6(&self) -> bool {
-        self.exile_source || self.discard_source || self.has_non_mana_payment()
+        self.untap_source || self.exile_source || self.discard_source || self.has_non_mana_payment()
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.tap_source && self.untap_source {
+            return Err("activation cost cannot both tap and untap its source");
+        }
         if self.exile_source && self.sacrifice_source {
             return Err("activation cost cannot both sacrifice and exile its source");
         }
-        if self.discard_source && (self.tap_source || self.sacrifice_source || self.exile_source) {
-            return Err("activation cost cannot combine discard_source with tap, sacrifice, or exile");
+        if self.discard_source
+            && (self.tap_source
+                || self.untap_source
+                || self.sacrifice_source
+                || self.exile_source)
+        {
+            return Err("activation cost cannot combine discard_source with tap, untap, sacrifice, or exile");
         }
         if self.crew_power == Some(0) {
             return Err("crew power requirement must be positive");
@@ -587,6 +601,7 @@ impl ActivationSpec {
                     colored: [0; 6],
                 },
                 tap_source: true,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
@@ -638,6 +653,7 @@ impl ActivationSpec {
             && valid_discard
             && valid_result
             && !self.cost.tap_source
+            && !self.cost.untap_source
             && !self.cost.sacrifice_source
             && self.cost.loyalty_delta.is_none()
             && self.cost.crew_power.is_none()
@@ -714,10 +730,16 @@ impl ActivationSpec {
                 "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
+        if self.requirements.skip_actor_untap && !self.is_skip_actor_untap() {
+            return Err(
+                "Skip-actor-untap mana requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
+            );
+        }
         let hand_exile_fixed_mana = self.access == ActivationAccess::HandOwner
             && self.timing == ActivationTiming::Priority
             && self.cost.exile_source
             && !self.cost.tap_source
+            && !self.cost.untap_source
             && !self.cost.sacrifice_source
             && !self.cost.costs_mana()
             && !self.cost.has_non_mana_payment()
@@ -727,6 +749,9 @@ impl ActivationSpec {
             && supplemental.is_none()
             && matches!(output, ManaOutput::FixedBundle(_));
         if self.cost.exile_source && !hand_exile_fixed_mana {
+            return Err("unsupported mana activation cost");
+        }
+        if self.cost.untap_source {
             return Err("unsupported mana activation cost");
         }
         if hand_exile_fixed_mana
@@ -765,6 +790,20 @@ impl ActivationSpec {
             && self.requirements.has_only_mana_self_damage()
     }
 
+    /// True when this activation matches the closed v6 tap-only mana skip-actor-untap shape.
+    pub fn is_skip_actor_untap(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldController
+            && self.timing == ActivationTiming::Priority
+            && self.cost.tap_source
+            && !self.cost.sacrifice_source
+            && !self.cost.exile_source
+            && !self.cost.costs_mana()
+            && !self.cost.has_non_mana_payment()
+            && self.spend_restriction.is_none()
+            && matches!(&self.result, ActivationResult::Mana(_))
+            && self.requirements.has_only_skip_actor_untap()
+    }
+
     /// True when this activation is a priority battlefield tap-source mana ability
     /// whose sole requirement is a `PublicCondition` (no counter payment, usage limit,
     /// alternate price option, attachment rule, or self-damage).
@@ -795,6 +834,7 @@ impl ActivationSpec {
             && self.requirements.price_options.is_empty()
             && self.requirements.attachment.is_none()
             && self.requirements.mana_self_damage.is_none()
+            && !self.requirements.skip_actor_untap
     }
 
     /// True when this activation is a priority battlefield mana ability carrying
@@ -812,6 +852,7 @@ impl ActivationSpec {
             && matches!(&self.result, ActivationResult::Mana(_))
             && self.requirements.attachment.is_none()
             && self.requirements.mana_self_damage.is_none()
+            && !self.requirements.skip_actor_untap
             && (self.requirements.condition.is_some()
                 || self.requirements.source_counter.is_some()
                 || self.requirements.has_limits()
@@ -916,6 +957,7 @@ impl ActivationSpec {
             && ((supplemental.is_some() && !mana_supplemental_ok)
                 || (!self.requirements.is_empty()
                     && !self.requirements.has_only_mana_self_damage()
+                    && !self.requirements.has_only_skip_actor_untap()
                     && !self.is_conditional_mana()
                     && !self.has_admitted_mana_requirements()))
         {
@@ -926,6 +968,11 @@ impl ActivationSpec {
         if self.requirements.mana_self_damage.is_some() && !self.is_mana_self_damage() {
             return Err(
                 "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
+            );
+        }
+        if self.requirements.skip_actor_untap && !self.is_skip_actor_untap() {
+            return Err(
+                "Skip-actor-untap mana requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
         if let Some(restriction) = &self.spend_restriction {
@@ -1300,6 +1347,7 @@ mod tests {
         ActivationCost {
             mana: zero_mana(),
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -1556,6 +1604,35 @@ mod tests {
         assert!(!stack_damage.is_mana_self_damage());
         assert!(stack_damage.validate(None).is_err());
 
+        let skip_valid = ActivationSpec {
+            requirements: ActivationRequirements {
+                skip_actor_untap: true,
+                ..ActivationRequirements::default()
+            },
+            ..valid.clone()
+        };
+        assert!(skip_valid.requires_v6());
+        assert!(skip_valid.is_skip_actor_untap());
+        assert!(skip_valid.validate(None).is_ok());
+
+        let skip_stack = ActivationSpec {
+            result: ActivationResult::Stack,
+            ..skip_valid.clone()
+        };
+        assert!(!skip_stack.is_skip_actor_untap());
+        assert!(skip_stack.validate(None).is_err());
+
+        let skip_with_damage = ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                skip_actor_untap: true,
+                ..ActivationRequirements::default()
+            },
+            ..valid.clone()
+        };
+        assert!(!skip_with_damage.is_skip_actor_untap());
+        assert!(skip_with_damage.validate(None).is_err());
+
         let sac_damage = ActivationSpec {
             cost: ActivationCost {
                 tap_source: true,
@@ -1690,6 +1767,65 @@ mod tests {
         assert_eq!(attacked.evaluate_scaled_bundle(3), Ok(Some([0, 0, 0, 6, 0, 0])));
     }
 
+
+    #[test]
+    fn untap_source_validates_and_rejects_contradictions() {
+        let untap_cost = ActivationCost {
+            untap_source: true,
+            ..base_cost()
+        };
+        assert!(untap_cost.reserves_source());
+        assert!(untap_cost.requires_v6());
+        assert!(untap_cost.validate().is_ok());
+
+        let encoded = serde_json::to_string(&untap_cost).expect("serialize untap_cost");
+        assert!(encoded.contains("\"untap_source\":true"));
+        let decoded: ActivationCost = serde_json::from_str(&encoded).expect("deserialize untap_cost");
+        assert!(decoded.untap_source);
+
+        let tap_and_untap = ActivationCost {
+            tap_source: true,
+            ..untap_cost.clone()
+        };
+        assert!(tap_and_untap.validate().is_err());
+
+        let discard_and_untap = ActivationCost {
+            discard_source: true,
+            ..untap_cost.clone()
+        };
+        assert!(discard_and_untap.validate().is_err());
+
+        let stack_spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: untap_cost.clone(),
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(stack_spec.validate_for_version(None, 6).is_ok());
+
+        let mana_spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: untap_cost.clone(),
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(mana_spec.validate_for_version(None, 6).is_err());
+
+        let gy_spec = ActivationSpec {
+            access: ActivationAccess::OwnGraveyard,
+            timing: ActivationTiming::Priority,
+            cost: untap_cost,
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(gy_spec.validate_for_version(None, 6).is_err());
+    }
+
     #[test]
     fn exile_source_and_nonartifact_mana_restriction_validate() {
         let exile_cost = ActivationCost {
@@ -1714,6 +1850,8 @@ mod tests {
         assert!(!decoded.exile_source);
         assert!(!default_json.contains("discard_source"));
         assert!(!decoded.discard_source);
+        assert!(!default_json.contains("untap_source"));
+        assert!(!decoded.untap_source);
 
         let discard_cost = ActivationCost {
             discard_source: true,

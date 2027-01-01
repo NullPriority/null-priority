@@ -220,11 +220,13 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
             event: TriggerEvent::Subscription(_),
         }
         | AbilityKind::QualifiedContinuous { .. }
+        | AbilityKind::GraveyardContinuous { .. }
         | AbilityKind::StatDefinition { .. }
         | AbilityKind::ImmediateManaRider { .. }
         | AbilityKind::BlockerRestriction { .. }
         | AbilityKind::AttackTax { .. }
         | AbilityKind::UntapStepRule { .. }
+        | AbilityKind::TurnStepSkipRule { .. }
         | AbilityKind::StaticActionPermission { .. }
         | AbilityKind::CastStaticRule { .. }
         | AbilityKind::HandSizeAdjustment { .. }
@@ -234,12 +236,16 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::LegendRuleExemption { .. }
         | AbilityKind::CounterProhibition { .. }
         | AbilityKind::ToughnessAssignment { .. }
+        | AbilityKind::AssignCombatDamageAsUnblocked
         | AbilityKind::AttachedActivationRule { .. }
+        | AbilityKind::AttachedGoad { .. }
         | AbilityKind::TargetProhibition { .. }
+        | AbilityKind::ControllerPlayerTargetProtection { .. }
         | AbilityKind::Splice { .. }
         | AbilityKind::TokenCreationReplacement { .. }
         | AbilityKind::LifeReplacement { .. }
         | AbilityKind::ActionPermissionRule { .. }
+        | AbilityKind::OpeningHandReveal { .. }
         | AbilityKind::ActivationCost { .. }
         | AbilityKind::Entry { .. }
         | AbilityKind::Ascend
@@ -833,11 +839,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     let mut defined_granted_equips = BTreeSet::new();
     let reconfigure = (version >= 6).then(|| reconfigure_pair(card)).flatten();
     let has_equip = equipped_source
-        && (card
-            .abilities
-            .iter()
-            .any(|ability| ordinary_equip_for_version(ability, version))
-            || reconfigure.is_some());
+        && (card.abilities.iter().any(|ability| {
+            ordinary_equip_for_version(ability, version) || verified_v6_equip(ability, version)
+        }) || reconfigure.is_some());
     let has_color_designation = card.abilities.iter().any(|ability| {
         matches!(
             ability.kind,
@@ -1464,6 +1468,58 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 rule.validate()
                     .map_err(|error| invalid(&error.to_string()))?;
             }
+            AbilityKind::TurnStepSkipRule { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 {
+                    return Err(invalid("turn step skip rule requires schema-v6"));
+                }
+                rule.validate().map_err(invalid)?;
+            }
+            AbilityKind::GraveyardContinuous { modifier } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "graveyard-active continuous grant requires schema-v6",
+                    &invalid,
+                )?;
+                modifier
+                    .validate(version)
+                    .map_err(|error| invalid(&error.to_string()))?;
+                if !matches!(
+                    modifier.base.recipients,
+                    super::continuous::RecipientBinding::Battlefield { .. }
+                ) {
+                    return Err(invalid(
+                        "graveyard continuous grant requires a battlefield recipient query",
+                    ));
+                }
+                if modifier.base.modifier.power != 0 || modifier.base.modifier.toughness != 0 {
+                    return Err(invalid(
+                        "graveyard continuous grant does not admit power or toughness deltas",
+                    ));
+                }
+                if modifier.form.is_some()
+                    || !modifier.form_changes.is_empty()
+                    || modifier.quantity.is_some()
+                    || modifier.recipient_quantity.is_some()
+                    || modifier.leveler_bands.is_some()
+                    || modifier.station_symbols.is_some()
+                    || modifier.control_change.is_some()
+                {
+                    return Err(invalid(
+                        "graveyard continuous grant carries unsupported qualifiers",
+                    ));
+                }
+                validate_recipient_binding(
+                    &modifier.base.recipients,
+                    version,
+                    has_color_designation,
+                    has_creature_type_designation,
+                    has_attachment_form,
+                    &invalid,
+                )?;
+            }
             AbilityKind::QualifiedContinuousGroup { modifiers } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 if version < 6 || modifiers.len() < 2 {
@@ -1584,12 +1640,30 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
             }
+            AbilityKind::AssignCombatDamageAsUnblocked => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "as-unblocked combat damage assignment requires schema-v6",
+                    &invalid,
+                )?;
+            }
             AbilityKind::AttachedActivationRule { .. } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(
                     version,
                     6,
                     "attached activation rule requires schema-v6",
+                    &invalid,
+                )?;
+            }
+            AbilityKind::AttachedGoad { .. } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "attached goad requires schema-v6",
                     &invalid,
                 )?;
             }
@@ -1602,6 +1676,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &invalid,
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::ControllerPlayerTargetProtection { .. } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "controller player target protection requires schema-v6",
+                    &invalid,
+                )?;
             }
             AbilityKind::Splice { spec } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -1637,6 +1720,26 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &invalid,
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::OpeningHandReveal { timing } => {
+                if instant_or_sorcery
+                    || !ability.targets.is_empty()
+                    || ability.costs.is_some()
+                    || !ability.modes.is_empty()
+                    || ability.mode_count.is_some()
+                    || ability.instructions.is_empty()
+                {
+                    return Err(invalid(
+                        "opening-hand reveal requires non-empty scheduled instructions and no targets, costs, or modes",
+                    ));
+                }
+                check_schema_min(
+                    version,
+                    6,
+                    "opening-hand reveal requires schema-v6",
+                    &invalid,
+                )?;
+                timing.validate().map_err(|error| invalid(&error.to_string()))?;
             }
         }
         if ability
@@ -1689,12 +1792,14 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::Continuous { .. }
                             | AbilityKind::QualifiedContinuous { .. }
                             | AbilityKind::QualifiedContinuousGroup { .. }
+                            | AbilityKind::GraveyardContinuous { .. }
                             | AbilityKind::DamageRule { .. }
                             | AbilityKind::Entry { .. }
                             | AbilityKind::CastCost { .. }
                             | AbilityKind::ActivationCost { .. }
                             | AbilityKind::AttackTax { .. }
                             | AbilityKind::UntapStepRule { .. }
+                            | AbilityKind::TurnStepSkipRule { .. }
                             | AbilityKind::StaticActionPermission { .. }
                             | AbilityKind::CastStaticRule { .. }
                             | AbilityKind::UnlimitedHandSize
@@ -1705,11 +1810,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::LegendRuleExemption { .. }
                             | AbilityKind::CounterProhibition { .. }
                             | AbilityKind::ToughnessAssignment { .. }
+                            | AbilityKind::AssignCombatDamageAsUnblocked
                             | AbilityKind::AttachedActivationRule { .. }
+                            | AbilityKind::AttachedGoad { .. }
                             | AbilityKind::TargetProhibition { .. }
+                            | AbilityKind::ControllerPlayerTargetProtection { .. }
                             | AbilityKind::TokenCreationReplacement { .. }
                             | AbilityKind::LifeReplacement { .. }
                             | AbilityKind::ActionPermissionRule { .. }
+                            | AbilityKind::OpeningHandReveal { .. }
                     )
                 })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
@@ -1858,6 +1967,16 @@ fn validate_ability_costs(
                 "EntwineCostSpec mode_ids must match authored modes in order without repeat",
             ));
         }
+    }
+    if cost.cast_mode_limit.is_some()
+        && (!matches!(ability.kind, AbilityKind::Spell)
+            || ability.allow_repeat_modes
+            || ability.modes.len() < 2
+            || ability.effective_mode_bounds() != Some((1, 2)))
+    {
+        return Err(invalid(
+            "CastModeLimitSpec requires a non-repeating modal spell with bounds 1..=2",
+        ));
     }
     if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
         return Err(invalid("announced X or Kicker requires schema-v4"));
@@ -2496,6 +2615,24 @@ pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
     ordinary_equip_for_version(ability, 0)
 }
 
+fn verified_v6_equip(ability: &super::AbilityDefinition, version: u16) -> bool {
+    version >= 6
+        && matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.timing == ActivationTiming::Sorcery
+                && activation.access == super::ActivationAccess::BattlefieldController
+                && activation.result == ActivationResult::Stack
+                && !activation.cost.tap_source
+                && !activation.cost.sacrifice_source
+                && activation.spend_restriction.is_none()
+                && activation.requirements.attachment
+                    == Some(super::activation_requirements::AttachmentActivation::Equip))
+        && is_ordinary_equip_target_for_version(&ability.targets, version)
+        && matches!(
+            ability.instructions.as_slice(),
+            [Operation::AttachSource { target: 0 }]
+        )
+}
+
 fn is_land_only_library_filter(filter: &super::private_selection::LibraryCardFilter) -> bool {
     filter.validate().is_ok()
         && filter.types_all == [CardType::Land]
@@ -3053,6 +3190,7 @@ mod tests {
             cost: ActivationCost {
                 mana,
                 tap_source: false,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
@@ -3143,6 +3281,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -3468,6 +3607,7 @@ mod tests {
                 division: None,
                 division_spec: None,
                 distinct_controllers: true,
+                same_owner: false,
                 globally_distinct: false,
                 different_from_groups: Vec::new(),
                 same_player_group: None,
@@ -4138,6 +4278,7 @@ mod tests {
                     timing: DelayedScheduleTiming::NextAnyUpkeep,
                     ability_id: target_id.into(),
                     bind_source: false,
+                    object_binding: None,
                 }],
                 costs: None,
                 modes: Vec::new(),
@@ -4260,6 +4401,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: true,
                         exile_source: false,
                         discard_source: false,
@@ -4301,6 +4443,7 @@ mod tests {
                             colored: [0; 6],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -4416,6 +4559,7 @@ mod tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: true,
                             exile_source: false,
                             discard_source: false,
@@ -4499,6 +4643,7 @@ mod tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: true,
                             exile_source: false,
                             discard_source: false,
@@ -4595,6 +4740,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4632,6 +4778,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4675,6 +4822,82 @@ mod tests {
         ];
         assert!(validate_card(&equipment, 6).is_ok());
         assert!(validate_card(&equipment, 5).is_err());
+    }
+
+    #[test]
+    fn v6_verified_equip_activation_admits_equipment_without_changing_ordinary_equip() {
+        use super::super::ActivationAccess;
+        let mut equipment = base_card(vec![CardType::Artifact]);
+        equipment.subtypes = vec!["equipment".into()];
+        let equip_target = vec![TargetRequirement::Object {
+            predicate: equip_target_predicate(),
+        }];
+        let equip_ability = AbilityDefinition {
+            id: format!("{CARD_A}:activated:equip"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        untap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source: false,
+                        life_payment: 3,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements {
+                        attachment: Some(
+                            crate::game::artifacts::activation_requirements::AttachmentActivation::Equip,
+                        ),
+                        ..ActivationRequirements::default()
+                    },
+                },
+            },
+            targets: equip_target,
+            instructions: vec![Operation::AttachSource { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        equipment.abilities = vec![
+            AbilityDefinition {
+                id: format!("{CARD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            equip_ability,
+        ];
+        assert!(validate_card(&equipment, 6).is_ok());
+        assert!(!ordinary_equip(&equipment.abilities[1]));
+        assert!(validate_card(&equipment, 5).is_err());
+
+        let mut non_equipment = equipment.clone();
+        non_equipment.subtypes.clear();
+        assert!(validate_card(&non_equipment, 6).is_err());
     }
 
     #[test]
@@ -4842,6 +5065,7 @@ mod tests {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: true,
                         exile_source: false,
                         discard_source: false,
@@ -4885,6 +5109,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -4923,6 +5148,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -4980,6 +5206,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -5316,7 +5543,10 @@ mod tests {
             colored: [0; 6],
         };
         for permission in [
-            CastPermission::Morph { mana: two_generic },
+            CastPermission::Morph {
+                mana: two_generic,
+                additional_costs: Vec::new(),
+            },
             CastPermission::Megamorph { mana: two_generic },
             CastPermission::Disguise {
                 mana: two_generic,
@@ -5355,7 +5585,13 @@ mod tests {
         }
         assert!(
             validate_card(
-                &land_with_permission(CastPermission::Morph { mana: two_generic }, true),
+                &land_with_permission(
+                    CastPermission::Morph {
+                        mana: two_generic,
+                        additional_costs: Vec::new(),
+                    },
+                    true,
+                ),
                 6
             )
             .is_err()

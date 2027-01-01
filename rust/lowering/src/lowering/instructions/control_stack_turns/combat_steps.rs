@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{Operation, RemoveFromCombatSubject};
 use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
@@ -34,22 +34,79 @@ pub(crate) fn lower_untap_and_extra_combat(
     ))
 }
 
-/// `remove_from_combat` (CR 506.4) — fails closed until a native
-/// `Operation::RemoveFromCombat` variant exists.
+/// Lower `remove_from_combat` (CR 506.4) into `Operation::RemoveFromCombat`.
+///
+/// Supported shapes:
+/// - `{ "op": "remove_from_combat", "card": "$target.0" }` (Labyrinth of Skophos, Hollowhenge Spirit)
+/// - `{ "op": "remove_from_combat", "card": "$target.0", "untap": "before" }` (Spires of Orazca)
+/// - `{ "op": "remove_from_combat", "card": "$event.permanent_object", "untap": "before" }`
+///   on `creature.becomes_blocked` triggers (Gustcloak cycle)
+///
+/// `untap: "after"` (Reconnaissance) fails closed rather than silently reordering untap before removal.
 pub(crate) fn lower_remove_from_combat(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if map.contains_key("untap") {
-        return Err(err(
-            "remove_from_combat with `untap` rider has no native Operation variant (CR 506.4)",
-        ));
+    if ctx.schema_version < 6 {
+        return Err(err("remove_from_combat requires schema version 6+"));
     }
-    Err(err(
-        "remove_from_combat has no native Operation variant (CR 506.4)",
-    ))
+    for key in map.keys() {
+        if !matches!(key.as_str(), "op" | "card" | "untap") {
+            return Err(err(format!(
+                "remove_from_combat has unsupported field `{key}`"
+            )));
+        }
+    }
+    let card = map
+        .get("card")
+        .and_then(Value::as_str)
+        .ok_or_else(|| err("remove_from_combat requires a string `card` field"))?;
+    let subject = match card {
+        "$target.0" => {
+            if targets.is_empty() {
+                return Err(err(
+                    "remove_from_combat targeting `$target.0` requires a declared target",
+                ));
+            }
+            RemoveFromCombatSubject::Target { slot: 0 }
+        }
+        "$event.permanent_object" => {
+            let is_becomes_blocked = ctx
+                .current_ability
+                .is_some_and(|ability| ability.event == "creature.becomes_blocked");
+            if !is_becomes_blocked {
+                return Err(err(
+                    "remove_from_combat on `$event.permanent_object` requires a `creature.becomes_blocked` trigger",
+                ));
+            }
+            RemoveFromCombatSubject::EventBlockedAttacker
+        }
+        other => {
+            return Err(err(format!(
+                "remove_from_combat has unsupported `card` binding `{other}`"
+            )));
+        }
+    };
+    let untap_before = match map.get("untap") {
+        None => false,
+        Some(Value::String(order)) if order == "before" => true,
+        Some(Value::String(order)) if order == "after" => {
+            return Err(err(
+                "remove_from_combat with `untap: \"after\"` is not representable by Operation::RemoveFromCombat { untap_before } (CR 506.4; refusing to reorder)",
+            ));
+        }
+        Some(_) => {
+            return Err(err(
+                "remove_from_combat `untap` rider must be `\"before\"`",
+            ));
+        }
+    };
+    Ok(Operation::RemoveFromCombat {
+        subject,
+        untap_before,
+    })
 }
 
 #[cfg(test)]
@@ -182,11 +239,6 @@ mod tests {
                 json!({ "op": "detain_permanents", "maximum_mana_value": 4, "schema_version": 1 }),
             ),
             (
-                "manifest_dread_mode",
-                lower_manifest,
-                json!({ "op": "manifest_card", "mode": "dread", "player": "$controller" }),
-            ),
-            (
                 "manifest_death_counter",
                 lower_manifest,
                 json!({ "op": "manifest_card", "mode": "death_counter_count", "player": "$controller" }),
@@ -208,12 +260,7 @@ mod tests {
                 json!({ "op": "untap_and_extra_combat" }),
             ),
             (
-                "remove_from_combat",
-                lower_remove_from_combat,
-                json!({ "op": "remove_from_combat", "card": "$target.0" }),
-            ),
-            (
-                "remove_from_combat_untap",
+                "remove_from_combat_untap_after",
                 lower_remove_from_combat,
                 json!({ "op": "remove_from_combat", "card": "$target.0", "untap": "after" }),
             ),
@@ -264,5 +311,132 @@ mod tests {
             let res = run_handler(*handler, 6, "resolve", "stack", effect.clone(), &[]);
             assert!(res.is_err(), "{label} should fail closed");
         }
+    }
+
+    #[test]
+    fn remove_from_combat_lowers_supported_shapes_and_fails_closed() {
+        let targets = [TargetRequirement::Object {
+            predicate: Default::default(),
+        }];
+
+        let target_plain = run_handler(
+            lower_remove_from_combat,
+            6,
+            "activate",
+            "battlefield",
+            json!({ "op": "remove_from_combat", "card": "$target.0" }),
+            &targets,
+        )
+        .unwrap();
+        assert_eq!(
+            target_plain,
+            Operation::RemoveFromCombat {
+                subject: RemoveFromCombatSubject::Target { slot: 0 },
+                untap_before: false,
+            }
+        );
+
+        let target_untap_before = run_handler(
+            lower_remove_from_combat,
+            6,
+            "activate",
+            "battlefield",
+            json!({ "op": "remove_from_combat", "card": "$target.0", "untap": "before" }),
+            &targets,
+        )
+        .unwrap();
+        assert_eq!(
+            target_untap_before,
+            Operation::RemoveFromCombat {
+                subject: RemoveFromCombatSubject::Target { slot: 0 },
+                untap_before: true,
+            }
+        );
+
+        let gustcloak = run_handler(
+            lower_remove_from_combat,
+            6,
+            "creature.becomes_blocked",
+            "battlefield",
+            json!({
+                "op": "remove_from_combat",
+                "card": "$event.permanent_object",
+                "untap": "before"
+            }),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            gustcloak,
+            Operation::RemoveFromCombat {
+                subject: RemoveFromCombatSubject::EventBlockedAttacker,
+                untap_before: true,
+            }
+        );
+
+        // untap: "after" (Reconnaissance) must fail closed instead of reordering.
+        assert!(
+            run_handler(
+                lower_remove_from_combat,
+                6,
+                "activate",
+                "battlefield",
+                json!({ "op": "remove_from_combat", "card": "$target.0", "untap": "after" }),
+                &targets,
+            )
+            .is_err()
+        );
+        // Missing target fails closed.
+        assert!(
+            run_handler(
+                lower_remove_from_combat,
+                6,
+                "activate",
+                "battlefield",
+                json!({ "op": "remove_from_combat", "card": "$target.0" }),
+                &[],
+            )
+            .is_err()
+        );
+        // Event binding on wrong trigger event fails closed.
+        assert!(
+            run_handler(
+                lower_remove_from_combat,
+                6,
+                "permanent.enter.self",
+                "battlefield",
+                json!({
+                    "op": "remove_from_combat",
+                    "card": "$event.permanent_object",
+                    "untap": "before"
+                }),
+                &[],
+            )
+            .is_err()
+        );
+        // Unknown field fails closed.
+        assert!(
+            run_handler(
+                lower_remove_from_combat,
+                6,
+                "activate",
+                "battlefield",
+                json!({ "op": "remove_from_combat", "card": "$target.0", "extra": true }),
+                &targets,
+            )
+            .is_err()
+        );
+        // Schema < 6 fails closed.
+        assert!(
+            run_handler(
+                lower_remove_from_combat,
+                5,
+                "activate",
+                "battlefield",
+                json!({ "op": "remove_from_combat", "card": "$target.0" }),
+                &targets,
+            )
+            .is_err()
+        );
     }
 }

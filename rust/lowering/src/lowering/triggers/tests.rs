@@ -2647,6 +2647,7 @@ fn wave8_triggers_blitz_shapes_lower_faithfully() {
                 source: SourceRoster::Battlefield,
                 timing: Timing::ControlledCombatDamageToPlayer {
                     excluded_subtype: None,
+                    required_subtype: None,
                 },
                 cardinality: Cardinality::OneOrMore,
                 limit: None,
@@ -4328,6 +4329,7 @@ fn wave7o_tapped_self_enter_targeted_intervening_counter_removed_and_damage_rece
                 source: SourceRoster::Battlefield,
                 timing: Timing::ControlledCombatDamageToPlayer {
                     excluded_subtype: None,
+                    required_subtype: None,
                 },
                 cardinality: Cardinality::OneOrMore,
                 limit: None,
@@ -6515,8 +6517,7 @@ fn spell_cast_query_multi_event_magus_norin_and_modal_tap_lower_and_fail_closed(
         }
     );
 
-    // Reject Faldorn (from: exile unsupported on land.enter / multi-event spell.cast)
-    // and Voice of Resurgence (active_player unsupported on Timing::SpellCast).
+    // Faldorn, Dread Wolf Herald: spell.cast + land.enter both from exile.
     let faldorn = make_ability(
         "spell.cast",
         "battlefield",
@@ -6544,7 +6545,340 @@ fn spell_cast_query_multi_event_magus_norin_and_modal_tap_lower_and_fail_closed(
         })),
         &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
     );
-    assert!(run_lower(6, &faldorn).unwrap().is_none());
+    assert!(run_lower(5, &faldorn).unwrap().is_none());
+    assert_eq!(
+        run_lower(6, &faldorn).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(vec![
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SpellCast {
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            controller: ControllerRelation::ContextController,
+                            ..ObjectPredicate::default()
+                        },
+                        from_zone: Some(Zone::Exile),
+                        exclude_from_zone: None,
+                        qualified_spell_cast_number: None,
+                        creature_target_controllers: false,
+                        kicked: false,
+                        matches_source_chosen_color: false,
+                        creature_target_controlled_by_source: false,
+                        increment_paid_mana_exceeds_source_size: false,
+                        zero_mana_spent: false,
+                        no_colored_mana_spent: false,
+                        paid_with_treasure_mana: false,
+                        own_turn: false,
+                        off_turn: false,
+                        phases: Vec::new(),
+                        matches_source_chosen_creature_type: false,
+                        has_adventure: false,
+                        min_mana_spent: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                        from_zone: Some(Zone::Exile),
+                        exclude_from_zone: None,
+                        to_zones: Vec::new(),
+                        active_player_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+            ]),
+        }
+    );
+
+    // Fire Lord Zuko: spell.cast + permanent.enter both from exile.
+    let zuko = make_ability(
+        "spell.cast",
+        "battlefield",
+        Some(json!({
+            "event_subscriptions": [
+                {
+                    "condition": {
+                        "all": [
+                            {"field": "controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "from", "op": "eq", "value": "exile"}
+                        ]
+                    },
+                    "event": "spell.cast"
+                },
+                {
+                    "condition": {
+                        "all": [
+                            {"field": "controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "from", "op": "eq", "value": "exile"}
+                        ]
+                    },
+                    "event": "permanent.enter"
+                }
+            ]
+        })),
+        &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+    );
+    assert_eq!(
+        run_lower(6, &zuko).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(vec![
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SpellCast {
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            controller: ControllerRelation::ContextController,
+                            ..ObjectPredicate::default()
+                        },
+                        from_zone: Some(Zone::Exile),
+                        exclude_from_zone: None,
+                        qualified_spell_cast_number: None,
+                        creature_target_controllers: false,
+                        kicked: false,
+                        matches_source_chosen_color: false,
+                        creature_target_controlled_by_source: false,
+                        increment_paid_mana_exceeds_source_size: false,
+                        zero_mana_spent: false,
+                        no_colored_mana_spent: false,
+                        paid_with_treasure_mana: false,
+                        own_turn: false,
+                        off_turn: false,
+                        phases: Vec::new(),
+                        matches_source_chosen_creature_type: false,
+                        has_adventure: false,
+                        min_mana_spent: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                        from_zone: Some(Zone::Exile),
+                        exclude_from_zone: None,
+                        to_zones: Vec::new(),
+                        active_player_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+            ]),
+        }
+    );
+
+    // Voice of Resurgence: opponent spell.cast during your turn + self creature.dies.
+    let voice = make_ability(
+        "spell.cast",
+        "battlefield",
+        Some(json!({
+            "event_subscriptions": [
+                {
+                    "condition": {
+                        "all": [
+                            {"field": "controller", "op": "ne", "value": "$source.controller"},
+                            {"field": "active_player", "op": "eq", "value": "$source.controller"}
+                        ]
+                    },
+                    "event": "spell.cast"
+                },
+                {
+                    "condition": source_object_clause(),
+                    "event": "creature.dies"
+                }
+            ]
+        })),
+        &[COVERAGE_FRAGMENT],
+    );
+    assert!(run_lower(5, &voice).unwrap().is_none());
+    assert_eq!(
+        run_lower(6, &voice).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(vec![
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SpellCast {
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            controller: ControllerRelation::Opponent,
+                            ..ObjectPredicate::default()
+                        },
+                        from_zone: None,
+                        exclude_from_zone: None,
+                        qualified_spell_cast_number: None,
+                        creature_target_controllers: false,
+                        kicked: false,
+                        matches_source_chosen_color: false,
+                        creature_target_controlled_by_source: false,
+                        increment_paid_mana_exceeds_source_size: false,
+                        zero_mana_spent: false,
+                        no_colored_mana_spent: false,
+                        paid_with_treasure_mana: false,
+                        own_turn: true,
+                        off_turn: false,
+                        phases: Vec::new(),
+                        matches_source_chosen_creature_type: false,
+                        has_adventure: false,
+                        min_mana_spent: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Dies,
+                        subject: SubjectRelation::Source,
+                        predicate: battlefield_predicate(),
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+            ]),
+        }
+    );
+
+    // Multi-event spell.cast accepts phase filters (non-setup, non-duplicate).
+    let combat_multi = make_ability(
+        "spell.cast",
+        "battlefield",
+        Some(json!({
+            "event_subscriptions": [
+                {
+                    "condition": {
+                        "all": [
+                            {"field": "controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "phase", "op": "eq", "value": "combat"}
+                        ]
+                    },
+                    "event": "spell.cast"
+                },
+                {
+                    "condition": source_object_clause(),
+                    "event": "creature.dies"
+                }
+            ]
+        })),
+        &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+    );
+    match run_lower(6, &combat_multi).unwrap().unwrap() {
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(subs),
+        } => match &subs[0].timing {
+            Timing::SpellCast { phases, .. } => {
+                assert_eq!(phases, &vec![_np_rules_native::game::events::EventTimePhase::Combat]);
+            }
+            other => panic!("unexpected timing: {other:?}"),
+        },
+        other => panic!("unexpected kind: {other:?}"),
+    }
+
+    // Fail-closed negative cases for multi-event zone origin and spell.cast turn/phase filters.
+    for bad_zone in ["battlefield", "outside"] {
+        let bad = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {"condition": {"field": "controller", "op": "eq", "value": "$source.controller"}, "event": "spell.cast"},
+                    {"condition": {"all": [
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "from", "op": "eq", "value": bad_zone}
+                    ]}, "event": "land.enter"}
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert!(run_lower(6, &bad).unwrap().is_none(), "expected fail-closed for from={bad_zone}");
+    }
+    let bad_multi_cases = [
+        json!([
+            {"condition": {"field": "controller", "op": "eq", "value": "$source.controller"}, "event": "spell.cast"},
+            {"condition": {"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "from", "op": "eq", "value": "exile"},
+                {"field": "origin", "op": "eq", "value": "exile"}
+            ]}, "event": "land.enter"}
+        ]),
+        json!([
+            {"condition": {"field": "controller", "op": "eq", "value": "$source.controller"}, "event": "spell.cast"},
+            {"condition": {"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "from", "op": "eq", "value": "exile"}
+            ]}, "event": "creature.dies"}
+        ]),
+        json!([
+            {"condition": {"field": "controller", "op": "eq", "value": "$source.controller"}, "event": "spell.cast"},
+            {"condition": {"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "from", "op": "ne", "value": "hand"}
+            ]}, "event": "land.enter"}
+        ]),
+        json!([
+            {"condition": {"all": [
+                {"field": "active_player", "op": "eq", "value": "$source.controller"},
+                {"field": "active_player", "op": "ne", "value": "$source.controller"}
+            ]}, "event": "spell.cast"},
+            {"condition": source_object_clause(), "event": "creature.dies"}
+        ]),
+        json!([
+            {"condition": {"field": "active_player", "op": "eq", "value": "$opponent"}, "event": "spell.cast"},
+            {"condition": source_object_clause(), "event": "creature.dies"}
+        ]),
+        json!([
+            {"condition": {"field": "phase", "op": "eq", "value": "setup"}, "event": "spell.cast"},
+            {"condition": source_object_clause(), "event": "creature.dies"}
+        ]),
+        json!([
+            {"condition": {"field": "phase", "op": "in", "value": ["combat", "combat"]}, "event": "spell.cast"},
+            {"condition": source_object_clause(), "event": "creature.dies"}
+        ]),
+    ];
+    for (idx, entries) in bad_multi_cases.iter().enumerate() {
+        let bad = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"event_subscriptions": entries})),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert!(run_lower(6, &bad).unwrap().is_none(), "expected fail-closed for bad_multi_cases[{idx}]");
+    }
 
     // 6. Scaretiller: modal permanent.tap and attached permanent.tap both lower on V6.
     let mut scaretiller = make_ability(

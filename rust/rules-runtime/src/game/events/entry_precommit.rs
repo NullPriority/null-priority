@@ -976,9 +976,10 @@ pub(super) fn prepare_entry_plan(
                 // does not apply to its own entry before it is on the
                 // battlefield; active battlefield sources are evaluated below.
             }
-            EntryRule::GraveyardExileReplacement { .. } => {
-                // Graveyard exile replacements apply to graveyard moves, not
-                // battlefield entry precommit.
+            EntryRule::GraveyardExileReplacement { .. }
+            | EntryRule::NoncastCreatureEntryExile { .. } => {
+                // Graveyard exile and noncast entry exile replacements apply in
+                // events/zone.rs, not battlefield entry precommit.
             }
             EntryRule::DrawReplacement { .. } => {
                 // Draw replacements apply to draw events via draw_progress.rs,
@@ -1798,6 +1799,7 @@ fn apply_battlefield_external_entry_tapped(
                     EntryRule::ExternalEntryTapped {
                         source_relation,
                         types_any,
+                        subject_queries,
                     },
             } = &ability.kind
             else {
@@ -1811,11 +1813,27 @@ fn apply_battlefield_external_entry_tapped(
             if !relation_matches {
                 continue;
             }
-            if !types_any.is_empty()
-                && !types_any
-                    .iter()
-                    .any(|label| definition_matches_type_label(entering_definition, label))
-            {
+            let subject_matches = if !subject_queries.is_empty() {
+                subject_queries.iter().any(|query| {
+                    query
+                        .types_all
+                        .iter()
+                        .all(|label| definition_matches_type_label(entering_definition, label))
+                        && query.excluded_supertypes.iter().all(|st| match st.as_str() {
+                            "basic" => !entering_definition.basic,
+                            "legendary" => !entering_definition.legendary,
+                            "snow" => !entering_definition.snow,
+                            "world" => !entering_definition.world,
+                            _ => false,
+                        })
+                })
+            } else {
+                types_any.is_empty()
+                    || types_any
+                        .iter()
+                        .any(|label| definition_matches_type_label(entering_definition, label))
+            };
+            if !subject_matches {
                 continue;
             }
             plan.tapped = true;
@@ -1877,6 +1895,9 @@ fn apply_battlefield_external_entry_counters(
     entering_definition: &CardDefinition,
     plan: &mut EntryPlan,
 ) -> Result<(), EventError> {
+    let entering_is_token = state
+        .object(entering)
+        .is_ok_and(|obj| obj.kind == crate::game::state::ObjectKind::Token);
     let mut added = false;
     for card in state.battlefield() {
         let reference = card.reference();
@@ -1903,11 +1924,20 @@ fn apply_battlefield_external_entry_counters(
                         required_subtype,
                         excluded_subtype,
                         add_mutant,
+                        nontoken_only,
                     },
             } = &ability.kind
             else {
                 continue;
             };
+            if *nontoken_only && entering_is_token {
+                continue;
+            }
+            if *amount_source == ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn
+                && !entering_definition.has_type(CardType::Creature)
+            {
+                continue;
+            }
             if let Some(required) = required_subtype
                 && !has_subtype_label(&entering_definition.subtypes, required)
             {
@@ -1983,7 +2013,7 @@ fn apply_battlefield_external_entry_counters(
                     (CounterKind::PlusOnePlusOne, amount)
                 }
                 ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent => {
-                    let mut present = false;
+                    let mut count = 0u32;
                     for other_id in state.objects_in(card.controller, Zone::Battlefield) {
                         let Some(other) = state.card(*other_id) else {
                             continue;
@@ -2008,11 +2038,10 @@ fn apply_battlefield_external_entry_counters(
                             })
                         };
                         if shares {
-                            present = true;
-                            break;
+                            count = count.saturating_add(1);
                         }
                     }
-                    (CounterKind::PlusOnePlusOne, u32::from(present))
+                    (CounterKind::PlusOnePlusOne, count)
                 }
             };
             if amount == 0 {
@@ -3956,6 +3985,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: true,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -5034,5 +5064,259 @@ mod tests {
             3,
             3,
         ));
+    }
+
+    #[test]
+    fn external_entry_tapped_v2_and_subtype_count_match_cr_rules() {
+        use crate::game::artifacts::entry::ExternalEntrySubjectQuery;
+        use crate::game::artifacts::{
+            ManaCost, fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let spell = |id: &str| {
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, Vec::new(), Vec::new())
+        };
+        let thalia_id = "00000000-0000-0000-0000-000000000201";
+        let plains_id = "00000000-0000-0000-0000-000000000202";
+        let dual_id = "00000000-0000-0000-0000-000000000203";
+        let giada_id = "00000000-0000-0000-0000-000000000204";
+        let angel_id = "00000000-0000-0000-0000-000000000205";
+
+        let thalia_def = CardDefinition {
+            id: thalia_id.into(),
+            name: "Thalia, Heretic Cathar".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["human".into(), "soldier".into()],
+            power: Some(3),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                spell(thalia_id),
+                fixture_ability(
+                    format!("{thalia_id}:tap_opp"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::ExternalEntryTapped {
+                            source_relation: ExternalEntryRelation::Opponents,
+                            types_any: Vec::new(),
+                            subject_queries: vec![
+                                ExternalEntrySubjectQuery {
+                                    types_all: vec!["creature".into()],
+                                    excluded_supertypes: Vec::new(),
+                                },
+                                ExternalEntrySubjectQuery {
+                                    types_all: vec!["land".into()],
+                                    excluded_supertypes: vec!["basic".into()],
+                                },
+                            ],
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+        let basic_land = CardDefinition {
+            id: plains_id.into(),
+            name: "Plains".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            subtypes: vec!["plains".into()],
+            power: None,
+            toughness: None,
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            abilities: vec![fixture_ability(
+                format!("{plains_id}:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec {
+                        access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: crate::game::artifacts::ActivationResult::Mana(
+                            crate::game::artifacts::ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0]),
+                        ),
+                        spend_restriction: None,
+                        requirements: crate::game::artifacts::ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            ..thalia_def.clone()
+        };
+        let nonbasic_land = CardDefinition {
+            id: dual_id.into(),
+            name: "Command Tower".into(),
+            basic: false,
+            subtypes: Vec::new(),
+            abilities: vec![fixture_ability(
+                format!("{dual_id}:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec {
+                        access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: crate::game::artifacts::ActivationResult::Mana(
+                            crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                        ),
+                        spend_restriction: None,
+                        requirements: crate::game::artifacts::ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            ..basic_land.clone()
+        };
+        let giada_def = CardDefinition {
+            id: giada_id.into(),
+            name: "Giada, Font of Hope".into(),
+            subtypes: vec!["angel".into()],
+            abilities: vec![
+                spell(giada_id),
+                fixture_ability(
+                    format!("{giada_id}:entry_count"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::ExternalEntryCounters {
+                            amount_source:
+                                ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent,
+                            required_subtype: Some("angel".into()),
+                            excluded_subtype: None,
+                            add_mutant: false,
+                            nontoken_only: false,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            ..thalia_def.clone()
+        };
+        let angel_def = CardDefinition {
+            id: angel_id.into(),
+            name: "Angel".into(),
+            legendary: false,
+            subtypes: vec!["angel".into()],
+            abilities: vec![spell(angel_id)],
+            ..thalia_def.clone()
+        };
+        let catalog = fixture_catalog_v6(vec![
+            thalia_def,
+            basic_land.clone(),
+            nonbasic_land.clone(),
+            giada_def,
+            angel_def.clone(),
+        ])
+        .unwrap();
+        let card = |def: &str, seat: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner: seat,
+            controller: seat,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w7-016-entry-precommit".into(),
+                seed: 9,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    card(thalia_id, SeatId(0), Zone::Battlefield),
+                    card(giada_id, SeatId(0), Zone::Battlefield),
+                    card(angel_id, SeatId(0), Zone::Battlefield),
+                    card(angel_id, SeatId(0), Zone::Hand),
+                    card(plains_id, SeatId(1), Zone::Hand),
+                    card(dual_id, SeatId(1), Zone::Hand),
+                    card(angel_id, SeatId(1), Zone::Hand),
+                ],
+            },
+        )
+        .unwrap();
+        let p1_hand = state.objects_in(SeatId(1), Zone::Hand);
+        let opp_basic = state.card(p1_hand[0]).unwrap().reference();
+        let opp_nonbasic = state.card(p1_hand[1]).unwrap().reference();
+        let opp_creature = state.card(p1_hand[2]).unwrap().reference();
+        let mut p_basic = sample_plan(SeatId(1));
+        apply_battlefield_external_entry_tapped(&state, &catalog, SeatId(1), opp_basic, &basic_land, &mut p_basic).unwrap();
+        assert!(!p_basic.tapped);
+        let mut p_nonbasic = sample_plan(SeatId(1));
+        apply_battlefield_external_entry_tapped(&state, &catalog, SeatId(1), opp_nonbasic, &nonbasic_land, &mut p_nonbasic).unwrap();
+        assert!(p_nonbasic.tapped);
+        let mut p_creature = sample_plan(SeatId(1));
+        apply_battlefield_external_entry_tapped(&state, &catalog, SeatId(1), opp_creature, &angel_def, &mut p_creature).unwrap();
+        assert!(p_creature.tapped);
+
+        // Giada + 1 Angel already controlled -> entering Angel gets 2 +1/+1 counters (not 1).
+        let entering_angel = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let mut p_angel = sample_plan(SeatId(0));
+        apply_battlefield_external_entry_counters(&state, &catalog, SeatId(0), entering_angel, &angel_def, &mut p_angel).unwrap();
+        assert_eq!(p_angel.counters.as_ref().map(|c| c.amount), Some(2));
     }
 }

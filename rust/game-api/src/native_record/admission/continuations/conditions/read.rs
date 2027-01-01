@@ -632,6 +632,48 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::TargetEnteredThisTurn { .. } => {
             Err(unsupported("conditions.public.target_entered_this_turn"))
         }
+        PublicCondition::TargetCharacteristicAtMost { .. } => {
+            Err(unsupported("conditions.public.target_characteristic_at_most"))
+        }
+        PublicCondition::OriginalTargetControllerEqualsResolver { .. } => {
+            Err(unsupported("conditions.public.original_target_controller_equals_resolver"))
+        }
+        PublicCondition::SourceDealtDamageToOpponentThisTurn { .. } => Err(unsupported(
+            "conditions.public.source_dealt_damage_to_opponent_this_turn",
+        )),
+        PublicCondition::SourceEnteredBeforeThisTurn => {
+            Err(unsupported("conditions.public.source_entered_before_this_turn"))
+        }
+        PublicCondition::ControllerLifeAboveStartingAtLeast { .. } => Err(unsupported(
+            "conditions.public.controller_life_above_starting_at_least",
+        )),
+        PublicCondition::OpponentIsMonarch => {
+            Err(unsupported("conditions.public.opponent_is_monarch"))
+        }
+        PublicCondition::AnyOpponentCreatureCountAtLeast { .. } => Err(unsupported(
+            "conditions.public.any_opponent_creature_count_at_least",
+        )),
+        PublicCondition::SourceReceivedCounterThisTurn => {
+            Err(unsupported("conditions.public.source_received_counter_this_turn"))
+        }
+        PublicCondition::OtherCreatureEnteredThisTurnAtLeast { .. } => Err(unsupported(
+            "conditions.public.other_creature_entered_this_turn_at_least",
+        )),
+        PublicCondition::ControlsGreatestManaValueArtifact => Err(unsupported(
+            "conditions.public.controls_greatest_mana_value_artifact",
+        )),
+        PublicCondition::ControlsEachGreatestPowerCreature => Err(unsupported(
+            "conditions.public.controls_each_greatest_power_creature",
+        )),
+        PublicCondition::OtherPermanentSubtypeEnteredThisTurn { .. } => Err(unsupported(
+            "conditions.public.other_permanent_subtype_entered_this_turn",
+        )),
+        PublicCondition::OtherPermanentSubtypeDiedThisTurn { .. } => Err(unsupported(
+            "conditions.public.other_permanent_subtype_died_this_turn",
+        )),
+        PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. } => Err(unsupported(
+            "conditions.public.artifact_subtype_sacrificed_this_turn",
+        )),
     }
 }
 

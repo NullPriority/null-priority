@@ -27,6 +27,15 @@ pub struct DamageAssignmentOption {
     pub targets: Vec<DamageTarget>,
     pub suggested: Vec<DamageAssignment>,
     spill_target: Option<DamageTarget>,
+    as_unblocked_recipient: Option<DamageTarget>,
+    has_trample: bool,
+}
+
+struct TargetOption {
+    targets: Vec<DamageTarget>,
+    spill_target: Option<DamageTarget>,
+    as_unblocked_recipient: Option<DamageTarget>,
+    has_trample: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -528,7 +537,7 @@ fn build_options(
     let Some(active) = state.combat.attacking_player else {
         return Ok(Vec::new());
     };
-    let mut targets_by_source = BTreeMap::<ObjectRef, (Vec<DamageTarget>, Option<DamageTarget>)>::new();
+    let mut targets_by_source = BTreeMap::<ObjectRef, TargetOption>::new();
     let mut blocked_by = BTreeMap::<ObjectRef, Vec<ObjectRef>>::new();
     let mut blocking = BTreeMap::<ObjectRef, Vec<ObjectRef>>::new();
     for edge in state.combat.effective_blocks() {
@@ -561,14 +570,30 @@ fn build_options(
             continue;
         }
         let mut targets: Vec<_> = blockers.iter().copied().map(DamageTarget::Object).collect();
-        let spill_target = if !attack.was_blocked || creature.has_keyword(Keyword::Trample) {
+        let has_trample = creature.has_keyword(Keyword::Trample);
+        let as_unblocked_recipient = if attack.was_blocked
+            && can_assign_damage_as_unblocked(catalog, state, attacker)?
+        {
+            super::attack_recipient(state, attacker).map(super::AttackRecipient::damage_target)
+        } else {
+            None
+        };
+        let spill_target = if !attack.was_blocked || has_trample || as_unblocked_recipient.is_some() {
             super::attack_recipient(state, attacker).map(super::AttackRecipient::damage_target)
                 .filter(|target| !targets.contains(target))
         } else {
             None
         };
         targets.extend(spill_target);
-        targets_by_source.insert(attacker, (targets, spill_target));
+        targets_by_source.insert(
+            attacker,
+            TargetOption {
+                targets,
+                spill_target,
+                as_unblocked_recipient,
+                has_trample,
+            },
+        );
     }
     for (blocker, attackers) in blocking {
         let controller = state.object(blocker)?.controller;
@@ -576,30 +601,58 @@ fn build_options(
             controller, active, attackers.iter().copied(), &bands,
         );
         if chooser == actor {
-            targets_by_source.insert(blocker, (attackers.into_iter().map(DamageTarget::Object).collect(), None));
+            targets_by_source.insert(
+                blocker,
+                TargetOption {
+                    targets: attackers.into_iter().map(DamageTarget::Object).collect(),
+                    spill_target: None,
+                    as_unblocked_recipient: None,
+                    has_trample: false,
+                },
+            );
         }
     }
 
     let mut options = Vec::new();
     let suppressed = super::damage_suppression_this_turn(state);
-    for (source, (targets, spill_target)) in targets_by_source {
+    for (source, option) in targets_by_source {
         if suppressed.contains(&source) {
             continue;
         }
         let creature = &creatures[&source];
         let amount = combat_damage_assignment_amount(catalog, state, source, creature)?;
         let eligible = creature_participates_in_step(state, source, creature, step);
-        if eligible && amount > 0 && !targets.is_empty() {
+        if eligible && amount > 0 && !option.targets.is_empty() {
             options.push(DamageAssignmentOption {
                 source,
                 amount,
-                targets,
+                targets: option.targets,
                 suggested: Vec::new(),
-                spill_target,
+                spill_target: option.spill_target,
+                as_unblocked_recipient: option.as_unblocked_recipient,
+                has_trample: option.has_trample,
             });
         }
     }
     Ok(options)
+}
+
+/// CR 510.1c: Return whether `source` currently has an active static ability
+/// allowing it to assign combat damage as though it weren't blocked.
+/// Departed, phased-out, and ability-stripped permanents return `false`.
+fn can_assign_damage_as_unblocked(
+    catalog: &Catalog,
+    state: &State,
+    source: ObjectRef,
+) -> Result<bool, CombatError> {
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(abilities) = active_source_abilities(&read, source)? else {
+        return Ok(false);
+    };
+    Ok(abilities
+        .programs
+        .iter()
+        .any(|ability| matches!(ability.kind, AbilityKind::AssignCombatDamageAsUnblocked)))
 }
 
 /// CR 510.1a: Compute a creature's combat damage assignment amount without
@@ -667,7 +720,12 @@ pub fn automatic_damage(
     let options = damage_offers(catalog, state, actor)?;
     Ok(options
         .iter()
-        .all(|option| option.targets.len() == 1)
+        .all(|option| {
+            option.targets.len() == 1
+                && !option.as_unblocked_recipient.is_some_and(|recipient| {
+                    !option.has_trample && option.targets.as_slice() == [recipient]
+                })
+        })
         .then(|| {
             options
                 .into_iter()
@@ -802,7 +860,11 @@ fn validate_assignments(
         *amounts.entry(row.source).or_default() += u64::from(row.amount);
     }
     for option in options {
-        if amounts.get(&option.source).copied().unwrap_or(0) != u64::from(option.amount) {
+        let assigned = amounts.get(&option.source).copied().unwrap_or(0);
+        let optional_zero_as_unblocked = option.as_unblocked_recipient.is_some_and(|recipient| {
+            !option.has_trample && option.targets.as_slice() == [recipient]
+        });
+        if assigned != u64::from(option.amount) && !(optional_zero_as_unblocked && assigned == 0) {
             return Err(invalid_selection(
                 "A combat source must assign its entire damage amount",
             ));
@@ -810,6 +872,32 @@ fn validate_assignments(
     }
 
     for option in options {
+        let recipient_amount = option.as_unblocked_recipient.map_or(0, |recipient| {
+            assignments
+                .iter()
+                .filter(|row| row.source == option.source && row.target == recipient)
+                .map(|row| u64::from(row.amount))
+                .sum::<u64>()
+        });
+        let bypassed_as_unblocked = option.as_unblocked_recipient.is_some()
+            && recipient_amount == u64::from(option.amount)
+            && !assignments.iter().any(|row| {
+                row.source == option.source
+                    && Some(row.target) != option.as_unblocked_recipient
+                    && row.amount > 0
+            });
+        if option.as_unblocked_recipient.is_some()
+            && recipient_amount > 0
+            && !bypassed_as_unblocked
+            && !option.has_trample
+        {
+            return Err(invalid_selection(
+                "As-unblocked combat damage assignment must send all damage to the attacked recipient",
+            ));
+        }
+        if bypassed_as_unblocked {
+            continue;
+        }
         let Some(spill) = option.spill_target else {
             continue;
         };
@@ -1353,5 +1441,300 @@ mod tests {
         assert!(src.keywords.infect);
         assert!(src.keywords.wither);
         assert_eq!(src.keywords.toxic, 1);
+    }
+
+    fn as_unblocked_test_card(
+        uuid: &str,
+        name: &str,
+        power: i32,
+        toughness: i32,
+        keywords: Vec<Keyword>,
+        as_unblocked: bool,
+    ) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::{
+            AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+            fixture_ability,
+        };
+        let pin = "1".repeat(64);
+        let mut abilities = vec![fixture_ability(
+            format!("{uuid}:spell"),
+            AbilityKind::Spell,
+            vec![],
+            vec![],
+        )];
+        if as_unblocked {
+            abilities.push(fixture_ability(
+                format!("{uuid}:as_unblocked"),
+                AbilityKind::AssignCombatDamageAsUnblocked,
+                vec![],
+                vec![],
+            ));
+        }
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: uuid.to_owned(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords,
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 5,
+                colored: [0, 0, 0, 0, 2, 0],
+            }),
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn as_unblocked_assignment_allows_player_or_blocker_preserves_block_and_respects_phasing() {
+        use super::super::{Attack, AttackAssignment, Block, BlockAssignment};
+        use crate::game::artifacts::fixture_catalog_v6_with_tokens;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+
+        let wurm_id = "00000000-0000-0000-0000-000000000201";
+        let blocker_id = "00000000-0000-0000-0000-000000000202";
+        let trampler_id = "00000000-0000-0000-0000-000000000203";
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                as_unblocked_test_card(wurm_id, "Deathcoil Wurm", 7, 6, vec![], true),
+                as_unblocked_test_card(blocker_id, "Blocker", 2, 3, vec![], false),
+                as_unblocked_test_card(
+                    trampler_id,
+                    "As-Unblocked Trampler",
+                    7,
+                    6,
+                    vec![Keyword::Trample],
+                    true,
+                ),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let fixture = Fixture {
+            game_id: "as-unblocked-test".into(),
+            seed: 1,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: wurm_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: blocker_id.into(),
+                    owner: SeatId(1),
+                    controller: SeatId(1),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: trampler_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let find_ref = |definition: &str| {
+            state
+                .battlefield()
+                .find(|card| card.definition == definition)
+                .expect("fixture permanent on battlefield")
+                .reference()
+        };
+        let wurm = find_ref(wurm_id);
+        let blocker = find_ref(blocker_id);
+        let trampler = find_ref(trampler_id);
+
+        assert!(can_assign_damage_as_unblocked(&catalog, &state, wurm).unwrap());
+        assert!(!can_assign_damage_as_unblocked(&catalog, &state, blocker).unwrap());
+
+        // Set up blocked Deathcoil Wurm while preserving blocked status.
+        state.combat.attacking_player = Some(SeatId(0));
+        state.combat.attacks.push(Attack {
+            assignment: AttackAssignment {
+                attacker: wurm,
+                defender: SeatId(1),
+                permanent: None,
+            },
+            was_blocked: true,
+            recipient_removed: false,
+            entry_receipt: None,
+        });
+        state.combat.blocks.push(Block {
+            assignment: BlockAssignment {
+                blocker,
+                attacker: wurm,
+            },
+            controller: SeatId(1),
+        });
+        state.combat.damage = Some(DamageStepState {
+            step: DamageStep::Ordinary,
+            actors: vec![SeatId(0), SeatId(1)],
+            cursor: 0,
+            assignments: Vec::new(),
+            finished: false,
+            receipt: None,
+        });
+
+        let options = damage_offers(&catalog, &state, SeatId(0)).unwrap();
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0].source, wurm);
+        assert_eq!(options[0].amount, 7);
+        assert_eq!(
+            options[0].targets,
+            vec![DamageTarget::Object(blocker), DamageTarget::Player(SeatId(1))]
+        );
+
+        // CR 510.1c without trample rejects partial split between blocker and player.
+        let split_err = assign_damage(
+            &catalog,
+            &mut state,
+            SeatId(0),
+            &[
+                DamageAssignment { source: wurm, target: DamageTarget::Object(blocker), amount: 3 },
+                DamageAssignment { source: wurm, target: DamageTarget::Player(SeatId(1)), amount: 4 },
+            ],
+        );
+        assert!(split_err.is_err());
+
+        // Assigning all damage to the blocker remains legal.
+        let mut to_blocker = state.clone();
+        assign_damage(
+            &catalog,
+            &mut to_blocker,
+            SeatId(0),
+            &[DamageAssignment {
+                source: wurm,
+                target: DamageTarget::Object(blocker),
+                amount: 7,
+            }],
+        )
+        .unwrap();
+
+        // Assigning all damage to defending player is legal and preserves the block for blocker damage.
+        let mut to_player = state.clone();
+        assign_damage(
+            &catalog,
+            &mut to_player,
+            SeatId(0),
+            &[DamageAssignment {
+                source: wurm,
+                target: DamageTarget::Player(SeatId(1)),
+                amount: 7,
+            }],
+        )
+        .unwrap();
+        assert!(to_player.combat.attacks[0].was_blocked);
+        let blocker_offers = damage_offers(&catalog, &to_player, SeatId(1)).unwrap();
+        assert_eq!(blocker_offers.len(), 1);
+        assert_eq!(blocker_offers[0].source, blocker);
+        assert_eq!(blocker_offers[0].targets, vec![DamageTarget::Object(wurm)]);
+
+        // Departed blockers without trample leave an explicit choice of 0 or all damage.
+        let mut departed = state.clone();
+        departed.combat.blocks.clear();
+        assert!(automatic_damage(&catalog, &departed, SeatId(0)).unwrap().is_none());
+        let mut choose_zero = departed.clone();
+        assign_damage(&catalog, &mut choose_zero, SeatId(0), &[]).unwrap();
+        let mut choose_all = departed.clone();
+        assign_damage(
+            &catalog,
+            &mut choose_all,
+            SeatId(0),
+            &[DamageAssignment {
+                source: wurm,
+                target: DamageTarget::Player(SeatId(1)),
+                amount: 7,
+            }],
+        )
+        .unwrap();
+        assert!(
+            assign_damage(
+                &catalog,
+                &mut departed,
+                SeatId(0),
+                &[DamageAssignment {
+                    source: wurm,
+                    target: DamageTarget::Player(SeatId(1)),
+                    amount: 3,
+                }],
+            )
+            .is_err()
+        );
+
+        // With trample, both full bypass and lethal-then-spill are legal; sub-lethal split fails.
+        let mut trample_state = state.clone();
+        trample_state.combat.attacks[0].assignment.attacker = trampler;
+        trample_state.combat.blocks[0].assignment.attacker = trampler;
+        let mut trample_bypass = trample_state.clone();
+        assign_damage(
+            &catalog,
+            &mut trample_bypass,
+            SeatId(0),
+            &[DamageAssignment {
+                source: trampler,
+                target: DamageTarget::Player(SeatId(1)),
+                amount: 7,
+            }],
+        )
+        .unwrap();
+        let mut trample_split = trample_state.clone();
+        assign_damage(
+            &catalog,
+            &mut trample_split,
+            SeatId(0),
+            &[
+                DamageAssignment { source: trampler, target: DamageTarget::Object(blocker), amount: 3 },
+                DamageAssignment { source: trampler, target: DamageTarget::Player(SeatId(1)), amount: 4 },
+            ],
+        )
+        .unwrap();
+        assert!(
+            assign_damage(
+                &catalog,
+                &mut trample_state,
+                SeatId(0),
+                &[
+                    DamageAssignment { source: trampler, target: DamageTarget::Object(blocker), amount: 2 },
+                    DamageAssignment { source: trampler, target: DamageTarget::Player(SeatId(1)), amount: 5 },
+                ],
+            )
+            .is_err()
+        );
+
+        // Phased-out source loses the static ability.
+        state.object_mut(wurm).unwrap().phased_out = true;
+        assert!(!can_assign_damage_as_unblocked(&catalog, &state, wurm).unwrap());
     }
 }

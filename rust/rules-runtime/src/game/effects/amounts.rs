@@ -69,9 +69,13 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::CardsArrivedGraveyard { scope, .. }
         | TurnMetric::CreaturesAttacked { scope }
         | TurnMetric::SpellsWarped { scope }
+        | TurnMetric::NonhandSpellsCast { scope }
         | TurnMetric::CardsDiscarded { scope }
         | TurnMetric::CardsLeftGraveyard { scope }
         | TurnMetric::PermanentsSacrificed { scope, .. }
+        | TurnMetric::SpellsCastFromOrigin { scope, .. }
+        | TurnMetric::CardsArrivedExile { scope }
+        | TurnMetric::PermanentsArrivedHand { scope }
         | TurnMetric::CommittedCrime { scope }
         | TurnMetric::CompletedDungeon { scope } => Some(*scope),
     }
@@ -470,6 +474,20 @@ fn read_turn_history(
             }
             count
         }
+        TurnMetric::NonhandSpellsCast { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast { seat, origin, .. } = &row.kind
+                    && *origin != Zone::Hand
+                    && scope_matches(active, *scope, *seat)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid_state("nonhand spells cast count overflow"))?;
+                }
+            }
+            count
+        }
         TurnMetric::CardsDiscarded { scope } => {
             let mut discarded = BTreeSet::new();
             for row in turn_rows {
@@ -601,6 +619,29 @@ fn read_turn_history(
                 "controls greatest power creature metric is not yet supported in turn history evaluation",
             ));
         }
+        TurnMetric::SpellsCastFromOrigin { scope, origin } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast {
+                    seat,
+                    origin: cast_origin,
+                    ..
+                } = &row.kind
+                    && *cast_origin == *origin
+                    && scope_matches(active, *scope, *seat)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid_state("spells cast from origin count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::CardsArrivedExile { .. } | TurnMetric::PermanentsArrivedHand { .. } => {
+            return Err(unsupported(
+                "zone-change turn history metric delegates to layers::read_quantity",
+            ));
+        }
         TurnMetric::CommittedCrime { scope } => {
             let turn = state.turn_sequence();
             match *scope {
@@ -673,6 +714,8 @@ fn read_query_raw(
             | TurnMetric::PermanentsEntered { .. }
             | TurnMetric::CardsArrivedGraveyard { .. }
             | TurnMetric::CreatureSpellsCast { .. }
+            | TurnMetric::CardsArrivedExile { .. }
+            | TurnMetric::PermanentsArrivedHand { .. }
             | TurnMetric::ControlsGreatestPowerCreature,
         ) => layers::read_quantity(state, catalog, quantity, context, stage),
         QueryDomain::TurnHistory(metric) => read_turn_history(state, context.controller, metric),
@@ -745,7 +788,11 @@ fn read_query_raw(
         | QueryDomain::Hand { .. }
         | QueryDomain::ControllerSpeed
         | QueryDomain::OpponentCount
-        | QueryDomain::PartySize => {
+        | QueryDomain::PartySize
+        | QueryDomain::OpponentPoisonCounters
+        | QueryDomain::ControllerLifeTotal
+        | QueryDomain::ControllerCommanderCastCount
+        | QueryDomain::PlayersAtOrBelowHalfStartingLife => {
             layers::read_quantity(state, catalog, quantity, context, stage)
         }
     }
@@ -932,6 +979,155 @@ fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, E
             "committed_cast_mana_value event lacks matching committed cast facts",
         )),
     }
+}
+
+fn event_object_characteristic(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    characteristic: PaidObjectCharacteristic,
+    read: ObjectRead,
+) -> Result<i32, Error> {
+    use crate::game::events::TriggerContext;
+    let (subject, event_id) = match entry.trigger_context {
+        TriggerContext::Entry { permanent } => {
+            (permanent, entry.trigger_occurrence.map(|receipt| receipt.cause))
+        }
+        TriggerContext::SubscribedZone { subject, event } => (subject, Some(event)),
+        TriggerContext::Cast { spell, .. } => {
+            (spell, entry.trigger_occurrence.map(|receipt| receipt.cause))
+        }
+        TriggerContext::Attack { attacker, .. } => (attacker, None),
+        TriggerContext::CounterPlaced { subject, event }
+        | TriggerContext::CounterRemoved { subject, event } => (subject, Some(event)),
+        TriggerContext::AttachmentChanged { attachment, event } => (attachment, Some(event)),
+        TriggerContext::Mutated { permanent, event } => (permanent, Some(event)),
+        TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
+            Some(EventKind::TapChanged { before, .. }) => (before.reference, Some(event)),
+            _ => {
+                return Err(invalid_state(
+                    "event_object_characteristic tap trigger lacks TapChanged event object",
+                ));
+            }
+        },
+        _ => {
+            return Err(invalid_state(
+                "event_object_characteristic requires a triggering event object",
+            ));
+        }
+    };
+    if state
+        .object(subject)
+        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+    {
+        let live = match characteristic {
+            PaidObjectCharacteristic::Power => {
+                layers::read_target_stat(state, catalog, subject, EffectiveStat::Power)?
+            }
+            PaidObjectCharacteristic::Toughness => {
+                layers::read_target_stat(state, catalog, subject, EffectiveStat::Toughness)?
+            }
+            PaidObjectCharacteristic::ManaValue => {
+                layers::predicates::mana_value_of(state, catalog, subject)?
+                    .map(|value| {
+                        i32::try_from(value).map_err(|_| {
+                            invalid_state("event object mana value exceeds signed i32 range")
+                        })
+                    })
+                    .transpose()?
+            }
+        };
+        if let Some(value) = live {
+            return Ok(value);
+        }
+    }
+    if read != ObjectRead::CurrentOrDeparture {
+        return Err(invalid_state(
+            "event_object_characteristic requires a live phased-in battlefield object",
+        ));
+    }
+    // CR 608.2h: Prefer the exact incarnation's pre-departure receipt (which captures
+    // last known information if an entering permanent was modified and then left the
+    // battlefield before resolution) before falling back to the triggering ZoneChanged
+    // snapshot.
+    if let Some(receipt) = events::departure(state, subject) {
+        let from_receipt = match characteristic {
+            PaidObjectCharacteristic::Power | PaidObjectCharacteristic::Toughness => {
+                let stat = match characteristic {
+                    PaidObjectCharacteristic::Power => EffectiveStat::Power,
+                    PaidObjectCharacteristic::Toughness => EffectiveStat::Toughness,
+                    PaidObjectCharacteristic::ManaValue => unreachable!(),
+                };
+                receipt
+                    .quantity(&QuantityDemand::SourceStat(stat))
+                    .and_then(|seal| seal.value)
+                    .or_else(|| {
+                        receipt.effective().and_then(|facts| match stat {
+                            EffectiveStat::Power => facts.power,
+                            EffectiveStat::Toughness => facts.toughness,
+                        })
+                    })
+            }
+            PaidObjectCharacteristic::ManaValue => receipt
+                .effective()
+                .and_then(|facts| facts.mana_value)
+                .map(|value| {
+                    i32::try_from(value).map_err(|_| {
+                        invalid_state("event object mana value exceeds signed i32 range")
+                    })
+                })
+                .transpose()?,
+        };
+        if let Some(value) = from_receipt {
+            return Ok(value);
+        }
+    }
+    if let Some(EventKind::ZoneChanged {
+        from,
+        origin,
+        to,
+        destination,
+        entry: entry_facts,
+        details,
+    }) = event_id
+        .and_then(|id| events::event_at(state, id))
+        .map(|row| &row.kind)
+    {
+        let on_departure = *from == Some(subject) && *origin == Zone::Battlefield;
+        let on_entry = *to == Some(subject) && *destination == Zone::Battlefield;
+        let snapshot = if on_departure {
+            details.as_ref().and_then(|d| d.before.as_ref())
+        } else if on_entry {
+            entry_facts.as_ref()
+        } else {
+            None
+        };
+        let from_event = match characteristic {
+            PaidObjectCharacteristic::Power => snapshot.and_then(|facts| facts.power),
+            PaidObjectCharacteristic::Toughness => snapshot.and_then(|facts| facts.toughness),
+            PaidObjectCharacteristic::ManaValue => snapshot
+                .and_then(|facts| facts.mana_value)
+                .or_else(|| {
+                    if on_departure || on_entry {
+                        details.as_ref().and_then(|d| d.mana_value)
+                    } else {
+                        None
+                    }
+                })
+                .map(|value| {
+                    i32::try_from(value).map_err(|_| {
+                        invalid_state("event object mana value exceeds signed i32 range")
+                    })
+                })
+                .transpose()?,
+        };
+        if let Some(value) = from_event {
+            return Ok(value);
+        }
+    }
+    Err(invalid_state(
+        "event_object_characteristic lacks live state or departure LKI evidence",
+    ))
 }
 
 fn committed_event_amount(state: &State, entry: &StackEntry) -> Result<u32, Error> {
@@ -1134,6 +1330,10 @@ fn signed_value_at_depth(
                 }
             }
         }
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic,
+            read,
+        }) => event_object_characteristic(state, catalog, entry, *characteristic, *read),
         AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot }) => {
             let target = super::bindings::current_bound_target(state, entry, usize::from(*slot))?
                 .ok_or_else(|| invalid_state("bound target is no longer available"))?;
@@ -1701,6 +1901,170 @@ mod tests {
             .move_object(target_ref, Zone::Graveyard, Some(BOB))
             .unwrap();
         assert!(signed_value(&state, &catalog, &object_entry, &power).is_err());
+    }
+
+    fn event_char_entry(
+        context: events::TriggerContext,
+        occurrence: Option<events::TriggerReceiptId>,
+    ) -> StackEntry {
+        let mut entry = target_char_entry(Vec::new());
+        entry.object.kind = crate::game::scheduler::StackKind::TriggeredAbility;
+        entry.trigger_context = context;
+        entry.trigger_occurrence = occurrence;
+        entry
+    }
+
+    #[test]
+    fn event_object_characteristic_reads_live_and_lki_stats_and_fails_closed() {
+        let (catalog, mut state, subject_ref) = target_char_fixture();
+        let power = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Power,
+            read: ObjectRead::CurrentOrDeparture,
+        });
+        let toughness = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Toughness,
+            read: ObjectRead::CurrentOrDeparture,
+        });
+        let mana_value = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::ManaValue,
+            read: ObjectRead::CurrentOrDeparture,
+        });
+        let current_only_power = AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Power,
+            read: ObjectRead::Current,
+        });
+
+        // No event object in TriggerContext::None fails closed.
+        let none_entry = event_char_entry(events::TriggerContext::None, None);
+        assert!(signed_value(&state, &catalog, &none_entry, &power).is_err());
+
+        // Live ETB object reads live power/toughness/mana_value (including counters).
+        let entry_facts = layers::current_characteristics(&state, &catalog, subject_ref)
+            .unwrap()
+            .unwrap();
+        let enter_details: events::ZoneDetails = serde_json::from_value(serde_json::json!({
+            "before": null,
+            "token": false,
+            "mana_value": 3,
+        }))
+        .unwrap();
+        let enter_event = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(subject_ref),
+                destination: Zone::Battlefield,
+                entry: Some(entry_facts),
+                details: Some(enter_details),
+            },
+        )
+        .unwrap();
+        let enter_entry = event_char_entry(
+            events::TriggerContext::Entry {
+                permanent: subject_ref,
+            },
+            Some(events::TriggerReceiptId {
+                id: events::TriggerId(1),
+                cause: enter_event,
+                discovery: None,
+            }),
+        );
+        assert_eq!(signed_value(&state, &catalog, &enter_entry, &power).unwrap(), 3);
+        assert_eq!(
+            signed_value(&state, &catalog, &enter_entry, &toughness).unwrap(),
+            4
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &enter_entry, &mana_value).unwrap(),
+            3
+        );
+
+        // Live counter pump updates live reads.
+        state
+            .object_mut(subject_ref)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 2);
+        assert_eq!(signed_value(&state, &catalog, &enter_entry, &power).unwrap(), 5);
+        assert_eq!(
+            signed_value(&state, &catalog, &enter_entry, &toughness).unwrap(),
+            6
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &enter_entry, &mana_value).unwrap(),
+            3
+        );
+
+        // Death trigger reads final pre-departure LKI from ZoneChanged.details.before.
+        let before_facts = layers::current_characteristics(&state, &catalog, subject_ref)
+            .unwrap()
+            .unwrap();
+        let died_ref = state
+            .move_object(subject_ref, Zone::Graveyard, Some(BOB))
+            .unwrap();
+        let die_details: events::ZoneDetails = serde_json::from_value(serde_json::json!({
+            "before": before_facts,
+            "token": false,
+            "mana_value": null,
+        }))
+        .unwrap();
+        let die_event = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(subject_ref),
+                origin: Zone::Battlefield,
+                to: Some(died_ref),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: Some(die_details),
+            },
+        )
+        .unwrap();
+        let die_entry = event_char_entry(
+            events::TriggerContext::SubscribedZone {
+                subject: subject_ref,
+                event: die_event,
+            },
+            Some(events::TriggerReceiptId {
+                id: events::TriggerId(2),
+                cause: die_event,
+                discovery: None,
+            }),
+        );
+        assert_eq!(signed_value(&state, &catalog, &die_entry, &power).unwrap(), 5);
+        assert_eq!(
+            signed_value(&state, &catalog, &die_entry, &toughness).unwrap(),
+            6
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &die_entry, &mana_value).unwrap(),
+            3
+        );
+        // ObjectRead::Current fails closed after departure.
+        assert!(signed_value(&state, &catalog, &die_entry, &current_only_power).is_err());
+
+        // CR 107.1a / 107.1b: negative stats preserve sign in signed_value and clamp to 0 in magnitude.
+        let (catalog2, mut state2, neg_ref) = target_char_fixture();
+        state2
+            .object_mut(neg_ref)
+            .unwrap()
+            .counters
+            .insert("-1/-1".into(), 5);
+        let neg_entry = event_char_entry(
+            events::TriggerContext::Entry { permanent: neg_ref },
+            None,
+        );
+        assert_eq!(signed_value(&state2, &catalog2, &neg_entry, &power).unwrap(), -2);
+        assert_eq!(magnitude(&state2, &catalog2, &neg_entry, &power).unwrap(), 0);
+        assert_eq!(
+            signed_value(&state2, &catalog2, &neg_entry, &toughness).unwrap(),
+            -1
+        );
+        assert_eq!(
+            magnitude(&state2, &catalog2, &neg_entry, &toughness).unwrap(),
+            0
+        );
     }
 
     #[test]

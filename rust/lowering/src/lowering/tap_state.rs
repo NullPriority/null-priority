@@ -11,7 +11,9 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{
+    ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope, Operation,
+};
 use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
 use _np_rules_native::game::state::Zone;
 
@@ -56,6 +58,111 @@ fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringR
         .ok_or_else(|| err(format!("{label}.{key} must be a string")))
 }
 
+fn lower_extra_combat_after_untap(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    require_exact_keys(
+        map,
+        &["op", "tapped", "extra_combat_after_untap"],
+        "set_public_tap_state(extra_combat_after_untap)",
+    )?;
+    if req_str(map, "op", "set_public_tap_state")? != "set_public_tap_state" {
+        return Err(err("set_public_tap_state op mismatch"));
+    }
+    if req_bool(map, "tapped", "set_public_tap_state")? {
+        return Err(err(
+            "set_public_tap_state with extra_combat_after_untap requires tapped: false",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "set_public_tap_state with extra_combat_after_untap requires empty targets",
+        ));
+    }
+    let followup = map
+        .get("extra_combat_after_untap")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("extra_combat_after_untap must be an object"))?;
+    let schema_version = followup
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("extra_combat_after_untap.schema_version must be an integer"))?;
+
+    let (field, plan) = match schema_version {
+        1 => (
+            "controlled_creatures",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::ControlledCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::None,
+            },
+        ),
+        3 => (
+            "own_combat_only",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::ControlledCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrentOwnTurn,
+                rider: ExtraCombatRider::None,
+            },
+        ),
+        5 => (
+            "controlled_creatures_main_pair",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::ControlledCreatures,
+                phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterMain,
+                rider: ExtraCombatRider::None,
+            },
+        ),
+        7 => (
+            "attacking_creatures_with_keywords",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::GrantTrampleLifelinkHasteUntilEndOfTurn,
+            },
+        ),
+        10 => (
+            "power_damage_controlled_untap_and_first_own_combat",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::ControlledCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                rider: ExtraCombatRider::None,
+            },
+        ),
+        14 => (
+            "goad_attackers",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::GoadAttackingCreatures,
+            },
+        ),
+        15 => (
+            "controlled_keywords_main_pair",
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::None,
+                phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+                rider: ExtraCombatRider::GrantFirstStrikeVigilanceUntilEndOfTurn,
+            },
+        ),
+        other => {
+            return Err(err(format!(
+                "set_public_tap_state extra_combat_after_untap schema_version {other} is not supported"
+            )));
+        }
+    };
+    require_exact_keys(
+        followup,
+        &["schema_version", field],
+        "extra_combat_after_untap",
+    )?;
+    if !req_bool(followup, field, "extra_combat_after_untap")? {
+        return Err(err(format!("extra_combat_after_untap.{field} must be true")));
+    }
+    Ok(Operation::ScheduleExtraCombat { plan })
+}
+
 /// Lower a plain closed 4-key `set_public_tap_state` effect node into
 /// `Operation::SetPublicTapState`.
 pub(super) fn lower_set_public_tap_state(
@@ -69,9 +176,7 @@ pub(super) fn lower_set_public_tap_state(
     }
 
     if map.contains_key("extra_combat_after_untap") {
-        return Err(err(
-            "set_public_tap_state with extra_combat_after_untap is not supported",
-        ));
+        return lower_extra_combat_after_untap(map, targets);
     }
     for key in map.keys() {
         if key.ends_with("_version") || key == "while_source_remains_tapped" {
@@ -437,6 +542,90 @@ mod tests {
             val.as_object_mut().unwrap().insert(rider.into(), json!(1));
             assert!(lower(6, val, &[]).is_err(), "should reject rider {rider}");
         }
+    }
+
+
+    #[test]
+    fn lowers_closed_extra_combat_after_untap_variants() {
+        let cases = [
+            (
+                1,
+                "controlled_creatures",
+                ExtraCombatUntapScope::ControlledCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                ExtraCombatRider::None,
+            ),
+            (
+                3,
+                "own_combat_only",
+                ExtraCombatUntapScope::ControlledCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterCurrentOwnTurn,
+                ExtraCombatRider::None,
+            ),
+            (
+                5,
+                "controlled_creatures_main_pair",
+                ExtraCombatUntapScope::ControlledCreatures,
+                ExtraCombatPhaseMode::CombatAndMainAfterMain,
+                ExtraCombatRider::None,
+            ),
+            (
+                7,
+                "attacking_creatures_with_keywords",
+                ExtraCombatUntapScope::AttackingCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                ExtraCombatRider::GrantTrampleLifelinkHasteUntilEndOfTurn,
+            ),
+            (
+                10,
+                "power_damage_controlled_untap_and_first_own_combat",
+                ExtraCombatUntapScope::ControlledCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                ExtraCombatRider::None,
+            ),
+            (
+                14,
+                "goad_attackers",
+                ExtraCombatUntapScope::AttackingCreatures,
+                ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                ExtraCombatRider::GoadAttackingCreatures,
+            ),
+            (
+                15,
+                "controlled_keywords_main_pair",
+                ExtraCombatUntapScope::None,
+                ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+                ExtraCombatRider::GrantFirstStrikeVigilanceUntilEndOfTurn,
+            ),
+        ];
+        for (version, field, untap, phase_mode, rider) in cases {
+            let mut followup = serde_json::Map::new();
+            followup.insert("schema_version".into(), json!(version));
+            followup.insert(field.into(), json!(true));
+            let val = json!({
+                "op": "set_public_tap_state",
+                "tapped": false,
+                "extra_combat_after_untap": Value::Object(followup),
+            });
+            let op = lower(6, val, &[]).unwrap_or_else(|e| panic!("v{version}: {}", e.message));
+            assert_eq!(
+                op,
+                Operation::ScheduleExtraCombat {
+                    plan: ExtraCombatPlan {
+                        untap,
+                        phase_mode,
+                        rider,
+                    }
+                }
+            );
+        }
+        // Unknown version fails closed.
+        let unknown = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": { "schema_version": 99, "controlled_creatures": true }
+        });
+        assert!(lower(6, unknown, &[]).is_err());
     }
 
     #[test]

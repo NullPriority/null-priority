@@ -357,6 +357,7 @@ fn granted_equip_and_equip_grant_pass_admission_and_reject_bad_shells() {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -429,6 +430,7 @@ fn target_groups_and_v6_operations_validate_strictly() {
             min_per_target: 1,
         }),
         distinct_controllers: false,
+        same_owner: false,
         globally_distinct: false,
         different_from_groups: vec![],
         same_player_group: None,
@@ -482,6 +484,7 @@ fn target_groups_and_v6_operations_validate_strictly() {
             destination: crate::game::artifacts::instruction::LinkedReturnDestination::Hand,
             tapped: true,
             delayed_next_end_step: false,
+            entry_counters: Vec::new(),
         }],
     );
     assert!(fixture_catalog_v6(vec![tapped_to_hand]).is_err());
@@ -546,6 +549,7 @@ fn tap_target_admits_resolving_sources_and_permanent_targets_only() {
                 colored: [0; 6],
             },
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -895,6 +899,7 @@ fn v6_widened_targets_and_sources_preserve_v5_strictness() {
                 colored: [0; 6],
             },
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -938,6 +943,40 @@ fn v6_widened_targets_and_sources_preserve_v5_strictness() {
         }],
     );
     assert!(fixture_catalog_v6(vec![cant_block]).is_ok());
+
+    let cant_block_multi = spell_card(
+        vec![TargetRequirement::Creature, TargetRequirement::Creature],
+        vec![Operation::Sequence {
+            body: vec![
+                Operation::GrantDeclarationRestriction {
+                    target: 0,
+                    restriction: DeclarationRestriction::CantBlock,
+                },
+                Operation::GrantDeclarationRestriction {
+                    target: 1,
+                    restriction: DeclarationRestriction::CantBlock,
+                },
+            ],
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![cant_block_multi]).is_ok());
+
+    let cant_block_oob = spell_card(
+        vec![TargetRequirement::Creature, TargetRequirement::Creature],
+        vec![Operation::Sequence {
+            body: vec![
+                Operation::GrantDeclarationRestriction {
+                    target: 0,
+                    restriction: DeclarationRestriction::CantBlock,
+                },
+                Operation::GrantDeclarationRestriction {
+                    target: 2,
+                    restriction: DeclarationRestriction::CantBlock,
+                },
+            ],
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![cant_block_oob]).is_err());
 }
 
 #[test]
@@ -964,6 +1003,7 @@ fn wave4_regenerate_library_public_condition_reanimate_graveyard_exile_and_count
                     colored: [0; 6],
                 },
                 tap_source,
+                untap_source: false,
                 sacrifice_source,
                 exile_source: false,
                 discard_source: false,
@@ -1421,6 +1461,8 @@ fn wave4_wave5_operations_admit_in_v6_and_reject_bad_targets() {
         },
         Operation::Exploit,
         Operation::TemptWithTheRing,
+        Operation::VentureIntoDungeon,
+        Operation::TakeInitiative,
         Operation::Proliferate,
         Operation::CumulativeUpkeep {
             cost_per_counter: ManaCost {
@@ -1432,6 +1474,7 @@ fn wave4_wave5_operations_admit_in_v6_and_reject_bad_targets() {
             timing: DelayedScheduleTiming::NextEndStep,
             ability_id: format!("{SPELL_ID}:ab1"),
             bind_source: true,
+            object_binding: None,
         },
         Operation::PlaceCountersOnSet {
             predicate: ObjectPredicate {
@@ -1509,6 +1552,7 @@ fn wave4_wave5_operations_admit_in_v6_and_reject_bad_targets() {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             },
         ),
         (
@@ -1656,6 +1700,7 @@ fn wave6_admission_widenings_preserve_v5_and_reject_invalid_targets() {
                 colored: [0; 6],
             },
             tap_source,
+            untap_source: false,
             sacrifice_source,
             exile_source: false,
             discard_source: false,
@@ -1757,6 +1802,7 @@ fn wave6_admission_widenings_preserve_v5_and_reject_invalid_targets() {
                         colored: [0; 6],
                     },
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -2190,6 +2236,7 @@ fn wave7_ordered_v4_and_modifier_widenings_preserve_v5() {
                         colored: [0; 6],
                     },
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -2397,6 +2444,11 @@ fn goad_detain_suspect_manifest_top_admission_v6_gates() {
     let manifest = spell_card(vec![], vec![Operation::ManifestTop]);
     assert!(fixture_catalog_v6(vec![manifest.clone()]).is_ok());
     assert!(catalog_at_version(manifest, 5).is_err());
+
+    // ManifestDread: v6 accept (untargeted), v5 reject.
+    let manifest_dread = spell_card(vec![], vec![Operation::ManifestDread]);
+    assert!(fixture_catalog_v6(vec![manifest_dread.clone()]).is_ok());
+    assert!(catalog_at_version(manifest_dread, 5).is_err());
 }
 
 #[test]
@@ -2439,6 +2491,54 @@ fn life_batch_declared_attack_requires_attack_trigger() {
         }],
     );
     assert!(fixture_catalog_v6(vec![drain_attack]).is_ok());
+
+    // Afflict shape: v6 BecomesBlocked subscription with DeclaredAttack loss.
+    let becomes_blocked_loss = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(crate::game::events::Subscription {
+                source: crate::game::events::SourceRoster::Battlefield,
+                timing: crate::game::events::Timing::BecomesBlocked {
+                    subject: crate::game::events::BecomesBlockedSubject::Controlled,
+                },
+                cardinality: crate::game::events::Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        },
+        vec![],
+        vec![Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::DeclaredAttack,
+                gain: CompanionGain::None,
+            },
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![becomes_blocked_loss]).is_ok());
+
+    // Legacy self-afflict shape: Timing::Block { subject: SourceBecomesBlocked }.
+    let self_becomes_blocked_loss = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(crate::game::events::Subscription {
+                source: crate::game::events::SourceRoster::Battlefield,
+                timing: crate::game::events::Timing::Block {
+                    subject: crate::game::events::BlockSubject::SourceBecomesBlocked,
+                },
+                cardinality: crate::game::events::Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        },
+        vec![],
+        vec![Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers: RecipientRef::DeclaredAttack,
+                gain: CompanionGain::None,
+            },
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![self_becomes_blocked_loss]).is_ok());
 
     // Adjacent reject: non-attack trigger lacks an attack occurrence binding.
     let etb_reject = permanent_card_with_ability(
@@ -3167,6 +3267,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                         colored: [0, 0, 0, 2, 0, 0],
                     },
                     tap_source,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -3205,6 +3306,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -3357,6 +3459,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                 min_per_target: 1,
             }),
             distinct_controllers: false,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: vec![],
             same_player_group: None,
@@ -3464,6 +3567,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                         colored: [0; 6],
                     },
                     tap_source: true,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -3574,6 +3678,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                         colored: [0; 6],
                     },
                     tap_source: true,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -3598,6 +3703,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
             damage_kind: DamagePreventionKind::Any,
             application_group: None,
             scope: None,
+            aftermath: None,
         }],
     );
     assert!(fixture_catalog_v6(vec![vestige.clone()]).is_ok());
@@ -3614,6 +3720,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                         colored: [0, 0, 0, 1, 0, 0],
                     },
                     tap_source: true,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -3668,6 +3775,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
                             colored: [0; 6],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -3767,6 +3875,7 @@ fn wave8_batch3_return_source_destruction_batch_owner_life_and_stack_ability() {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -4983,4 +5092,56 @@ fn wave5_lifted_operations_admit_v6_and_reject_v5() {
     let station = spell_card(vec![], vec![Operation::Station]);
     assert!(fixture_catalog_v6(vec![station.clone()]).is_ok());
     assert!(catalog_at_version(station, 5).is_err());
+
+    // 8. DestroyTargets with announced_target_count: true admits v6, rejects v5
+    let destroy_targets = spell_card(
+        vec![],
+        vec![Operation::DestroyTargets {
+            targets: Vec::new(),
+            regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+            announced_target_count: true,
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![destroy_targets.clone()]).is_ok());
+    assert!(catalog_at_version(destroy_targets, 5).is_err());
+
+    // 9. CreateTokenThenCounters
+    let fractal_id = format!("token:{SPELL_ID}:spell:0");
+    let fractal = TokenDefinition {
+        id: fractal_id,
+        parent_card: SPELL_ID.into(),
+        parent_ability: format!("{SPELL_ID}:spell"),
+        instruction_path: None,
+        definition_sha256: String::new(),
+        name: "Fractal Token".into(),
+        card_types: vec![CardType::Creature],
+        subtypes: vec!["fractal".into()],
+        colors: vec![ManaColor::Green, ManaColor::Blue],
+        power: Some(0),
+        toughness: Some(0),
+        keywords: vec![],
+        abilities: vec![],
+        legendary: false,
+    };
+    let create_then_counters = spell_card(
+        vec![],
+        vec![Operation::CreateTokenThenCounters {
+            token: fractal.clone(),
+            amount: AmountExpr::Fixed(3),
+        }],
+    );
+    assert!(Catalog::from_lowered_card(
+        create_then_counters.clone(),
+        vec![fractal.clone()],
+        6,
+        CapabilityProfile::CommanderReview,
+    )
+    .is_ok());
+    assert!(Catalog::from_lowered_card(
+        create_then_counters,
+        vec![fractal],
+        5,
+        CapabilityProfile::CommanderReview,
+    )
+    .is_err());
 }

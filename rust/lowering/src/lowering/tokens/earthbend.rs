@@ -4,9 +4,13 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::quantity::{
+    AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
+};
+use _np_rules_native::game::artifacts::{ObjectPredicate, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
+use crate::lowering::tokens::copy_overrides::lower_copy_quantity;
 use crate::lowering::tokens::creation::{
     EarthbendAmountSpec, EarthbendTargetRef, parse_earthbend_land,
 };
@@ -54,19 +58,62 @@ pub(crate) fn lower_earthbend_land(
             targets.len()
         )));
     }
-    let target = match spec.target {
-        EarthbendTargetRef::Target0 => "$target.0",
-        EarthbendTargetRef::TargetGroup0 => "$target_group.target_0.0",
-        EarthbendTargetRef::TargetGroup1 => "$target_group.target_1.0",
+    let amount = match &spec.amount {
+        EarthbendAmountSpec::Fixed { value } => {
+            let count = i32::try_from(*value)
+                .map_err(|_| err("earthbend_land fixed amount exceeds i32::MAX"))?;
+            if count <= 0 {
+                return Err(err("earthbend_land fixed amount must be positive"));
+            }
+            AmountExpr::Fixed(count)
+        }
+        EarthbendAmountSpec::ControllerPublicCounter {
+            counter,
+            coefficient,
+            ..
+        } => {
+            if counter != "experience" {
+                return Err(err(format!(
+                    "unsupported earthbend_land controller public counter `{counter}`"
+                )));
+            }
+            let quantity = QueryQuantity {
+                domain: QueryDomain::ControllerExperienceCounters,
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            quantity
+                .validate()
+                .map_err(|error| err(error.to_string()))?;
+            let base = AmountExpr::PublicQuery {
+                quantity,
+                read: ObjectRead::Current,
+            };
+            if *coefficient == 1 {
+                base
+            } else {
+                let multiplier = i32::try_from(*coefficient).map_err(|_| {
+                    err("earthbend_land counter coefficient exceeds i32::MAX")
+                })?;
+                AmountExpr::Adjusted {
+                    expr: Box::new(base),
+                    arithmetic: AmountArithmetic {
+                        multiplier,
+                        ..AmountArithmetic::default()
+                    },
+                }
+            }
+        }
+        EarthbendAmountSpec::PublicQuery(_) => {
+            lower_copy_quantity(&map["amount"], ctx.schema_version)?
+        }
     };
-    let amount_kind = match &spec.amount {
-        EarthbendAmountSpec::Fixed { .. } => "fixed",
-        EarthbendAmountSpec::ControllerPublicCounter { .. } => "controller_public_counter_count",
-        EarthbendAmountSpec::PublicQuery(_) => "public_query_effect_amount",
+    let op = Operation::Earthbend {
+        target: slot,
+        amount,
     };
-    Err(err(format!(
-        "earthbend_land (target={target}, amount_kind={amount_kind}) is not representable on existing Operation::*; add Operation::Earthbend {{ target, amount }} with permanent 0/0 haste animation, +1/+1 counters, and delayed die/exile return-tapped trigger"
-    )))
+    op.validate().map_err(|error| err(error.detail))?;
+    Ok(op)
 }
 
 #[cfg(test)]
@@ -134,46 +181,65 @@ mod tests {
             v5_err.message
         );
 
-        let v6_err = lower_with_version(6, payload).unwrap_err();
-        assert!(v6_err.message.contains("Operation::Earthbend"));
-        assert!(v6_err.message.contains("0/0 haste animation"));
-        assert!(v6_err.message.contains("+1/+1 counters"));
-        assert!(v6_err.message.contains("die/exile return-tapped trigger"));
+        let op = lower_with_version(6, payload).expect("v6 earthbend lowers");
+        assert!(matches!(
+            op,
+            Operation::Earthbend {
+                target: 0,
+                amount: AmountExpr::Fixed(2),
+            }
+        ));
     }
 
     #[test]
     fn validates_all_closed_target_bindings_and_supported_amount_forms() {
-        for (target, amount, expected_kind) in [
-            ("$target.0", json!(2), "fixed"),
-            ("$target_group.target_0.0", json!(4), "fixed"),
-            (
-                "$target_group.target_1.0",
-                json!({
+        let op0 = lower_with_version(
+            6,
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": 2 }),
+        )
+        .expect("target.0 fixed");
+        assert!(matches!(
+            op0,
+            Operation::Earthbend { target: 0, amount: AmountExpr::Fixed(2) }
+        ));
+
+        let op_g0 = lower_with_version(
+            6,
+            json!({ "op": "earthbend_land", "target": "$target_group.target_0.0", "amount": 4 }),
+        )
+        .expect("target_group.target_0.0 fixed");
+        assert!(matches!(
+            op_g0,
+            Operation::Earthbend { target: 0, amount: AmountExpr::Fixed(4) }
+        ));
+
+        let op_g1 = lower_with_version(
+            6,
+            json!({
+                "op": "earthbend_land",
+                "target": "$target_group.target_1.0",
+                "amount": {
                     "kind": "controller_public_counter_count",
                     "counter": "experience",
                     "coefficient": 1,
                     "schema_version": 1
-                }),
-                "controller_public_counter_count",
-            ),
-        ] {
-            let err = lower_with_version(
-                6,
-                json!({
-                    "op": "earthbend_land",
-                    "target": target,
-                    "amount": amount
-                }),
-            )
-            .unwrap_err();
-            assert!(
-                err.message.contains("Operation::Earthbend")
-                    && err.message.contains(target)
-                    && err.message.contains(expected_kind),
-                "unexpected diagnostic for target={target}: {}",
-                err.message
-            );
-        }
+                }
+            }),
+        )
+        .expect("target_group.target_1.0 experience");
+        assert!(matches!(
+            op_g1,
+            Operation::Earthbend {
+                target: 1,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::ControllerExperienceCounters,
+                        ..
+                    },
+                    read: ObjectRead::Current,
+                },
+            }
+        ));
     }
 
     #[test]

@@ -961,6 +961,8 @@ impl<'a> StaticSourceRef<'a> {
 
     pub(super) fn controller(self) -> SeatId {
         match self {
+            // CR 109.5: A card in a graveyard has no controller, so "you" refers to its owner.
+            Self::Card(card) if card.zone == Zone::Graveyard => card.owner,
             Self::Card(card) => card.controller,
             Self::Emblem(emblem) => emblem.controller,
         }
@@ -1042,6 +1044,28 @@ impl<'a> StaticSources<'a> {
                         band_grants.push((source, recipients, quality));
                     }
                     _ => {}
+                }
+            }
+        }
+        // CR 113.6b / CR 109.5: Graveyard-active static continuous grants apply only
+        // while the source card is in a player's graveyard. Battlefield ability-loss
+        // effects do not suppress them, and "you" binds to the card's owner.
+        for player in state.players() {
+            for &id in state.objects_in(player.id, Zone::Graveyard) {
+                let Some(source) = state.card(id) else {
+                    continue;
+                };
+                if source.face_down {
+                    continue;
+                }
+                let owner = definition(catalog, source)?;
+                for ability in &owner.abilities {
+                    if let AbilityKind::GraveyardContinuous { modifier } = &ability.kind {
+                        sources.push((
+                            StaticSourceRef::Card(source),
+                            StaticEffect::Qualified(modifier),
+                        ));
+                    }
                 }
             }
         }
@@ -1299,7 +1323,8 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         | GrantedAbility::WardSacrificePermanent => Some(Keyword::Ward),
         GrantedAbility::ActivatedManaTap { .. }
         | GrantedAbility::TapActivated { .. }
-        | GrantedAbility::Triggered { .. } => None,
+        | GrantedAbility::Triggered { .. }
+        | GrantedAbility::CrewPowerBonus { .. } => None,
     }
 }
 
@@ -2103,10 +2128,10 @@ pub(super) fn current_values(
         }
     }
     // CR 613.4b: Resolution-time Layer 7b base P/T overrides apply before
-    // counters and Layer 7c modifiers.
+    // counters and Layer 7c modifiers. Single-axis overrides preserve the other
+    // characteristic (CR 701.12g: Tree of Perdition/Redemption, Evra).
     for effect in timed() {
-        if let (Some(base_power), Some(base_toughness)) = (effect.base_power, effect.base_toughness)
-        {
+        if effect.base_power.is_some() || effect.base_toughness.is_some() {
             if duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
                 && (effect.duration.expires_on_turn_end()
                     || effect.duration.expires_on_end_of_next_turn())
@@ -2114,7 +2139,12 @@ pub(super) fn current_values(
                 return Err(turn_duration_error());
             }
             if is_creature {
-                values.stats = (Some(i64::from(base_power)), Some(i64::from(base_toughness)));
+                if let Some(base_power) = effect.base_power {
+                    values.stats.0 = Some(i64::from(base_power));
+                }
+                if let Some(base_toughness) = effect.base_toughness {
+                    values.stats.1 = Some(i64::from(base_toughness));
+                }
             }
         }
     }
@@ -2755,10 +2785,74 @@ pub fn set_base_pt_until_end_of_turn(
     Ok(true)
 }
 
+/// Install a persistent Layer 7b base power and toughness override on a live
+/// battlefield incarnation using `Duration::ZoneObject` (CR 613.4b).
+/// Used for tokens created with dynamic P/T (e.g. X/X tokens); cleared when
+/// the incarnation leaves the battlefield via `prune_stale_modifiers`.
+pub fn set_base_pt_persistent(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    base_power: i32,
+    base_toughness: i32,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported persistent base P/T override",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::ZoneObject,
+        base_power: Some(base_power),
+        base_toughness: Some(base_toughness),
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// Install a persistent `Duration::ZoneObject` Layer 7b base power OR base
+/// toughness override on a live battlefield permanent (CR 613.4b / CR 701.12g).
+/// Used by life-and-characteristic exchanges such as Tree of Perdition,
+/// Tree of Redemption, and Evra, Halcyon Witness.
+pub fn set_base_characteristic_persistent(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    base_power: Option<i32>,
+    base_toughness: Option<i32>,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported persistent base characteristic override",
+        ));
+    }
+    if base_power.is_some() == base_toughness.is_some() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "persistent base characteristic override requires exactly one of base_power or base_toughness",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::ZoneObject,
+        base_power,
+        base_toughness,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
 /// Install a combined Layer 4/5/6/7b animation/characteristic override on a
-/// live battlefield permanent until end of turn.
+/// live battlefield permanent for `Duration::UntilEndOfTurn` or `Duration::ZoneObject`.
 #[allow(clippy::too_many_arguments)]
-pub fn set_source_characteristics_until_end_of_turn(
+pub fn set_source_characteristics_for_duration(
     state: &mut State,
     catalog: &Catalog,
     target: ObjectRef,
@@ -2771,11 +2865,18 @@ pub fn set_source_characteristics_until_end_of_turn(
     retain_types: bool,
     retain_creature_subtypes: bool,
     remove_all_abilities: bool,
+    duration: Duration,
 ) -> Result<bool, Error> {
     if catalog.schema_version() < 6 {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "unsupported timed source characteristic override",
+        ));
+    }
+    if !matches!(duration, Duration::UntilEndOfTurn | Duration::ZoneObject) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported duration for source characteristic override",
         ));
     }
     if base_power.is_some() != base_toughness.is_some() {
@@ -2829,7 +2930,7 @@ pub fn set_source_characteristics_until_end_of_turn(
         None
     };
     state.continuous_effects.push(TimedModifier {
-        duration: Duration::UntilEndOfTurn,
+        duration,
         modifier: Modifier {
             power: 0,
             toughness: 0,
@@ -2852,6 +2953,40 @@ pub fn set_source_characteristics_until_end_of_turn(
         ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(true)
+}
+
+/// Install a combined Layer 4/5/6/7b animation/characteristic override on a
+/// live battlefield permanent until end of turn.
+#[allow(clippy::too_many_arguments)]
+pub fn set_source_characteristics_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    base_power: Option<i32>,
+    base_toughness: Option<i32>,
+    card_types: Option<Vec<CardType>>,
+    colors: Option<Vec<ManaColor>>,
+    subtypes: Option<Vec<String>>,
+    keywords: Vec<Keyword>,
+    retain_types: bool,
+    retain_creature_subtypes: bool,
+    remove_all_abilities: bool,
+) -> Result<bool, Error> {
+    set_source_characteristics_for_duration(
+        state,
+        catalog,
+        target,
+        base_power,
+        base_toughness,
+        card_types,
+        colors,
+        subtypes,
+        keywords,
+        retain_types,
+        retain_creature_subtypes,
+        remove_all_abilities,
+        Duration::UntilEndOfTurn,
+    )
 }
 
 fn temporary_recipient(state: &State, target: ObjectRef) -> Result<&Card, Error> {
@@ -3198,6 +3333,13 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                     && valid_keyword_loss(&effect.keyword_loss)
             }
             None if !effect.added_card_types.is_empty() => {
+                let subtypes_valid = effect.added_subtypes.is_empty()
+                    || (matches!(effect.duration, Duration::UntilEndOfTurn | Duration::ZoneObject)
+                        && valid_added_subtypes(&effect.added_subtypes));
+                let base_pt_valid = (effect.base_power.is_none() && effect.base_toughness.is_none())
+                    || (matches!(effect.duration, Duration::UntilEndOfTurn | Duration::ZoneObject)
+                        && effect.base_power.is_some()
+                        && effect.base_toughness.is_some());
                 catalog.schema_version() >= 6
                     && matches!(
                         effect.duration,
@@ -3207,12 +3349,8 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                             | Duration::UntilSourceBattlefieldExit
                             | Duration::UntilRecipientControllerUntap
                     )
-                    && effect.added_subtypes.is_empty()
-                    && ((effect.base_power.is_none() && effect.base_toughness.is_none())
-                        || (effect.duration == Duration::ZoneObject
-                            && effect.base_power.is_some()
-                            && effect.base_toughness.is_some()
-                            && effect.retain_types))
+                    && subtypes_valid
+                    && base_pt_valid
                     && (effect.modifier.is_empty() || effect.modifier.is_valid())
                     && valid_added_card_types(&effect.added_card_types)
             }
@@ -3254,10 +3392,11 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             }
             None if effect.base_power.is_some() || effect.base_toughness.is_some() => {
                 catalog.schema_version() >= 6
-                    && effect.duration == Duration::UntilEndOfTurn
-                    && effect.base_power.is_some()
-                    && effect.base_toughness.is_some()
                     && effect.modifier.is_empty()
+                    && ((effect.duration == Duration::UntilEndOfTurn
+                        && effect.base_power.is_some()
+                        && effect.base_toughness.is_some())
+                        || effect.duration == Duration::ZoneObject)
             }
             None => effect.modifier.is_valid(),
         };
@@ -3369,6 +3508,56 @@ mod tests {
     }
 
     fn test_card_def(id: &str, name: &str, card_type: CardType) -> CardDefinition {
+        let is_land = card_type == CardType::Land;
+        let abilities = if is_land {
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{id}:fixture:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec {
+                        access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::ActivationCost {
+                            mana: crate::game::artifacts::ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: crate::game::artifacts::ActivationResult::Mana(
+                            crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                        ),
+                        spend_restriction: None,
+                        requirements: crate::game::artifacts::ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )]
+        } else {
+            vec![crate::game::artifacts::AbilityDefinition {
+                id: format!("{id}:fixture:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }]
+        };
         CardDefinition {
             layout: Default::default(),
             secondary_face: None,
@@ -3386,24 +3575,12 @@ mod tests {
             keywords: Vec::new(),
             colors: vec![ManaColor::White],
             color_identity: vec![ManaColor::White],
-            mana_cost: Some(crate::game::artifacts::ManaCost {
+            mana_cost: (!is_land).then_some(crate::game::artifacts::ManaCost {
                 generic: 1,
                 colored: [1, 0, 0, 0, 0, 0],
             }),
             aura_enchant: None,
-            abilities: vec![crate::game::artifacts::AbilityDefinition {
-                id: format!("{id}:fixture:spell"),
-                kind: AbilityKind::Spell,
-                targets: Vec::new(),
-                instructions: Vec::new(),
-                costs: None,
-                modes: Vec::new(),
-                mode_count: None,
-                min_modes: None,
-                max_modes: None,
-                allow_repeat_modes: false,
-                target_groups: Vec::new(),
-            }],
+            abilities,
             source: test_provenance(),
             saga_final_chapter: None,
         }
@@ -5145,5 +5322,436 @@ mod tests {
         // Cleanup expires Duration::UntilEndOfTurn effects cleanly.
         expire_end_of_turn(&mut state);
         assert!(state.continuous_effects.is_empty());
+    }
+    #[test]
+    fn graveyard_continuous_brawn_grants_trample_only_from_graveyard_with_forest() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::object_predicate::ObjectPredicate;
+        use crate::game::artifacts::quantity::{
+            ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+        };
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut brawn = test_card_def(
+            "00876e98-d062-4a12-85e6-86a2b20cf867",
+            "Brawn",
+            CardType::Creature,
+        );
+        brawn.abilities.push(crate::game::artifacts::AbilityDefinition {
+            id: format!("{}:static:front:n2", brawn.id),
+            kind: AbilityKind::GraveyardContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: ControllerRelation::ContextController,
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            power: 0,
+                            toughness: 0,
+                            keywords: vec![Keyword::Trample],
+                            remove_keywords: Vec::new(),
+                            protection: Vec::new(),
+                            granted_abilities: Vec::new(),
+                        },
+                    },
+                    condition: Some(PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::Battlefield,
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: ControllerRelation::ContextController,
+                                types_all: vec![CardType::Land],
+                                subtypes_all: vec!["forest".into()],
+                                ..ObjectPredicate::default()
+                            },
+                            reduction: QueryReduction::Count,
+                        },
+                        minimum: 1,
+                    }),
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: Vec::new(),
+                    all_creature_types: false,
+                    leveler_bands: None,
+                    station_symbols: None,
+                    control_change: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let bear = test_card_def(
+            "91000000-0000-0000-0000-000000000201",
+            "Runeclaw Bear",
+            CardType::Creature,
+        );
+        let mut forest = test_card_def(
+            "91000000-0000-0000-0000-000000000202",
+            "Forest",
+            CardType::Land,
+        );
+        forest.subtypes = vec!["forest".into()];
+        let catalog = fixture_catalog_v6(vec![brawn.clone(), bear.clone(), forest.clone()]).unwrap();
+        let mut state = State::empty(
+            "graveyard-brawn-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+
+        let my_bear = insert_bf(&mut state, &bear.id, SeatId(0));
+        let opp_bear = insert_bf(&mut state, &bear.id, SeatId(1));
+        let brawn_bf = insert_bf(&mut state, &brawn.id, SeatId(0));
+        let forest_ref = insert_bf(&mut state, &forest.id, SeatId(0));
+
+        // On the battlefield, Brawn's graveyard-only ability does not apply.
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_bear).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(!vals.keywords.contains(&Keyword::Trample));
+
+        // In graveyard WITH a Forest: owner's creature gets trample, opponent's does not.
+        let brawn_gy = state.move_object(brawn_bf, Zone::Graveyard, None).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_bear).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(vals.keywords.contains(&Keyword::Trample));
+
+        let opp_card = state.object(opp_bear).unwrap();
+        let opp_early = early_facts(&state, &catalog, opp_card).unwrap();
+        let opp_vals = current_values(&state, opp_card, &opp_early, &sources).unwrap();
+        assert!(!opp_vals.keywords.contains(&Keyword::Trample));
+
+        // Removing the Forest turns the grant off.
+        state.move_object(forest_ref, Zone::Exile, None).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_bear).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(!vals.keywords.contains(&Keyword::Trample));
+
+        // Restore a Forest, then exile Brawn: grant stops immediately.
+        let _forest2 = insert_bf(&mut state, &forest.id, SeatId(0));
+        state.move_object(brawn_gy, Zone::Exile, None).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_bear).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(!vals.keywords.contains(&Keyword::Trample));
+    }
+
+    #[test]
+    fn graveyard_continuous_riftstone_portal_grants_mana_tap_to_owner_lands() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::object_predicate::ObjectPredicate;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind, SeatId};
+
+        let mana_grant = GrantedAbility::ActivatedManaTap {
+            colors: vec![ManaColor::Green, ManaColor::White],
+        };
+        let mut portal = test_card_def(
+            "8d7e05ba-5406-4d5e-bb8f-a4a6f3b0eaa7",
+            "Riftstone Portal",
+            CardType::Land,
+        );
+        portal.abilities = vec![crate::game::artifacts::AbilityDefinition {
+            id: format!("{}:static:front:n2", portal.id),
+            kind: AbilityKind::GraveyardContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: ControllerRelation::ContextController,
+                                types_all: vec![CardType::Land],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier::default(),
+                    },
+                    condition: None,
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: vec![mana_grant.clone()],
+                    all_creature_types: false,
+                    leveler_bands: None,
+                    station_symbols: None,
+                    control_change: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        }];
+        let wastes = test_card_def(
+            "91000000-0000-0000-0000-000000000203",
+            "Wastes",
+            CardType::Land,
+        );
+        let catalog = fixture_catalog_v6(vec![portal.clone(), wastes.clone()]).unwrap();
+        let mut state = State::empty(
+            "graveyard-riftstone-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+
+        let my_land = insert_bf(&mut state, &wastes.id, SeatId(0));
+        let opp_land = insert_bf(&mut state, &wastes.id, SeatId(1));
+        let portal_gy = state
+            .insert_card(
+                FixtureCard {
+                    definition: portal.id.clone(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        // Simulate stale controller state: CR 109.5 still uses owner (SeatId(0)).
+        state.object_mut(portal_gy).unwrap().controller = SeatId(1);
+
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_land).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let my_vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(my_vals.granted_abilities.contains(&mana_grant));
+
+        let opp_card = state.object(opp_land).unwrap();
+        let opp_early = early_facts(&state, &catalog, opp_card).unwrap();
+        let opp_vals = current_values(&state, opp_card, &opp_early, &sources).unwrap();
+        assert!(!opp_vals.granted_abilities.contains(&mana_grant));
+
+        state.move_object(portal_gy, Zone::Exile, None).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let my_card = state.object(my_land).unwrap();
+        let my_early = early_facts(&state, &catalog, my_card).unwrap();
+        let my_vals = current_values(&state, my_card, &my_early, &sources).unwrap();
+        assert!(!my_vals.granted_abilities.contains(&mana_grant));
+    }
+
+    #[test]
+    fn single_axis_persistent_base_characteristic_layers_and_phased_rejection() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut def = test_card_def(
+            "91000000-0000-0000-0000-000000000199",
+            "Tree Fixture",
+            CardType::Creature,
+        );
+        def.power = Some(0);
+        def.toughness = Some(13);
+        let catalog = fixture_catalog_v6(vec![def.clone()]).unwrap();
+        let mut state = State::empty(
+            "single-axis-base-char-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 20)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &def.id, SeatId(0));
+
+        // +1/+1 counter makes printed 0/13 into 1/14.
+        state
+            .object_mut(obj)
+            .unwrap()
+            .counters
+            .insert(String::from("+1/+1"), 1);
+
+        // Tree of Perdition sets base toughness only to 20 -> 1/21 (power untouched).
+        assert!(
+            set_base_characteristic_persistent(&mut state, &catalog, obj, None, Some(20)).unwrap()
+        );
+        validate_journal(&state, &catalog).unwrap();
+        let facts = super::super::current_characteristics(&state, &catalog, obj)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(1), Some(21)));
+
+        // Survives end-of-turn cleanup because duration is Duration::ZoneObject.
+        expire_end_of_turn(&mut state);
+        let facts = super::super::current_characteristics(&state, &catalog, obj)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(1), Some(21)));
+
+        // Evra sets base power only to 40 -> 41/21 (toughness untouched).
+        assert!(
+            set_base_characteristic_persistent(&mut state, &catalog, obj, Some(40), None).unwrap()
+        );
+        validate_journal(&state, &catalog).unwrap();
+        let facts = super::super::current_characteristics(&state, &catalog, obj)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(41), Some(21)));
+
+        // Reject both-Some, both-None, and phased-out recipients.
+        assert!(
+            set_base_characteristic_persistent(&mut state, &catalog, obj, Some(5), Some(5)).is_err()
+        );
+        assert!(
+            set_base_characteristic_persistent(&mut state, &catalog, obj, None, None).is_err()
+        );
+        state.object_mut(obj).unwrap().phased_out = true;
+        assert!(
+            set_base_characteristic_persistent(&mut state, &catalog, obj, None, Some(10)).is_err()
+        );
+    }
+
+    #[test]
+    fn persistent_source_animation_replaces_or_retains_types_and_survives_cleanup() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        // Opal Champion shape: Enchantment -> 3/3 Knight Creature with First Strike (replaces types).
+        let opal_def = test_card_def(
+            "91000000-0000-0000-0000-000000000103",
+            "Opal Champion Fixture",
+            CardType::Enchantment,
+        );
+        // Stalking Stones shape: Land -> 3/3 Elemental Artifact Creature (retains Land).
+        let mut stones_def = test_card_def(
+            "91000000-0000-0000-0000-000000000104",
+            "Stalking Stones Fixture",
+            CardType::Land,
+        );
+        stones_def.subtypes = vec![String::from("desert")];
+        let catalog = fixture_catalog_v6(vec![opal_def.clone(), stones_def.clone()]).unwrap();
+        let mut state = State::empty(
+            "persistent-source-animation-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let opal = insert_bf(&mut state, &opal_def.id, SeatId(0));
+        let stones = insert_bf(&mut state, &stones_def.id, SeatId(0));
+
+        assert!(
+            set_source_characteristics_for_duration(
+                &mut state,
+                &catalog,
+                opal,
+                Some(3),
+                Some(3),
+                Some(vec![CardType::Creature]),
+                None,
+                Some(vec![String::from("knight")]),
+                vec![Keyword::FirstStrike],
+                false,
+                false,
+                false,
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert!(
+            set_source_characteristics_for_duration(
+                &mut state,
+                &catalog,
+                stones,
+                Some(3),
+                Some(3),
+                Some(vec![CardType::Artifact, CardType::Creature]),
+                None,
+                Some(vec![String::from("elemental")]),
+                Vec::new(),
+                true,
+                true,
+                false,
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        validate_journal(&state, &catalog).unwrap();
+
+        // Unsupported duration fails closed.
+        assert!(
+            set_source_characteristics_for_duration(
+                &mut state,
+                &catalog,
+                opal,
+                Some(1),
+                Some(1),
+                Some(vec![CardType::Creature]),
+                None,
+                None,
+                Vec::new(),
+                false,
+                false,
+                false,
+                Duration::UntilEndOfCombat,
+            )
+            .is_err()
+        );
+
+        // End-of-turn cleanup must NOT expire Duration::ZoneObject animations.
+        expire_end_of_turn(&mut state);
+        assert_eq!(state.continuous_effects.len(), 2);
+
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let opal_card = state.object(opal).unwrap();
+        let opal_early = early_facts(&state, &catalog, opal_card).unwrap();
+        assert_eq!(opal_early.types.as_ref(), &[CardType::Creature]);
+        assert_eq!(opal_early.subtypes.as_ref(), &[String::from("knight")]);
+        let opal_values = current_values(&state, opal_card, &opal_early, &sources).unwrap();
+        assert_eq!((opal_values.power, opal_values.toughness), (Some(3), Some(3)));
+        assert!(opal_values.keywords.contains(&Keyword::FirstStrike));
+
+        let stones_card = state.object(stones).unwrap();
+        let stones_early = early_facts(&state, &catalog, stones_card).unwrap();
+        assert!(stones_early.types.contains(&CardType::Land));
+        assert!(stones_early.types.contains(&CardType::Artifact));
+        assert!(stones_early.types.contains(&CardType::Creature));
+        assert!(stones_early.subtypes.contains(&String::from("desert")));
+        assert!(stones_early.subtypes.contains(&String::from("elemental")));
+        let stones_values = current_values(&state, stones_card, &stones_early, &sources).unwrap();
+        assert_eq!((stones_values.power, stones_values.toughness), (Some(3), Some(3)));
+        assert!(stones_values.keywords.is_empty());
     }
 }

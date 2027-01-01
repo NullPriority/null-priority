@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
 use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, req_field, str_field};
@@ -64,7 +65,7 @@ pub(crate) fn lower_look_top_shared_type_reveal(
         ));
     }
     let mut followup = Vec::with_capacity(effects.len());
-    for child in effects {
+    for (idx, child) in effects.iter().enumerate() {
         let child_op = child
             .as_object()
             .and_then(|obj| obj.get("op"))
@@ -75,7 +76,8 @@ pub(crate) fn lower_look_top_shared_type_reveal(
                 "look_top_shared_type_reveal followup play_revealed_shared_type_library_card requires resolving free-play/cast authority (held out)",
             ));
         }
-        let lowered = lower_instruction_with_derivatives(ctx, child, targets, derivatives)?;
+        let child_ctx = ctx.with_instruction_child(InstructionBranch::Then, idx);
+        let lowered = lower_instruction_with_derivatives(&child_ctx, child, targets, derivatives)?;
         followup.push(lowered);
     }
     Ok(Operation::KinshipReveal { followup })

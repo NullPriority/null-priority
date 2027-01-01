@@ -330,6 +330,21 @@ pub(crate) struct GraveyardCastDesignation {
     pub(crate) issued_turn: u64,
 }
 
+/// Scoped cast permission granted by `Operation::CastTargetedGraveyardSpell` (CR 608.2g).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResolutionGraveyardCast {
+    pub(crate) actor: SeatId,
+    pub(crate) object: ObjectRef,
+    pub(crate) issued_own_turn: u64,
+    pub(crate) issued_turn: u64,
+    pub(crate) without_mana_cost: bool,
+    pub(crate) any_mana_type: bool,
+    pub(crate) exile_on_stack_departure: bool,
+    pub(crate) lock_further_spells_this_turn: bool,
+    pub(crate) allow_land_play: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PlayPermissions {
@@ -341,6 +356,12 @@ pub(super) struct PlayPermissions {
     exile_designations: BTreeMap<ObjectId, ExileDesignation>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     graveyard_designations: BTreeMap<ObjectId, GraveyardCastDesignation>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    resolution_graveyard_casts: BTreeMap<ObjectId, ResolutionGraveyardCast>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    no_more_spells_turn: BTreeMap<SeatId, u64>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    stack_exile_on_departure: BTreeSet<ObjectId>,
 }
 
 /// A command branch rederives this immediately before commit. A held decision
@@ -728,6 +749,30 @@ impl State {
                     turn,
                 )
             });
+        self.play_permissions
+            .resolution_graveyard_casts
+            .retain(|_, grant| {
+                retained_at_cleanup(
+                    PlayPermissionDuration::ThisTurn,
+                    grant.actor,
+                    grant.issued_own_turn,
+                    Some(grant.issued_turn),
+                    seat,
+                    own_turn,
+                    turn,
+                )
+            });
+        self.play_permissions
+            .no_more_spells_turn
+            .retain(|_, locked_turn| *locked_turn > turn);
+        let live_stack_exiles: BTreeSet<ObjectId> = self
+            .play_permissions
+            .stack_exile_on_departure
+            .iter()
+            .copied()
+            .filter(|id| self.card(*id).is_some_and(|card| card.zone == Zone::Stack))
+            .collect();
+        self.play_permissions.stack_exile_on_departure = live_stack_exiles;
     }
 
     /// Called when `seat` enters its upkeep step to expire `UntilNextUpkeep` grants.
@@ -991,6 +1036,127 @@ impl State {
         self.has_live_graveyard_cast_designation(actor, object, GraveyardCastKind::Mayhem)
     }
 
+    /// Grant a turn-scoped graveyard spell cast permission from a resolving effect.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn grant_resolution_graveyard_cast(
+        &mut self,
+        actor: SeatId,
+        object: ObjectRef,
+        without_mana_cost: bool,
+        any_mana_type: bool,
+        exile_on_stack_departure: bool,
+        lock_further_spells_this_turn: bool,
+        allow_land_play: bool,
+    ) -> Result<ResolutionGraveyardCast, StateError> {
+        let player = self.player(actor)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "resolution graveyard cast actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "resolution graveyard cast requires an active turn",
+            ));
+        }
+        let card = self.object(object)?;
+        if card.zone != Zone::Graveyard || card.face_down {
+            return Err(StateError::InvalidMutation(
+                "resolution graveyard cast card must be face up in a graveyard",
+            ));
+        }
+        let grant = ResolutionGraveyardCast {
+            actor,
+            object,
+            issued_own_turn: player.turns_begun,
+            issued_turn,
+            without_mana_cost,
+            any_mana_type,
+            exile_on_stack_departure,
+            lock_further_spells_this_turn,
+            allow_land_play,
+        };
+        self.play_permissions
+            .resolution_graveyard_casts
+            .insert(object.id, grant);
+        Ok(grant)
+    }
+
+    /// Read a live resolution-granted graveyard cast permission for `(actor, object)`.
+    pub(crate) fn resolution_graveyard_cast(
+        &self,
+        actor: SeatId,
+        object: ObjectRef,
+    ) -> Option<ResolutionGraveyardCast> {
+        let grant = self
+            .play_permissions
+            .resolution_graveyard_casts
+            .get(&object.id)
+            .copied()?;
+        let turn = self.turn_sequence();
+        if grant.actor != actor
+            || grant.object != object
+            || turn == 0
+            || grant.issued_turn != turn
+            || !self.player(actor).is_ok_and(|player| player.in_game)
+        {
+            return None;
+        }
+        let card = self.object(object).ok()?;
+        (card.zone == Zone::Graveyard && !card.face_down).then_some(grant)
+    }
+
+    /// Consume a resolution-granted graveyard cast permission upon casting.
+    /// Marks `stack_object` for exile-instead-of-graveyard if required and
+    /// engages the Conduit-of-Worlds turn spell lock if required.
+    pub(crate) fn consume_resolution_graveyard_cast(
+        &mut self,
+        actor: SeatId,
+        object: ObjectRef,
+        stack_object: ObjectId,
+    ) -> Option<ResolutionGraveyardCast> {
+        let grant = self.resolution_graveyard_cast(actor, object)?;
+        self.play_permissions
+            .resolution_graveyard_casts
+            .remove(&object.id);
+        if grant.exile_on_stack_departure {
+            self.play_permissions
+                .stack_exile_on_departure
+                .insert(stack_object);
+        }
+        if grant.lock_further_spells_this_turn {
+            self.engage_spell_cast_lock_this_turn(actor);
+        }
+        Some(grant)
+    }
+
+    /// True if `actor` cannot cast additional spells this turn (e.g., Conduit of Worlds).
+    pub(crate) fn has_spell_cast_lock_this_turn(&self, actor: SeatId) -> bool {
+        let turn = self.turn_sequence();
+        turn > 0
+            && self
+                .play_permissions
+                .no_more_spells_turn
+                .get(&actor)
+                .is_some_and(|&locked| locked == turn)
+    }
+
+    pub(crate) fn engage_spell_cast_lock_this_turn(&mut self, actor: SeatId) {
+        let turn = self.turn_sequence();
+        if turn > 0 {
+            self.play_permissions
+                .no_more_spells_turn
+                .insert(actor, turn);
+        }
+    }
+
+    pub(crate) fn clear_stack_exile_on_departure(&mut self, object: ObjectId) -> bool {
+        self.play_permissions
+            .stack_exile_on_departure
+            .remove(&object)
+    }
+
     fn has_live_graveyard_cast_designation(
         &self,
         actor: SeatId,
@@ -1103,6 +1269,10 @@ impl State {
         self.play_permissions
             .graveyard_designations
             .retain(|_, designation| designation.actor != seat);
+        self.play_permissions
+            .resolution_graveyard_casts
+            .retain(|_, grant| grant.actor != seat);
+        self.play_permissions.no_more_spells_turn.remove(&seat);
     }
 
     pub(super) fn validate_play_permissions(&self) -> Result<(), StateError> {
@@ -1565,5 +1735,42 @@ mod tests {
         state.forget_player_play_permissions(alice);
         assert!(state.play_permissions.graveyard_designations.is_empty());
         state.validate_play_permissions().unwrap();
+    }
+
+    #[test]
+    fn resolution_graveyard_cast_lifecycle_exile_and_lock() {
+        let mut state = super::super::tests::match_state(304, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = alice;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let opp_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner: bob,
+                    controller: bob,
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        state
+            .grant_resolution_graveyard_cast(alice, opp_card, true, false, true, true, false)
+            .unwrap();
+        assert!(state.resolution_graveyard_cast(alice, opp_card).is_some());
+        assert!(!state.has_spell_cast_lock_this_turn(alice));
+        let consumed = state
+            .consume_resolution_graveyard_cast(alice, opp_card, opp_card.id)
+            .unwrap();
+        assert!(consumed.exile_on_stack_departure);
+        assert!(state.has_spell_cast_lock_this_turn(alice));
+        assert!(state.clear_stack_exile_on_departure(opp_card.id));
+        assert!(!state.clear_stack_exile_on_departure(opp_card.id));
+        state.expire_play_permissions_at_cleanup(alice, 1);
+        assert!(!state.has_spell_cast_lock_this_turn(alice));
     }
 }

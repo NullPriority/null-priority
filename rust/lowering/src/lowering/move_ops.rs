@@ -828,11 +828,8 @@ pub fn lower_move_public_zone_set_command(
     })
 }
 
-/// Strict fail-closed validator for `move_public_zone_set` with `same_name_target`
-/// (`Echoing Truth`, `Echoing Return`, `Sever the Bloodline`).
-///
-/// Validates the exact corpus shape and returns an explicit missing-variant error because
-/// `PublicZoneSelection::Filtered` does not yet carry a `same_name_target` binding.
+/// Lower `move_public_zone_set` with `same_name_target` (`Echoing Truth`,
+/// `Echoing Return`, `Sever the Bloodline`) into `PublicZoneSelection::SameName`.
 pub fn lower_move_public_zone_set_same_name(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -876,16 +873,103 @@ pub fn lower_move_public_zone_set_same_name(
             "`move_public_zone_set` (same_name_target) requires `same_name_target == \"$target.0\"`",
         ));
     }
+    if set.get("exclude_source").and_then(Value::as_bool) != Some(false) {
+        return Err(err(
+            "`move_public_zone_set` (same_name_target) requires `exclude_source == false`",
+        ));
+    }
+    if !set.get("target_seat").is_some_and(Value::is_null) {
+        return Err(err(
+            "`move_public_zone_set` (same_name_target) requires null `target_seat`",
+        ));
+    }
     if targets.len() != 1 {
         return Err(err(
             "`move_public_zone_set` (same_name_target) requires exactly one target",
         ));
     }
-    let origin = require_string_field(set, "origin", "move_public_zone_set.set")?;
-    let destination = require_string_field(set, "destination", "move_public_zone_set.set")?;
-    Err(err(format!(
-        "`move_public_zone_set` with `same_name_target: \"$target.0\"` ({origin} -> {destination}) requires missing field `same_name_target` on `PublicZoneSelection::Filtered`"
-    )))
+    let origin = match require_string_field(set, "origin", "move_public_zone_set.set")? {
+        "battlefield" => Zone::Battlefield,
+        "graveyard" => Zone::Graveyard,
+        other => {
+            return Err(err(format!(
+                "`move_public_zone_set` (same_name_target) rejects origin `{other}`"
+            )));
+        }
+    };
+    let destination = match require_string_field(set, "destination", "move_public_zone_set.set")? {
+        "hand" => Zone::Hand,
+        "exile" => Zone::Exile,
+        other => {
+            return Err(err(format!(
+                "`move_public_zone_set` (same_name_target) rejects destination `{other}`"
+            )));
+        }
+    };
+    let axis = match require_string_field(set, "relation_axis", "move_public_zone_set.set")? {
+        "controller" => PublicZoneRelationAxis::Controller,
+        "owner" => PublicZoneRelationAxis::Owner,
+        other => {
+            return Err(err(format!(
+                "`move_public_zone_set` (same_name_target) rejects relation_axis `{other}`"
+            )));
+        }
+    };
+    let scope = match require_string_field(set, "seat_relation", "move_public_zone_set.set")? {
+        "any" => PublicZoneSeatScope::Any,
+        "actor" => PublicZoneSeatScope::Actor,
+        "opponents" => PublicZoneSeatScope::Opponents,
+        other => {
+            return Err(err(format!(
+                "`move_public_zone_set` (same_name_target) rejects seat_relation `{other}`"
+            )));
+        }
+    };
+    match origin {
+        Zone::Battlefield if !is_battlefield_target(&targets[0]) => {
+            return Err(err(
+                "`move_public_zone_set` (same_name_target) battlefield origin requires a battlefield target",
+            ));
+        }
+        Zone::Graveyard => {
+            if axis != PublicZoneRelationAxis::Owner {
+                return Err(err(
+                    "`move_public_zone_set` (same_name_target) graveyard origin requires `relation_axis == \"owner\"`",
+                ));
+            }
+            if !is_graveyard_target(&targets[0]) {
+                return Err(err(
+                    "`move_public_zone_set` (same_name_target) graveyard origin requires a graveyard target",
+                ));
+            }
+        }
+        _ => {}
+    }
+    let query = set
+        .get("query")
+        .ok_or_else(|| err("`move_public_zone_set.set` requires field `query`"))?;
+    let predicate = super::predicates::lower_object_predicate_ext(
+        query,
+        Some(&[origin]),
+        None,
+        Some(false),
+        ctx.schema_version,
+        false,
+        false,
+        false,
+    )?;
+    let op = Operation::MovePublicZoneSet {
+        selection: PublicZoneSelection::SameName {
+            origin,
+            destination,
+            axis,
+            scope,
+            target: 0,
+            predicate,
+        },
+    };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
 }
 
 /// Entry controller mode for pending `PublicZoneSelection::Filtered` battlefield reanimation.
@@ -2019,14 +2103,70 @@ mod tests {
             },
             "source": "$source"
         });
-        let et_err = lower_move_public_zone_set_same_name(
+        let et_op = lower_move_public_zone_set_same_name(
             &ctx,
             as_map(&echoing_truth),
             &[TargetRequirement::Creature],
             &mut derivs,
         )
-        .unwrap_err();
-        assert!(format!("{et_err:?}").contains("same_name_target"));
+        .unwrap();
+        assert!(matches!(
+            et_op,
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::SameName {
+                    origin: Zone::Battlefield,
+                    destination: Zone::Hand,
+                    axis: PublicZoneRelationAxis::Controller,
+                    scope: PublicZoneSeatScope::Any,
+                    target: 0,
+                    ..
+                },
+            }
+        ));
+        let echoing_return = json!({
+            "op": "move_public_zone_set",
+            "set": {
+                "destination": "hand",
+                "exclude_source": false,
+                "origin": "graveyard",
+                "query": { "zones": ["graveyard"], "token": false },
+                "relation_axis": "owner",
+                "same_name_target": "$target.0",
+                "schema_version": 6,
+                "seat_relation": "actor",
+                "target_seat": null
+            },
+            "source": "$source"
+        });
+        assert!(matches!(
+            lower_move_public_zone_set_same_name(
+                &ctx,
+                as_map(&echoing_return),
+                &[graveyard_target()],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::SameName {
+                    origin: Zone::Graveyard,
+                    destination: Zone::Hand,
+                    axis: PublicZoneRelationAxis::Owner,
+                    scope: PublicZoneSeatScope::Actor,
+                    target: 0,
+                    ..
+                },
+            }
+        ));
+        // Wrong target zone fails closed.
+        assert!(
+            lower_move_public_zone_set_same_name(
+                &ctx,
+                as_map(&echoing_return),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
 
         // Spine of Ish Sah LKI shape fails closed citing missing LKI variant
         let spine = json!({

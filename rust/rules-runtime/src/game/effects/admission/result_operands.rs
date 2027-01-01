@@ -237,7 +237,10 @@ pub(super) fn validate_result_operands(
         Operation::MovePublicZoneSet {
             selection:
                 crate::game::artifacts::instruction::PublicZoneSelection::BattlefieldCreaturesToHand,
-        } => source && targets.is_empty(),
+        } => {
+            (source || (catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)))
+                && targets.is_empty()
+        }
         Operation::MovePublicZoneSet {
             selection:
                 crate::game::artifacts::instruction::PublicZoneSelection::OpponentsGraveyardsToExile,
@@ -259,9 +262,34 @@ pub(super) fn validate_result_operands(
                     predicate,
                     ..
                 },
+        }
+        | Operation::MovePublicZoneSetWithFollowup {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                    origin,
+                    destination,
+                    axis,
+                    scope,
+                    exclude_source,
+                    predicate,
+                    ..
+                },
+            ..
         } => {
+            let followup_ok = match operation {
+                Operation::MovePublicZoneSetWithFollowup { followup, .. } => {
+                    *origin == Zone::Graveyard
+                        && *destination == Zone::Exile
+                        && *axis
+                            == crate::game::artifacts::instruction::PublicZoneRelationAxis::Owner
+                        && !*exclude_source
+                        && followup.validate().is_ok()
+                }
+                _ => true,
+            };
             catalog.schema_version() >= 6
                 && is_resolving_kind(&ability.kind)
+                && followup_ok
                 && (matches!(
                     (*origin, *destination, *axis),
                     (
@@ -294,8 +322,65 @@ pub(super) fn validate_result_operands(
                                 TargetRequirement::Player | TargetRequirement::OpponentPlayer
                             )
                         }),
+                    crate::game::artifacts::instruction::PublicZoneSeatScope::TargetOwner {
+                        slot,
+                    } => targets
+                        .get(usize::from(*slot))
+                        .is_some_and(|req| {
+                            is_permanent_target_requirement(req, catalog.schema_version())
+                                || matches!(
+                                    req,
+                                    TargetRequirement::OwnGraveyard { .. }
+                                        | TargetRequirement::AnyGraveyard { .. }
+                                )
+                                || matches!(
+                                    req,
+                                    TargetRequirement::Object { predicate }
+                                        if predicate.zones == [Zone::Graveyard]
+                                )
+                        }),
                     _ => true,
                 }
+        }
+        Operation::MovePublicZoneSet {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::SameName {
+                    origin,
+                    destination,
+                    axis,
+                    scope,
+                    target,
+                    predicate,
+                },
+        } => {
+            catalog.schema_version() >= 6
+                && is_resolving_kind(&ability.kind)
+                && matches!(origin, Zone::Battlefield | Zone::Graveyard)
+                && matches!(destination, Zone::Hand | Zone::Exile)
+                && (*origin != Zone::Graveyard
+                    || *axis == crate::game::artifacts::instruction::PublicZoneRelationAxis::Owner)
+                && matches!(
+                    scope,
+                    crate::game::artifacts::instruction::PublicZoneSeatScope::Any
+                        | crate::game::artifacts::instruction::PublicZoneSeatScope::Actor
+                        | crate::game::artifacts::instruction::PublicZoneSeatScope::Opponents
+                )
+                && predicate.validate().is_ok()
+                && targets.get(usize::from(*target)).is_some_and(|req| match origin {
+                    Zone::Battlefield => {
+                        is_permanent_target_requirement(req, catalog.schema_version())
+                    }
+                    Zone::Graveyard => matches!(
+                        req,
+                        TargetRequirement::OwnGraveyard { .. }
+                            | TargetRequirement::AnyGraveyard { .. }
+                    ) || matches!(
+                        req,
+                        TargetRequirement::Object { predicate }
+                            if predicate.zones == [Zone::Graveyard]
+                    ),
+                    _ => false,
+                })
         }
         Operation::UntapTarget { .. } => {
             if catalog.schema_version() >= 6 {
@@ -428,6 +513,18 @@ pub(super) fn validate_result_operands(
                 )
         }
         Operation::SkipNextTurn { .. } => false,
+        Operation::ScheduleTurnSkip {
+            recipient: RecipientRef::Controller,
+            boundary: crate::game::scheduler::SkippableBoundary::NextTurn,
+            count,
+            scope: crate::game::artifacts::instruction::TurnSkipScope::Next,
+        } => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && (1..=10).contains(count)
+                && is_resolving_kind(&ability.kind)
+        }
+        Operation::ScheduleTurnSkip { .. } => false,
         Operation::ReanimateSourceTapped
         | Operation::ReanimateSourceUntapped
         | Operation::UnearthSource => {
@@ -537,6 +634,22 @@ pub(super) fn validate_result_operands(
                     || stack_activation(&ability.kind)
                     || matches!(ability.kind, AbilityKind::Triggered { .. }))
         }
+        Operation::InvestigateSequential { clue_token, count } => {
+            let count_ok = match count {
+                crate::game::artifacts::instruction::InvestigateCount::Amount { expr } => {
+                    expr.validate().is_ok()
+                }
+                crate::game::artifacts::instruction::InvestigateCount::OpponentsWithLargerHands => {
+                    true
+                }
+            };
+            catalog.schema_version() >= 6
+                && !clue_token.trim().is_empty()
+                && count_ok
+                && (source
+                    || stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
+        }
         Operation::Monstrosity { .. } => {
             catalog.schema_version() >= 6
                 && targets.is_empty()
@@ -566,7 +679,7 @@ pub(super) fn validate_result_operands(
         Operation::Suspect { target: _ } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
-        Operation::ManifestTop => {
+        Operation::ManifestTop | Operation::ManifestDread => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
         Operation::KinshipReveal { followup } => {
@@ -575,6 +688,9 @@ pub(super) fn validate_result_operands(
                 && (1..=3).contains(&followup.len())
         }
         Operation::Connive { .. } => {
+            catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::Discover { .. } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
         Operation::EncoreTokens => {
@@ -591,14 +707,50 @@ pub(super) fn validate_result_operands(
                             && activation.result == ActivationResult::Stack
                 )
         }
+        Operation::AddCountersToTargets {
+            targets: slots,
+            count,
+            announced_target_count,
+            ..
+        } => {
+            if matches!(
+                count,
+                crate::game::artifacts::instruction::MultiTargetCounterAmount::AnnouncedX
+            ) {
+                let declared_x = ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0);
+                if !source || !declared_x {
+                    false
+                } else if *announced_target_count && slots.is_empty() {
+                    matches!(
+                        target_groups,
+                        [group]
+                            if group.division.is_none()
+                                && group.division_spec.is_none()
+                                && matches!(
+                                    group.count,
+                                    crate::game::artifacts::action_targets::TargetCount::PaidAddon {
+                                        slot,
+                                        base: 1,
+                                    } if ability.costs.as_ref().is_some_and(|cost| {
+                                        cost.addons.iter().any(|addon| addon.slot == slot)
+                                    })
+                                )
+                    )
+                } else {
+                    true
+                }
+            } else {
+                true
+            }
+        }
         Operation::OfferModularCounterTransfer { target: _ }
         | Operation::OfferGraftCounterMovement
         | Operation::ChooseMyriadTokenDestinations
         | Operation::Extort
         | Operation::RecycleGraveyardsIntoLibraries { .. }
+        | Operation::ReturnRandomGraveyardCards { .. }
         | Operation::PrepareSource
         | Operation::GainClassLevel { .. }
-        | Operation::AddCountersToTargets { .. }
         | Operation::CounterContextStack { .. }
         | Operation::SuspectSourceAttachment
         | Operation::SuspectSource
@@ -614,19 +766,35 @@ pub(super) fn validate_result_operands(
         | Operation::TapSourceAttachment { .. }
         | Operation::AddCountersToAttached { .. }
         | Operation::SwitchPowerToughness { .. }
+        | Operation::MultiplyStats { .. }
+        | Operation::ChooseGraveyardCardToZone { .. }
         | Operation::RequireBlockingThisCombat { .. }
+        | Operation::RemoveFromCombat { .. }
         | Operation::TapEventObject { .. }
+        | Operation::ProhibitNextUntapEventObject { .. }
         | Operation::DestroyEventObject { .. }
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
         | Operation::ExileDiscardedCardForPlay { .. }
+        | Operation::CastTargetedGraveyardSpell { .. }
+        | Operation::ExileTopAndChooseForPlay { .. }
         | Operation::GrantSetDeclarationRestriction { .. }
         | Operation::DestroyAllWithFollowup { .. }
         | Operation::AttachTargetToEntry { .. }
         | Operation::AttachSourceToEntry
         | Operation::AttachEntryToTarget { .. } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::ApplyDelayedReferredObject { .. } => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && matches!(
+                    ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::DelayedBoundary,
+                    }
+                )
         }
         Operation::NinjutsuEntry => {
             catalog.schema_version() >= 6
@@ -841,7 +1009,9 @@ pub(super) fn validate_result_operands(
                         && counter.required_type == CardType::Creature
                 }
         }
-        Operation::TapTarget { .. } => is_resolving_kind(&ability.kind),
+        Operation::TapTarget { .. } | Operation::TapTargetWhileSourceRemainsTapped { .. } => {
+            is_resolving_kind(&ability.kind)
+        }
         Operation::CreaturePowerDamage {
             source: striker,
             recipient,
@@ -934,9 +1104,11 @@ pub(super) fn validate_result_operands(
         Operation::CreaturePowerDamageBy { .. }
         | Operation::Station
         | Operation::Incubate { .. }
+        | Operation::CreateTokenThenCounters { .. }
         | Operation::Earthbend { .. }
         | Operation::RemoveCounters { .. }
         | Operation::DoubleCountersOnTargets { .. }
+        | Operation::DestroyTargets { .. }
         | Operation::MoveCounters {
             optional: false, ..
         }
@@ -944,8 +1116,15 @@ pub(super) fn validate_result_operands(
         | Operation::DamageWithDeathExile { .. }
         | Operation::WinGame { .. }
         | Operation::SetLifeTotal { .. }
+        | Operation::ExchangeLifeTotals { .. }
+        | Operation::ExchangeLifeAndSourceCharacteristic { .. }
         | Operation::CopyUntilEndOfTurn { .. }
-        | Operation::ChooseDamageSource { .. } => {
+        | Operation::ExchangePermanentControl { .. }
+        | Operation::ChooseDamageSource { .. }
+        | Operation::RevealColoredHandThenEffect { .. }
+        | Operation::ChooseUntapLands { .. }
+        | Operation::VentureIntoDungeon
+        | Operation::TakeInitiative => {
             if catalog.schema_version() < 6 {
                 return Err(invalid_artifact(
                     "operation requires schema version 6+",
@@ -975,8 +1154,7 @@ pub(super) fn validate_result_operands(
             }
             return Ok(());
         }
-        Operation::MoveCounters { optional: true, .. }
-        | Operation::CreateTokenThenCounters { .. } => {
+        Operation::MoveCounters { optional: true, .. } => {
             return Err(invalid_artifact(
                 "operation is not yet admitted by runtime effect execution",
             ));
@@ -1146,6 +1324,7 @@ mod tests {
                 min_per_target: 1,
             }),
             distinct_controllers: false,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
@@ -1238,6 +1417,7 @@ mod tests {
                             colored: [0, 0, 0, 1, 0, 0],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -1348,6 +1528,209 @@ mod tests {
                 &[trig_x_op.clone()],
                 &trig_ab.target_groups,
                 &trig_x_op,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn schedule_turn_skip_and_creatures_to_hand_admit_v6_resolving_abilities() {
+        use crate::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationSpec};
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::instruction::{PublicZoneSelection, TurnSkipScope};
+        use crate::game::scheduler::SkippableBoundary;
+
+        let pin = "5".repeat(64);
+        let dummy = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: "31000000-0000-0000-0000-000000000003".into(),
+            name: "Turn Skip Test Card".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: "31000000-0000-0000-0000-000000000003:spell".into(),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: "31000000-0000-0000-0000-000000000003:etb".into(),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::SelfEnteredBattlefield,
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let v6 = fixture_catalog_v6(vec![dummy.clone()]).unwrap();
+        let v3 = fixture_catalog(vec![dummy]).unwrap();
+
+        let make_ability = |kind: AbilityKind, targets: Vec<TargetRequirement>, ops: Vec<Operation>| {
+            AbilityDefinition {
+                id: "31000000-0000-0000-0000-000000000003:ab".into(),
+                kind,
+                targets,
+                instructions: ops,
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }
+        };
+
+        let activated_kind = AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    untap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            },
+        };
+        let etb_kind = AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        };
+
+        let skip_one = Operation::ScheduleTurnSkip {
+            recipient: RecipientRef::Controller,
+            boundary: SkippableBoundary::NextTurn,
+            count: 1,
+            scope: TurnSkipScope::Next,
+        };
+        let skip_two = Operation::ScheduleTurnSkip {
+            recipient: RecipientRef::Controller,
+            boundary: SkippableBoundary::NextTurn,
+            count: 2,
+            scope: TurnSkipScope::Next,
+        };
+        let skip_bad_count = Operation::ScheduleTurnSkip {
+            recipient: RecipientRef::Controller,
+            boundary: SkippableBoundary::NextTurn,
+            count: 11,
+            scope: TurnSkipScope::Next,
+        };
+        let bounce_all = Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::BattlefieldCreaturesToHand,
+        };
+
+        // V6 triggered (counts 1 & 2) and V6 stack-activated admitted.
+        for (kind, op) in [
+            (etb_kind.clone(), skip_one.clone()),
+            (etb_kind.clone(), skip_two),
+            (activated_kind.clone(), skip_one.clone()),
+            (etb_kind.clone(), bounce_all.clone()),
+            (activated_kind, bounce_all.clone()),
+        ] {
+            let ab = make_ability(kind, Vec::new(), vec![op.clone()]);
+            assert!(
+                validate_result_operands(&v6, &ab, &[], &ab.instructions, &[], &op).is_ok()
+            );
+        }
+
+        // Reject pre-V6 triggered, out-of-range count, and targeted forms.
+        let v3_trig_skip = make_ability(etb_kind.clone(), Vec::new(), vec![skip_one.clone()]);
+        assert!(
+            validate_result_operands(&v3, &v3_trig_skip, &[], &v3_trig_skip.instructions, &[], &skip_one)
+                .is_err()
+        );
+        let v3_trig_bounce = make_ability(etb_kind.clone(), Vec::new(), vec![bounce_all.clone()]);
+        assert!(
+            validate_result_operands(&v3, &v3_trig_bounce, &[], &v3_trig_bounce.instructions, &[], &bounce_all)
+                .is_err()
+        );
+        let bad_count_ab = make_ability(etb_kind.clone(), Vec::new(), vec![skip_bad_count.clone()]);
+        assert!(
+            validate_result_operands(&v6, &bad_count_ab, &[], &bad_count_ab.instructions, &[], &skip_bad_count)
+                .is_err()
+        );
+        let targeted_skip = make_ability(
+            etb_kind.clone(),
+            vec![TargetRequirement::Player],
+            vec![skip_one.clone()],
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &targeted_skip,
+                &targeted_skip.targets,
+                &targeted_skip.instructions,
+                &[],
+                &skip_one,
+            )
+            .is_err()
+        );
+        let targeted_bounce = make_ability(
+            etb_kind,
+            vec![TargetRequirement::Creature],
+            vec![bounce_all.clone()],
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &targeted_bounce,
+                &targeted_bounce.targets,
+                &targeted_bounce.instructions,
+                &[],
+                &bounce_all,
             )
             .is_err()
         );

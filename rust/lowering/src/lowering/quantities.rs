@@ -185,6 +185,7 @@ fn parse_query_reduction(name: &str, schema_version: u16) -> LoweringResult<Quer
         | "distinct_card_types"
         | "distinct_subtypes"
         | "distinct_colors"
+        | "distinct_public_names"
         | "maximum_mana_value" => {
             if schema_version < 6 {
                 return Err(LoweringError::native(format!(
@@ -195,6 +196,7 @@ fn parse_query_reduction(name: &str, schema_version: u16) -> LoweringResult<Quer
                 "distinct_types" | "distinct_card_types" => QueryReduction::DistinctTypes,
                 "distinct_subtypes" => QueryReduction::DistinctSubtypes,
                 "distinct_colors" => QueryReduction::DistinctColors,
+                "distinct_public_names" => QueryReduction::DistinctPublicNames,
                 "maximum_mana_value" => QueryReduction::MaximumManaValue,
                 _ => unreachable!(),
             })
@@ -678,6 +680,91 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
     }
     if map.get("scope").and_then(Value::as_str) == Some("source_counter") {
         return lower_source_counter_query(map, schema_version);
+    }
+    if map.get("kind").and_then(Value::as_str) == Some("opponents_attacked_this_turn") {
+        if schema_version < 6 {
+            return Err(LoweringError::native(
+                "opponents_attacked_this_turn quantity requires schema version 6+",
+            ));
+        }
+        if !has_exact_keys(map, &["kind", "schema_version"])
+            || !is_version_one(&map["schema_version"])
+        {
+            return Err(LoweringError::native(
+                "unsupported public object-count envelope",
+            ));
+        }
+        let quantity = QueryQuantity {
+            domain: QueryDomain::TurnHistory(TurnMetric::OpponentsAttacked),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        quantity
+            .validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(quantity);
+    }
+    if let Some(scope_name) = map.get("scope").and_then(Value::as_str) {
+        let player_scalar = match scope_name {
+            "opponent_poison_counters" => Some((4u32, QueryDomain::OpponentPoisonCounters)),
+            "controller_life_total" => Some((4u32, QueryDomain::ControllerLifeTotal)),
+            "players_at_or_below_half_starting_life" => {
+                Some((4u32, QueryDomain::PlayersAtOrBelowHalfStartingLife))
+            }
+            "controller_commander_cast_count" => {
+                Some((8u32, QueryDomain::ControllerCommanderCastCount))
+            }
+            _ => None,
+        };
+        if let Some((expected_version, domain)) = player_scalar {
+            if schema_version < 6 {
+                return Err(LoweringError::native(format!(
+                    "{scope_name} quantity requires schema version 6+"
+                )));
+            }
+            let envelope_version = map
+                .get("schema_version")
+                .and_then(|v| exact_u32(v, "quantity.schema_version").ok());
+            let mana_colors_empty = matches!(
+                map.get("mana_colors"),
+                Some(Value::Array(items)) if items.is_empty()
+            );
+            let multiplier_identity = map.get("multiplier").is_some_and(is_exact_one);
+            let offset_identity = map
+                .get("offset")
+                .and_then(|v| exact_i32(v, "quantity.offset").ok())
+                == Some(0);
+            if !has_exact_keys_plus(map, COUNT_KEYS, DEVOTION_EXTRA_KEYS)
+                || envelope_version != Some(expected_version)
+                || map.get("reduction").and_then(Value::as_str) != Some("object_count")
+                || !map["query"].is_null()
+                || !map["counter_name"].is_null()
+                || exact_bool(&map["exclude_source"], "quantity.exclude_source").ok()
+                    != Some(false)
+                || exact_bool(
+                    &map["exclude_attached_object"],
+                    "quantity.exclude_attached_object",
+                )
+                .ok()
+                    != Some(false)
+                || !mana_colors_empty
+                || !multiplier_identity
+                || !offset_identity
+            {
+                return Err(LoweringError::native(
+                    "unsupported public object-count envelope",
+                ));
+            }
+            let quantity = QueryQuantity {
+                domain,
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            quantity
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            return Ok(quantity);
+        }
     }
 
     let has_reduction_key = map.contains_key("reduction");
@@ -1601,6 +1688,13 @@ fn lower_scalar_amount(
                     slot: 0,
                     characteristic,
                 }),
+                crate::lowering::quantities::scalar::W8ScalarAmountOrigin::EventObjectCharacteristic {
+                    characteristic,
+                    read,
+                } => AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                    characteristic,
+                    read,
+                }),
                 crate::lowering::quantities::scalar::W8ScalarAmountOrigin::TargetPlayerHandCount => {
                     AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot: 0 })
                 }
@@ -1762,6 +1856,17 @@ fn lower_amount_with_slot_binding(
         let fixed = exact_i32(raw, "amount")?;
         return Ok(AmountExpr::Fixed(fixed));
     }
+    if schema_version >= 6 && raw.as_str() == Some("$neg_x") {
+        return wrap_amount_arithmetic(
+            AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            Some(AmountArithmetic {
+                multiplier: -1,
+                offset: 0,
+                divisor: None,
+                rounding: None,
+            }),
+        );
+    }
     let map = raw.as_object().ok_or_else(|| {
         LoweringError::native("amount requires a fixed integer or a typed V2 operand")
     })?;
@@ -1776,6 +1881,26 @@ fn lower_amount_with_slot_binding(
             } else {
                 lower_scalar_amount(raw, map, paid_slot, schema_version)
             }
+        }
+        Some("nonhand_spells_cast_this_turn")
+            if schema_version >= 6
+                && has_exact_keys(map, &["kind", "schema_version"])
+                && is_version_one(&map["schema_version"]) =>
+        {
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::NonhandSpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            quantity
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(AmountExpr::PublicQuery {
+                quantity,
+                read: ObjectRead::Current,
+            })
         }
         Some("controller_experience_counter_count")
             if schema_version >= 6
@@ -2347,6 +2472,14 @@ fn lower_history_count_condition(
         },
         ("creature_attacked", "count", [], [], []) => TurnMetric::CreaturesAttacked { scope },
         ("spell_warped", "count", [], [], []) => TurnMetric::SpellsWarped { scope },
+        ("card_discarded", "count", [], [], []) => TurnMetric::CardsDiscarded { scope },
+        ("card_arrived_graveyard", "count", [ty], [], []) => TurnMetric::CardsArrivedGraveyard {
+            scope,
+            from_battlefield_only: false,
+            exclude_battlefield_origin: false,
+            types_all: vec![parse_card_type(ty)?],
+            types_any: Vec::new(),
+        },
         ("card_left_graveyard", "count", [], [], []) => TurnMetric::CardsLeftGraveyard { scope },
         ("permanent_sacrificed", "count", [], [], []) => TurnMetric::PermanentsSacrificed {
             scope,
@@ -2482,6 +2615,94 @@ fn lower_public_condition_depth(
             Some("any") => PublicCondition::Any { conditions },
             _ => unreachable!(),
         };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+
+    if schema_version >= 6
+        && has_exact_keys(map, &["kind", "ordinal", "schema_version"])
+        && map["kind"].as_str() == Some("ability_resolution_ordinal")
+        && is_version_one(&map["schema_version"])
+    {
+        let ordinal = exact_u32(&map["ordinal"], "condition.ordinal")?;
+        if ordinal == 0 {
+            return Err(LoweringError::native(
+                "ability resolution ordinal must be positive",
+            ));
+        }
+        let condition = PublicCondition::AbilityResolutionOrdinal { ordinal };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+
+    if schema_version >= 6
+        && has_exact_keys(map, &["amount", "maximum"])
+        && let Some(amount_map) = map["amount"].as_object()
+        && has_exact_keys(
+            amount_map,
+            &[
+                "binding_id",
+                "characteristic",
+                "coefficient",
+                "history_fact",
+                "kind",
+                "origin",
+                "schema_version",
+            ],
+        )
+        && is_version_one(&amount_map["schema_version"])
+        && amount_map["kind"].as_str() == Some("scalar_effect_amount")
+        && amount_map["origin"].as_str() == Some("target_characteristic")
+        && amount_map["binding_id"].is_null()
+        && amount_map["history_fact"].is_null()
+        && exact_i32(&amount_map["coefficient"], "condition.amount.coefficient").ok() == Some(1)
+    {
+        let characteristic = match exact_str(
+            &amount_map["characteristic"],
+            "condition.amount.characteristic",
+        )? {
+            "mana_value" => PaidObjectCharacteristic::ManaValue,
+            "power" => PaidObjectCharacteristic::Power,
+            "toughness" => PaidObjectCharacteristic::Toughness,
+            _ => {
+                return Err(LoweringError::native(
+                    "unrepresented public condition envelope",
+                ));
+            }
+        };
+        let maximum = exact_i32(&map["maximum"], "condition.maximum")?;
+        let condition = PublicCondition::TargetCharacteristicAtMost {
+            slot: 0,
+            characteristic,
+            maximum,
+        };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+
+    if schema_version >= 6
+        && has_exact_keys(map, &["kind", "reference"])
+        && let Some(optional) = match map["kind"].as_str() {
+            Some("original_target_controller_equals_resolver") => Some(false),
+            Some("original_optional_target_controller_equals_resolver") => Some(true),
+            _ => None,
+        }
+        && let Some(ref_map) = map["reference"].as_object()
+        && has_exact_keys(ref_map, &["index", "kind", "schema_version"])
+        && is_version_one(&ref_map["schema_version"])
+        && ref_map["kind"].as_str() == Some("target_controller_information")
+    {
+        let index = exact_u32(&ref_map["index"], "condition.reference.index")?;
+        let slot = u8::try_from(index).map_err(|_| {
+            LoweringError::native("target controller information index exceeds u8 range")
+        })?;
+        let condition = PublicCondition::OriginalTargetControllerEqualsResolver { slot, optional };
         condition
             .validate_stable()
             .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -5674,6 +5895,71 @@ mod tests {
     }
 
     #[test]
+    fn lowers_event_object_characteristic_scalar_amount() {
+        let event_mv = json!({
+            "kind": "scalar_effect_amount",
+            "origin": "event_object_characteristic",
+            "schema_version": 1,
+            "characteristic": "mana_value",
+            "coefficient": 1,
+            "binding_id": "front:front:n1:scalar:x:be696867edf91c5f906bc7bc",
+            "history_fact": null
+        });
+        assert!(lower_amount(&event_mv, 5).is_err());
+        assert_eq!(
+            lower_amount(&event_mv, 6).unwrap(),
+            AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                read: ObjectRead::CurrentOrDeparture,
+            })
+        );
+
+        let event_toughness = json!({
+            "kind": "scalar_effect_amount",
+            "origin": "event_object_characteristic",
+            "schema_version": 1,
+            "characteristic": "toughness",
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        assert_eq!(
+            lower_amount(&event_toughness, 6).unwrap(),
+            AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                characteristic: PaidObjectCharacteristic::Toughness,
+                read: ObjectRead::CurrentOrDeparture,
+            })
+        );
+
+        let event_power_scaled = json!({
+            "kind": "scalar_effect_amount",
+            "origin": "event_object_characteristic",
+            "schema_version": 1,
+            "characteristic": "power",
+            "coefficient": -1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        assert_eq!(
+            lower_amount(&event_power_scaled, 6).unwrap(),
+            AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::Captured(
+                    BoundAmountRef::EventObjectCharacteristic {
+                        characteristic: PaidObjectCharacteristic::Power,
+                        read: ObjectRead::CurrentOrDeparture,
+                    }
+                )),
+                arithmetic: AmountArithmetic {
+                    multiplier: -1,
+                    offset: 0,
+                    divisor: None,
+                    rounding: None,
+                },
+            }
+        );
+    }
+
+    #[test]
     fn lowers_history_count_condition_hq_version_2_with_optional_null_origin() {
         let v2_no_origin = json!({
             "schema_version": 8,
@@ -5929,6 +6215,39 @@ mod tests {
             "recipient": "event_caster"
         });
         assert!(lower_amount(&event_caster, 6).is_err());
+
+        let nonhand = json!({
+            "schema_version": 1,
+            "kind": "nonhand_spells_cast_this_turn"
+        });
+        assert!(lower_amount(&nonhand, 5).is_err());
+        assert_eq!(
+            lower_amount(&nonhand, 6).unwrap(),
+            AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::NonhandSpellsCast {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }
+        );
+        assert!(
+            lower_amount(
+                &json!({ "schema_version": 2, "kind": "nonhand_spells_cast_this_turn" }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_amount(
+                &json!({ "schema_version": 1, "kind": "nonhand_spells_cast_this_turn", "extra": true }),
+                6
+            )
+            .is_err()
+        );
 
         let life_lost = json!({
             "schema_version": 1,
@@ -6849,5 +7168,225 @@ mod tests {
         let mut unknown_key = ak;
         unknown_key["unexpected"] = json!(true);
         assert!(lower_public_query(&unknown_key, 6).is_err());
+    }
+
+    #[test]
+    fn wave7_public_condition_envelopes_lower_and_fail_closed() {
+        let ordinal_2 = json!({
+            "kind": "ability_resolution_ordinal",
+            "ordinal": 2,
+            "schema_version": 1
+        });
+        assert!(lower_public_condition(&ordinal_2, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&ordinal_2, 6).unwrap(),
+            PublicCondition::AbilityResolutionOrdinal { ordinal: 2 }
+        );
+        let ordinal_0 = json!({
+            "kind": "ability_resolution_ordinal",
+            "ordinal": 0,
+            "schema_version": 1
+        });
+        assert!(lower_public_condition(&ordinal_0, 6).is_err());
+
+        let mv_at_most = json!({
+            "amount": {
+                "binding_id": null,
+                "characteristic": "mana_value",
+                "coefficient": 1,
+                "history_fact": null,
+                "kind": "scalar_effect_amount",
+                "origin": "target_characteristic",
+                "schema_version": 1
+            },
+            "maximum": 3
+        });
+        assert!(lower_public_condition(&mv_at_most, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&mv_at_most, 6).unwrap(),
+            PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: 3,
+            }
+        );
+        let mut bad_coeff = mv_at_most.clone();
+        bad_coeff["amount"]["coefficient"] = json!(2);
+        assert!(lower_public_condition(&bad_coeff, 6).is_err());
+        let mut neg_max = mv_at_most.clone();
+        neg_max["maximum"] = json!(-1);
+        assert!(lower_public_condition(&neg_max, 6).is_err());
+
+        let ctrl_eq = json!({
+            "kind": "original_target_controller_equals_resolver",
+            "reference": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            }
+        });
+        assert!(lower_public_condition(&ctrl_eq, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&ctrl_eq, 6).unwrap(),
+            PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: false,
+            }
+        );
+        let ctrl_opt = json!({
+            "kind": "original_optional_target_controller_equals_resolver",
+            "reference": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            }
+        });
+        assert_eq!(
+            lower_public_condition(&ctrl_opt, 6).unwrap(),
+            PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: true,
+            }
+        );
+
+        let gy_creature = json!({
+            "amount": 1,
+            "counter_name": null,
+            "history_query": {
+                "event": "card_arrived_graveyard",
+                "excluded_types": [],
+                "origin": null,
+                "reduction": "count",
+                "relation": "controller",
+                "schema_version": 2,
+                "types_all": ["creature"],
+                "types_any": []
+            },
+            "kind": "history_count_at_least",
+            "schema_version": 8
+        });
+        assert_eq!(
+            lower_public_condition(&gy_creature, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::CardsArrivedGraveyard {
+                        scope: ZoneScope::Controller,
+                        from_battlefield_only: false,
+                        exclude_battlefield_origin: false,
+                        types_all: vec![CardType::Creature],
+                        types_any: Vec::new(),
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            }
+        );
+
+        let discarded = json!({
+            "amount": 1,
+            "counter_name": null,
+            "history_query": {
+                "event": "card_discarded",
+                "excluded_types": [],
+                "reduction": "count",
+                "relation": "controller",
+                "schema_version": 1,
+                "types_all": [],
+                "types_any": []
+            },
+            "kind": "history_count_at_least",
+            "schema_version": 8
+        });
+        assert_eq!(
+            lower_public_condition(&discarded, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::CardsDiscarded {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_w7_028_public_object_count_envelopes_and_rejects_bad_variants() {
+        let attacked = json!({
+            "kind": "opponents_attacked_this_turn",
+            "schema_version": 1
+        });
+        assert_eq!(
+            lower_public_query(&attacked, 6).unwrap().domain,
+            QueryDomain::TurnHistory(TurnMetric::OpponentsAttacked)
+        );
+        assert!(lower_public_query(&attacked, 5).is_err());
+        assert!(lower_public_query(&json!({
+            "kind": "opponents_attacked_this_turn",
+            "schema_version": 2
+        }), 6).is_err());
+        assert!(lower_public_query(&json!({
+            "kind": "opponents_attacked_this_turn",
+            "schema_version": 1,
+            "extra": true
+        }), 6).is_err());
+
+        for (scope, version, expected_domain) in [
+            ("opponent_poison_counters", 4, QueryDomain::OpponentPoisonCounters),
+            ("controller_life_total", 4, QueryDomain::ControllerLifeTotal),
+            (
+                "players_at_or_below_half_starting_life",
+                4,
+                QueryDomain::PlayersAtOrBelowHalfStartingLife,
+            ),
+            (
+                "controller_commander_cast_count",
+                8,
+                QueryDomain::ControllerCommanderCastCount,
+            ),
+        ] {
+            let valid = json!({
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "mana_colors": [],
+                "multiplier": 1,
+                "offset": 0,
+                "query": null,
+                "reduction": "object_count",
+                "schema_version": version,
+                "scope": scope
+            });
+            assert_eq!(
+                lower_public_query(&valid, 6).unwrap(),
+                QueryQuantity {
+                    domain: expected_domain,
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                }
+            );
+            assert!(lower_public_query(&valid, 5).is_err());
+
+            let mut wrong_ver = valid.clone();
+            wrong_ver["schema_version"] = json!(version + 1);
+            assert!(lower_public_query(&wrong_ver, 6).is_err());
+
+            let mut non_null_query = valid.clone();
+            non_null_query["query"] = json!({"zones": ["battlefield"]});
+            assert!(lower_public_query(&non_null_query, 6).is_err());
+
+            let mut bad_reduction = valid.clone();
+            bad_reduction["reduction"] = json!("maximum_mana_value");
+            assert!(lower_public_query(&bad_reduction, 6).is_err());
+
+            let mut extra_key = valid;
+            extra_key["extra"] = json!(1);
+            assert!(lower_public_query(&extra_key, 6).is_err());
+        }
     }
 }

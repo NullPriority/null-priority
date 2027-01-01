@@ -400,12 +400,21 @@ pub enum ManaValueFilter {
 
 impl ManaValueFilter {
     pub fn matches(self, mana_value: u32) -> bool {
+        // Fail closed until callers supply the source creature's power.
+        self.matches_with_source_power(mana_value, None)
+    }
+
+    pub fn matches_with_source_power(self, mana_value: u32, source_power: Option<i32>) -> bool {
         match self {
             Self::Equal(bound) => mana_value == bound,
             Self::AtMost(bound) => mana_value <= bound,
             Self::AtLeast(bound) => mana_value >= bound,
-            // Fail closed until callers supply the source creature's power.
-            Self::AtMostSourcePower | Self::LessThanSourcePower => false,
+            Self::AtMostSourcePower => {
+                source_power.is_some_and(|power| i64::from(mana_value) <= i64::from(power))
+            }
+            Self::LessThanSourcePower => {
+                source_power.is_some_and(|power| i64::from(mana_value) < i64::from(power))
+            }
         }
     }
 }
@@ -2210,6 +2219,19 @@ mod tests {
         // ManaValueFilter source-relative variants fail closed without source power.
         assert!(!ManaValueFilter::AtMostSourcePower.matches(0));
         assert!(!ManaValueFilter::LessThanSourcePower.matches(0));
+        assert!(!ManaValueFilter::AtMostSourcePower.matches_with_source_power(0, None));
+        assert!(!ManaValueFilter::LessThanSourcePower.matches_with_source_power(0, None));
+        // Positive, zero, and negative source power comparisons.
+        assert!(ManaValueFilter::AtMostSourcePower.matches_with_source_power(2, Some(3)));
+        assert!(ManaValueFilter::AtMostSourcePower.matches_with_source_power(3, Some(3)));
+        assert!(!ManaValueFilter::AtMostSourcePower.matches_with_source_power(4, Some(3)));
+        assert!(ManaValueFilter::AtMostSourcePower.matches_with_source_power(0, Some(0)));
+        assert!(!ManaValueFilter::AtMostSourcePower.matches_with_source_power(1, Some(0)));
+        assert!(!ManaValueFilter::AtMostSourcePower.matches_with_source_power(0, Some(-1)));
+        assert!(ManaValueFilter::LessThanSourcePower.matches_with_source_power(2, Some(3)));
+        assert!(!ManaValueFilter::LessThanSourcePower.matches_with_source_power(3, Some(3)));
+        assert!(!ManaValueFilter::LessThanSourcePower.matches_with_source_power(0, Some(0)));
+        assert!(!ManaValueFilter::LessThanSourcePower.matches_with_source_power(0, Some(-1)));
         for (variant, expected) in [
             (ManaValueFilter::AtMostSourcePower, "at_most_source_power"),
             (ManaValueFilter::LessThanSourcePower, "less_than_source_power"),

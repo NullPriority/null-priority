@@ -9,7 +9,7 @@ use crate::game::state::Zone;
 use crate::game::wire::Error;
 use super::ordered_leaves::life_batch_recipients_admitted;
 use super::predicates::{
-    battlefield_creature, battlefield_only, is_attack_occurrence_binding, is_creature_token,
+    battlefield_creature, battlefield_only, is_creature_token, is_defending_player_occurrence_binding,
     is_granted_equip, is_resolving_kind, is_self_death, is_spell_or_triggered,
     subtype_only_selection_v6, validate_battlefield_predicate,
 };
@@ -18,6 +18,7 @@ pub(super) fn validate_behavior(
     catalog: &Catalog,
     ability: &AbilityDefinition,
     targets: &[TargetRequirement],
+    target_groups: &[crate::game::artifacts::action_targets::TargetGroup],
     operation: &Operation,
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
@@ -123,6 +124,7 @@ pub(super) fn validate_behavior(
             }
         }
         Operation::CreateTokenAmount { recipient, .. }
+        | Operation::CreateTokenDynamicPT { recipient, .. }
         | Operation::CreateTokenCopy { recipient, .. } => {
             if recipient.as_ref().is_some_and(|value| {
                 !matches!(
@@ -203,6 +205,14 @@ pub(super) fn validate_behavior(
         Operation::DrawEachPlayer { amount } if *amount == 0 => {
             return Err(invalid_artifact("draw-each-player amount must be positive"));
         }
+        Operation::DiscardDrawUpTo {
+            maximum,
+            draw_offset,
+        } if matches!(maximum, Some(0)) || *draw_offset > 1 => {
+            return Err(invalid_artifact(
+                "discard_draw_up_to requires positive fixed maximum and draw_offset in 0..=1",
+            ));
+        }
         Operation::RemoveAllCounters { predicate, .. } => {
             validate_battlefield_predicate(
                 predicate,
@@ -212,17 +222,19 @@ pub(super) fn validate_behavior(
         Operation::LifeBatch { batch } => {
             if !life_batch_recipients_admitted(catalog.schema_version(), batch)
                 || !(is_spell_or_triggered(&ability.kind)
-                    || (catalog.schema_version() >= 6 && stack_activation(&ability.kind)))
+                    || (catalog.schema_version() >= 6
+                        && (stack_activation(&ability.kind)
+                            || matches!(ability.kind, AbilityKind::OpeningHandReveal { .. }))))
             {
                 return Err(invalid_artifact(
                     "scoped life lacks a proved source or recipients",
                 ));
             }
             if batch.losers == RecipientRef::DeclaredAttack
-                && !is_attack_occurrence_binding(catalog.schema_version(), &ability.kind)
+                && !is_defending_player_occurrence_binding(catalog.schema_version(), &ability.kind)
             {
                 return Err(invalid_artifact(format!(
-                    "ability {} lacks an attack occurrence binding",
+                    "ability {} lacks a defending-player occurrence binding",
                     ability.id
                 )));
             }
@@ -276,11 +288,14 @@ pub(super) fn validate_behavior(
         Operation::OptionalControlled { optional }
             if !optional.has_closed_body()
                 || (if catalog.schema_version() >= 6 {
-                    optional_body_has_target(&optional.body) && targets.is_empty()
+                    optional_body_has_target(&optional.body)
+                        && targets.is_empty()
+                        && target_groups.is_empty()
                 } else {
                     optional_body_has_target(&optional.body) != !targets.is_empty()
                 })
-                || (!targets.is_empty()
+                || ((!targets.is_empty()
+                    || (catalog.schema_version() >= 6 && !target_groups.is_empty()))
                     && if catalog.schema_version() >= 6 {
                         !is_resolving_kind(&ability.kind)
                     } else {
@@ -506,6 +521,20 @@ pub(super) fn validate_modifiers(
                 ));
             }
             restriction.validate(version)?;
+        }
+        Operation::RevealColoredHandThenEffect { .. } => {
+            if version < 6 || !is_resolving_kind(&ability.kind) {
+                return Err(invalid_artifact(
+                    "reveal_colored_hand_then_effect requires a V6 resolving frame",
+                ));
+            }
+        }
+        Operation::ChooseUntapLands { .. } => {
+            if version < 6 || !is_resolving_kind(&ability.kind) {
+                return Err(invalid_artifact(
+                    "choose_untap_lands requires a V6 resolving frame",
+                ));
+            }
         }
         Operation::OfferGraftCounterMovement => {
             if version < 6

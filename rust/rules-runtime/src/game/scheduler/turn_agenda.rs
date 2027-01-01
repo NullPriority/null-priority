@@ -125,6 +125,14 @@ impl TurnAgenda {
         self.extra.iter().rev()
     }
 
+    pub(super) fn peek_next_extra(&self) -> Option<&TurnEntry> {
+        self.extra.last()
+    }
+
+    pub(super) fn pop_extra_skipped_by_static(&mut self) -> Option<TurnEntry> {
+        self.extra.pop()
+    }
+
     pub(super) fn skipped_turns(&self) -> impl Iterator<Item = (SeatId, u32)> + '_ {
         self.skips.iter().map(|(&seat, skip)| (seat, skip.remaining))
     }

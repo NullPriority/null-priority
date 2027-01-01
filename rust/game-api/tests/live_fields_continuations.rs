@@ -158,6 +158,7 @@ fn mountain_def() -> CardDefinition {
                 cost: ActivationCost {
                     mana: zero_mana(),
                     tap_source: true,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,

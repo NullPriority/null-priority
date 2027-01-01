@@ -96,6 +96,7 @@ pub enum StepPlayer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         required_type: Option<CardType>,
     },
+    AttachedPlayer,
 }
 
 impl StepPlayer {
@@ -103,7 +104,7 @@ impl StepPlayer {
         match self {
             Self::Controller(relation) => relation.matches(observer.controller, active),
             Self::Owner => observer.owner == active,
-            Self::AttachedPermanentController { .. } => false,
+            Self::AttachedPermanentController { .. } | Self::AttachedPlayer => false,
         }
     }
 }
@@ -201,6 +202,8 @@ pub enum Timing {
     ControlledCombatDamageToPlayer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         excluded_subtype: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        required_subtype: Option<String>,
     },
     SelfCombatDamage {
         recipient: SelfCombatDamageRecipient,
@@ -352,6 +355,9 @@ pub enum Timing {
     /// CR 702.110b/c: fires when the source creature exploits a creature.
     /// Distinct from `Timing::Sacrificed` and `ZoneTiming::Dies`.
     SelfExploited,
+    /// CR 701.31a: Triggered when this permanent becomes monstrous
+    /// (transitions from `!monstrous` to `monstrous`).
+    SelfBecameMonstrous,
     /// CR 305.1: dedicated committed land-play observer subscription.
     LandPlayed {
         #[serde(default)]
@@ -721,14 +727,36 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::UniquePlayerMaximum { .. }
         | PublicCondition::AbilityResolutionOrdinal { .. }
         | PublicCondition::PreviousTurnSpellCondition { .. }
-        | PublicCondition::IsNight => Ok(()),
+        | PublicCondition::IsNight
+        | PublicCondition::ControllerDevotionAtLeastLibrarySize { .. }
+        | PublicCondition::SourceDealtDamageToOpponentThisTurn { .. }
+        | PublicCondition::SourceEnteredBeforeThisTurn
+        | PublicCondition::ControllerLifeAboveStartingAtLeast { .. }
+        | PublicCondition::OpponentIsMonarch
+        | PublicCondition::AnyOpponentCreatureCountAtLeast { .. }
+        | PublicCondition::SourceReceivedCounterThisTurn
+        | PublicCondition::OtherCreatureEnteredThisTurnAtLeast { .. }
+        | PublicCondition::ControlsGreatestManaValueArtifact
+        | PublicCondition::ControlsEachGreatestPowerCreature => Ok(()),
+        PublicCondition::OtherPermanentSubtypeEnteredThisTurn { subtype }
+        | PublicCondition::OtherPermanentSubtypeDiedThisTurn { subtype }
+        | PublicCondition::ArtifactSubtypeSacrificedThisTurn { subtype } => {
+            if !is_valid_subtype_name(subtype) {
+                return Err(EventError::Unsupported(
+                    "intervening subtype condition must use a normalized lowercase name",
+                ));
+            }
+            Ok(())
+        }
         PublicCondition::ManaSpentAtLeast { .. }
         | PublicCondition::CastDuringOwnMainPhase
         | PublicCondition::CastFromOrigin { .. }
         | PublicCondition::PaidSacrificeCharacteristic { .. }
         | PublicCondition::DeclaredCastCost { .. }
         | PublicCondition::TargetMatches { .. }
-        | PublicCondition::TargetEnteredThisTurn { .. } => Err(EventError::Unsupported(
+        | PublicCondition::TargetEnteredThisTurn { .. }
+        | PublicCondition::TargetCharacteristicAtMost { .. }
+        | PublicCondition::OriginalTargetControllerEqualsResolver { .. } => Err(EventError::Unsupported(
             "intervening trigger condition cannot read spell cast facts",
         )),
     }
@@ -786,7 +814,7 @@ impl InterveningCondition {
         )
     }
 
-    fn validate(&self) -> Result<(), EventError> {
+    pub(crate) fn validate(&self) -> Result<(), EventError> {
         let (quantity, bound) = match self {
             Self::OpponentHasMoreLands
             | Self::SoulbondOwnEntry
@@ -960,6 +988,7 @@ impl Subscription {
                 | Timing::Cycled
                 | Timing::CardCycled { .. }
                 | Timing::SelfExploited
+                | Timing::SelfBecameMonstrous
                 | Timing::LandPlayed { .. }
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
@@ -969,7 +998,7 @@ impl Subscription {
                 | Timing::CounterRemoved { .. }
                 | Timing::AttachmentChanged { .. }
                 | Timing::Step {
-                    player: StepPlayer::AttachedPermanentController { .. },
+                    player: StepPlayer::AttachedPermanentController { .. } | StepPlayer::AttachedPlayer,
                     ..
                 }
                 | Timing::Step {
@@ -1095,6 +1124,7 @@ impl Subscription {
             | Timing::Cycled
             | Timing::CardCycled { .. }
             | Timing::SelfExploited
+            | Timing::SelfBecameMonstrous
             | Timing::LandPlayed { .. }
             | Timing::RoomFullyUnlocked { .. }
             | Timing::BecameTarget { .. }
@@ -1259,12 +1289,10 @@ impl Subscription {
                         | Timing::StateCondition { .. }
                         | Timing::Zone {
                             transition: ZoneTiming::Enter,
-                            subject: SubjectRelation::Source,
                             ..
                         }
                         | Timing::ZoneFiltered {
                             transition: ZoneTiming::Enter,
-                            subject: SubjectRelation::Source,
                             ..
                         }
                         | Timing::Zone {
@@ -1392,7 +1420,11 @@ impl Subscription {
                     || (self.source == SourceRoster::Graveyard
                         && (*step != Step::Upkeep || !matches!(player, StepPlayer::Owner)))
                     || (self.source == SourceRoster::Command
-                        && matches!(player, StepPlayer::AttachedPermanentController { .. }))
+                        && matches!(
+                            player,
+                            StepPlayer::AttachedPermanentController { .. }
+                                | StepPlayer::AttachedPlayer
+                        ))
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented actual step subscription",
@@ -1438,13 +1470,23 @@ impl Subscription {
                     return Err(EventError::Unsupported("unrepresented draw subscription"));
                 }
             }
-            Timing::ControlledCombatDamageToPlayer { excluded_subtype } => {
-                let valid_subtype = excluded_subtype.as_deref().is_none_or(is_valid_subtype_name);
+            Timing::ControlledCombatDamageToPlayer {
+                excluded_subtype,
+                required_subtype,
+            } => {
+                let valid_excluded = excluded_subtype.as_deref().is_none_or(is_valid_subtype_name);
+                let valid_required = required_subtype.as_deref().is_none_or(is_valid_subtype_name);
+                let disjoint = !matches!(
+                    (excluded_subtype.as_deref(), required_subtype.as_deref()),
+                    (Some(a), Some(b)) if a == b
+                );
                 if self.source != SourceRoster::Battlefield
                     || self.limit.is_some()
                     || self.intervening.is_some()
                     || self.cardinality != Cardinality::OneOrMore
-                    || !valid_subtype
+                    || !valid_excluded
+                    || !valid_required
+                    || !disjoint
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented grouped combat-damage subscription",
@@ -1604,6 +1646,16 @@ impl Subscription {
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented self-exploited subscription",
+                    ));
+                }
+            }
+            Timing::SelfBecameMonstrous => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented self-became-monstrous subscription",
                     ));
                 }
             }
@@ -1989,6 +2041,7 @@ impl Subscription {
             | Timing::KickedEntry
             | Timing::Echo
             | Timing::SelfExploited
+            | Timing::SelfBecameMonstrous
             | Timing::LandPlayed { .. }
             | Timing::StateCondition { .. } => ObservationWindow::AfterCommit,
         }
@@ -2237,12 +2290,22 @@ pub fn match_zone_batch(
                 } else {
                     true
                 };
-                let predicate_ok = if matches!(
+                let zone_has_meta = matches!(
                     *transition,
                     ZoneTiming::EnterGraveyard | ZoneTiming::Enter | ZoneTiming::Leave
-                ) && predicate.owner.is_some() {
+                );
+                let commander_ok = if zone_has_meta {
+                    predicate
+                        .commander
+                        .is_none_or(|required| required == member.commander_owner.is_some())
+                } else {
+                    true
+                };
+                let predicate_ok =
+                    if zone_has_meta && (predicate.owner.is_some() || predicate.commander.is_some()) {
                         let mut stripped = predicate.clone();
                         stripped.owner = None;
+                        stripped.commander = None;
                         matches(facts, &stripped, relative)
                     } else {
                         matches(facts, predicate, relative)
@@ -2261,6 +2324,7 @@ pub fn match_zone_batch(
                         subject.matches(observer.source, facts.reference)
                     })
                     && owner_ok
+                    && commander_ok
                     && predicate_ok;
                 ok.then_some(facts.reference)
             }
@@ -2812,6 +2876,24 @@ pub fn matches_self_exploited(
         && observer.controller == controller
 }
 
+/// Match a dedicated `Timing::SelfBecameMonstrous` subscription against a
+/// committed monstrous transition (CR 701.31a). Fails closed on any other
+/// timing, zone, controller, or permanent.
+pub fn matches_self_became_monstrous(
+    subscription: &Subscription,
+    observer: Observer,
+    controller: SeatId,
+    permanent: ObjectRef,
+) -> bool {
+    let Timing::SelfBecameMonstrous = subscription.timing else {
+        return false;
+    };
+    subscription.source.zone() == observer.zone
+        && observer.zone == Zone::Battlefield
+        && observer.source == permanent
+        && observer.controller == controller
+}
+
 /// Match a dedicated `Timing::LandPlayed` subscription against a committed
 /// land play (CR 305.1). Never aliases `ZoneTiming::Enter`.
 pub fn matches_land_played(
@@ -2938,6 +3020,7 @@ pub fn matches_attachment_changed(
 mod tests {
     use super::*;
     use crate::game::artifacts::ControllerRelation;
+    use crate::game::events::event_context::ZoneChangeParticipants;
     use crate::game::state::ObjectId;
 
     fn reference(id: u64, incarnation: u32) -> ObjectRef {
@@ -5783,6 +5866,28 @@ mod tests {
         with_limit.limit = Some(UsageLimit::OncePerTurnLiveIncarnation);
         assert!(with_limit.validate().is_err());
 
+        let monstrous = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SelfBecameMonstrous,
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(monstrous.validate().is_ok());
+        assert!(monstrous.requires_v6());
+        assert_eq!(monstrous.window(), ObservationWindow::AfterCommit);
+        assert!(matches_self_became_monstrous(&monstrous, bf_observer, controller, exploiter));
+        assert!(!matches_self_became_monstrous(&monstrous, gy_observer, controller, exploiter));
+        assert!(!matches_self_became_monstrous(&monstrous, bf_observer, opponent, exploiter));
+        assert!(!matches_self_became_monstrous(&monstrous, bf_observer, controller, other));
+        assert!(!matches_self_became_monstrous(&exploited, bf_observer, controller, exploiter));
+        let mut bad_monstrous = monstrous.clone();
+        bad_monstrous.source = SourceRoster::Graveyard;
+        assert!(bad_monstrous.validate().is_err());
+        let mut limited_monstrous = monstrous.clone();
+        limited_monstrous.limit = Some(UsageLimit::OncePerTurnLiveIncarnation);
+        assert!(limited_monstrous.validate().is_err());
+
         let mut batch = exploited;
         batch.cardinality = Cardinality::OneOrMore;
         assert!(batch.validate().is_err());
@@ -5901,6 +6006,169 @@ mod tests {
                 observer,
                 ObservationWindow::BeforeDeparture,
                 &[opponent_owned],
+            )
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn enter_allows_public_intervening_on_non_source_subjects_and_validates_required_subtype() {
+        let non_source_enter = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Other,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: crate::game::artifacts::object_predicate::ControllerRelation::ContextController,
+                    types_any: vec![CardType::Land],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Battlefield,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: crate::game::artifacts::object_predicate::ControllerRelation::ContextController,
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::DistinctPublicNames,
+                    },
+                    minimum: 7,
+                },
+            }),
+        };
+        assert!(non_source_enter.validate().is_ok());
+
+        let required_combat = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::ControlledCombatDamageToPlayer {
+                excluded_subtype: None,
+                required_subtype: Some("assassin".into()),
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        };
+        assert!(required_combat.validate().is_ok());
+
+        let invalid_required = Subscription {
+            timing: Timing::ControlledCombatDamageToPlayer {
+                excluded_subtype: None,
+                required_subtype: Some("Assassin".into()),
+            },
+            ..required_combat.clone()
+        };
+        assert!(invalid_required.validate().is_err());
+
+        let conflicting = Subscription {
+            timing: Timing::ControlledCombatDamageToPlayer {
+                excluded_subtype: Some("assassin".into()),
+                required_subtype: Some("assassin".into()),
+            },
+            ..required_combat
+        };
+        assert!(conflicting.validate().is_err());
+    }
+
+    #[test]
+    fn controlled_commander_enter_matches_non_owned_commander_and_rejects_non_commander() {
+        let controller = SeatId(0);
+        let opponent = SeatId(1);
+        let source = reference(1, 2);
+        let observer = Observer {
+            source,
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let subscription = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: crate::game::artifacts::object_predicate::ControllerRelation::ContextController,
+                    commander: Some(true),
+                    ..ObjectPredicate::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(subscription.validate().is_ok());
+
+        let stolen_commander = creature(2, controller);
+        let member_ok = ZoneMember {
+            event: EventId(10),
+            origin: Zone::Command,
+            destination: Zone::Battlefield,
+            before: None,
+            arrival: Some(&stolen_commander),
+            token: false,
+            mana_value: Some(3),
+            commander_owner: Some(opponent),
+            kicked_entry: false,
+            equipped: None,
+            active_player: Some(controller),
+            participants: Some(ZoneChangeParticipants {
+                owner: opponent,
+                controller,
+            }),
+            sacrificed: false,
+        };
+        assert_eq!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::AfterCommit,
+                &[member_ok],
+            )
+            .unwrap()
+            .len(),
+            1
+        );
+
+        let non_commander = ZoneMember {
+            event: EventId(11),
+            origin: Zone::Hand,
+            destination: Zone::Battlefield,
+            before: None,
+            arrival: Some(&stolen_commander),
+            token: false,
+            mana_value: Some(3),
+            commander_owner: None,
+            kicked_entry: false,
+            equipped: None,
+            active_player: Some(controller),
+            participants: Some(ZoneChangeParticipants {
+                owner: opponent,
+                controller,
+            }),
+            sacrificed: false,
+        };
+        assert!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::AfterCommit,
+                &[non_commander],
             )
             .unwrap()
             .is_empty()

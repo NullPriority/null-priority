@@ -7,7 +7,9 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{
+    Operation, RandomGraveyardCount, RandomGraveyardSubject,
+};
 use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
@@ -369,19 +371,25 @@ pub(crate) fn lower_choose_own_graveyard_return(
     )))
 }
 
-/// Closed fail-closed lowerer for `"return_random_graveyard_cards"` (11 corpus occ, 10 blocked).
-///
-/// Validates the exact `{op, actor, count, selection}` envelope (`actor == "$controller"`,
-/// positive integer or `cast_x_effect_amount` `count`, `selection.{schema_version, subject, subtype}`)
-/// and fails closed because no `Operation` variant models RNG-seeded random graveyard selection.
+/// Lowers `"return_random_graveyard_cards"` onto `Operation::ReturnRandomGraveyardCards`
+/// (V6+), reusing the deterministic state RNG and zone-change batch execution.
 pub(crate) fn lower_return_random_graveyard_cards(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     const OP: &str = "return_random_graveyard_cards";
 
+    if ctx.schema_version < 6 {
+        return Err(err(format!(
+            "`{OP}` requires schema_version >= 6 (got {})",
+            ctx.schema_version
+        )));
+    }
+    if !targets.is_empty() {
+        return Err(err(format!("`{OP}` must be untargeted")));
+    }
     require_exact_keys(map, &["op", "actor", "count", "selection"], OP)?;
     let actor = require_str(map, "actor", OP)?;
     if actor != "$controller" {
@@ -390,11 +398,29 @@ pub(crate) fn lower_return_random_graveyard_cards(
         )));
     }
 
-    let count_desc = match map.get("count") {
-        Some(Value::Number(n)) if n.as_u64().is_some_and(|v| v > 0) => {
-            format!("{}", n.as_u64().unwrap())
+    let count = match map.get("count") {
+        Some(Value::Number(n)) => {
+            let v = n
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|v| *v > 0)
+                .ok_or_else(|| err(format!("`{OP}` count must be a positive u32 integer")))?;
+            RandomGraveyardCount::Fixed(v)
         }
-        Some(v) if is_cast_x_amount_descriptor(v) => "cast_x_effect_amount".to_string(),
+        Some(Value::Object(obj)) if is_cast_x_amount_descriptor(&Value::Object(obj.clone())) => {
+            require_exact_keys(obj, &["coefficient", "kind", "schema_version"], OP)?;
+            let coeff = obj
+                .get("coefficient")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|v| *v > 0)
+                .ok_or_else(|| {
+                    err(format!(
+                        "`{OP}` cast_x_effect_amount requires positive u32 `coefficient`"
+                    ))
+                })?;
+            RandomGraveyardCount::CastXEffectAmount { coefficient: coeff }
+        }
         _ => {
             return Err(err(format!(
                 "`{OP}` requires positive integer or `cast_x_effect_amount` field `count`"
@@ -406,7 +432,8 @@ pub(crate) fn lower_return_random_graveyard_cards(
         .get("selection")
         .and_then(Value::as_object)
         .ok_or_else(|| err(format!("`{OP}` requires object field `selection`")))?;
-    let _sv = selection
+    require_exact_keys(selection, &["schema_version", "subject", "subtype"], OP)?;
+    let sv = selection
         .get("schema_version")
         .and_then(Value::as_u64)
         .ok_or_else(|| {
@@ -414,13 +441,29 @@ pub(crate) fn lower_return_random_graveyard_cards(
                 "`{OP}` selection requires integer `schema_version`"
             ))
         })?;
-    let subject = selection
+    if !matches!(sv, 1 | 3) {
+        return Err(err(format!(
+            "`{OP}` selection.schema_version must be 1 or 3 (got {sv})"
+        )));
+    }
+    let subject = match selection
         .get("subject")
         .and_then(Value::as_str)
-        .ok_or_else(|| err(format!("`{OP}` selection requires string field `subject`")))?;
-    let subtype_desc = match selection.get("subtype") {
-        Some(Value::Null) | None => "none".to_string(),
-        Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
+        .ok_or_else(|| err(format!("`{OP}` selection requires string field `subject`")))?
+    {
+        "card" => RandomGraveyardSubject::Card,
+        "creature card" => RandomGraveyardSubject::CreatureCard,
+        "instant card" => RandomGraveyardSubject::InstantCard,
+        "instant or sorcery card" => RandomGraveyardSubject::InstantOrSorceryCard,
+        other => {
+            return Err(err(format!(
+                "`{OP}` selection.subject has unsupported value {other:?}"
+            )));
+        }
+    };
+    let subtype = match selection.get("subtype") {
+        Some(Value::Null) => None,
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
         _ => {
             return Err(err(format!(
                 "`{OP}` selection field `subtype` must be null or a non-empty string"
@@ -428,9 +471,19 @@ pub(crate) fn lower_return_random_graveyard_cards(
         }
     };
 
-    Err(err(format!(
-        "`{OP}` (count={count_desc}, subject={subject:?}, subtype={subtype_desc}) requires missing RNG-seeded random graveyard-to-hand selection `Operation` variant (`Operation::ReturnToHand` requires a pre-declared target slot)"
-    )))
+    let creature_to_battlefield = sv == 3;
+    if creature_to_battlefield && (subject != RandomGraveyardSubject::Card || subtype.is_some()) {
+        return Err(err(format!(
+            "`{OP}` selection schema_version=3 (creature branch) requires subject=\"card\" and subtype=null"
+        )));
+    }
+
+    Ok(Operation::ReturnRandomGraveyardCards {
+        count,
+        subject,
+        subtype,
+        creature_to_battlefield,
+    })
 }
 
 #[cfg(test)]
@@ -1047,11 +1100,14 @@ mod tests {
                 "subtype": null,
             },
         });
-        assert!(
-            lower_return_random_graveyard_cards(&ctx, as_map(&devils), &[], &mut derivs)
-                .unwrap_err()
-                .message
-                .contains("RNG-seeded")
+        assert_eq!(
+            lower_return_random_graveyard_cards(&ctx, as_map(&devils), &[], &mut derivs).unwrap(),
+            Operation::ReturnRandomGraveyardCards {
+                count: RandomGraveyardCount::Fixed(1),
+                subject: RandomGraveyardSubject::InstantOrSorceryCard,
+                subtype: None,
+                creature_to_battlefield: false,
+            }
         );
 
         let reap = json!({
@@ -1060,11 +1116,14 @@ mod tests {
             "count": { "coefficient": 1, "kind": "cast_x_effect_amount", "schema_version": 1 },
             "selection": { "schema_version": 1, "subject": "card", "subtype": null },
         });
-        assert!(
-            lower_return_random_graveyard_cards(&ctx, as_map(&reap), &[], &mut derivs)
-                .unwrap_err()
-                .message
-                .contains("cast_x_effect_amount")
+        assert_eq!(
+            lower_return_random_graveyard_cards(&ctx, as_map(&reap), &[], &mut derivs).unwrap(),
+            Operation::ReturnRandomGraveyardCards {
+                count: RandomGraveyardCount::CastXEffectAmount { coefficient: 1 },
+                subject: RandomGraveyardSubject::Card,
+                subtype: None,
+                creature_to_battlefield: false,
+            }
         );
 
         // choose_target_player_graveyard_exile

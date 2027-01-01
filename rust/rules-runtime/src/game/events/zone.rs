@@ -439,8 +439,11 @@ struct ZoneBasis {
     madness_redirects: Vec<(ObjectRef, MadnessRedirect)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     graveyard_exile: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    noncast_entry_exile: Vec<ObjectRef>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_zone_destination(
     proposal: &ZoneProposal,
     enters_command: bool,
@@ -449,6 +452,7 @@ fn resolve_zone_destination(
     death_exile: bool,
     madness_redirected: bool,
     graveyard_exile: bool,
+    noncast_entry_exile: bool,
 ) -> Zone {
     if enters_command {
         Zone::Command
@@ -478,6 +482,12 @@ fn resolve_zone_destination(
     {
         // CR 614.6: battlefield graveyard-exile replacements (Rest in Peace,
         // Leyline of the Void, Dryad Militant, Anafenza, etc.).
+        Zone::Exile
+    } else if noncast_entry_exile
+        && proposal.origin != Zone::Stack
+        && proposal.destination == Zone::Battlefield
+    {
+        // CR 614.1c / CR 614.12: non-cast creature entry replacement (Containment Priest).
         Zone::Exile
     } else {
         proposal.destination
@@ -579,8 +589,88 @@ fn matches_graveyard_exile_replacement(
                     reference == proposal.object && before.origin == Zone::Battlefield
                 }
                 GraveyardExileScope::SelfFromAnywhere => reference == proposal.object,
+                GraveyardExileScope::DamagedBySelfThisTurn => {
+                    before.origin == Zone::Battlefield
+                        && is_creature
+                        && state
+                            .damage_pairs_this_turn
+                            .contains(&(reference, proposal.object))
+                }
+                GraveyardExileScope::DamagedByEnchantedCreatureThisTurn => {
+                    before.origin == Zone::Battlefield
+                        && is_creature
+                        && matches!(
+                            source.attached_to,
+                            Some(crate::game::state::AttachmentTarget::Object(dealer))
+                                if state
+                                    .damage_pairs_this_turn
+                                    .contains(&(dealer, proposal.object))
+                        )
+                }
             };
             if matched {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn matches_noncast_creature_entry_exile(
+    state: &State,
+    catalog: &Catalog,
+    proposal: &ZoneProposal,
+) -> Result<bool, EventError> {
+    use crate::game::artifacts::entry::EntryRule;
+    use crate::game::artifacts::{AbilityKind, CardType};
+    use crate::game::layers::current_characteristics;
+
+    if proposal.destination != Zone::Battlefield || proposal.origin == Zone::Stack {
+        return Ok(false);
+    }
+    let subject = state.object(proposal.object)?;
+    let is_card = subject.kind.is_card();
+    let subject_definition_id = state
+        .copied_token_form(proposal.object)
+        .map_or(&subject.definition, |form| &form.definition);
+    let subject_definition = catalog.card(subject_definition_id).ok_or(EventError::Invalid(
+        "zone proposal object has no loaded definition",
+    ))?;
+    let is_creature = if proposal.origin == Zone::Battlefield {
+        current_characteristics(state, catalog, proposal.object)
+            .map_err(EventError::Dependency)?
+            .map_or_else(
+                || subject_definition.has_type(CardType::Creature),
+                |facts| facts.has_type(CardType::Creature),
+            )
+    } else {
+        subject_definition.has_type(CardType::Creature)
+    };
+    if !is_creature {
+        return Ok(false);
+    }
+    for source in state.battlefield() {
+        let reference = source.reference();
+        if reference == proposal.object || source.phased_out || source.face_down {
+            continue;
+        }
+        if !state.player(source.controller)?.in_game {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&source.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "noncast creature entry exile source has no loaded definition",
+        ))?;
+        for ability in &source_definition.abilities {
+            let AbilityKind::Entry {
+                rule: EntryRule::NoncastCreatureEntryExile { nontoken_only },
+            } = &ability.kind
+            else {
+                continue;
+            };
+            if !*nontoken_only || is_card {
                 return Ok(true);
             }
         }
@@ -672,6 +762,7 @@ impl ZoneBasis {
         let mut death_exile = Vec::new();
         let mut madness_redirects = Vec::new();
         let mut graveyard_exile = Vec::new();
+        let mut noncast_entry_exile = Vec::new();
         let turn_seq = state.turn_sequence();
         for (proposal, before) in proposals.iter().zip(&prior) {
             // CR 122.1h: track battlefield->graveyard moves of permanents with finality counters.
@@ -705,6 +796,14 @@ impl ZoneBasis {
             {
                 graveyard_exile.push(proposal.object);
             }
+            // CR 614.1c / CR 614.12: exile non-cast entering creatures instead of entering.
+            if proposal.destination == Zone::Battlefield
+                && proposal.origin != Zone::Stack
+                && matches_noncast_creature_entry_exile(state, catalog, proposal)?
+            {
+                noncast_entry_exile.push(proposal.object);
+                continue;
+            }
             if let Some(entry) = prepare_entry_plan(state, catalog, proposal, before)? {
                 if entry.extended {
                     entries.push(entry);
@@ -720,6 +819,7 @@ impl ZoneBasis {
             death_exile,
             madness_redirects,
             graveyard_exile,
+            noncast_entry_exile,
         })
     }
 
@@ -1179,6 +1279,7 @@ fn progress(
                         .iter()
                         .any(|(subject, _)| *subject == proposal.object),
                     basis.graveyard_exile.contains(&proposal.object),
+                    basis.noncast_entry_exile.contains(&proposal.object),
                 );
                 let library_position = if destination == Zone::Library {
                     options
@@ -1658,7 +1759,7 @@ fn has_counter_filtered_dies_observer(
                                 source: roster,
                                 filter,
                             },
-                        } if roster.zone() == zone && filter.required_counter.is_some()
+                        } if roster.zone() == zone && (filter.required_counter.is_some() || filter.min_counter_kinds.is_some())
                     )
                 }) {
                     return Ok(true);
@@ -2114,6 +2215,7 @@ fn commit_zone_transaction(
     }
     let events: Vec<_> = results.iter().map(|arrival| arrival.event).collect();
     publish_zone_subscriptions(state, catalog, observations, &events)?;
+    crate::game::effects::earthbend::record_zone_arrivals(state, &results);
     Ok(results)
 }
 
@@ -2254,10 +2356,13 @@ pub fn move_stack_spell_zone(
             "stack departure lacks its exact active spell",
         ));
     }
+    let is_graveyard_dest = proposal.destination == Zone::Graveyard;
+    let marked_exile = state.clear_stack_exile_on_departure(proposal.object.id);
     let proposal = if entry
         .paid_cost
         .as_ref()
         .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Flashback)
+        || (is_graveyard_dest && marked_exile)
     {
         ZoneProposal {
             destination: Zone::Exile,
@@ -2659,36 +2764,36 @@ mod tests {
             discard_actor: None,
         };
         assert_eq!(
-            resolve_zone_destination(&die, false, false, false, false, false, false),
+            resolve_zone_destination(&die, false, false, false, false, false, false, false),
             Zone::Graveyard
         );
         assert_eq!(
-            resolve_zone_destination(&die, false, true, false, false, false, false),
+            resolve_zone_destination(&die, false, true, false, false, false, false, false),
             Zone::Exile
         );
         assert_eq!(
-            resolve_zone_destination(&die, true, true, false, false, false, false),
+            resolve_zone_destination(&die, true, true, false, false, false, false, false),
             Zone::Command
         );
         assert_eq!(
-            resolve_zone_destination(&die, false, false, true, false, false, false),
+            resolve_zone_destination(&die, false, false, true, false, false, false, false),
             Zone::Exile
         );
         assert_eq!(
-            resolve_zone_destination(&die, false, false, false, true, false, false),
+            resolve_zone_destination(&die, false, false, false, true, false, false, false),
             Zone::Exile
         );
         assert_eq!(
-            resolve_zone_destination(&die, true, false, false, true, false, false),
+            resolve_zone_destination(&die, true, false, false, true, false, false, false),
             Zone::Command
         );
         assert_eq!(
-            resolve_zone_destination(&die, false, false, false, false, false, true),
+            resolve_zone_destination(&die, false, false, false, false, false, true, false),
             Zone::Exile
         );
         // CR 903.9a: command zone choice still wins over graveyard-exile replacement.
         assert_eq!(
-            resolve_zone_destination(&die, true, false, false, false, false, true),
+            resolve_zone_destination(&die, true, false, false, false, false, true, false),
             Zone::Command
         );
 
@@ -2697,12 +2802,12 @@ mod tests {
             ..die
         };
         assert_eq!(
-            resolve_zone_destination(&bounce, false, false, true, false, false, false),
+            resolve_zone_destination(&bounce, false, false, true, false, false, false, false),
             Zone::Exile
         );
         // Death-exile mark only replaces battlefield-to-graveyard moves, not bounces.
         assert_eq!(
-            resolve_zone_destination(&bounce, false, false, false, true, false, false),
+            resolve_zone_destination(&bounce, false, false, false, true, false, false, false),
             Zone::Hand
         );
 
@@ -2712,27 +2817,48 @@ mod tests {
             ..die
         };
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, false, false, false, false),
+            resolve_zone_destination(&discard, false, false, false, false, false, false, false),
             Zone::Graveyard
         );
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, false, false, true, false),
+            resolve_zone_destination(&discard, false, false, false, false, true, false, false),
             Zone::Exile
         );
         // Finality only applies from the battlefield, not from hand discards.
         assert_eq!(
-            resolve_zone_destination(&discard, false, true, false, false, false, false),
+            resolve_zone_destination(&discard, false, true, false, false, false, false, false),
             Zone::Graveyard
         );
         // Death-exile mark only applies from the battlefield, not from hand discards.
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, false, true, false, false),
+            resolve_zone_destination(&discard, false, false, false, true, false, false, false),
             Zone::Graveyard
         );
         // Graveyard-exile replacement applies from non-graveyard origins such as hand.
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, false, false, false, true),
+            resolve_zone_destination(&discard, false, false, false, false, false, true, false),
             Zone::Exile
+        );
+
+        let reanimate = ZoneProposal {
+            origin: Zone::Graveyard,
+            destination: Zone::Battlefield,
+            controller: Some(owner),
+            ..die
+        };
+        assert_eq!(
+            resolve_zone_destination(&reanimate, false, false, false, false, false, false, true),
+            Zone::Exile
+        );
+        let cast_entry = ZoneProposal {
+            origin: Zone::Stack,
+            destination: Zone::Battlefield,
+            controller: Some(owner),
+            ..die
+        };
+        assert_eq!(
+            resolve_zone_destination(&cast_entry, false, false, false, false, false, false, true),
+            Zone::Battlefield
         );
     }
 
@@ -2824,6 +2950,7 @@ mod tests {
             death_exile: Vec::new(),
             madness_redirects: Vec::new(),
             graveyard_exile: Vec::new(),
+            noncast_entry_exile: Vec::new(),
         };
         let ZoneProgress::Complete(draft) =
             progress(vec![proposal], basis, options, Vec::new()).unwrap()
@@ -3036,6 +3163,7 @@ mod tests {
             death_exile: Vec::new(),
             madness_redirects: Vec::new(),
             graveyard_exile: Vec::new(),
+            noncast_entry_exile: Vec::new(),
         };
         let empty_json = serde_json::to_value(&empty_basis).unwrap();
         assert!(empty_json.get("death_exile").is_none());
@@ -3052,5 +3180,231 @@ mod tests {
         let movement = &draft.resolved.movements()[0];
         assert_eq!(movement.destination(), Zone::Exile);
         assert_eq!(movement.controller(), None);
+    }
+
+    #[test]
+    fn damage_source_graveyard_exile_and_noncast_entry_exile_match_cr_rules() {
+        use crate::game::artifacts::entry::{EntryRule, GraveyardExileScope};
+        use crate::game::artifacts::{
+            AbilityKind, CardDefinition, CardType, ManaCost, fixture_ability,
+            fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::{
+            AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind,
+        };
+
+        let spell = |id: &str| {
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, Vec::new(), Vec::new())
+        };
+        let creature = |id: &str, name: &str, extra: Vec<_>| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["human".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: std::iter::once(spell(id)).chain(extra).collect(),
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+        let kumano_id = "00000000-0000-0000-0000-000000000101";
+        let priest_id = "00000000-0000-0000-0000-000000000102";
+        let blessing_id = "00000000-0000-0000-0000-000000000103";
+        let victim_id = "00000000-0000-0000-0000-000000000104";
+        let kumano_def = creature(
+            kumano_id,
+            "Kumano",
+            vec![fixture_ability(
+                format!("{kumano_id}:exile_damaged"),
+                AbilityKind::Entry {
+                    rule: EntryRule::GraveyardExileReplacement {
+                        scope: GraveyardExileScope::DamagedBySelfThisTurn,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let priest_def = creature(
+            priest_id,
+            "Containment Priest",
+            vec![fixture_ability(
+                format!("{priest_id}:noncast_exile"),
+                AbilityKind::Entry {
+                    rule: EntryRule::NoncastCreatureEntryExile {
+                        nontoken_only: true,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let blessing_def = CardDefinition {
+            id: blessing_id.into(),
+            name: "Kumano's Blessing".into(),
+            card_types: vec![CardType::Enchantment],
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            abilities: vec![
+                spell(blessing_id),
+                fixture_ability(
+                    format!("{blessing_id}:aura_exile_damaged"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::GraveyardExileReplacement {
+                            scope: GraveyardExileScope::DamagedByEnchantedCreatureThisTurn,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            ..kumano_def.clone()
+        };
+        let victim_def = creature(victim_id, "Victim", Vec::new());
+        let catalog =
+            fixture_catalog_v6(vec![kumano_def, priest_def, blessing_def, victim_def]).unwrap();
+
+        let players = || {
+            vec![
+                FixturePlayer {
+                    label: "P0".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "P1".into(),
+                    life: 40,
+                },
+            ]
+        };
+        let card = |def: &str, seat: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner: seat,
+            controller: seat,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+
+        // Self damage-dealer scope
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w7-016-damage-self".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: players(),
+                cards: vec![
+                    card(kumano_id, SeatId(0), Zone::Battlefield),
+                    card(victim_id, SeatId(1), Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let kumano = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let victim = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let before = ZoneDeparture::from_card(state.object(victim).unwrap(), None);
+        let die = ZoneProposal::for_object(&state, victim, Zone::Graveyard, None).unwrap();
+        assert!(!matches_graveyard_exile_replacement(&state, &catalog, &before, &die).unwrap());
+        state.record_damage_pair(kumano, victim);
+        assert!(matches_graveyard_exile_replacement(&state, &catalog, &before, &die).unwrap());
+
+        // Enchanted creature scope
+        let mut state2 = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w7-016-damage-aura".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: players(),
+                cards: vec![
+                    card(victim_id, SeatId(0), Zone::Battlefield),
+                    card(blessing_id, SeatId(0), Zone::Battlefield),
+                    card(victim_id, SeatId(1), Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let p0_bf = state2.objects_in(SeatId(0), Zone::Battlefield);
+        let dealer = state2.card(p0_bf[0]).unwrap().reference();
+        let aura = state2.card(p0_bf[1]).unwrap().reference();
+        let victim2 = state2
+            .card(state2.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        state2.object_mut(aura).unwrap().attached_to = Some(AttachmentTarget::Object(dealer));
+        let before2 = ZoneDeparture::from_card(state2.object(victim2).unwrap(), None);
+        let die2 = ZoneProposal::for_object(&state2, victim2, Zone::Graveyard, None).unwrap();
+        assert!(!matches_graveyard_exile_replacement(&state2, &catalog, &before2, &die2).unwrap());
+        state2.record_damage_pair(dealer, victim2);
+        assert!(matches_graveyard_exile_replacement(&state2, &catalog, &before2, &die2).unwrap());
+
+        // Containment Priest: non-cast nontoken creature exiled; cast creature and token allowed.
+        let mut state3 = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w7-016-noncast-entry".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: players(),
+                cards: vec![
+                    card(priest_id, SeatId(0), Zone::Battlefield),
+                    card(victim_id, SeatId(1), Zone::Graveyard),
+                    card(victim_id, SeatId(1), Zone::Graveyard),
+                    card(victim_id, SeatId(1), Zone::Hand),
+                ],
+            },
+        )
+        .unwrap();
+        let p1_gy = state3.objects_in(SeatId(1), Zone::Graveyard);
+        let gy_creature = state3.card(p1_gy[0]).unwrap().reference();
+        let token_entry = state3.card(p1_gy[1]).unwrap().reference();
+        state3.object_mut(token_entry).unwrap().kind = ObjectKind::Token;
+        let hand_creature = state3
+            .card(state3.objects_in(SeatId(1), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let stack_creature = state3
+            .move_object(hand_creature, Zone::Stack, Some(SeatId(1)))
+            .unwrap();
+        assert!(matches_noncast_creature_entry_exile(
+            &state3,
+            &catalog,
+            &ZoneProposal::for_object(&state3, gy_creature, Zone::Battlefield, Some(SeatId(1))).unwrap(),
+        ).unwrap());
+        assert!(!matches_noncast_creature_entry_exile(
+            &state3,
+            &catalog,
+            &ZoneProposal::for_object(&state3, stack_creature, Zone::Battlefield, Some(SeatId(1))).unwrap(),
+        ).unwrap());
+        assert!(!matches_noncast_creature_entry_exile(
+            &state3,
+            &catalog,
+            &ZoneProposal::for_object(&state3, token_entry, Zone::Battlefield, Some(SeatId(1))).unwrap(),
+        ).unwrap());
     }
 }

@@ -1,13 +1,13 @@
 //! Homogeneous union lowering, predicate accumulator, and attack/zone/spell-cast predicate builders.
 
 use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, PowerBound, SeatRelation};
+use _np_rules_native::game::artifacts::object_predicate::{CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound, SeatRelation};
 use _np_rules_native::game::events::{SubjectRelation, ZoneTiming};
 use _np_rules_native::game::state::Zone;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-use super::common::{conjuncts, exact_i32_value, exact_nonneg_i32_value, flatten_conjuncts, is_atom, json_exact_eq, parse_bool_flag, parse_colorless, parse_colors_any, parse_colors_none, parse_controller_relation, parse_legendary_supertype, parse_mana_value_filter, parse_min_color_count, parse_single_color, parse_single_keyword, parse_union_card_type, push_unique, source_object_clause};
+use super::common::{conjuncts, exact_i32_value, exact_nonneg_i32_value, flatten_conjuncts, is_atom, json_exact_eq, parse_bool_flag, parse_colorless, parse_colors_any, parse_colors_none, parse_controller_relation, parse_legendary_supertype, parse_mana_value_filter, parse_min_color_count, parse_normalized_counter_name, parse_single_color, parse_single_keyword, parse_union_card_type, push_unique, source_object_clause};
 
 pub(crate) fn parse_owner_relation(clause: &Value) -> Option<SeatRelation> {
     if let Some(val) = is_atom(clause, "owner", "eq") {
@@ -493,12 +493,111 @@ pub(super) fn lower_attack_predicate(clauses: &[&Value], schema_version: u16) ->
         if json_exact_eq(node, &source_object_clause()) {
             return None;
         }
-        if !acc.apply_clause(node, &fields, schema_version) {
-            return None;
+        if acc.apply_clause(node, &fields, schema_version) {
+            continue;
         }
+        if schema_version >= 6 && apply_attack_extended_clause(&mut acc.predicate, node) {
+            continue;
+        }
+        return None;
     }
     acc.predicate.validate().ok()?;
     Some(acc.predicate)
+}
+
+fn apply_attack_extended_clause(predicate: &mut ObjectPredicate, node: &Value) -> bool {
+    if let Some(flag) = is_atom(node, "attacker_characteristics_commander", "eq").and_then(Value::as_bool) {
+        if predicate.commander.is_some() {
+            return false;
+        }
+        predicate.commander = Some(flag);
+        return true;
+    }
+    if let Some(flag) = is_atom(node, "attacker_characteristics_modified", "eq").and_then(Value::as_bool) {
+        let state = predicate
+            .state_predicate
+            .get_or_insert_with(ObjectStatePredicate::default);
+        if state.modified.is_some() {
+            return false;
+        }
+        state.modified = Some(flag);
+        return true;
+    }
+    if let Some(flag) =
+        is_atom(node, "attacker_characteristics_equal_power_toughness", "eq").and_then(Value::as_bool)
+    {
+        if !flag || predicate.equal_power_toughness {
+            return false;
+        }
+        predicate.equal_power_toughness = true;
+        return true;
+    }
+    if let Some(arr) =
+        is_atom(node, "attacker_characteristics_counter_names", "contains_any").and_then(Value::as_array)
+    {
+        if arr.len() != 1 {
+            return false;
+        }
+        let Some(counter_name) = arr[0].as_str().and_then(parse_normalized_counter_name) else {
+            return false;
+        };
+        let state = predicate
+            .state_predicate
+            .get_or_insert_with(ObjectStatePredicate::default);
+        if state.counter_minimum.is_some() {
+            return false;
+        }
+        state.counter_minimum = Some(CounterMinimumFilter {
+            counter_name,
+            minimum: 1,
+        });
+        return true;
+    }
+    if let Some(map) = node.as_object()
+        && map.len() == 1
+        && let Some(Value::Array(raw_branches)) = map.get("any")
+    {
+        if !predicate.any_of.is_empty()
+            || raw_branches.is_empty()
+            || raw_branches.len() > MAX_ANY_OF_BRANCHES
+        {
+            return false;
+        }
+        let mut branches = Vec::with_capacity(raw_branches.len());
+        for raw_branch in raw_branches {
+            let state = if let Some(flag) =
+                is_atom(raw_branch, "attacker_characteristics_enchanted", "eq")
+                    .and_then(Value::as_bool)
+            {
+                ObjectStatePredicate {
+                    enchanted: Some(flag),
+                    ..ObjectStatePredicate::default()
+                }
+            } else if let Some(flag) =
+                is_atom(raw_branch, "attacker_characteristics_equipped", "eq")
+                    .and_then(Value::as_bool)
+            {
+                ObjectStatePredicate {
+                    equipped: Some(flag),
+                    ..ObjectStatePredicate::default()
+                }
+            } else {
+                return false;
+            };
+            let branch = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(state),
+                ..ObjectPredicate::default()
+            };
+            if branch.validate().is_err() {
+                return false;
+            }
+            branches.push(branch);
+        }
+        predicate.any_of = branches;
+        return true;
+    }
+    false
 }
 
 pub(super) fn lower_bare_attack_predicate(clauses: &[&Value], schema_version: u16) -> Option<ObjectPredicate> {
@@ -828,6 +927,63 @@ mod tests {
             let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
             assert!(!acc.apply_clause(&clause, &fields, 6));
         }
+    }
+
+    #[test]
+    fn lower_attack_predicate_supports_v6_extended_clauses_and_fails_closed() {
+        let ver = json!({"field": "attacker_characteristics_version", "op": "eq", "value": 1});
+        let ctrl = json!({"field": "controller", "op": "eq", "value": "$source.controller"});
+        let creature = json!({"field": "attacker_characteristics_types", "op": "contains_any", "value": ["creature"]});
+
+        // Keleth: commander == true
+        let cmd = json!({"field": "attacker_characteristics_commander", "op": "eq", "value": true});
+        let pred_cmd = lower_attack_predicate(&[&ver, &ctrl, &creature, &cmd], 6).expect("commander");
+        assert_eq!(pred_cmd.commander, Some(true));
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &cmd], 5).is_none());
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &cmd, &cmd], 6).is_none());
+
+        // Kami of Celebration: modified == true
+        let modified = json!({"field": "attacker_characteristics_modified", "op": "eq", "value": true});
+        let pred_mod = lower_attack_predicate(&[&ver, &ctrl, &creature, &modified], 6).expect("modified");
+        assert_eq!(pred_mod.state_predicate.as_ref().and_then(|s| s.modified), Some(true));
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &modified, &modified], 6).is_none());
+
+        // Master Symmetrist: equal_power_toughness == true
+        let eq_pt = json!({"field": "attacker_characteristics_equal_power_toughness", "op": "eq", "value": true});
+        let pred_eq_pt = lower_attack_predicate(&[&ver, &ctrl, &creature, &eq_pt], 6).expect("equal P/T");
+        assert!(pred_eq_pt.equal_power_toughness);
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &eq_pt], 5).is_none());
+        let eq_pt_false = json!({"field": "attacker_characteristics_equal_power_toughness", "op": "eq", "value": false});
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &eq_pt_false], 6).is_none());
+
+        // Tenured Inkcaster / Elite Scaleguard: single counter name
+        let p1p1 = json!({"field": "attacker_characteristics_counter_names", "op": "contains_any", "value": ["+1/+1"]});
+        let pred_cnt = lower_attack_predicate(&[&ver, &ctrl, &creature, &p1p1], 6).expect("counter_names");
+        assert_eq!(
+            pred_cnt.state_predicate.as_ref().and_then(|s| s.counter_minimum.clone()),
+            Some(CounterMinimumFilter {
+                counter_name: "+1/+1".to_string(),
+                minimum: 1,
+            })
+        );
+        let multi_cnt = json!({"field": "attacker_characteristics_counter_names", "op": "contains_any", "value": ["+1/+1", "flying"]});
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &multi_cnt], 6).is_none());
+
+        // Reyav, Master Smith: any([enchanted, equipped])
+        let ench_or_eq = json!({"any": [
+            {"field": "attacker_characteristics_enchanted", "op": "eq", "value": true},
+            {"field": "attacker_characteristics_equipped", "op": "eq", "value": true}
+        ]});
+        let pred_any = lower_attack_predicate(&[&ver, &ctrl, &creature, &ench_or_eq], 6).expect("any enchanted/equipped");
+        assert_eq!(pred_any.any_of.len(), 2);
+        assert_eq!(pred_any.any_of[0].state_predicate.as_ref().and_then(|s| s.enchanted), Some(true));
+        assert_eq!(pred_any.any_of[1].state_predicate.as_ref().and_then(|s| s.equipped), Some(true));
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &ench_or_eq], 5).is_none());
+        let bad_any = json!({"any": [
+            {"field": "attacker_characteristics_enchanted", "op": "eq", "value": true},
+            {"field": "attacker_characteristics_modified", "op": "eq", "value": true}
+        ]});
+        assert!(lower_attack_predicate(&[&ver, &ctrl, &creature, &bad_any], 6).is_none());
     }
 
     #[test]

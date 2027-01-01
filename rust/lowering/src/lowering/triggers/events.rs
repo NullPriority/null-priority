@@ -3,7 +3,7 @@
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::trigger::{AttachmentChangeKind, LifeDirection, PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{AttachmentTargetKind, AttackSubject, BlockSubject, Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, UsageLimit, ZoneTiming};
+use _np_rules_native::game::events::{AttachmentTargetKind, AttackSubject, BlockSubject, Cardinality, EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, UsageLimit, ZoneTiming};
 use _np_rules_native::game::state::Zone;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -1138,14 +1138,47 @@ fn lower_multi_event_zone_timing(
     if event == "land.enter" {
         acc.predicate.types_all.push(CardType::Land);
     }
+    let mut from_zone: Option<Zone> = None;
     for clause in clauses {
-        if !acc.apply_clause(clause, &fields, schema_version) {
-            return None;
+        if acc.apply_clause(clause, &fields, schema_version) {
+            continue;
         }
+        if let Some(value) = is_atom(clause, "from", "eq").or_else(|| is_atom(clause, "origin", "eq"))
+        {
+            let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
+            if from_zone.is_some() {
+                return None;
+            }
+            let valid_origin = match transition {
+                ZoneTiming::Enter => !matches!(zone, Zone::Battlefield | Zone::Outside),
+                ZoneTiming::EnterGraveyard => zone != Zone::Graveyard,
+                ZoneTiming::Leave | ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => {
+                    zone == Zone::Battlefield
+                }
+            };
+            if !valid_origin {
+                return None;
+            }
+            from_zone = Some(zone);
+            continue;
+        }
+        return None;
     }
     acc.predicate.validate().ok()?;
-    Some((
-        stage,
+    let timing = if from_zone.is_some() {
+        Timing::ZoneFiltered {
+            transition,
+            subject: acc.subject.unwrap_or(SubjectRelation::Any),
+            predicate: acc.predicate,
+            token: acc.token,
+            mana_value_at_most: acc.mana_value_at_most,
+            equipped: None,
+            from_zone,
+            exclude_from_zone: None,
+            to_zones: Vec::new(),
+            active_player_only: false,
+        }
+    } else {
         Timing::Zone {
             transition,
             subject: acc.subject.unwrap_or(SubjectRelation::Any),
@@ -1153,8 +1186,9 @@ fn lower_multi_event_zone_timing(
             token: acc.token,
             mana_value_at_most: acc.mana_value_at_most,
             equipped: None,
-        },
-    ))
+        }
+    };
+    Some((stage, timing))
 }
 
 fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Option<(u8, Timing)> {
@@ -1258,64 +1292,112 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
                 .map(|timing| (15, timing))
         }
         "spell.cast" if schema_version >= 6 => {
-            let (predicate, from_zone, exclude_from_zone) = if condition.is_null() {
-                (
-                    ObjectPredicate {
-                        zones: vec![Zone::Stack],
-                        ..ObjectPredicate::default()
-                    },
-                    None,
-                    None,
-                )
-            } else {
-                let clauses = conjuncts(Some(condition));
-                if clauses.is_empty() {
-                    return None;
-                }
-                let mut from_zone: Option<Zone> = None;
-                let mut exclude_from_zone: Option<Zone> = None;
-                let mut physical_card = false;
-                let mut pred_clauses = Vec::with_capacity(clauses.len());
-                for clause in clauses {
-                    if is_truthy_atom(clause, "physical_card", true) {
-                        physical_card = true;
-                        continue;
-                    }
-                    if let Some(value) = is_atom(clause, "from", "eq")
-                        .or_else(|| is_atom(clause, "origin", "eq"))
-                    {
-                        let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
-                        if from_zone.is_some() {
-                            return None;
-                        }
-                        from_zone = Some(zone);
-                        continue;
-                    }
-                    if let Some(value) = is_atom(clause, "from", "ne")
-                        .or_else(|| is_atom(clause, "origin", "ne"))
-                    {
-                        let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
-                        if exclude_from_zone.is_some() {
-                            return None;
-                        }
-                        exclude_from_zone = Some(zone);
-                        continue;
-                    }
-                    pred_clauses.push(clause);
-                }
-                let mut predicate = if pred_clauses.is_empty() {
-                    ObjectPredicate {
-                        zones: vec![Zone::Stack],
-                        ..ObjectPredicate::default()
-                    }
+            let (predicate, from_zone, exclude_from_zone, own_turn, off_turn, phases) =
+                if condition.is_null() {
+                    (
+                        ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            ..ObjectPredicate::default()
+                        },
+                        None,
+                        None,
+                        false,
+                        false,
+                        Vec::new(),
+                    )
                 } else {
-                    lower_spell_cast_clauses(&pred_clauses, schema_version)?
+                    let clauses = conjuncts(Some(condition));
+                    if clauses.is_empty() {
+                        return None;
+                    }
+                    let source_controller = Value::String("$source.controller".to_string());
+                    let mut from_zone: Option<Zone> = None;
+                    let mut exclude_from_zone: Option<Zone> = None;
+                    let mut own_turn = false;
+                    let mut off_turn = false;
+                    let mut phases: Vec<EventTimePhase> = Vec::new();
+                    let mut physical_card = false;
+                    let mut pred_clauses = Vec::with_capacity(clauses.len());
+                    for clause in clauses {
+                        if is_truthy_atom(clause, "physical_card", true) {
+                            physical_card = true;
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "from", "eq")
+                            .or_else(|| is_atom(clause, "origin", "eq"))
+                        {
+                            let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
+                            if from_zone.is_some() {
+                                return None;
+                            }
+                            from_zone = Some(zone);
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "from", "ne")
+                            .or_else(|| is_atom(clause, "origin", "ne"))
+                        {
+                            let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
+                            if exclude_from_zone.is_some() {
+                                return None;
+                            }
+                            exclude_from_zone = Some(zone);
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "active_player", "eq") {
+                            if own_turn || off_turn || !json_exact_eq(value, &source_controller) {
+                                return None;
+                            }
+                            own_turn = true;
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "active_player", "ne") {
+                            if own_turn || off_turn || !json_exact_eq(value, &source_controller) {
+                                return None;
+                            }
+                            off_turn = true;
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "phase", "eq") {
+                            let phase = value
+                                .as_str()
+                                .and_then(super::spell_cast::parse_event_time_phase)?;
+                            if !phases.is_empty() {
+                                return None;
+                            }
+                            phases.push(phase);
+                            continue;
+                        }
+                        if let Some(value) = is_atom(clause, "phase", "in") {
+                            let arr = value.as_array()?;
+                            if !phases.is_empty() || arr.is_empty() {
+                                return None;
+                            }
+                            for item in arr {
+                                let phase = item
+                                    .as_str()
+                                    .and_then(super::spell_cast::parse_event_time_phase)?;
+                                if phases.contains(&phase) {
+                                    return None;
+                                }
+                                phases.push(phase);
+                            }
+                            continue;
+                        }
+                        pred_clauses.push(clause);
+                    }
+                    let mut predicate = if pred_clauses.is_empty() {
+                        ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            ..ObjectPredicate::default()
+                        }
+                    } else {
+                        lower_spell_cast_clauses(&pred_clauses, schema_version)?
+                    };
+                    if physical_card {
+                        predicate.token = Some(false);
+                    }
+                    (predicate, from_zone, exclude_from_zone, own_turn, off_turn, phases)
                 };
-                if physical_card {
-                    predicate.token = Some(false);
-                }
-                (predicate, from_zone, exclude_from_zone)
-            };
             Some((
                 9,
                 Timing::SpellCast {
@@ -1332,9 +1414,9 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
                     zero_mana_spent: false,
                     no_colored_mana_spent: false,
                     paid_with_treasure_mana: false,
-                    own_turn: false,
-                    off_turn: false,
-                    phases: Vec::new(),
+                    own_turn,
+                    off_turn,
+                    phases,
                     matches_source_chosen_creature_type: false,
                     has_adventure: false,
                     min_mana_spent: None,

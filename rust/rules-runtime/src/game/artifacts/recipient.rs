@@ -283,6 +283,16 @@ impl OptionalControlled {
                     }]
                 )
             )
+            || matches!(
+                (&self.actor, self.body.as_slice()),
+                (
+                    RecipientRef::ContextPlayer,
+                    [Operation::DrawFor {
+                        amount,
+                        recipient: RecipientRef::ContextPlayer,
+                    }]
+                ) if *amount > 0
+            )
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
@@ -339,12 +349,36 @@ impl OptionalControlled {
                             target: None,
                             predicate: None,
                         }]
+                        | [Operation::MultiplyStats {
+                            target:
+                                crate::game::artifacts::instruction::MultiplyStatsTarget::Source
+                                | crate::game::artifacts::instruction::MultiplyStatsTarget::Target {
+                                    slot: 0,
+                                }
+                                | crate::game::artifacts::instruction::MultiplyStatsTarget::EventPermanent
+                                | crate::game::artifacts::instruction::MultiplyStatsTarget::SourceAttachment {
+                                    ..
+                                }
+                                | crate::game::artifacts::instruction::MultiplyStatsTarget::Predicate {
+                                    ..
+                                },
+                            ..
+                        }]
                         | [Operation::RequireBlockingThisCombat { blocker: 0, .. }]
+                        | [Operation::RemoveFromCombat {
+                            subject:
+                                crate::game::artifacts::instruction::RemoveFromCombatSubject::EventBlockedAttacker
+                                | crate::game::artifacts::instruction::RemoveFromCombatSubject::Target {
+                                    slot: 0
+                                },
+                            ..
+                        }]
                         | [Operation::Exile { target: 0 }]
                         | [Operation::Reanimate { .. }]
                         | [Operation::ReanimateWithFollowup { .. }]
                         | [Operation::MoveEventCardToOwnerZone { .. }]
                         | [Operation::ExileDiscardedCardForPlay { .. }]
+                        | [Operation::ExileTopAndChooseForPlay { .. }]
                         | [Operation::Transform { .. }]
                         | [Operation::UntapSource]
                         | [Operation::UntapTarget { target: 0 }]
@@ -357,6 +391,7 @@ impl OptionalControlled {
                         | [Operation::ModifyTargetCharacteristics { target: 0, .. }]
                         | [Operation::ModifySourceAttachment { .. }]
                         | [Operation::InspectHandAndAct { .. }]
+                        | [Operation::InspectTargetLibrary { target: 0, .. }]
                         | [Operation::MoveToOwnerLibrary { target: 0, .. }]
                         | [Operation::GainControl { target: 0, .. }]
                         | [Operation::DamageAmount { target: 0, .. }]
@@ -426,6 +461,18 @@ impl OptionalControlled {
                         players: RecipientRef::AnnouncedTarget { slot: 0 },
                         random_count,
                     }] => random_count.is_none_or(|count| count > 0),
+                    [Operation::DiscardHandsThenDraw {
+                        players: RecipientRef::Controller,
+                        draw_offset,
+                    }] => (0..=1).contains(draw_offset),
+                    [Operation::ExchangePermanentControl {
+                        left: super::instruction::ExchangePermanentRef::Target { slot: left },
+                        right: super::instruction::ExchangePermanentRef::Target { slot: right },
+                    }] => left != right,
+                    [Operation::ExchangeLifeTotals {
+                        first: RecipientRef::AnnouncedTarget { slot: first },
+                        second: RecipientRef::AnnouncedTarget { slot: second },
+                    }] => first != second,
                     [Operation::DrawFor {
                         amount,
                         recipient: RecipientRef::AnnouncedTarget { slot: 0 },
@@ -533,6 +580,36 @@ impl OptionalControlled {
 mod tests {
     use super::*;
     use crate::game::state::Zone;
+
+    #[test]
+    fn optional_context_player_draw_is_closed_and_positive() {
+        let valid = OptionalControlled {
+            actor: RecipientRef::ContextPlayer,
+            body: vec![Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::ContextPlayer,
+            }],
+        };
+        assert!(valid.has_closed_body());
+
+        let zero = OptionalControlled {
+            actor: RecipientRef::ContextPlayer,
+            body: vec![Operation::DrawFor {
+                amount: 0,
+                recipient: RecipientRef::ContextPlayer,
+            }],
+        };
+        assert!(!zero.has_closed_body());
+
+        let mismatched = OptionalControlled {
+            actor: RecipientRef::ContextPlayer,
+            body: vec![Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::Controller,
+            }],
+        };
+        assert!(!mismatched.has_closed_body());
+    }
 
     #[test]
     fn life_batch_has_closed_recipients_covers_v6_losers() {
@@ -1144,6 +1221,7 @@ mod tests {
                     destination: LinkedReturnDestination::BattlefieldOwner,
                     tapped: false,
                     delayed_next_end_step: false,
+                    entry_counters: Vec::new(),
                 },
             ],
             vec![Operation::DiscardHands {
@@ -1282,6 +1360,7 @@ mod tests {
                     destination: LinkedReturnDestination::BattlefieldOwner,
                     tapped: false,
                     delayed_next_end_step: false,
+                    entry_counters: Vec::new(),
                 },
             ],
             vec![
@@ -1294,6 +1373,7 @@ mod tests {
                     destination: LinkedReturnDestination::Hand,
                     tapped: true,
                     delayed_next_end_step: false,
+                    entry_counters: Vec::new(),
                 },
             ],
             vec![Operation::DiscardHands {

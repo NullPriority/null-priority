@@ -501,6 +501,7 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::TurnEntryBegan { .. }
                 | SchedulerEvent::TurnDepartureReconciled { .. }
                 | SchedulerEvent::BeginningPhaseAdvanced { .. }
+                | SchedulerEvent::ExtraCombatAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
                 | SchedulerEvent::StackConcluded { .. }
                 | SchedulerEvent::SpellPlaced { .. }

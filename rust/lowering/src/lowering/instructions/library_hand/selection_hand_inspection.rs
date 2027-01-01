@@ -313,7 +313,29 @@ pub(crate) fn lower_inspect_target_library(
             )));
         }
     }
-    Err(err(spec.missing_operation_diagnostic()))
+    let mode = match spec.mode {
+        TargetLibraryInspectionMode::Look => {
+            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::Look
+        }
+        TargetLibraryInspectionMode::MayGraveyard => {
+            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::MayGraveyard
+        }
+        TargetLibraryInspectionMode::OneGraveyard => {
+            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneGraveyard
+        }
+        TargetLibraryInspectionMode::OneExile => {
+            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneExile
+        }
+    };
+    let op = Operation::InspectTargetLibrary {
+        target: spec.target_slot,
+        count: spec.count,
+        mode,
+        opponent_only: spec.opponent_only,
+    };
+    op.validate()
+        .map_err(|e| err(format!("inspect_target_library produced invalid operation: {e}")))?;
+    Ok(op)
 }
 
 /// Closed player scope for `hand_library_redraw` (13 nodes / 11 cards; 10 commander-legal).
@@ -1057,14 +1079,17 @@ mod tests {
             .contains("unsupported (event, active_zone)")
         );
 
-        // Valid v6 look (ETB & activate) and one_exile report exact AST/runtime/registry gap.
-        for (event, zone, node, targets, caps) in [
+        // Valid v6 look (ETB) and one_exile (activate) lower to Operation::InspectTargetLibrary.
+        for (event, zone, node, targets, caps, expected_count, expected_mode, expected_opp) in [
             (
                 "permanent.enter.self",
                 "battlefield",
                 &look_node,
                 vec![TargetRequirement::Player],
                 &look_caps[..],
+                1u16,
+                _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::Look,
+                false,
             ),
             (
                 "activate",
@@ -1072,6 +1097,9 @@ mod tests {
                 &exile_node,
                 vec![TargetRequirement::OpponentPlayer],
                 &move_caps[..],
+                2u16,
+                _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneExile,
+                true,
             ),
         ] {
             let ab = make_ability(event, zone, caps);
@@ -1079,19 +1107,22 @@ mod tests {
                 current_ability: Some(&ab),
                 ..LoweringContext::new(&record, &program, 6)
             };
-            let msg = lower_inspect_target_library(
+            let op = lower_inspect_target_library(
                 &ctx,
                 node.as_object().unwrap(),
                 &targets,
                 &mut derivatives,
             )
-            .unwrap_err()
-            .message;
-            assert!(msg.contains("Operation::InspectTargetLibrary"), "{msg}");
-            assert!(msg.contains("ForeignPilot"), "{msg}");
-            assert!(msg.contains("viewer=$controller"), "{msg}");
-            assert!(msg.contains("owner=$target.0"), "{msg}");
-            assert!(msg.contains("OPCODE_TABLE"), "{msg}");
+            .unwrap();
+            assert_eq!(
+                op,
+                Operation::InspectTargetLibrary {
+                    target: 0,
+                    count: expected_count,
+                    mode: expected_mode,
+                    opponent_only: expected_opp,
+                }
+            );
             assert!(derivatives.is_empty());
         }
     }

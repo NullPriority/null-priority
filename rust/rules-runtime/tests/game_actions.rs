@@ -3796,6 +3796,7 @@ mod v6_actions_tests {
                     cost: ActivationCost {
                         mana: zero_mana(),
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -4358,6 +4359,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4402,6 +4404,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4541,6 +4544,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4575,6 +4579,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4740,6 +4745,7 @@ mod v6_actions_tests {
                 division: Some(3),
                 division_spec: None,
                 distinct_controllers: false,
+                same_owner: false,
                 globally_distinct: false,
                 different_from_groups: Vec::new(),
                 same_player_group: None,
@@ -5275,6 +5281,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -5642,6 +5649,7 @@ mod v6_actions_tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

@@ -83,6 +83,14 @@ pub(super) fn validate_header(
                     )));
                 }
             }
+            if let Some(other_id) = group.same_player_group
+                && usize::from(other_id.0) >= index
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} target group same_player_group must reference an earlier group {}",
+                    ability.id, other_id.0
+                )));
+            }
         }
     }
     let current = catalog.schema_version() >= 4;
@@ -98,10 +106,37 @@ pub(super) fn validate_header(
         instructions,
         catalog.schema_version(),
     );
+    let v6_two_target_control_or_life = catalog.schema_version() >= 6
+        && instructions.iter().any(|op| {
+            matches!(
+                op,
+                Operation::GiveControl {
+                    target: crate::game::artifacts::instruction::ControlTarget::Target {
+                        slot: t_slot
+                    },
+                    recipient: RecipientRef::AnnouncedTarget { slot: r_slot },
+                    ..
+                } if t_slot != r_slot
+            ) || matches!(
+                op,
+                Operation::ExchangeLifeTotals {
+                    first: RecipientRef::AnnouncedTarget { slot: a },
+                    second: RecipientRef::AnnouncedTarget { slot: b },
+                } if a != b
+            )
+        });
     let max_targets = if creature_damage {
         2
+    } else if let Some(limit) = multi_target_limit {
+        if v6_two_target_control_or_life {
+            limit.max(2)
+        } else {
+            limit
+        }
+    } else if v6_two_target_control_or_life {
+        2
     } else {
-        multi_target_limit.unwrap_or(1)
+        1
     };
     if targets.len() > max_targets {
         return Err(invalid_artifact(format!(
@@ -109,7 +144,11 @@ pub(super) fn validate_header(
             ability.id
         )));
     }
-    if !is_resolving_kind(&ability.kind) && (!instructions.is_empty() || !targets.is_empty()) {
+    let opening_hand_reveal = catalog.schema_version() >= 6
+        && matches!(ability.kind, AbilityKind::OpeningHandReveal { .. });
+    if !is_resolving_kind(&ability.kind)
+        && (!targets.is_empty() || (!instructions.is_empty() && !opening_hand_reveal))
+    {
         return Err(invalid_artifact(format!(
             "ability {} has instructions on a nonresolving ability",
             ability.id
@@ -131,6 +170,18 @@ pub(super) fn enclosing_choose_option_target(root: &Operation, path: &Instructio
         current = child.branch.body(current)?.get(usize::from(child.slot))?;
     }
     bound
+}
+
+fn amount_uses_target(amount: &crate::game::artifacts::quantity::AmountExpr) -> bool {
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    match amount {
+        AmountExpr::Captured(
+            BoundAmountRef::TargetPlayerHandCount { .. }
+            | BoundAmountRef::TargetCharacteristic { .. },
+        ) => true,
+        AmountExpr::Adjusted { expr, .. } => amount_uses_target(expr),
+        _ => false,
+    }
 }
 
 pub(super) fn validate_root(
@@ -170,7 +221,7 @@ pub(super) fn validate_root(
         previous,
         enclosing_choose_target,
     )?;
-    validate_behavior(catalog, ability, targets, operation)?;
+    validate_behavior(catalog, ability, targets, target_groups, operation)?;
     validate_modifiers(catalog.schema_version(), ability, targets, instructions, operation)?;
     let uses_life_target = matches!(
         operation,
@@ -186,6 +237,9 @@ pub(super) fn validate_root(
             recipient: Some(RecipientRef::AnnouncedTarget { .. }),
             ..
         } | Operation::CreateTokenAmount {
+            recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+            ..
+        } | Operation::CreateTokenDynamicPT {
             recipient: Some(RecipientRef::AnnouncedTarget { .. }),
             ..
         } | Operation::CreateTokenCopy {
@@ -207,19 +261,45 @@ pub(super) fn validate_root(
             }
         }
     );
+    let uses_give_control_target = matches!(
+        operation,
+        Operation::GiveControl {
+            recipient: RecipientRef::AnnouncedTarget { .. }
+                | RecipientRef::TargetController { .. },
+            ..
+        }
+    );
+    let uses_exchange_control_target = matches!(
+        operation,
+        Operation::ExchangePermanentControl { left, right }
+            if matches!(
+                left,
+                crate::game::artifacts::instruction::ExchangePermanentRef::Target { .. }
+            ) || matches!(
+                right,
+                crate::game::artifacts::instruction::ExchangePermanentRef::Target { .. }
+            )
+    );
+    let uses_amount_target = operation.amount_operands().any(amount_uses_target);
     Ok(operation.target_slot().is_some()
         || uses_life_target
         || uses_token_recipient_target
         || uses_mill_target
+        || uses_give_control_target
+        || uses_exchange_control_target
+        || uses_amount_target
         || matches!(
             operation,
             Operation::DoubleCountersOnTargets {
                 announced_target_count: true,
                 ..
+            } | Operation::DestroyTargets {
+                announced_target_count: true,
+                ..
             } | Operation::AddCountersToTargets {
                 announced_target_count: true,
                 ..
-            }
+            } | Operation::PutGraveyardTargetsInLibrary { .. }
         )
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)
@@ -255,6 +335,7 @@ pub(super) fn validate_version(
             | Operation::AddCountersToAttached { .. }
             | Operation::GrantSourceAttachmentDeclarationRestriction { .. }
             | Operation::CreateTokenAmount { .. }
+            | Operation::CreateTokenDynamicPT { .. }
             | Operation::CreateToken {
                 recipient: Some(_),
                 ..

@@ -671,9 +671,7 @@ pub(crate) fn lower_permanent_enter(
     let Some(source) = parse_source_roster(&ability.active_zone) else {
         return Ok(None);
     };
-    if ability.has_coverage(COVERAGE_INTERVENING) {
-        return Ok(None);
-    }
+    let allow_public_intervening = ability.has_coverage(COVERAGE_INTERVENING);
     let aggregate = ability.has_coverage(COVERAGE_BATCH);
     let limit = parse_usage_limit(non_null_opt(&ability.trigger_limit))?;
     let Some(condition) = condition_opt(ability) else {
@@ -685,18 +683,31 @@ pub(crate) fn lower_permanent_enter(
         let mut ready = Vec::new();
         let mut blockers = Vec::new();
         for entry in subs {
-            let Some(branch) = lower_multi_event_branch(source, entry, aggregate, limit)? else {
+            let Some(branches) = lower_multi_event_branch(
+                schema_version,
+                source,
+                entry,
+                aggregate,
+                limit,
+                allow_public_intervening,
+            )?
+            else {
                 return Ok(None);
             };
-            match branch {
-                PermanentEnterBranch::Ready(sub) => ready.push(sub),
-                PermanentEnterBranch::Blocked(blocker) => blockers.push(blocker),
+            for branch in branches {
+                match branch {
+                    PermanentEnterBranch::Ready(sub) => ready.push(sub),
+                    PermanentEnterBranch::Blocked(blocker) => blockers.push(blocker),
+                }
             }
         }
         if ready.is_empty() && blockers.is_empty() {
             return Ok(None);
         }
         if blockers.is_empty() {
+            if allow_public_intervening && !ready.iter().any(|s| s.intervening.is_some()) {
+                return Ok(None);
+            }
             let event = if ready.len() == 1 {
                 TriggerEvent::Subscription(ready.pop().expect("len checked"))
             } else {
@@ -720,8 +731,15 @@ pub(crate) fn lower_permanent_enter(
     }
 
     // Single-event `permanent.enter` with `any` self-or-other disjunction
-    // (e.g. *Fecund Greenshell*, *Marit Lage's Slumber*, *Pantlaza*).
-    if let Some(branches) = lower_enter_any_disjunction(source, condition, aggregate, limit)? {
+    // (e.g. *Fecund Greenshell*, *Marit Lage's Slumber*, *Pantlaza*, *Field of the Dead*).
+    if let Some(branches) = lower_enter_any_disjunction(
+        schema_version,
+        source,
+        condition,
+        aggregate,
+        limit,
+        allow_public_intervening,
+    )? {
         let mut ready = Vec::with_capacity(branches.len());
         let mut blockers = Vec::new();
         for branch in branches {
@@ -731,6 +749,9 @@ pub(crate) fn lower_permanent_enter(
             }
         }
         if blockers.is_empty() && !ready.is_empty() {
+            if allow_public_intervening && !ready.iter().any(|s| s.intervening.is_some()) {
+                return Ok(None);
+            }
             let event = if ready.len() == 1 {
                 TriggerEvent::Subscription(ready.pop().expect("len checked"))
             } else {
@@ -756,11 +777,22 @@ pub(crate) fn lower_permanent_enter(
     }
 
     // Single-event `permanent.enter`.
-    let Some(branch) = lower_enter_branch(source, condition, aggregate, limit)? else {
+    let Some(branch) = lower_enter_branch(
+        schema_version,
+        source,
+        condition,
+        aggregate,
+        limit,
+        allow_public_intervening,
+    )?
+    else {
         return Ok(None);
     };
     match branch {
         PermanentEnterBranch::Ready(sub) => {
+            if allow_public_intervening && sub.intervening.is_none() {
+                return Ok(None);
+            }
             let event = TriggerEvent::Subscription(sub);
             if !event.is_closed() {
                 return Ok(None);
@@ -788,11 +820,13 @@ fn extract_event_subscriptions(condition: &Value) -> Option<&[Value]> {
 }
 
 fn lower_multi_event_branch(
+    schema_version: u16,
     source: SourceRoster,
     entry: &Value,
     aggregate: bool,
     limit: Option<UsageLimit>,
-) -> LoweringResult<Option<PermanentEnterBranch>> {
+    allow_public_intervening: bool,
+) -> LoweringResult<Option<Vec<PermanentEnterBranch>>> {
     let Some(map) = entry.as_object() else {
         return Ok(None);
     };
@@ -801,21 +835,38 @@ fn lower_multi_event_branch(
     };
     let condition = map.get("condition").filter(|v| !v.is_null());
 
-    match event {
+    let single = match event {
         "permanent.enter" => {
             let Some(cond) = condition else {
                 return Ok(None);
             };
-            lower_enter_branch(source, cond, aggregate, limit)
+            if let Some(branches) = lower_enter_any_disjunction(
+                schema_version,
+                source,
+                cond,
+                aggregate,
+                limit,
+                allow_public_intervening,
+            )? {
+                return Ok(Some(branches));
+            }
+            lower_enter_branch(
+                schema_version,
+                source,
+                cond,
+                aggregate,
+                limit,
+                allow_public_intervening,
+            )?
         }
         "room.fully_unlocked" => {
             let actor = parse_actor_relation(condition)?;
-            Ok(Some(PermanentEnterBranch::Ready(build_sub(
+            Some(PermanentEnterBranch::Ready(build_sub(
                 source,
                 Timing::RoomFullyUnlocked { actor },
                 aggregate,
                 limit,
-            )?)))
+            )?))
         }
         "object.became_target" => {
             let Some(cond) = condition else {
@@ -834,47 +885,78 @@ fn lower_multi_event_branch(
                 ..AbilityIR::default()
             };
             let spec = parse_became_target_spec(6, &synthetic)?;
-            Ok(Some(PermanentEnterBranch::Ready(build_sub(
+            Some(PermanentEnterBranch::Ready(build_sub(
                 source,
                 spec.to_runtime_timing(),
                 aggregate,
                 limit,
-            )?)))
+            )?))
         }
         "permanent.turned_face_up" => {
-            lower_turned_face_up_branch(source, condition, aggregate, limit)
+            lower_turned_face_up_branch(source, condition, aggregate, limit)?
         }
-        "permanent.sacrificed" => lower_sacrificed_branch(source, condition, aggregate, limit),
-        "damage.dealt" => lower_self_combat_damage_branch(source, condition, aggregate, limit),
-        "step.begin" => lower_step_branch(source, condition, aggregate, limit),
-        "spell.cast" => lower_spell_cast_branch(source, condition, aggregate, limit),
-        "creature.attacks" => lower_creature_attacks_branch(source, condition, aggregate, limit),
+        "permanent.sacrificed" => lower_sacrificed_branch(source, condition, aggregate, limit)?,
+        "damage.dealt" => lower_self_combat_damage_branch(source, condition, aggregate, limit)?,
+        "step.begin" => lower_step_branch(source, condition, aggregate, limit)?,
+        "spell.cast" => lower_spell_cast_branch(source, condition, aggregate, limit)?,
+        "creature.attacks" => lower_creature_attacks_branch(
+            schema_version,
+            source,
+            condition,
+            aggregate,
+            limit,
+            allow_public_intervening,
+        )?,
         "life.gained" => {
-            lower_life_branch(source, condition, LifeDirection::Gain, aggregate, limit)
+            lower_life_branch(source, condition, LifeDirection::Gain, aggregate, limit)?
         }
-        "card.drawn" => lower_draw_branch(source, condition, aggregate, limit),
+        "card.drawn" => lower_draw_branch(source, condition, aggregate, limit)?,
         "permanent.leave" | "permanent.graveyard" | "creature.dies" => {
-            lower_departure_branch(source, event, condition, aggregate, limit)
+            lower_departure_branch(source, event, condition, aggregate, limit)?
         }
         "permanent.designated_monstrous"
         | "spell.mana_paid"
         | "player.lost_game"
-        | "card.draw_except_first_draw_step" => Ok(Some(PermanentEnterBranch::Blocked(
+        | "card.draw_except_first_draw_step" => Some(PermanentEnterBranch::Blocked(
             PermanentEnterBlocker::UnsupportedEvent {
                 event: event.to_string(),
                 reason: "no corresponding Timing variant exists in _np_rules_native::game::events"
                     .to_string(),
             },
-        ))),
-        _ => Ok(None),
+        )),
+        _ => None,
+    };
+    Ok(single.map(|branch| vec![branch]))
+}
+
+fn public_condition_excludes_source(
+    condition: &_np_rules_native::game::artifacts::quantity::PublicCondition,
+) -> bool {
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    match condition {
+        PublicCondition::QuantityAtLeast { quantity, .. }
+        | PublicCondition::QuantityAtMost { quantity, .. } => quantity.predicate.exclude_source,
+        PublicCondition::All { conditions } | PublicCondition::Any { conditions } => {
+            conditions.iter().any(public_condition_excludes_source)
+        }
+        _ => false,
     }
 }
 
+fn is_valid_subtype_token(subtype: &str) -> bool {
+    (1..=64).contains(&subtype.len())
+        && subtype
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+}
+
 fn lower_enter_branch(
+    schema_version: u16,
     source: SourceRoster,
     condition: &Value,
     aggregate: bool,
     limit: Option<UsageLimit>,
+    allow_public_intervening: bool,
 ) -> LoweringResult<Option<PermanentEnterBranch>> {
     let Some(clauses) = flatten_all(condition) else {
         return Ok(None);
@@ -886,6 +968,7 @@ fn lower_enter_branch(
     let mut from_zone: Option<Zone> = None;
     let mut entering_face_down = false;
     let mut chosen_creature_type = false;
+    let mut intervening: Option<InterveningCondition> = None;
 
     for clause in clauses {
         if let Some(val) = is_atom(clause, "card", "eq") {
@@ -990,6 +1073,25 @@ fn lower_enter_branch(
                 return Ok(None);
             }
             from_zone = Some(zone);
+        } else if let Some(val) = is_atom(clause, "controlled_commander_entered", "truthy") {
+            if val.as_bool() == Some(true) {
+                predicate.controller = ControllerRelation::ContextController;
+                predicate.commander = Some(true);
+            } else {
+                return Ok(None);
+            }
+        } else if allow_public_intervening
+            && clause.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition")
+        {
+            if intervening.is_some() {
+                return Ok(None);
+            }
+            let Some(guard) =
+                super::super::intervening::lower_fixed_public_intervening(schema_version, clause)
+            else {
+                return Ok(None);
+            };
+            intervening = Some(guard);
         } else if let Some(val) = is_atom(clause, "entering_face_down", "eq") {
             if val.as_bool() == Some(true) {
                 entering_face_down = true;
@@ -1079,7 +1181,21 @@ fn lower_enter_branch(
             equipped: None,
         }
     };
-    let sub = build_sub(source, timing, aggregate, limit)?;
+    // Fail closed when `exclude_source: true` appears on a non-self entry
+    // trigger (e.g. Valakut / Roiling Canopy): CR 603.4 requires excluding
+    // the entering permanent (`exclude_entrant`), not the trigger source.
+    if subject != SubjectRelation::Source
+        && let Some(InterveningCondition::Public { condition: ref pub_cond }) = intervening
+        && public_condition_excludes_source(pub_cond)
+    {
+        return Ok(None);
+    }
+    let mut sub = build_sub(source, timing, aggregate, limit)?;
+    if let Some(guard) = intervening {
+        sub.intervening = Some(guard);
+        sub.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+    }
     Ok(Some(PermanentEnterBranch::Ready(sub)))
 }
 
@@ -1213,6 +1329,8 @@ fn lower_self_combat_damage_branch(
         return Ok(None);
     };
     let mut saw_source = false;
+    let mut saw_source_controller = false;
+    let mut required_subtype: Option<String> = None;
     let mut combat = false;
     let mut recipient: Option<SelfCombatDamageRecipient> = None;
     let mut opponents_only = false;
@@ -1223,6 +1341,20 @@ fn lower_self_combat_damage_branch(
             && val.as_str() == Some("$source.ref")
         {
             saw_source = true;
+        } else if let Some(val) = is_atom(clause, "source_controller", "eq")
+            && is_source_controller(val)
+        {
+            saw_source_controller = true;
+        } else if let Some(val) = is_atom(clause, "source_zone", "eq")
+            && val.as_str() == Some("battlefield")
+        {
+            // Battlefield origin matches `ControlledCombatDamageToPlayer`.
+        } else if let Some(val) = is_atom(clause, "source_subtypes", "contains_any") {
+            let subtypes = parse_string_list(val, "source_subtypes")?;
+            if required_subtype.is_some() || subtypes.len() != 1 || !is_valid_subtype_token(&subtypes[0]) {
+                return Ok(None);
+            }
+            required_subtype = Some(subtypes[0].clone());
         } else if let Some(val) = is_atom(clause, "combat", "eq")
             .or_else(|| is_atom(clause, "combat", "truthy"))
             && val.as_bool() == Some(true)
@@ -1249,6 +1381,25 @@ fn lower_self_combat_damage_branch(
     }
 
     if !saw_source {
+        if saw_source_controller
+            && combat
+            && recipient == Some(SelfCombatDamageRecipient::Player)
+            && !opponents_only
+            && required_subtype.is_some()
+        {
+            return Ok(Some(PermanentEnterBranch::Ready(build_sub(
+                source,
+                Timing::ControlledCombatDamageToPlayer {
+                    excluded_subtype: None,
+                    required_subtype,
+                },
+                true,
+                limit,
+            )?)));
+        }
+        return Ok(None);
+    }
+    if saw_source_controller || required_subtype.is_some() {
         return Ok(None);
     }
 
@@ -1455,10 +1606,12 @@ fn lower_spell_cast_branch(
 }
 
 fn lower_creature_attacks_branch(
+    schema_version: u16,
     source: SourceRoster,
     condition: Option<&Value>,
     aggregate: bool,
     limit: Option<UsageLimit>,
+    allow_public_intervening: bool,
 ) -> LoweringResult<Option<PermanentEnterBranch>> {
     let Some(cond) = condition else {
         return Ok(None);
@@ -1470,6 +1623,7 @@ fn lower_creature_attacks_branch(
     let mut chosen_creature_type = false;
     let mut self_attack = false;
     let mut controlled = false;
+    let mut intervening: Option<InterveningCondition> = None;
 
     for clause in clauses {
         if let Some(val) = is_atom(clause, "card", "eq")
@@ -1481,10 +1635,35 @@ fn lower_creature_attacks_branch(
         {
             controlled = true;
             predicate.controller = ControllerRelation::ContextController;
+        } else if let Some(val) = is_atom(clause, "controlled_commander_declared_attack", "truthy")
+            && val.as_bool() == Some(true)
+        {
+            controlled = true;
+            predicate.controller = ControllerRelation::ContextController;
+            predicate.commander = Some(true);
+        } else if allow_public_intervening
+            && clause.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition")
+        {
+            if intervening.is_some() {
+                return Ok(None);
+            }
+            let Some(guard) =
+                super::super::intervening::lower_fixed_public_intervening(schema_version, clause)
+            else {
+                return Ok(None);
+            };
+            intervening = Some(guard);
         } else if let Some(val) = is_atom(clause, "types", "contains_any")
             .or_else(|| is_atom(clause, "attacker_characteristics_types", "contains_any"))
         {
             predicate.types_any = parse_card_type_list(val)?;
+        } else if let Some(val) = is_atom(clause, "subtypes", "contains_any")
+            .or_else(|| is_atom(clause, "attacker_characteristics_subtypes", "contains_any"))
+        {
+            if !predicate.subtypes_any.is_empty() {
+                return Ok(None);
+            }
+            predicate.subtypes_any = parse_string_list(val, "subtypes")?;
         } else if let Some(val) = is_atom(clause, "source_annotation.chosen_creature_type", "in")
             && matches!(
                 val.as_str(),
@@ -1509,22 +1688,25 @@ fn lower_creature_attacks_branch(
             },
         )));
     }
-    if !predicate.types_any.is_empty() {
-        return Ok(None);
-    }
-    let subject = if self_attack {
+    let has_qualifiers = !predicate.subtypes_any.is_empty() || predicate.commander.is_some();
+    let only_creature_type =
+        predicate.types_any.is_empty() || predicate.types_any == [CardType::Creature];
+    let subject = if self_attack && !has_qualifiers && only_creature_type {
         AttackSubject::Source
-    } else if controlled {
+    } else if controlled && has_qualifiers && only_creature_type {
+        AttackSubject::QualifiedControlled { predicate }
+    } else if controlled && !has_qualifiers && predicate.types_any.is_empty() {
         AttackSubject::Controlled
     } else {
         return Ok(None);
     };
-    Ok(Some(PermanentEnterBranch::Ready(build_sub(
-        source,
-        Timing::Attack { subject },
-        aggregate,
-        limit,
-    )?)))
+    let mut sub = build_sub(source, Timing::Attack { subject }, aggregate, limit)?;
+    if let Some(guard) = intervening {
+        sub.intervening = Some(guard);
+        sub.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+    }
+    Ok(Some(PermanentEnterBranch::Ready(sub)))
 }
 
 fn lower_life_branch(
@@ -1927,10 +2109,12 @@ fn extract_or_branches(node: &Value) -> Option<&[Value]> {
 /// `SubjectRelation::Source` and `SubjectRelation::Other` when all sub-clauses
 /// are supported by `lower_enter_branch`.
 fn lower_enter_any_disjunction(
+    schema_version: u16,
     source: SourceRoster,
     condition: &Value,
     aggregate: bool,
     limit: Option<UsageLimit>,
+    allow_public_intervening: bool,
 ) -> LoweringResult<Option<Vec<PermanentEnterBranch>>> {
     let Some(clauses) = flatten_all(condition) else {
         return Ok(None);
@@ -1973,7 +2157,15 @@ fn lower_enter_any_disjunction(
             combined.push(branch.clone());
             serde_json::json!({ "all": combined })
         };
-        let Some(parsed) = lower_enter_branch(source, &synthetic, aggregate, limit)? else {
+        let Some(parsed) = lower_enter_branch(
+            schema_version,
+            source,
+            &synthetic,
+            aggregate,
+            limit,
+            allow_public_intervening,
+        )?
+        else {
             return Ok(None);
         };
         lowered.push(parsed);
@@ -2827,7 +3019,14 @@ mod tests {
                 ]}
             ]}
         ]});
-        let branches = lower_enter_any_disjunction(SourceRoster::Battlefield, &cond, false, None)
+        let branches = lower_enter_any_disjunction(
+            6,
+            SourceRoster::Battlefield,
+            &cond,
+            false,
+            None,
+            false,
+        )
             .expect("ok")
             .expect("dual branches");
         assert_eq!(branches.len(), 2);
@@ -3105,5 +3304,219 @@ mod tests {
             }
             other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
         }
+    }
+
+    #[test]
+    fn w7_020_fear_of_sleep_paralysis_multi_event_any_enter_lowers() {
+        let eerie = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "permanent.enter", "condition": {"any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "types", "op": "contains_any", "value": ["enchantment"]}
+                    ]}
+                ]}},
+                {"event": "room.fully_unlocked", "condition": {
+                    "field": "actor", "op": "eq", "value": "$source.controller"
+                }}
+            ]}),
+        );
+        match lower_permanent_enter(6, &eerie).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 3);
+                assert!(matches!(subs[2].timing, Timing::RoomFullyUnlocked { .. }));
+            }
+            other => panic!("expected Ready(Subscriptions(3)), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn w7_020_march_from_the_black_gate_subtype_attacks_lowers() {
+        let march = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "permanent.enter", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+                {"event": "creature.attacks", "condition": {"all": [
+                    {"field": "attacker_characteristics_version", "op": "eq", "value": 1},
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "attacker_characteristics_types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "attacker_characteristics_subtypes", "op": "contains_any", "value": ["army"]}
+                ]}}
+            ]}),
+        );
+        match lower_permanent_enter(6, &march).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 2);
+                match &subs[1].timing {
+                    Timing::Attack {
+                        subject: AttackSubject::QualifiedControlled { predicate },
+                    } => {
+                        assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                        assert_eq!(predicate.subtypes_any, vec!["army".to_string()]);
+                    }
+                    other => panic!("expected Attack::QualifiedControlled, got {other:?}"),
+                }
+            }
+            other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn w7_020_controlled_commander_enter_or_attacks_lowers() {
+        let cmdr = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "permanent.enter", "condition": {"field": "controlled_commander_entered", "op": "truthy", "value": true}},
+                {"event": "creature.attacks", "condition": {"field": "controlled_commander_declared_attack", "op": "truthy", "value": true}}
+            ]}),
+        );
+        match lower_permanent_enter(6, &cmdr).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 2);
+                match &subs[0].timing {
+                    Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        ..
+                    } => {
+                        assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                        assert_eq!(predicate.commander, Some(true));
+                    }
+                    other => panic!("expected Zone::Enter commander, got {other:?}"),
+                }
+                match &subs[1].timing {
+                    Timing::Attack {
+                        subject: AttackSubject::QualifiedControlled { predicate },
+                    } => {
+                        assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                        assert_eq!(predicate.commander, Some(true));
+                    }
+                    other => panic!("expected Attack::QualifiedControlled commander, got {other:?}"),
+                }
+            }
+            other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn w7_020_layla_hassan_subtype_combat_damage_lowers() {
+        let layla = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "permanent.enter", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+                {"event": "damage.dealt", "condition": {"all": [
+                    {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "source_zone", "op": "eq", "value": "battlefield"},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "combat", "op": "truthy", "value": true},
+                    {"field": "source_subtypes", "op": "contains_any", "value": ["assassin"]}
+                ]}}
+            ]}),
+        );
+        match lower_permanent_enter(6, &layla).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 2);
+                assert_eq!(subs[1].cardinality, Cardinality::OneOrMore);
+                assert_eq!(
+                    subs[1].timing,
+                    Timing::ControlledCombatDamageToPlayer {
+                        excluded_subtype: None,
+                        required_subtype: Some("assassin".to_string()),
+                    }
+                );
+            }
+            other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn w7_020_public_intervening_enter_and_attacks_lowers_and_valakut_fails_closed() {
+        let mut bloodhall = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "permanent.enter", "condition": {"all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                     "condition": {"kind": "controller_hand_count_at_most", "amount": 0, "counter_name": null, "schema_version": 1}}
+                ]}},
+                {"event": "creature.attacks", "condition": {"all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                     "condition": {"kind": "controller_hand_count_at_most", "amount": 0, "counter_name": null, "schema_version": 1}}
+                ]}}
+            ]}),
+        );
+        bloodhall.coverage.push(COVERAGE_INTERVENING.to_string());
+        match lower_permanent_enter(6, &bloodhall).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 2);
+                assert!(matches!(subs[0].intervening, Some(InterveningCondition::Public { .. })));
+                assert!(matches!(subs[1].intervening, Some(InterveningCondition::Public { .. })));
+            }
+            other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
+        }
+
+        let mut field = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"all": [
+                {"any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "types", "op": "contains_any", "value": ["land"]}
+                    ]}
+                ]},
+                {"field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                 "condition": {
+                     "kind": "query_count_at_least", "amount": 7, "counter_name": null, "predicate": null, "schema_version": 2,
+                     "quantity": {
+                         "counter_name": null, "exclude_attached_object": false, "exclude_source": false,
+                         "mana_colors": [], "multiplier": 1, "offset": 0, "reduction": "distinct_public_names",
+                         "schema_version": 2, "scope": "controller_zone",
+                         "query": {"zones": ["battlefield"], "types_all": ["land"]}
+                     }
+                 }}
+            ]}),
+        );
+        field.coverage.push(COVERAGE_INTERVENING.to_string());
+        match lower_permanent_enter(6, &field).expect("ok").expect("lowered") {
+            PermanentEnterOutcome::Ready(TriggerEvent::Subscriptions(subs)) => {
+                assert_eq!(subs.len(), 2);
+                assert!(subs.iter().all(|s| matches!(s.intervening, Some(InterveningCondition::Public { .. }))));
+            }
+            other => panic!("expected Ready(Subscriptions(2)), got {other:?}"),
+        }
+
+        // Valakut: `exclude_source: true` on non-self entry MUST fail closed until `exclude_entrant` exists.
+        let mut valakut = make_ability(
+            "permanent.enter",
+            "battlefield",
+            json!({"all": [
+                {"all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "subtypes", "op": "contains_any", "value": ["mountain"]}
+                ]},
+                {"field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                 "condition": {
+                     "kind": "query_count_at_least", "amount": 5, "counter_name": null, "predicate": null, "schema_version": 2,
+                     "quantity": {
+                         "counter_name": null, "exclude_attached_object": false, "exclude_source": true,
+                         "schema_version": 1, "scope": "controller_zone",
+                         "query": {"zones": ["battlefield"], "types_all": ["land"], "subtypes_all": ["mountain"]}
+                     }
+                 }}
+            ]}),
+        );
+        valakut.coverage.push(COVERAGE_INTERVENING.to_string());
+        assert!(lower_permanent_enter(6, &valakut).expect("ok").is_none());
     }
 }

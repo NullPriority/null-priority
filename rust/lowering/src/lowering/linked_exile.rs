@@ -40,7 +40,7 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{LinkedExileSubject, Operation};
+use _np_rules_native::game::artifacts::instruction::{LinkedEntryCounter, LinkedExileSubject, Operation};
 use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
 
 use super::context::{LoweringContext, LoweringResult, err};
@@ -97,6 +97,73 @@ fn req_bool(map: &Map<String, Value>, key: &str, label: &str) -> LoweringResult<
         .ok_or_else(|| err(format!("{label} missing required field `{key}`")))?
         .as_bool()
         .ok_or_else(|| err(format!("{label} field `{key}` must be a boolean")))
+}
+
+/// Parse `spec.entry_counters` (`[[name, amount], ...]`) for
+/// `linked_exile_return` nodes using `quorune/linked_exile_return_model.py` rules.
+pub(crate) fn parse_linked_entry_counters(
+    spec: &Map<String, Value>,
+    schema_version: u16,
+    label: &str,
+) -> LoweringResult<Vec<LinkedEntryCounter>> {
+    let Some(raw) = spec.get("entry_counters") else {
+        return Ok(Vec::new());
+    };
+    let arr = raw
+        .as_array()
+        .ok_or_else(|| err(format!("{label} field `entry_counters` must be an array")))?;
+    let mut result = Vec::with_capacity(arr.len());
+    let mut seen = BTreeSet::new();
+    for item in arr {
+        let pair = item.as_array().ok_or_else(|| {
+            err(format!(
+                "{label} `entry_counters` entries must be `[name, amount]` pairs"
+            ))
+        })?;
+        if pair.len() != 2 {
+            return Err(err(format!(
+                "{label} `entry_counters` entries must be `[name, amount]` pairs"
+            )));
+        }
+        let name = pair[0].as_str().ok_or_else(|| {
+            err(format!(
+                "{label} `entry_counters` counter name must be a string"
+            ))
+        })?;
+        let amount = pair[1]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| {
+                err(format!(
+                    "{label} `entry_counters` amount must be a positive integer"
+                ))
+            })?;
+        if !(1..=3).contains(&amount) {
+            return Err(err(format!(
+                "{label} `entry_counters` amount {amount} is outside 1..=3"
+            )));
+        }
+        if !matches!(name, "+1/+1" | "flying" | "vigilance" | "lifelink") {
+            return Err(err(format!(
+                "{label} `entry_counters` kind `{name}` is not supported"
+            )));
+        }
+        if !seen.insert(name) {
+            return Err(err(format!(
+                "{label} `entry_counters` must not repeat `{name}`"
+            )));
+        }
+        let kind = super::quantities::lower_counter_kind(name, schema_version)?;
+        let counter = LinkedEntryCounter {
+            kind,
+            count: amount,
+        };
+        counter
+            .validate()
+            .map_err(|e| err(format!("invalid linked entry counter: {e}")))?;
+        result.push(counter);
+    }
+    Ok(result)
 }
 
 fn req_empty_array(map: &Map<String, Value>, key: &str, label: &str) -> LoweringResult<()> {
@@ -310,7 +377,18 @@ pub(super) fn lower_linked_exile_setup(
         )));
     }
 
-    req_empty_array(spec, "entry_counters", "linked_exile_return spec")?;
+    if !spec.contains_key("entry_counters") {
+        return Err(err(
+            "linked_exile_return spec missing required field `entry_counters`",
+        ));
+    }
+    let entry_counters =
+        parse_linked_entry_counters(spec, ctx.schema_version, "linked_exile_return spec")?;
+    if !entry_counters.is_empty() && !matches!(timing, "immediate" | "next_end_step") {
+        return Err(err(format!(
+            "linked_exile_return spec with non-empty `entry_counters` is not supported for timing `{timing}`"
+        )));
+    }
     req_empty_array(spec, "keywords", "linked_exile_return spec")?;
 
     if let Some(transformed) = spec.get("transformed") {
@@ -359,6 +437,11 @@ pub(super) fn lower_linked_exile_setup(
     if tapped && destination == Some("hand") {
         return Err(err(
             "linked_exile_return (phase: exile) returned to hand cannot enter tapped",
+        ));
+    }
+    if !entry_counters.is_empty() && destination == Some("hand") {
+        return Err(err(
+            "linked_exile_return (phase: exile) returned to hand cannot enter with counters",
         ));
     }
 
@@ -1568,6 +1651,105 @@ mod tests {
                 "battlefield",
                 exile_node("blink:1", "$source.zone_object", valid_departure),
                 &[],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn linked_exile_setup_allows_entry_counters_on_immediate_and_next_end_step_only() {
+        let plus_one_next_end = json!({
+            "controller": "owner",
+            "entry_counters": [["+1/+1", 1]],
+            "keywords": [],
+            "schema_version": 1,
+            "tapped": false,
+            "timing": "next_end_step",
+        });
+        assert!(
+            lower_with(
+                6,
+                "resolve",
+                "stack",
+                exile_node("blink:daydream", "$targets", plus_one_next_end),
+                &[TargetRequirement::Creature],
+            )
+            .is_ok()
+        );
+
+        let flying_immediate = json!({
+            "controller": "owner",
+            "entry_counters": [["flying", 1]],
+            "keywords": [],
+            "schema_version": 1,
+            "tapped": false,
+            "timing": "immediate",
+        });
+        assert!(
+            lower_with(
+                6,
+                "permanent.enter",
+                "battlefield",
+                exile_node("blink:swan", "$targets", flying_immediate),
+                &[TargetRequirement::Creature],
+            )
+            .is_ok()
+        );
+
+        let hand_with_counter = json!({
+            "controller": "owner",
+            "destination": "hand",
+            "entry_counters": [["+1/+1", 1]],
+            "keywords": [],
+            "schema_version": 1,
+            "tapped": false,
+            "timing": "next_end_step",
+        });
+        assert!(
+            lower_with(
+                6,
+                "resolve",
+                "stack",
+                exile_node("blink:bad-hand", "$targets", hand_with_counter),
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+
+        let departure_with_counter = json!({
+            "controller": "owner",
+            "entry_counters": [["+1/+1", 1]],
+            "keywords": [],
+            "schema_version": 2,
+            "tapped": false,
+            "timing": "source_departure",
+        });
+        assert!(
+            lower_with(
+                6,
+                "permanent.enter",
+                "battlefield",
+                exile_node("blink:bad-dep", "$targets", departure_with_counter),
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+
+        let bad_amount = json!({
+            "controller": "owner",
+            "entry_counters": [["+1/+1", 4]],
+            "keywords": [],
+            "schema_version": 1,
+            "tapped": false,
+            "timing": "immediate",
+        });
+        assert!(
+            lower_with(
+                6,
+                "resolve",
+                "stack",
+                exile_node("blink:bad-amt", "$targets", bad_amount),
+                &[TargetRequirement::Creature],
             )
             .is_err()
         );

@@ -3,7 +3,11 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{DelayedScheduleTiming, Operation};
+use _np_rules_native::game::artifacts::instruction::{
+    DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming, Operation,
+};
+use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+use _np_rules_native::game::state::Zone;
 use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
 use _np_rules_native::game::artifacts::TokenDefinition;
 
@@ -29,16 +33,87 @@ fn require_allowed_keys(
 }
 
 
+/// Synthesize the companion `DelayedBoundary` operation for supported
+/// `schedule_fixed_object_action` shapes so `delayed_trigger.rs` and
+/// `lower_schedule_fixed_object_action` share one contract.
+pub(crate) fn companion_op_for_schedule_fixed_object_action(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    timing: Option<&str>,
+) -> Option<Operation> {
+    let object = map.get("object").and_then(Value::as_str)?;
+    let action = map.get("action").and_then(Value::as_str)?;
+    let is_source = matches!(object, "$source" | "$source.zone_object");
+    let is_event = matches!(
+        object,
+        "$event.block_counterpart" | "$event.damaged_permanent" | "$event.permanent_object"
+    );
+    if !is_source && !is_event {
+        return None;
+    }
+    match action {
+        "place_counters" if is_source => map
+            .get("amount")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n >= 1)
+            .zip(map.get("counter").and_then(Value::as_str))
+            .and_then(|(count, counter)| {
+                crate::lowering::quantities::lower_counter_kind(counter, ctx.schema_version)
+                    .ok()
+                    .map(|kind| Operation::AddSourceCounters { kind, count })
+            }),
+        "remove_counters" if is_source && timing == Some("end_of_combat") => map
+            .get("amount")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n >= 1)
+            .zip(map.get("counter").and_then(Value::as_str))
+            .and_then(|(count, counter)| {
+                crate::lowering::quantities::lower_counter_kind(counter, ctx.schema_version)
+                    .ok()
+                    .map(|kind| Operation::RemoveCounters {
+                        target: None,
+                        kind,
+                        count,
+                    })
+            }),
+        "sacrifice" if is_source => Some(Operation::SacrificeSource),
+        "bounce" if is_source => Some(Operation::MoveSourceToOwnerZone {
+            destination: Zone::Hand,
+            position: None,
+        }),
+        "destroy" => Some(Operation::ApplyDelayedReferredObject {
+            action: DelayedFixedObjectAction::Destroy {
+                regeneration: RegenerationPolicy::Allowed,
+            },
+        }),
+        "exile" => Some(Operation::ApplyDelayedReferredObject {
+            action: DelayedFixedObjectAction::Exile,
+        }),
+        "sacrifice" => Some(Operation::ApplyDelayedReferredObject {
+            action: DelayedFixedObjectAction::Sacrifice,
+        }),
+        "bounce" | "return_to_owner_hand" => Some(Operation::ApplyDelayedReferredObject {
+            action: DelayedFixedObjectAction::ReturnToOwnerHand,
+        }),
+        "phase_out" => Some(Operation::ApplyDelayedReferredObject {
+            action: DelayedFixedObjectAction::PhaseOut,
+        }),
+        _ => None,
+    }
+}
+
 /// Lower `schedule_fixed_object_action` for closed `end_of_combat` and
-/// `next_end_step` `bind_source: true` shapes to
-/// `Operation::ScheduleDelayedTrigger`.
+/// `next_end_step` shapes to `Operation::ScheduleDelayedTrigger`.
 ///
-/// Fails closed on unported `$event.*` / non-source `DelayedObjectBinding`,
-/// non-`end_of_combat`/`next_end_step` timings, and unported action payloads.
-/// Note: sibling companion `AbilityDefinition` synthesis in
-/// `delayed_trigger.rs::collect_from_effect_value` handles both
-/// `end_of_combat` and `next_end_step` for `place_counters`, `sacrifice`,
-/// and `bounce`, and `end_of_combat` for `remove_counters`.
+/// Supports `$source` / `$source.zone_object` as well as exact incarnation
+/// `DelayedObjectBinding` references (`$event.block_counterpart`,
+/// `$event.damaged_permanent`, `$event.permanent_object`) for `destroy`,
+/// `exile`, `sacrifice`, `bounce`/`return_to_owner_hand`, and `phase_out`.
+/// Fails closed on unported timings (e.g. `if_target_dies_this_turn`),
+/// `$context.*`/`$target.*`/unknown `$event.*` bindings, and counter actions
+/// on event bindings.
 pub(crate) fn lower_schedule_fixed_object_action(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -87,23 +162,39 @@ pub(crate) fn lower_schedule_fixed_object_action(
             )));
         }
     };
-    if object.starts_with("$event.") {
-        return Err(err(format!(
-            "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): missing DelayedObjectBinding for `$event.*` reference"
-        )));
-    }
     let source_ok = map
         .get("source")
         .and_then(Value::as_str)
         .is_none_or(|src| src == "$source");
-    if !matches!(object, "$source" | "$source.zone_object") || !source_ok {
+    if !source_ok {
         return Err(err(format!(
-            "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): only `$source` / `$source.zone_object` bindings are supported"
+            "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): only `$source` source binding is supported"
         )));
     }
+    let event_binding = match object {
+        "$source" | "$source.zone_object" => None,
+        "$event.block_counterpart" => Some(DelayedObjectBinding::EventBlockCounterpart),
+        "$event.damaged_permanent" => Some(DelayedObjectBinding::EventDamagedPermanent),
+        "$event.permanent_object" => Some(DelayedObjectBinding::EventPermanentObject),
+        _ if object.starts_with("$event.") => {
+            return Err(err(format!(
+                "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): missing DelayedObjectBinding for `$event.*` reference"
+            )));
+        }
+        _ => {
+            return Err(err(format!(
+                "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): only `$source`, `$source.zone_object`, `$event.block_counterpart`, `$event.damaged_permanent`, and `$event.permanent_object` bindings are supported"
+            )));
+        }
+    };
 
     match action {
         "place_counters" => {
+            if event_binding.is_some() {
+                return Err(err(format!(
+                    "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): missing DelayedObjectBinding for `place_counters` on `$event.*`"
+                )));
+            }
             let amount = map
                 .get("amount")
                 .and_then(Value::as_u64)
@@ -121,9 +212,15 @@ pub(crate) fn lower_schedule_fixed_object_action(
                 timing: schedule_timing,
                 ability_id,
                 bind_source: true,
+                object_binding: None,
             })
         }
         "remove_counters" => {
+            if event_binding.is_some() {
+                return Err(err(format!(
+                    "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): missing DelayedObjectBinding for `remove_counters` on `$event.*`"
+                )));
+            }
             if schedule_timing != DelayedScheduleTiming::EndOfCombat {
                 return Err(err(format!(
                     "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): `remove_counters` is only supported for `end_of_combat`"
@@ -146,14 +243,32 @@ pub(crate) fn lower_schedule_fixed_object_action(
                 timing: schedule_timing,
                 ability_id,
                 bind_source: true,
+                object_binding: None,
             })
         }
-        "sacrifice" | "bounce" => {
+        "sacrifice" | "bounce" if event_binding.is_none() => {
             let ability_id = schedule_fixed_object_companion_id(ctx)?;
             Ok(Operation::ScheduleDelayedTrigger {
                 timing: schedule_timing,
                 ability_id,
                 bind_source: true,
+                object_binding: None,
+            })
+        }
+        "destroy" | "exile" | "sacrifice" | "bounce" | "return_to_owner_hand" | "phase_out" => {
+            let ability_id = schedule_fixed_object_companion_id(ctx)?;
+            let (bind_source, object_binding) = match event_binding {
+                Some(DelayedObjectBinding::EventPermanentObject) => {
+                    (false, Some(DelayedObjectBinding::EventPermanentObject))
+                }
+                Some(binding) => (true, Some(binding)),
+                None => (true, Some(DelayedObjectBinding::Source)),
+            };
+            Ok(Operation::ScheduleDelayedTrigger {
+                timing: schedule_timing,
+                ability_id,
+                bind_source,
+                object_binding,
             })
         }
         _ => Err(err(format!(
@@ -269,6 +384,7 @@ mod tests {
                 timing: DelayedScheduleTiming::EndOfCombat,
                 ability_id: "test:ab1:delayed:0".to_string(),
                 bind_source: true,
+                object_binding: None,
             }
         );
 
@@ -329,6 +445,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextEndStep,
                 ability_id: "test:ab1:delayed:0".to_string(),
                 bind_source: true,
+                object_binding: None,
             }
         );
 
@@ -346,6 +463,7 @@ mod tests {
                 timing: DelayedScheduleTiming::NextEndStep,
                 ability_id: "test:ab1:delayed:0".to_string(),
                 bind_source: true,
+                object_binding: None,
             }
         );
 
@@ -364,7 +482,7 @@ mod tests {
                 .contains("DelayedScheduleTiming")
         );
 
-        // Missing AST: destroy on $source.zone_object (Cinder Wall)
+        // Wired: destroy on $source.zone_object (Cinder Wall)
         let sfoa_destroy = parse_obj(json!({
             "op": "schedule_fixed_object_action",
             "schema_version": 1,
@@ -372,11 +490,22 @@ mod tests {
             "object": "$source.zone_object",
             "timing": "end_of_combat"
         }));
-        assert!(
-            lower_schedule_fixed_object_action(&ctx, &sfoa_destroy, &[], &mut derivs)
-                .unwrap_err()
-                .message
-                .contains("missing fixed-object action payload")
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &sfoa_destroy, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: true,
+                object_binding: Some(DelayedObjectBinding::Source),
+            }
+        );
+        assert_eq!(
+            companion_op_for_schedule_fixed_object_action(&ctx, &sfoa_destroy, Some("end_of_combat")),
+            Some(Operation::ApplyDelayedReferredObject {
+                action: DelayedFixedObjectAction::Destroy {
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            })
         );
 
         // Wired: end_of_combat + remove_counters on $source.zone_object (Clockwork Dragon)
@@ -396,6 +525,7 @@ mod tests {
                 timing: DelayedScheduleTiming::EndOfCombat,
                 ability_id: "test:ab1:delayed:0".to_string(),
                 bind_source: true,
+                object_binding: None,
             }
         );
 
@@ -457,6 +587,173 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("schema_version >= 6")
+        );
+    }
+
+    #[test]
+    fn schedule_fixed_object_action_event_bindings_and_rejects() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("creature.blocks", "battlefield", &[], &[]);
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // Deathgazer: block counterpart destroy at end_of_combat
+        let block_destroy = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 1,
+            "action": "destroy",
+            "object": "$event.block_counterpart",
+            "timing": "end_of_combat"
+        }));
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &block_destroy, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: true,
+                object_binding: Some(DelayedObjectBinding::EventBlockCounterpart),
+            }
+        );
+        assert_eq!(
+            companion_op_for_schedule_fixed_object_action(&ctx, &block_destroy, Some("end_of_combat")),
+            Some(Operation::ApplyDelayedReferredObject {
+                action: DelayedFixedObjectAction::Destroy {
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            })
+        );
+
+        // Wall of Tears: block counterpart bounce at end_of_combat
+        let block_bounce = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 1,
+            "action": "bounce",
+            "object": "$event.block_counterpart",
+            "timing": "end_of_combat"
+        }));
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &block_bounce, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: true,
+                object_binding: Some(DelayedObjectBinding::EventBlockCounterpart),
+            }
+        );
+        assert_eq!(
+            companion_op_for_schedule_fixed_object_action(&ctx, &block_bounce, Some("end_of_combat")),
+            Some(Operation::ApplyDelayedReferredObject {
+                action: DelayedFixedObjectAction::ReturnToOwnerHand,
+            })
+        );
+
+        // Sosuke, Son of Seshiro: damaged permanent destroy at end_of_combat
+        let dmg_destroy = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 1,
+            "action": "destroy",
+            "object": "$event.damaged_permanent",
+            "timing": "end_of_combat"
+        }));
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &dmg_destroy, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: true,
+                object_binding: Some(DelayedObjectBinding::EventDamagedPermanent),
+            }
+        );
+
+        // Teferi's Veil: attacking permanent phase_out at end_of_combat
+        let attack_phase = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 7,
+            "action": "phase_out",
+            "object": "$event.permanent_object",
+            "timing": "end_of_combat"
+        }));
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &attack_phase, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: false,
+                object_binding: Some(DelayedObjectBinding::EventPermanentObject),
+            }
+        );
+        assert_eq!(
+            companion_op_for_schedule_fixed_object_action(&ctx, &attack_phase, Some("end_of_combat")),
+            Some(Operation::ApplyDelayedReferredObject {
+                action: DelayedFixedObjectAction::PhaseOut,
+            })
+        );
+
+        // Exile & sacrifice event bindings at next_end_step
+        for (action, expected_companion) in [
+            ("exile", DelayedFixedObjectAction::Exile),
+            ("sacrifice", DelayedFixedObjectAction::Sacrifice),
+            ("return_to_owner_hand", DelayedFixedObjectAction::ReturnToOwnerHand),
+        ] {
+            let op = parse_obj(json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 1,
+                "action": action,
+                "object": "$event.damaged_permanent",
+                "timing": "next_end_step"
+            }));
+            assert_eq!(
+                lower_schedule_fixed_object_action(&ctx, &op, &[], &mut derivs).unwrap(),
+                Operation::ScheduleDelayedTrigger {
+                    timing: DelayedScheduleTiming::NextEndStep,
+                    ability_id: "test:ab1:delayed:0".to_string(),
+                    bind_source: true,
+                    object_binding: Some(DelayedObjectBinding::EventDamagedPermanent),
+                }
+            );
+            assert_eq!(
+                companion_op_for_schedule_fixed_object_action(&ctx, &op, Some("next_end_step")),
+                Some(Operation::ApplyDelayedReferredObject {
+                    action: expected_companion,
+                })
+            );
+        }
+
+        // Malformed / unported rejections remain fail-closed.
+        let unknown_event = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 1,
+            "action": "destroy",
+            "object": "$event.unknown_ref",
+            "timing": "end_of_combat"
+        }));
+        assert!(
+            lower_schedule_fixed_object_action(&ctx, &unknown_event, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("DelayedObjectBinding")
+        );
+        let context_ref = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 12,
+            "action": "return_source_death_to_owner_hand",
+            "object": "$context.death_battlefield_arrivals",
+            "timing": "next_end_step"
+        }));
+        assert!(lower_schedule_fixed_object_action(&ctx, &context_ref, &[], &mut derivs).is_err());
+        let bad_action = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 1,
+            "action": "teleport",
+            "object": "$event.block_counterpart",
+            "timing": "end_of_combat"
+        }));
+        assert!(
+            lower_schedule_fixed_object_action(&ctx, &bad_action, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("missing fixed-object action payload")
         );
     }
 }

@@ -283,6 +283,10 @@ pub enum SchedulerEvent {
         entry: super::turn_agenda::TurnEntry,
         grant: u64,
     },
+    ExtraTurnSkippedByStatic {
+        entry: super::turn_agenda::TurnEntry,
+        source: ObjectRef,
+    },
     ExtraTurnDeparted {
         entry: super::turn_agenda::TurnEntry,
     },
@@ -306,6 +310,19 @@ pub enum SchedulerEvent {
         from: Step,
         next: Step,
         active_grant: Option<EventId>,
+    },
+    ExtraCombatScheduled {
+        boundary: super::phase_insertion::PhaseBoundary,
+        step: Step,
+        source: super::turn_agenda::TurnGrantSource,
+        #[serde(rename = "schedule_kind")]
+        kind: super::phase_insertion::ExtraCombatScheduleKind,
+    },
+    ExtraCombatAdvanced {
+        boundary: super::phase_insertion::PhaseBoundary,
+        from: Step,
+        next: Option<Step>,
+        cleared: bool,
     },
     TurnSkipScheduled {
         player: SeatId,
@@ -423,6 +440,8 @@ pub struct SchedulerState {
     pub(crate) turn_agenda: Option<super::turn_agenda::TurnAgenda>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) beginning_phases: Option<super::phase_insertion::BeginningInsertions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) extra_combats: Option<super::phase_insertion::ExtraCombatAgenda>,
     #[serde(default, skip_serializing_if = "ScheduledEndCleanupQueue::is_empty")]
     pub(crate) end_cleanups: ScheduledEndCleanupQueue,
 }

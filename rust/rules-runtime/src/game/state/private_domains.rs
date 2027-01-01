@@ -90,6 +90,50 @@ impl State {
         })
     }
 
+    /// Explicitly authorized cross-seat look over the top `requested` cards of
+    /// `owner`'s library for `actor`. Does NOT relax `inspect_private_domain`.
+    pub(crate) fn inspect_cross_seat_library_top(
+        &self,
+        actor: SeatId,
+        owner: SeatId,
+        requested: usize,
+    ) -> Result<PrivateDomain, StateError> {
+        self.require_live_seat(actor, "library viewer is out of the game")?;
+        let subjects = self.scry_candidates(owner, requested)?;
+        Ok(PrivateDomain {
+            actor,
+            owner,
+            scope: PrivateZoneScope::LibraryTop { requested },
+            subjects,
+        })
+    }
+
+    /// Re-validate a selection drawn from an authorized cross-seat library-top domain.
+    pub(crate) fn validate_cross_seat_library_selection(
+        &self,
+        domain: &PrivateDomain,
+        selected: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        let PrivateZoneScope::LibraryTop { requested } = domain.scope else {
+            return Err(StateError::InvalidMutation(
+                "cross-seat library selection requires a LibraryTop scope",
+            ));
+        };
+        if self.inspect_cross_seat_library_top(domain.actor, domain.owner, requested)? != *domain {
+            return Err(StateError::InvalidMutation(
+                "cross-seat library selection domain has changed",
+            ));
+        }
+        let allowed = domain.subjects.iter().copied().collect::<BTreeSet<_>>();
+        let requested_set = selected.iter().copied().collect::<BTreeSet<_>>();
+        if requested_set.len() != selected.len() || !requested_set.is_subset(&allowed) {
+            return Err(StateError::InvalidMutation(
+                "selection repeats or leaves its authorized library-top domain",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_private_selection(
         &self,
         domain: &PrivateDomain,
@@ -300,5 +344,27 @@ mod tests {
             .unwrap();
         let outside = state.move_object(top, Zone::Outside, None).unwrap();
         assert!(state.finish_library_parcel(prepared, &[outside]).is_err());
+    }
+
+    #[test]
+    fn cross_seat_library_top_preserves_private_domain_restriction_and_empty_library() {
+        let mut state = super::super::tests::match_state(31, 2);
+        let a = SeatId(0);
+        let b = SeatId(1);
+        assert!(
+            state
+                .inspect_private_domain(a, b, PrivateZoneScope::LibraryTop { requested: 1 })
+                .is_err()
+        );
+        let empty = state.inspect_cross_seat_library_top(a, b, 2).unwrap();
+        assert!(empty.subjects().is_empty());
+        let bottom = place(&mut state, b, Zone::Library);
+        let top = place(&mut state, b, Zone::Library);
+        let domain = state.inspect_cross_seat_library_top(a, b, 2).unwrap();
+        assert_eq!(domain.actor(), a);
+        assert_eq!(domain.owner(), b);
+        assert_eq!(domain.subjects(), &[top, bottom]);
+        assert!(state.validate_cross_seat_library_selection(&domain, &[top]).is_ok());
+        assert!(state.validate_cross_seat_library_selection(&domain, &[top, top]).is_err());
     }
 }

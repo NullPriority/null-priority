@@ -134,6 +134,10 @@ impl<'a> ExtendedObjectFilters<'a> {
         self.power.is_some()
             || self.toughness.is_some()
             || self.equal_power_toughness
+            || matches!(
+                self.mana_value,
+                Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+            )
             || !self.keywords_all.is_empty()
             || !self.keywords_none.is_empty()
             || self
@@ -146,6 +150,9 @@ impl<'a> ExtendedObjectFilters<'a> {
         matches!(
             self.power,
             Some(PowerBound::GreaterThanSource | PowerBound::LessThanSource)
+        ) || matches!(
+            self.mana_value,
+            Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
         ) || self
             .any_of
             .iter()
@@ -300,10 +307,12 @@ impl<'a> ExtendedObjectFilters<'a> {
         {
             return false;
         }
-        if self
-            .mana_value
-            .is_some_and(|filter| !facts.mana_value.is_some_and(|actual| filter.matches(actual)))
-        {
+        if self.mana_value.is_some_and(|filter| {
+            !matches!(
+                filter,
+                ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower
+            ) && !facts.mana_value.is_some_and(|actual| filter.matches(actual))
+        }) {
             return false;
         }
         if let Some(name) = self.counter_absence
@@ -331,12 +340,14 @@ impl<'a> ExtendedObjectFilters<'a> {
 
     fn matches_own_completed(
         &self,
+        mana_value: Option<u32>,
         power: Option<i32>,
         toughness: Option<i32>,
         keywords: &[Keyword],
         source_power: Option<i32>,
     ) -> bool {
-        matches_stat_bound(power, None, 0, self.power, source_power)
+        matches_mana_value_filter(mana_value, self.mana_value, source_power)
+            && matches_stat_bound(power, None, 0, self.power, source_power)
             && matches_toughness_bound(toughness, self.toughness)
             && (!self.equal_power_toughness
                 || matches!((power, toughness), (Some(p), Some(t)) if p == t))
@@ -375,7 +386,13 @@ impl<'a> ExtendedObjectFilters<'a> {
         source_power: Option<i32>,
     ) -> bool {
         self.matches_own_stable(facts, context, source_owner)
-            && self.matches_own_completed(power, toughness, keywords, source_power)
+            && self.matches_own_completed(
+                facts.mana_value,
+                power,
+                toughness,
+                keywords,
+                source_power,
+            )
             && (self.any_of.is_empty()
                 || self.any_of.iter().any(|branch| {
                     Self::from_object_predicate(branch).matches_after_completed(
@@ -922,6 +939,16 @@ fn matches_stat_bound(
     })
 }
 
+fn matches_mana_value_filter(
+    mana_value: Option<u32>,
+    filter: Option<ManaValueFilter>,
+    source_power: Option<i32>,
+) -> bool {
+    filter.is_none_or(|filter| {
+        mana_value.is_some_and(|actual| filter.matches_with_source_power(actual, source_power))
+    })
+}
+
 fn matches_toughness_bound(toughness: Option<i32>, bound: Option<ToughnessBound>) -> bool {
     bound.is_none_or(|bound| toughness.is_some_and(|actual| bound.matches(actual)))
 }
@@ -1006,6 +1033,27 @@ pub fn matches(
     context: MatchContext,
 ) -> bool {
     PredicateFacts::from_characteristics(facts).matches(query, context)
+}
+
+/// Evaluate an `ObjectPredicate` against completed characteristics with live source power
+/// for source-relative `PowerBound` and `ManaValueFilter` variants. Missing or non-creature
+/// source power fails closed (`false`).
+pub fn matches_with_source_power(
+    facts: &CharacteristicFacts,
+    query: &ObjectPredicate,
+    context: MatchContext,
+    source_power: Option<i32>,
+) -> bool {
+    let subject = PredicateFacts::from_characteristics(facts);
+    ExtendedObjectFilters::from_object_predicate(query).matches_after_completed(
+        &subject,
+        subject.power,
+        subject.toughness,
+        subject.keywords,
+        context,
+        None,
+        source_power,
+    )
 }
 
 pub fn matches_with_state(
@@ -2769,6 +2817,91 @@ mod tests {
             Some(PowerBound::LessThanSource),
             Some(4),
         ));
+
+        // Source-relative ManaValueFilter fails closed without source power.
+        assert!(!matches_mana_value_filter(
+            Some(2),
+            Some(ManaValueFilter::AtMostSourcePower),
+            None,
+        ));
+        assert!(!matches_mana_value_filter(
+            Some(0),
+            Some(ManaValueFilter::LessThanSourcePower),
+            None,
+        ));
+        assert!(matches_mana_value_filter(
+            Some(2),
+            Some(ManaValueFilter::AtMostSourcePower),
+            Some(3),
+        ));
+        assert!(matches_mana_value_filter(
+            Some(3),
+            Some(ManaValueFilter::AtMostSourcePower),
+            Some(3),
+        ));
+        assert!(!matches_mana_value_filter(
+            Some(4),
+            Some(ManaValueFilter::AtMostSourcePower),
+            Some(3),
+        ));
+        assert!(!matches_mana_value_filter(
+            Some(0),
+            Some(ManaValueFilter::AtMostSourcePower),
+            Some(-1),
+        ));
+        assert!(matches_mana_value_filter(
+            Some(2),
+            Some(ManaValueFilter::LessThanSourcePower),
+            Some(3),
+        ));
+        assert!(!matches_mana_value_filter(
+            Some(3),
+            Some(ManaValueFilter::LessThanSourcePower),
+            Some(3),
+        ));
+        let mv_le_pred = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            mana_value: Some(ManaValueFilter::AtMostSourcePower),
+            ..ObjectPredicate::default()
+        };
+        let mv_le_filter = ExtendedObjectFilters::from_object_predicate(&mv_le_pred);
+        assert!(mv_le_filter.needs_completed_facts());
+        assert!(mv_le_filter.needs_source_power());
+        let gy_mv3 = CharacteristicFacts {
+            reference: ObjectRef {
+                id: crate::game::state::ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Graveyard,
+            controller: SeatId(0),
+            name: String::new(),
+            types: Vec::new(),
+            subtypes: Vec::new(),
+            all_creature_types: false,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            colors: Vec::new(),
+            mana_value: Some(3),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            protection: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            toxic_value: 0,
+            declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
+        };
+        let gy_ctx = MatchContext {
+            controller: SeatId(0),
+            source: None,
+        };
+        assert!(!matches_with_source_power(&gy_mv3, &mv_le_pred, gy_ctx, None));
+        assert!(!matches_with_source_power(&gy_mv3, &mv_le_pred, gy_ctx, Some(2)));
+        assert!(matches_with_source_power(&gy_mv3, &mv_le_pred, gy_ctx, Some(3)));
+        assert!(matches_with_source_power(&gy_mv3, &mv_le_pred, gy_ctx, Some(4)));
 
         // ToughnessBound helper.
         assert!(matches_toughness_bound(

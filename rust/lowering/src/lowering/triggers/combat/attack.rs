@@ -83,7 +83,7 @@ use _np_rules_native::game::artifacts::quantity::QueryQuantity;
 use _np_rules_native::game::artifacts::trigger::TriggerEvent;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::events::{
-    AttackSubject, Cardinality, SourceRoster, Subscription, Timing,
+    AttackSubject, Cardinality, SourceRoster, Subscription, Timing, UsageLimit,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -233,6 +233,8 @@ pub(crate) struct QualifiedAttackBatchSpec {
     pub(crate) predicate: ObjectPredicate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) extra_intervening: Option<ExtraAttackIntervening>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) limit: Option<UsageLimit>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -455,7 +457,7 @@ impl AttackTriggerSpec {
                         },
                     },
                     cardinality: Cardinality::OneOrMore,
-                    limit: None,
+                    limit: batch.limit,
                     intervening: None,
                 }
             }
@@ -788,7 +790,7 @@ pub(crate) fn is_attack_trigger_shell(schema_version: u16, ability: &AbilityIR) 
     if !ability.handlers.is_empty()
         || non_null_opt(&ability.cost_schema).is_some()
         || ability.destination.is_some()
-        || non_null_opt(&ability.trigger_limit).is_some()
+        || parse_attack_live_limit(non_null_opt(&ability.trigger_limit)).is_none()
     {
         return false;
     }
@@ -847,9 +849,20 @@ pub(crate) fn lower_w8_attack_trigger(
         ));
     }
 
+    let Some(live_limit) = parse_attack_live_limit(non_null_opt(&ability.trigger_limit)) else {
+        return Ok(None);
+    };
+
     // Family 1: `qualified_attack_match_count`
-    if let Some(lowered) = try_lower_qualified_attack_batch(schema_version, roster, &clauses)? {
+    if let Some(lowered) =
+        try_lower_qualified_attack_batch(schema_version, roster, live_limit, &clauses)?
+    {
         return Ok(Some(lowered));
+    }
+
+    // Only Family 1 (`qualified_attack_match_count`) currently carries `limit`.
+    if live_limit.is_some() {
+        return Ok(None);
     }
 
     // Family 2: `attacker_saddled`
@@ -999,6 +1012,7 @@ pub(crate) const fn matches_qualified_attack_batch_count(
 fn try_lower_qualified_attack_batch(
     schema_version: u16,
     source_roster: SourceRoster,
+    limit: Option<UsageLimit>,
     clauses: &[&Value],
 ) -> LoweringResult<Option<LoweredAttackTrigger>> {
     let batch_indices: Vec<usize> = clauses
@@ -1153,6 +1167,7 @@ fn try_lower_qualified_attack_batch(
         source_roster,
         predicate,
         extra_intervening,
+        limit,
     };
 
     let grouping = spec.grouping;
@@ -2175,6 +2190,17 @@ fn non_null_opt(value: &Option<Value>) -> Option<&Value> {
     value.as_ref().filter(|v| !v.is_null())
 }
 
+fn parse_attack_live_limit(raw: Option<&Value>) -> Option<Option<UsageLimit>> {
+    let Some(raw) = raw else {
+        return Some(None);
+    };
+    if exact_json_eq(raw, &json!({ "kind": "once_per_turn", "schema_version": 1 })) {
+        Some(Some(UsageLimit::OncePerTurnLiveIncarnation))
+    } else {
+        None
+    }
+}
+
 fn flatten_all_strict<'a>(node: &'a Value) -> LoweringResult<Vec<&'a Value>> {
     let mut out = Vec::new();
     flatten_all_inner(node, &mut out, 0)?;
@@ -2646,6 +2672,29 @@ mod tests {
             }
             other => panic!("expected QualifiedAttackBatch, got {other:?}"),
         }
+
+        // Akki Battle Squad with exact once_per_turn limit
+        let mut akki_limited = akki.clone();
+        akki_limited.trigger_limit = Some(json!({ "kind": "once_per_turn", "schema_version": 1 }));
+        let lowered_akki_limited = lower_w8_attack_trigger(6, &akki_limited).unwrap().unwrap();
+        assert!(lowered_akki_limited.is_lossless_native());
+        let akki_sub = lowered_akki_limited.native_subscription.clone().unwrap();
+        assert_eq!(akki_sub.cardinality, Cardinality::OneOrMore);
+        assert_eq!(akki_sub.limit, Some(UsageLimit::OncePerTurnLiveIncarnation));
+        assert!(lowered_akki_limited.into_native_ability_kind().is_ok());
+
+        // Malformed trigger_limit fails closed
+        let mut akki_bad_limit = akki.clone();
+        akki_bad_limit.trigger_limit = Some(json!({ "kind": "once_per_turn" }));
+        assert!(lower_w8_attack_trigger(6, &akki_bad_limit).unwrap().is_none());
+
+        // Reject once_per_turn on non-QualifiedAttackBatch attack subjects
+        let mut src_limited = attack_ability(
+            "battlefield",
+            json!({ "field": "card", "op": "eq", "value": "$source.ref" }),
+        );
+        src_limited.trigger_limit = Some(json!({ "kind": "once_per_turn", "schema_version": 1 }));
+        assert!(lower_w8_attack_trigger(6, &src_limited).unwrap().is_none());
 
         // Reject bool-for-int on minimum
         let bad = attack_ability(

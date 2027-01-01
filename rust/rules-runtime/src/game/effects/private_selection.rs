@@ -1,6 +1,7 @@
 //! Scope an ordinary authored private choice without mutating game state.
 
 pub mod hand_inspection;
+pub mod target_library_inspection;
 use super::{effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::{
@@ -1462,7 +1463,8 @@ pub(crate) struct AuthorizedPrivatePrompt {
 pub(crate) struct PrivateMove {
     request: PrivateChoice,
     selected: Vec<ObjectRef>,
-    approval: crate::game::scheduler::NativeDecisionReceipt,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approval: Option<crate::game::scheduler::NativeDecisionReceipt>,
     continuation: crate::game::events::ZoneContinuation,
 }
 
@@ -1539,6 +1541,43 @@ impl PrivateChoice {
         Ok(!options.is_empty() || self.domain.scope() == PrivateZoneScope::Library)
     }
 
+    pub(super) fn has_nonempty_variable_window(&self) -> bool {
+        matches!(self.operand, PrivateOperand::VariableSelection { .. })
+            && !self.domain.subjects().is_empty()
+    }
+
+    /// Commit remainder placement (bottom or graveyard) when a variable library
+    /// selection inspects a non-empty prefix with zero eligible matching cards.
+    pub(super) fn commit_empty_remainder(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<super::EffectProgress, Error> {
+        use crate::game::events;
+        self.validate(state, catalog, entry)?;
+        if !matches!(self.operand, PrivateOperand::VariableSelection { .. })
+            || !self.eligible(state, catalog, entry)?.is_empty()
+        {
+            return Err(invalid_state(
+                "empty remainder commit requires an unmatched variable selection window",
+            ));
+        }
+        let plan = self.plan(Vec::new())?;
+        let (proposals, options, revealed) =
+            plan.zone_proposals(state, entry, self.domain.owner(), self.actor())?;
+        events::publish_selected_library_reveal(
+            state,
+            self.domain.owner(),
+            &revealed,
+            super::cause(entry),
+        )
+        .map_err(|error| effect_error(entry, error))?;
+        let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+            .map_err(|error| effect_error(entry, error))?;
+        self.complete_move(state, catalog, entry, Vec::new(), plan, progress, None)
+    }
+
     pub(super) fn commit_reply(
         self,
         state: &mut State,
@@ -1613,15 +1652,29 @@ impl PrivateChoice {
         let draft = match progress {
             ZoneProgress::Complete(draft) => draft,
             ZoneProgress::Awaiting(continuation) => {
+                let resolved_approval = match approval {
+                    Some(receipt) => Some(receipt),
+                    None if selected.is_empty()
+                        && matches!(
+                            self.operand,
+                            PrivateOperand::VariableSelection { .. }
+                        ) =>
+                    {
+                        None
+                    }
+                    None => {
+                        return Err(invalid_state(
+                            "held movement has no consumed private selection",
+                        ));
+                    }
+                };
                 return Ok(super::pending_effect(
                     entry,
                     super::PendingInstruction::PrivateMove {
                         request: PrivateMove {
                             request: self,
                             selected,
-                            approval: approval.ok_or_else(|| {
-                                invalid_state("held movement has no consumed private selection")
-                            })?,
+                            approval: resolved_approval,
                             continuation,
                         },
                     },
@@ -1860,8 +1913,21 @@ impl PrivateMove {
     ) -> Result<(), Error> {
         use crate::game::events;
         self.request.validate(state, catalog, entry)?;
-        self.approval
-            .validate_effect_objects(state, entry, self.request.path(), &self.selected)?;
+        match &self.approval {
+            Some(approval) => {
+                approval.validate_effect_objects(state, entry, self.request.path(), &self.selected)?;
+            }
+            None if self.selected.is_empty()
+                && matches!(
+                    self.request.operand,
+                    PrivateOperand::VariableSelection { .. }
+                ) => {}
+            None => {
+                return Err(invalid_state(
+                    "held private movement has no consumed private selection",
+                ));
+            }
+        }
         let offered = self.request.eligible(state, catalog, entry)?;
         let bounds = self.request.operand.bounds(offered.len());
         if !(bounds.minimum..=bounds.maximum).contains(&self.selected.len())
@@ -1907,7 +1973,7 @@ impl PrivateMove {
             self.selected,
             plan,
             progress,
-            Some(self.approval),
+            self.approval,
         )
     }
 }
@@ -3851,6 +3917,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: true,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -3923,11 +3990,29 @@ mod tests {
         let land_id = "20000000-0000-0000-0000-000000000051";
         let creature_id = "20000000-0000-0000-0000-000000000052";
         let ench_id = "20000000-0000-0000-0000-000000000053";
+        let var_spell_id = "20000000-0000-0000-0000-000000000054";
+        let mut var_spell = make_card(var_spell_id, "Var Spell", vec![CardType::Sorcery]);
+        var_spell.abilities[0].instructions = vec![Operation::Library {
+            instruction: LibraryInstruction::VariableSelection {
+                look_count: AmountExpr::Fixed(2),
+                minimum: 1,
+                maximum: LibrarySelectionMax::Fixed(1),
+                predicate_groups: Vec::new(),
+                selection_policy: VariableSelectionPolicy::FixedAny,
+                selected_destination: VariableSelectedDestination::Hand,
+                entry_tapped: false,
+                public_reveal: false,
+                selected_reveal: false,
+                remainder_destination: LibraryRestDestination::Bottom,
+                remainder_order: RemainderOrder::Chosen,
+            },
+        }];
         let catalog = fixture_catalog_v6_with_tokens(
             vec![
                 make_card(land_id, "Land", vec![CardType::Land]),
                 make_card(creature_id, "Creature", vec![CardType::Creature]),
                 make_card(ench_id, "Enchantment", vec![CardType::Enchantment]),
+                var_spell,
             ],
             vec![],
         )
@@ -4244,5 +4329,98 @@ mod tests {
         }
         let empty_bounds = var_choice.operand.bounds(0);
         assert_eq!((empty_bounds.minimum, empty_bounds.maximum), (0, 0));
+
+        // 5b. Strict hidden-info: opponent cannot inspect looked variable library prefix.
+        let mut var_entry = entry.clone();
+        var_entry.object.program = ProgramRef {
+            card: var_spell_id.into(),
+            ability: Some(format!("{var_spell_id}:spell")),
+        };
+        assert_eq!(
+            var_choice
+                .authorized_inspection(&state, &catalog, &var_entry, SeatId(1))
+                .unwrap_err()
+                .code,
+            ErrorCode::ForeignPilot
+        );
+        assert_eq!(
+            var_choice
+                .authorized_inspection(&state, &catalog, &var_entry, owner)
+                .unwrap(),
+            var_subjects
+        );
+
+        // 5c. Zero-match filtered window preserves deterministic bottom order for all looked cards.
+        let filtered_var = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: PrivateOperand::VariableSelection {
+                look_count: AmountExpr::Fixed(2),
+                minimum: 1,
+                maximum: LibrarySelectionMax::Fixed(1),
+                predicate_groups: vec![vec![ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                }]],
+                selection_policy: VariableSelectionPolicy::UpToMatching,
+                selected_destination: VariableSelectedDestination::Hand,
+                entry_tapped: false,
+                public_reveal: true,
+                selected_reveal: true,
+                remainder_destination: LibraryRestDestination::Bottom,
+                remainder_order: RemainderOrder::Chosen,
+            },
+            domain: var_choice.domain.clone(),
+        };
+        assert!(filtered_var.has_nonempty_variable_window());
+        match filtered_var.plan(Vec::new()).unwrap() {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert!(chosen.is_empty());
+                assert!(keep_top.is_empty());
+                assert_eq!(put_bottom, var_subjects);
+                assert!(put_graveyard.is_empty());
+            }
+            other => panic!("unexpected zero-match variable plan: {other:?}"),
+        }
+
+        // 5d. Empty library returns empty inspected domain and does not claim a nonempty window.
+        let empty_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "wave7-empty-lib-selection".into(),
+                seed: 9,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: Vec::new(),
+            },
+        )
+        .unwrap();
+        let empty_domain = empty_state
+            .inspect_private_domain(owner, owner, PrivateZoneScope::LibraryTop { requested: 3 })
+            .unwrap();
+        assert!(empty_domain.subjects().is_empty());
+        let empty_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: filtered_var.operand.clone(),
+            domain: empty_domain,
+        };
+        assert!(!empty_choice.has_nonempty_variable_window());
     }
 }

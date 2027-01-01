@@ -431,6 +431,7 @@ impl State {
             entered_on: self.turn_sequence(),
             tapped: input.tapped,
             next_untap_skip_steps: 0,
+            untap_locks_while_source_tapped: Vec::new(),
             marked_damage: 0,
             deathtouch_damage: false,
             counters: Default::default(),
@@ -933,6 +934,7 @@ impl State {
         card.public_ref = alias;
         card.tapped = false;
         card.next_untap_skip_steps = 0;
+        card.untap_locks_while_source_tapped.clear();
         card.marked_damage = 0;
         card.deathtouch_damage = false;
         card.counters.clear();
@@ -1223,6 +1225,69 @@ impl State {
         Ok(true)
     }
 
+    /// Record that `target` does not untap during its controller's untap step
+    /// for as long as `source` remains on the battlefield, phased in, and
+    /// continuously tapped at `snapshot` (CR 611.2a).
+    pub(crate) fn lock_untap_while_source_tapped(
+        &mut self,
+        target: ObjectRef,
+        source: ObjectRef,
+        snapshot: super::super::layers::SourceContinuitySnapshot,
+    ) -> Result<bool, StateError> {
+        self.require_present_permanent(
+            target,
+            "while-source-tapped untap lock requires a phased-in battlefield permanent",
+        )?;
+        let card = self.object_mut(target).expect("checked permanent");
+        if let Some(existing) = card
+            .untap_locks_while_source_tapped
+            .iter_mut()
+            .find(|lock| lock.source == source)
+        {
+            if existing.snapshot == snapshot {
+                return Ok(false);
+            }
+            existing.snapshot = snapshot;
+            return Ok(true);
+        }
+        card.untap_locks_while_source_tapped
+            .push(super::UntapSourceLock { source, snapshot });
+        Ok(true)
+    }
+
+    /// Prune expired while-source-tapped untap locks on `reference` and return
+    /// whether at least one lock still prohibits untapping during the untap step.
+    pub(crate) fn retain_and_check_untap_source_locks(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<bool, StateError> {
+        let card = self.require_present_permanent(
+            reference,
+            "untap source-lock check requires a phased-in battlefield permanent",
+        )?;
+        if card.untap_locks_while_source_tapped.is_empty() {
+            return Ok(false);
+        }
+        let locks = card.untap_locks_while_source_tapped.clone();
+        let kept: Vec<super::UntapSourceLock> = locks
+            .into_iter()
+            .filter(|lock| {
+                self.object(lock.source).is_ok_and(|src| {
+                    src.zone == Zone::Battlefield
+                        && !src.phased_out
+                        && src.tapped
+                        && src
+                            .source_continuity
+                            .is_some_and(|history| history.tap_continues(lock.snapshot))
+                })
+            })
+            .collect();
+        let locked = !kept.is_empty();
+        let card = self.object_mut(reference).expect("checked permanent");
+        card.untap_locks_while_source_tapped = kept;
+        Ok(locked)
+    }
+
     pub(crate) fn mark_damage(
         &mut self,
         reference: ObjectRef,
@@ -1462,6 +1527,7 @@ impl State {
         self.validate_exile_links(catalog)?;
         self.validate_player_counters()?;
         self.validate_emblems()?;
+        self.validate_dungeon_state()?;
         match (self.rules_profile().edition(), self.spell_name_ledger()) {
             (super::RulesEdition::Established | super::RulesEdition::VerifiedStockV3, None) => {}
             (super::RulesEdition::StateAuthority, Some(ledger)) if ledger.has_cast_history() => {
@@ -1819,6 +1885,7 @@ impl State {
             if card.zone != Zone::Battlefield
                 && (card.tapped
                     || card.next_untap_skip_steps != 0
+                    || !card.untap_locks_while_source_tapped.is_empty()
                     || card.marked_damage != 0
                     || card.deathtouch_damage
                     || !card.counters.is_empty())

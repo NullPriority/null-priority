@@ -7,7 +7,7 @@ use super::payment::{PaymentQuote, QuoteDomainUpdate, invalid_selection};
 use super::targets::{announced_scoped_requirements, scoped_requirements_in, target_slots_in};
 use super::{TargetContext, choice_values, target_is_legal};
 use crate::game::artifacts::action_targets::{DamageShare, DeclaredTargetGroup, TargetGroup};
-use crate::game::artifacts::cost::{CostDeclaration, ModeId};
+use crate::game::artifacts::cost::{CastModeLimitCondition, CostDeclaration, ModeId};
 use crate::game::artifacts::{
     AbilityDefinition, Catalog, ModeDefinition, Operation, TargetRequirement,
 };
@@ -166,8 +166,19 @@ impl ModeRule {
         }
     }
 
+    /// Extracts the cast-time conditional mode limit declared on `ability.costs`, if any.
+    pub(super) fn cast_mode_limit_kind(ability: &AbilityDefinition) -> Option<CastModeLimit> {
+        let limit = ability
+            .costs
+            .as_ref()
+            .and_then(|cost| cost.cast_mode_limit)?;
+        Some(match limit.condition {
+            CastModeLimitCondition::ControlsCommander => CastModeLimit::ControlsCommander,
+            CastModeLimitCondition::ControlsWizard => CastModeLimit::ControlsWizard,
+        })
+    }
+
     /// Conditional cast mode limit rule (`controls_commander` / `controls_wizard`).
-    #[allow(dead_code)]
     pub(super) fn with_cast_mode_limit(
         frame: &CharacteristicRead<'_>,
         controller: SeatId,
@@ -178,6 +189,20 @@ impl ModeRule {
             allow_repeat: false,
             require_all: false,
         })
+    }
+
+    /// Returns the cast-time mode rule honoring `cast_mode_limit` (CR 601.2b/700.2)
+    /// and CR 702.42 entwine when declared on `ability.costs`.
+    pub(super) fn for_ability_cast(
+        frame: &CharacteristicRead<'_>,
+        controller: SeatId,
+        ability: &AbilityDefinition,
+        entwine_paid: bool,
+    ) -> Result<Self, Error> {
+        if let Some(limit) = Self::cast_mode_limit_kind(ability) {
+            return Self::with_cast_mode_limit(frame, controller, limit);
+        }
+        Ok(Self::for_ability_and_entwine(ability, entwine_paid))
     }
 }
 
@@ -511,7 +536,13 @@ pub(super) fn offer_ability_targets(
     } else if ability.modes.is_empty() {
         target_slots_in(frame, context, ability)
     } else {
-        offer(frame, context, ability)
+        offer_in_with_rule(
+            frame,
+            context,
+            None,
+            ability,
+            ModeRule::for_ability_cast(frame, context.actor, ability, false)?,
+        )
     }
 }
 
@@ -586,7 +617,7 @@ pub(super) fn declare_ability_targets_with_entwine(
             context,
             None,
             ability,
-            ModeRule::for_ability_and_entwine(ability, entwine_paid),
+            ModeRule::for_ability_cast(frame, context.actor, ability, entwine_paid)?,
             selection,
         )?;
         Ok((chosen.modes, chosen.targets, None))
@@ -884,13 +915,15 @@ pub(super) fn modal_quote_with_entwine(
             complete: true,
         });
     }
+    let frame = CharacteristicRead::new(state, catalog);
+    let rule = ModeRule::for_ability_cast(&frame, context.actor, ability, entwine_paid)?;
     quote_modes_with_rule(
         state,
         catalog,
         context,
         None,
         ability,
-        ModeRule::for_ability_and_entwine(ability, entwine_paid),
+        rule,
         prefix,
     )
 }
@@ -2014,6 +2047,54 @@ mod tests {
         assert_eq!(
             bound.iter().map(|b| b.mode).collect::<Vec<_>>(),
             vec![Some(ModeId(1)), Some(ModeId(0)), Some(ModeId(1))]
+        );
+    }
+
+    #[test]
+    fn cast_mode_limit_kind_maps_both_conditions_and_keeps_resolution_bounds() {
+        use crate::game::artifacts::cost::{CastModeLimitSpec, CostSpec};
+        let plain = modal_ability(None, &[0, 1]);
+        assert_eq!(ModeRule::cast_mode_limit_kind(&plain), None);
+
+        let mut commander = modal_ability(None, &[0, 1]);
+        commander.min_modes = Some(1);
+        commander.max_modes = Some(2);
+        commander.costs = Some(CostSpec {
+            cast_mode_limit: Some(CastModeLimitSpec {
+                condition: CastModeLimitCondition::ControlsCommander,
+            }),
+            ..CostSpec::default()
+        });
+        assert_eq!(
+            ModeRule::cast_mode_limit_kind(&commander),
+            Some(CastModeLimit::ControlsCommander)
+        );
+        // Resolution binding uses the authored 1..=2 range without re-checking battlefield.
+        assert_eq!(bound_mode_parts(&commander, &[ModeId(0)]).unwrap().len(), 1);
+        assert_eq!(
+            bound_mode_parts(&commander, &[ModeId(0), ModeId(1)])
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(bound_mode_parts(&commander, &[]).is_err());
+        assert!(bound_mode_parts(&commander, &[ModeId(0), ModeId(0)]).is_err());
+
+        let mut wizard = modal_ability(None, &[0, 1, 2]);
+        wizard.min_modes = Some(1);
+        wizard.max_modes = Some(2);
+        wizard.costs = Some(CostSpec {
+            cast_mode_limit: Some(CastModeLimitSpec {
+                condition: CastModeLimitCondition::ControlsWizard,
+            }),
+            ..CostSpec::default()
+        });
+        assert_eq!(
+            ModeRule::cast_mode_limit_kind(&wizard),
+            Some(CastModeLimit::ControlsWizard)
+        );
+        assert!(
+            bound_mode_parts(&wizard, &[ModeId(0), ModeId(1), ModeId(2)]).is_err()
         );
     }
 }

@@ -216,6 +216,26 @@ pub fn required_attack_duties_with_rules(
     )
 }
 
+/// Gather all current attack duties owed by `card`, including
+/// `DeclarationRestriction::AttackEachCombatIfAble` and continuous attached goad
+/// (`AbilityKind::AttachedGoad`, CR 701.38). Goaders are deduplicated per seat.
+pub(super) fn required_attack_duties_with_read(
+    read: &CharacteristicRead<'_>,
+    card: &Card,
+    granted: bool,
+    declaration_rules: &[DeclarationRestriction],
+) -> Result<Vec<AttackDuty>, CombatError> {
+    let mut duties = Vec::new();
+    if granted || declaration_rules.contains(&DeclarationRestriction::AttackEachCombatIfAble) {
+        duties.push(AttackDuty::AttacksIfAble);
+    }
+    let mut goaders = BTreeSet::new();
+    goaders.extend(card.goad_designations().iter().map(|goad| goad.goader));
+    goaders.extend(State::attached_goaders_with_read(read, card)?);
+    duties.extend(goaders.into_iter().map(AttackDuty::GoadedBy));
+    Ok(duties)
+}
+
 /// Select the subset of legal aims achieving the maximum number of satisfied
 /// independent duties for a single attacker, plus whether any duty was met.
 pub fn best_independent_attack_aims(
@@ -252,11 +272,12 @@ pub(super) fn declared_required_attackers_snapshot(
     {
         if let Some(facts) =
             super::stabilization::live_battlefield_creature(read, card.reference(), Some(actor))?
-            && (!required_attack_duties_with_rules(
+            && (!required_attack_duties_with_read(
+                read,
                 card,
                 required_attackers.contains(&facts.reference),
                 &facts.declaration_rules,
-            )
+            )?
             .is_empty()
                 || read
                     .state()
@@ -532,5 +553,174 @@ mod tests {
                 AttackRecipient::Player(SeatId(3)),
             ]
         );
+    }
+
+    #[test]
+    fn attached_goad_forces_attack_on_other_opponent_and_releases_on_leave_or_phase_out() {
+        use crate::game::artifacts::{
+            AbilityKind, AttachedGoadSubtype, CardDefinition, ManaCost,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::{AttachmentTarget, FixtureCard, GameConfig};
+
+        let make_def = |id: &str, name: &str, card_types: Vec<CardType>, subtypes: Vec<String>, extra_abilities| {
+            let is_creature = card_types.contains(&CardType::Creature);
+            let mut abilities = vec![fixture_ability(
+                &format!("{id}:fixture:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )];
+            abilities.extend(extra_abilities);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes,
+                power: is_creature.then_some(3),
+                toughness: is_creature.then_some(3),
+                keywords: Vec::new(),
+                color_identity: Vec::new(),
+                colors: Vec::new(),
+                mana_cost: Some(ManaCost { generic: 2, colored: [0; 6] }),
+                aura_enchant: None,
+                abilities,
+                source: fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+
+        let creature_id = "00000000-0000-0000-0000-000000000301";
+        let aura_id = "00000000-0000-0000-0000-000000000302";
+        let catalog = fixture_catalog_v6(vec![
+            make_def(creature_id, "Fixture Creature", vec![CardType::Creature], Vec::new(), vec![]),
+            make_def(
+                aura_id,
+                "Fixture Goad Aura",
+                vec![CardType::Enchantment],
+                vec!["Aura".into()],
+                vec![fixture_ability(
+                    &format!("{aura_id}:static:goad"),
+                    AbilityKind::AttachedGoad { source_subtype: AttachedGoadSubtype::Aura },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+        ])
+        .unwrap();
+
+        let mut state = State::empty(
+            "attached-goad-combat".into(),
+            701,
+            SeatId(1),
+            GameConfig::default(),
+            [("alice".into(), 40), ("bob".into(), 40), ("carol".into(), 40)],
+        )
+        .unwrap();
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let creature = state
+            .insert_card(
+                FixtureCard {
+                    definition: creature_id.into(),
+                    owner: bob,
+                    controller: bob,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        let aura = state
+            .insert_card(
+                FixtureCard {
+                    definition: aura_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        state.object_mut(aura).unwrap().attached_to = Some(AttachmentTarget::Object(creature));
+        state.object_mut(creature).unwrap().attachments.insert(aura);
+
+        let choices = [AttackRecipient::Player(alice), AttackRecipient::Player(carol)];
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            let card = state.object(creature).unwrap();
+            let duties = required_attack_duties_with_read(&read, card, false, &[]).unwrap();
+            assert_eq!(duties, vec![AttackDuty::GoadedBy(alice)]);
+            let objective = attack_objective(creature, &choices, duties);
+            let (aims, required) = best_independent_attack_aims(creature, &choices, &objective);
+            assert!(required);
+            assert_eq!(aims, vec![AttackRecipient::Player(carol)]);
+            let snap = declared_required_attackers_snapshot(&read, bob, &BTreeSet::new()).unwrap();
+            assert!(snap.contains(&creature));
+        }
+
+        // Two attached Auras controlled by Alice deduplicate to one GoadedBy(alice) duty.
+        let aura2 = state
+            .insert_card(
+                FixtureCard {
+                    definition: aura_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        state.object_mut(aura2).unwrap().attached_to = Some(AttachmentTarget::Object(creature));
+        state.object_mut(creature).unwrap().attachments.insert(aura2);
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            let card = state.object(creature).unwrap();
+            let duties = required_attack_duties_with_read(&read, card, false, &[]).unwrap();
+            assert_eq!(duties, vec![AttackDuty::GoadedBy(alice)]);
+        }
+
+        // Phasing out both Auras releases the duty.
+        state.object_mut(aura).unwrap().phased_out = true;
+        state.object_mut(aura2).unwrap().phased_out = true;
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            let card = state.object(creature).unwrap();
+            assert!(required_attack_duties_with_read(&read, card, false, &[]).unwrap().is_empty());
+            let snap = declared_required_attackers_snapshot(&read, bob, &BTreeSet::new()).unwrap();
+            assert!(!snap.contains(&creature));
+        }
+
+        // Unphasing one restores it; moving it to the graveyard releases it.
+        state.object_mut(aura).unwrap().phased_out = false;
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            let card = state.object(creature).unwrap();
+            assert_eq!(
+                required_attack_duties_with_read(&read, card, false, &[]).unwrap(),
+                vec![AttackDuty::GoadedBy(alice)]
+            );
+        }
+        state.move_object(aura, Zone::Graveyard, None).unwrap();
+        {
+            let read = CharacteristicRead::new(&state, &catalog);
+            let card = state.object(creature).unwrap();
+            assert!(required_attack_duties_with_read(&read, card, false, &[]).unwrap().is_empty());
+            let snap = declared_required_attackers_snapshot(&read, bob, &BTreeSet::new()).unwrap();
+            assert!(!snap.contains(&creature));
+        }
     }
 }

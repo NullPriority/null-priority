@@ -9,17 +9,21 @@ use crate::game::artifacts::protection::{
     ProtectionQuality, ProtectionSubject, eval_protection, matches_hexproof_quality,
 };
 use crate::game::artifacts::action_targets::StackAbilityKind;
-use crate::game::artifacts::object_predicate::{ControllerSeatBinding, DamageHistoryFilter};
+use crate::game::artifacts::object_predicate::{
+    ControllerSeatBinding, DamageHistoryFilter, ManaValueFilter,
+};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
-    ObjectPredicate, SeatRelation, TargetRequirement,
+    ObjectPredicate, PlayerTargetProtection, SeatRelation, TargetRequirement,
 };
 use crate::game::combat::mentor_eligible_target;
 use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks};
 use crate::game::events::{
     DamageTarget, EventKind, Trigger, TriggerContext, event_time, has_event_time, journal,
 };
-use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
+use crate::game::layers::{
+    CharacteristicFacts, CharacteristicRead, MatchContext, active_source_abilities, matches,
+};
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{
     AttachmentTarget, Card, FaceDownForm, ObjectKind, ObjectRef, SeatId, StackId, State, Zone,
@@ -236,6 +240,40 @@ fn blocked_by_battlefield_abilities(
     Ok(blocked_by_protection || blocked_by_hexproof_from || blocked_by_hexproof_from_qualities)
 }
 
+/// CR 702.11c / 702.18a: Returns `true` when any active battlefield permanent
+/// controlled by `seat` grants static player hexproof (blocking opposing
+/// actors) or shroud (blocking all actors, including `seat`).
+///
+/// Phased-out permanents and permanents that have lost all abilities are
+/// skipped by `active_source_abilities`.
+fn blocked_by_player_target_protection(
+    state: &State,
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    seat: SeatId,
+) -> Result<bool, Error> {
+    let opposing = context.actor != seat;
+    for permanent in state.battlefield() {
+        if permanent.controller != seat {
+            continue;
+        }
+        let Some(abilities) = active_source_abilities(frame, permanent.reference())? else {
+            continue;
+        };
+        for ability in abilities.programs {
+            let AbilityKind::ControllerPlayerTargetProtection { protection } = &ability.kind else {
+                continue;
+            };
+            match protection {
+                PlayerTargetProtection::Shroud => return Ok(true),
+                PlayerTargetProtection::Hexproof if opposing => return Ok(true),
+                PlayerTargetProtection::Hexproof => {}
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
     predicate.counter_absence.is_some()
         || predicate.commander.is_some()
@@ -247,6 +285,10 @@ fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
         || predicate.token.is_some()
         || predicate.tapped.is_some()
         || predicate.damage_history.is_some()
+        || matches!(
+            predicate.mana_value,
+            Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+        )
         || predicate.state_predicate.is_some()
         || predicate
             .supertypes_all
@@ -355,9 +397,19 @@ fn matches_object_predicate(
     predicate: &ObjectPredicate,
     context: MatchContext,
     target_player: Option<SeatId>,
+    source_power: Option<i32>,
 ) -> bool {
     if !predicate_needs_live_fields(predicate) {
         return matches(facts, predicate, context);
+    }
+    if let Some(
+        filter @ (ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower),
+    ) = predicate.mana_value
+        && !facts
+            .mana_value
+            .is_some_and(|actual| filter.matches_with_source_power(actual, source_power))
+    {
+        return false;
     }
     if let Some(name) = predicate.counter_absence.as_deref()
         && card.counters.get(name).copied().unwrap_or(0) != 0
@@ -499,7 +551,16 @@ fn matches_object_predicate(
             .any_of
             .iter()
             .any(|branch| {
-                matches_object_predicate(state, catalog, card, facts, branch, context, target_player)
+                matches_object_predicate(
+                    state,
+                    catalog,
+                    card,
+                    facts,
+                    branch,
+                    context,
+                    target_player,
+                    source_power,
+                )
             })
     {
         return false;
@@ -513,6 +574,12 @@ fn matches_object_predicate(
     normalized.token = None;
     normalized.tapped = None;
     normalized.damage_history = None;
+    if matches!(
+        normalized.mana_value,
+        Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+    ) {
+        normalized.mana_value = None;
+    }
     normalized.state_predicate = None;
     normalized
         .supertypes_all
@@ -534,7 +601,7 @@ fn target_is_legal_in(
     let context = query.context;
     match target {
         Target::Player { seat } => {
-            Ok((matches!(
+            if !((matches!(
                 requirement,
                 TargetRequirement::AnyTarget
                     | TargetRequirement::PermanentOrPlayer
@@ -547,6 +614,15 @@ fn target_is_legal_in(
                     | TargetRequirement::OpponentPlayerOrPlaneswalker
             ) && *seat != context.actor)
                 && state.player(*seat).is_ok_and(|player| player.in_game))
+            {
+                return Ok(false);
+            }
+            Ok(!blocked_by_player_target_protection(
+                state,
+                frame,
+                context,
+                *seat,
+            )?)
         }
         Target::Object { object } => {
             if matches!(
@@ -591,19 +667,23 @@ fn target_is_legal_in(
             if blocked_by_battlefield_abilities(state, frame, context, card, &facts)? {
                 return Ok(false);
             }
-            if matches!(card.zone, Zone::Battlefield | Zone::Graveyard) {
-                let source_facts = resolve_source_facts(state, frame, context)?;
+            let source_facts = if matches!(card.zone, Zone::Battlefield | Zone::Graveyard) {
+                let sf = resolve_source_facts(state, frame, context)?;
                 if crate::game::artifacts::target_prohibition::blocked_by_target_prohibitions(
                     state,
                     frame,
                     context,
                     card,
                     &facts,
-                    source_facts.as_ref(),
+                    sf.as_ref(),
                 )? {
                     return Ok(false);
                 }
-            }
+                sf
+            } else {
+                None
+            };
+            let source_power = source_facts.as_ref().and_then(|source| source.power);
             if let TargetRequirement::OwnGraveyard {
                 maximum_mana_value: Some(maximum),
                 ..
@@ -677,6 +757,7 @@ fn target_is_legal_in(
                     predicate,
                     match_context,
                     query.target_player,
+                    source_power,
                 ),
                 TargetRequirement::ObjectAlternatives { predicates } => {
                     predicates.iter().any(|predicate| {
@@ -688,6 +769,7 @@ fn target_is_legal_in(
                             predicate,
                             match_context,
                             query.target_player,
+                            source_power,
                         )
                     })
                 }
@@ -1088,6 +1170,10 @@ fn matches_lki_stack_source_predicate(
         || predicate.token.is_some()
         || predicate.tapped.is_some()
         || predicate.damage_history.is_some()
+        || matches!(
+            predicate.mana_value,
+            Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+        )
         || predicate.state_predicate.is_some()
     {
         return false;
@@ -1202,6 +1288,7 @@ pub(crate) fn stack_ability_entry_matches(
                 predicate,
                 context.match_context(),
                 None,
+                None,
             )
         } else {
             matches_lki_stack_source_predicate(
@@ -1295,6 +1382,7 @@ fn event_context_player(
         | EventKind::LandPlayed { seat, .. }
         | EventKind::Cycled { seat, .. }
         | EventKind::Exploited { controller: seat, .. }
+        | EventKind::BecameMonstrous { controller: seat, .. }
         | EventKind::CardDrawn { seat, .. }
         | EventKind::LifeChanged { seat, .. }
         | EventKind::LifeGained { seat, .. }
@@ -4904,5 +4992,221 @@ mod tests {
             state.object(card_c).unwrap(),
             DynamicSeatRelation::DefendingPlayer,
         ));
+    }
+
+    #[test]
+    fn player_target_protection_enforces_hexproof_shroud_and_phasing() {
+        const LEYLINE_HEXPROOF: &str = "30000000-0000-0000-0000-000000000090";
+        const IVORY_MASK_SHROUD: &str = "30000000-0000-0000-0000-000000000091";
+        const SPELL_SOURCE: &str = "30000000-0000-0000-0000-000000000092";
+        const ABILITY_SOURCE: &str = "30000000-0000-0000-0000-000000000093";
+
+        let make_prot_enchantment = |id: &str, name: &str, protection: PlayerTargetProtection| {
+            let mut def = fixture_card_of_type(
+                id,
+                name,
+                vec![CardType::Enchantment],
+                3,
+                vec![ManaColor::White],
+                Vec::new(),
+            );
+            def.abilities.push(fixture_ability(
+                format!("{id}:static:front:n1"),
+                AbilityKind::ControllerPlayerTargetProtection { protection },
+                Vec::new(),
+                Vec::new(),
+            ));
+            def
+        };
+
+        let mut spell_def = fixture_card_of_type(
+            SPELL_SOURCE,
+            "Bolt",
+            vec![CardType::Instant],
+            0,
+            vec![ManaColor::Red],
+            Vec::new(),
+        );
+        spell_def.abilities[0].instructions =
+            vec![crate::game::artifacts::Operation::GainLife { amount: 1 }];
+        let ability_def = fixture_creature(ABILITY_SOURCE, "Pinger", 1, Vec::new());
+
+        let catalog = fixture_catalog_v6(vec![
+            make_prot_enchantment(
+                LEYLINE_HEXPROOF,
+                "Leyline of Sanctity",
+                PlayerTargetProtection::Hexproof,
+            ),
+            make_prot_enchantment(
+                IVORY_MASK_SHROUD,
+                "Ivory Mask",
+                PlayerTargetProtection::Shroud,
+            ),
+            spell_def,
+            ability_def,
+        ])
+        .unwrap();
+
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-player-prot".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(LEYLINE_HEXPROOF, SeatId(0), Zone::Battlefield),
+                    make(IVORY_MASK_SHROUD, SeatId(1), Zone::Battlefield),
+                    make(ABILITY_SOURCE, SeatId(0), Zone::Battlefield),
+                    make(ABILITY_SOURCE, SeatId(1), Zone::Battlefield),
+                    make(SPELL_SOURCE, SeatId(0), Zone::Hand),
+                    make(SPELL_SOURCE, SeatId(1), Zone::Hand),
+                ],
+            },
+        )
+        .unwrap();
+
+        let leyline_ref = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let mask_ref = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let p0_ability_src = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[1])
+            .unwrap()
+            .reference();
+        let p1_ability_src = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[1])
+            .unwrap()
+            .reference();
+        let p0_spell_ref = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let p1_spell_ref = state
+            .card(state.objects_in(SeatId(1), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+
+        let push_spell = |state: &mut State, id: u64, controller: SeatId, source: ObjectRef| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(id),
+                trigger_context: TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                triggered_damage_shares: Vec::new(),
+                trigger_declaration: None,
+                ward_payment: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                object: StackObject {
+                    controller,
+                    kind: StackKind::Spell,
+                    source: Some(source),
+                    program: ProgramRef {
+                        card: SPELL_SOURCE.into(),
+                        ability: Some(format!("{SPELL_SOURCE}:spell")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
+            });
+        };
+        push_spell(&mut state, 1, SeatId(0), p0_spell_ref);
+        push_spell(&mut state, 2, SeatId(1), p1_spell_ref);
+
+        let p0_spell_ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(p0_spell_ref),
+            source_stack: Some(StackId(1)),
+        };
+        let p1_spell_ctx = TargetContext {
+            actor: SeatId(1),
+            source: Some(p1_spell_ref),
+            source_stack: Some(StackId(2)),
+        };
+        let p0_ability_ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(p0_ability_src),
+            source_stack: None,
+        };
+        let p1_ability_ctx = TargetContext {
+            actor: SeatId(1),
+            source: Some(p1_ability_src),
+            source_stack: None,
+        };
+        let p0_target = Target::Player { seat: SeatId(0) };
+        let p1_target = Target::Player { seat: SeatId(1) };
+
+        // Hexproof on seat 0 blocks opponent spells and abilities, but allows controller.
+        assert!(!target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::OpponentPlayer, &p0_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p0_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p0_ability_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+
+        // Shroud on seat 1 blocks both opponent and controller spells and abilities.
+        assert!(!target_is_legal(&state, &catalog, p0_spell_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p0_ability_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+
+        // Candidate enumeration respects static player hexproof and shroud.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            let p0_candidates: Vec<_> =
+                legal_candidates(&frame, TargetQuery::current(p0_spell_ctx), &TargetRequirement::Player)
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+            assert_eq!(p0_candidates, vec![p0_target]);
+            let p1_candidates: Vec<_> =
+                legal_candidates(&frame, TargetQuery::current(p1_spell_ctx), &TargetRequirement::Player)
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+            assert!(p1_candidates.is_empty());
+        }
+
+        // Phased-out permanents no longer grant player hexproof or shroud (CR 702.26b).
+        state.object_mut(leyline_ref).unwrap().phased_out = true;
+        assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::OpponentPlayer, &p0_target).unwrap());
+
+        state.object_mut(mask_ref).unwrap().phased_out = true;
+        assert!(target_is_legal(&state, &catalog, p0_spell_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p0_ability_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p1_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p1_target).unwrap());
     }
 }

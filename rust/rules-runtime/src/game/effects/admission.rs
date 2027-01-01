@@ -132,25 +132,38 @@ pub(crate) fn admit_ability_body(
                     | Operation::Transform { .. }
                     | Operation::MadnessCastChoice { .. }
                     | Operation::SetPublicTapState { .. }
+                    | Operation::ScheduleExtraCombat { .. }
                     | Operation::CreateDamagePreventionShield { .. }
+                    | Operation::CreateDamageRedirection { .. }
                     | Operation::AddMana { .. }
                     | Operation::ChooseOption { .. }
                     | Operation::OfferOptionalPayment { .. }
                     | Operation::LinkedExileSetup { .. }
                     | Operation::MoveToOwnerLibrary { .. }
+                    | Operation::PutGraveyardTargetsInLibrary { .. }
                     | Operation::MoveSourceToOwnerZone { .. }
                     | Operation::DiscardHands { .. }
+                    | Operation::DiscardDrawUpTo { .. }
+                    | Operation::DiscardHandsThenDraw { .. }
                     | Operation::SearchNamedLibraryOrGraveyard { .. }
                     | Operation::SearchTargetNamedLibrary { .. }
                     | Operation::Exploit
+                    | Operation::ChooseGraveyardCardToZone { .. }
                     | Operation::TemptWithTheRing
+                    | Operation::VentureIntoDungeon
+                    | Operation::TakeInitiative
                     | Operation::CumulativeUpkeep { .. }
                     | Operation::ScheduleDelayedTrigger { .. }
                     | Operation::CounterStackFollowup { .. }
                     | Operation::GainControl { .. }
+                    | Operation::ExchangePermanentControl { .. }
+                    | Operation::GiveControl { .. }
                     | Operation::ChooseMana { .. }
                     | Operation::Proliferate
+                    | Operation::RevealColoredHandThenEffect { .. }
+                    | Operation::ChooseUntapLands { .. }
                     | Operation::PlaceCountersOnSet { .. }
+                    | Operation::GainControlSet { .. }
                     | Operation::PlacePlayerCounters { .. }
                     | Operation::AddCountersAmount { .. }
                     | Operation::AddSourceCountersAmount { .. }
@@ -167,11 +180,13 @@ pub(crate) fn admit_ability_body(
                     | Operation::RegenerateSourceAttachment { .. }
                     | Operation::GrantSourceAttachmentDeclarationRestriction { .. }
                     | Operation::InspectHandAndAct { .. }
+                    | Operation::InspectTargetLibrary { .. }
                     | Operation::Bolster { .. }
                     | Operation::AddSourceTypesUntilEndOfTurn { .. }
                     | Operation::DeathReturnWithCounter { .. }
                     | Operation::Amass { .. }
                     | Operation::Populate
+                    | Operation::InvestigateSequential { .. }
                     | Operation::Monstrosity { .. }
                     | Operation::Renown { .. }
                     | Operation::CopyStackItem { .. }
@@ -180,7 +195,9 @@ pub(crate) fn admit_ability_body(
                     | Operation::Detain { .. }
                     | Operation::Suspect { .. }
                     | Operation::ManifestTop
+                    | Operation::ManifestDread
                     | Operation::KinshipReveal { .. }
+                    | Operation::Discover { .. }
                     | Operation::Connive { .. }
                     | Operation::OfferModularCounterTransfer { .. }
                     | Operation::OfferGraftCounterMovement
@@ -188,6 +205,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::EncoreTokens
                     | Operation::Extort
                     | Operation::RecycleGraveyardsIntoLibraries { .. }
+                    | Operation::ReturnRandomGraveyardCards { .. }
                     | Operation::PrepareSource
                     | Operation::GainClassLevel { .. }
                     | Operation::ChooseCreatureType { .. }
@@ -209,15 +227,21 @@ pub(crate) fn admit_ability_body(
                     | Operation::DestroySourceAttachment { .. }
                     | Operation::TapSourceAttachment { .. }
                     | Operation::TapEventObject { .. }
+                    | Operation::ProhibitNextUntapEventObject { .. }
         | Operation::DestroyEventObject { .. }
                     | Operation::PhaseOutSource
+                    | Operation::ApplyDelayedReferredObject { .. }
                     | Operation::MoveEventCardToOwnerZone { .. }
                     | Operation::ExileDeathArrivals
                     | Operation::ExileDiscardedCardForPlay { .. }
+                    | Operation::CastTargetedGraveyardSpell { .. }
+                    | Operation::ExileTopAndChooseForPlay { .. }
                     | Operation::GrantSetDeclarationRestriction { .. }
                     | Operation::DestroyAllWithFollowup { .. }
+                    | Operation::MovePublicZoneSetWithFollowup { .. }
                     | Operation::AttachTargetToEntry { .. }
                     | Operation::ReflexiveTrigger { .. }
+                    | Operation::RemoveFromCombat { .. }
             ) {
                 operation.validate()?;
             }
@@ -348,6 +372,7 @@ pub(crate) fn admit_ability_body(
                         | Operation::Sequence { .. }
                         | Operation::Draw { .. }
                         | Operation::DrawFor { .. }
+                        | Operation::DiscardDrawUpTo { .. }
                         | Operation::GainLife { .. }
                         | Operation::AddCounters { .. }
                         | Operation::AddSourceCounters { .. }
@@ -380,11 +405,13 @@ pub(crate) fn admit_ability_body(
                         | Operation::ModifyTargetSubtypes { .. }
                         | Operation::ModifyTargetCharacteristics { .. }
                         | Operation::GainControl { .. }
+                        | Operation::GiveControl { .. }
                         | Operation::DestructionBatch { .. }
                         | Operation::Detain { .. }
                         | Operation::Suspect { .. }
                         | Operation::OfferModularCounterTransfer { .. }
                         | Operation::ProhibitNextUntap { .. }
+                        | Operation::TapTargetWhileSourceRemainsTapped { .. }
                         | Operation::CreateToken {
                             recipient: Some(RecipientRef::AnnouncedTarget { .. }),
                             ..
@@ -408,19 +435,31 @@ pub(crate) fn admit_ability_body(
                             } | Operation::CreateTokenAmount {
                                 recipient: Some(RecipientRef::AnnouncedTarget { .. }),
                                 ..
+                            } | Operation::CreateTokenDynamicPT {
+                                recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+                                ..
                             } | Operation::CreateTokenCopy {
                                 recipient: Some(RecipientRef::AnnouncedTarget { .. }),
                                 ..
-                            }
+                            } | Operation::GiveControl { .. }
+                            | Operation::ExchangePermanentControl { .. }
                         )
                     {
+                        let seq_prev = if matches!(operation, Operation::GiveControl { .. })
+                            && let [child] = path.children()
+                            && let Some(slot) = usize::from(child.slot).checked_sub(1)
+                        {
+                            child.branch.body(root).and_then(|body| body.get(slot))
+                        } else {
+                            None
+                        };
                         validate_target_reference(
                             catalog,
                             ability,
                             targets,
                             target_groups,
                             operation,
-                            None,
+                            seq_prev,
                             None,
                         )?;
                         target_used = true;
@@ -452,7 +491,9 @@ pub(crate) fn admit_ability_body(
                     use crate::game::artifacts::quantity::PublicCondition;
                     match cond {
                         PublicCondition::TargetMatches { slot, .. }
-                        | PublicCondition::TargetEnteredThisTurn { slot } => {
+                        | PublicCondition::TargetEnteredThisTurn { slot }
+                        | PublicCondition::TargetCharacteristicAtMost { slot, .. }
+                        | PublicCondition::OriginalTargetControllerEqualsResolver { slot, .. } => {
                             if usize::from(*slot) >= target_count {
                                 return Err(invalid_artifact(
                                     "target-slot public condition exceeds ability target count",

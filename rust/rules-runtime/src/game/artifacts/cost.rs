@@ -36,6 +36,8 @@ impl CostSlotId {
     pub const BARGAIN_SACRIFICE: Self = Self(u16::MAX - 2);
     /// Reserved for CR 702.49 Ninjutsu unblocked-attacker return payments.
     pub const NINJUTSU_RETURN: Self = Self(u16::MAX - 3);
+    /// Reserved for CR 702.153 Casualty optional creature sacrifice payments.
+    pub const CASUALTY_SACRIFICE: Self = Self(u16::MAX - 4);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -69,6 +71,12 @@ pub struct CostSpec {
     pub conspire: Vec<ConspireCostSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bargain: Option<BargainCostSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_mode_limit: Option<CastModeLimitSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicate: Option<ReplicateCostSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casualty: Vec<CasualtyCostSpec>,
 }
 
 /// Repeatable modal choice budget attached to a `CostSpec` (e.g., confluences / seasons).
@@ -278,7 +286,38 @@ impl EntwineCostSpec {
     }
 }
 
-/// Optional Conspire additional cost attached to a `CostSpec` (CR 702.78).
+/// Conditional cast-time mode limit condition for modal spells (CR 601.2b, 700.2).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CastModeLimitCondition {
+    /// schema_version: 1 — up to 2 distinct modes if you control a commander as you cast.
+    ControlsCommander,
+    /// schema_version: 2 — up to 2 distinct modes if you control a Wizard as you cast.
+    ControlsWizard,
+}
+
+/// Cast-time conditional mode limit attached to a `CostSpec` (no extra mana cost).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CastModeLimitSpec {
+    pub condition: CastModeLimitCondition,
+}
+
+impl CastModeLimitSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub const fn max_modes(&self) -> u16 {
+        2
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Conspire additional cost attached to a `CostSpec` (CR 702.78).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConspireCostSpec {
@@ -307,6 +346,70 @@ impl ConspireCostSpec {
 pub struct ConspirePayment {
     pub instance_id: String,
     pub creatures: [ObjectRef; 2],
+}
+
+/// Optional Casualty N additional sacrifice cost attached to a `CostSpec` (CR 702.153).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CasualtyCostSpec {
+    pub instance_id: String,
+    pub minimum_power: u16,
+}
+
+impl CasualtyCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.instance_id.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "CasualtyCostSpec requires a non-empty instance_id",
+            ));
+        }
+        if self.minimum_power == 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "CasualtyCostSpec requires minimum_power >= 1",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Declared Casualty payment binding one `instance_id` to a sacrificed creature (CR 702.153).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CasualtyPayment {
+    pub instance_id: String,
+    pub creature: ObjectRef,
+}
+
+/// Optional Replicate repeatable additional mana cost attached to a `CostSpec` (CR 702.56).
+/// Points to the matching `RepeatableAddon` slot in `CostSpec::addons` that prices and
+/// records the declared repetition count K.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplicateCostSpec {
+    pub instance_id: String,
+    pub slot: CostSlotId,
+}
+
+impl ReplicateCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.instance_id.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ReplicateCostSpec requires a non-empty instance_id",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Optional Bargain additional sacrifice cost attached to a `CostSpec` (CR 702.166).
@@ -1494,6 +1597,18 @@ impl CostSpec {
         self.bargain.is_some()
     }
 
+    pub fn has_cast_mode_limit(&self) -> bool {
+        self.cast_mode_limit.is_some()
+    }
+
+    pub fn has_replicate(&self) -> bool {
+        self.replicate.is_some()
+    }
+
+    pub fn has_casualty(&self) -> bool {
+        !self.casualty.is_empty()
+    }
+
     pub fn has_convoke(&self) -> bool {
         self.payment_modifiers
             .iter()
@@ -1552,11 +1667,15 @@ impl CostSpec {
             || self.escalate.is_some()
             || self.entwine.is_some()
             || !self.conspire.is_empty()
-            || self.bargain.is_some();
+            || self.bargain.is_some()
+            || self.cast_mode_limit.is_some()
+            || self.replicate.is_some()
+            || !self.casualty.is_empty();
         let modal_pricing_count = usize::from(self.repeatable_modes.is_some())
             + usize::from(self.mode_mana_prices.is_some())
             + usize::from(self.escalate.is_some())
-            + usize::from(self.entwine.is_some());
+            + usize::from(self.entwine.is_some())
+            + usize::from(self.cast_mode_limit.is_some());
         let is_empty = self.objects.is_empty()
             && self.x_units == 0
             && self.kicker.is_none()
@@ -1644,6 +1763,28 @@ impl CostSpec {
         if let Some(bargain) = &self.bargain {
             bargain.validate()?;
         }
+        if let Some(limit) = &self.cast_mode_limit {
+            limit.validate()?;
+        }
+        if let Some(replicate) = &self.replicate {
+            replicate.validate()?;
+            if !self.addons.iter().any(|addon| addon.slot == replicate.slot) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "ReplicateCostSpec slot must reference an authored RepeatableAddon",
+                ));
+            }
+        }
+        let mut seen_casualty_ids = BTreeSet::new();
+        for casualty in &self.casualty {
+            casualty.validate()?;
+            if !seen_casualty_ids.insert(casualty.instance_id.as_str()) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Duplicate CasualtyCostSpec instance_id on CostSpec",
+                ));
+            }
+        }
         let _ = self.total_object_count()?;
         let life_total = self.checked_life_payment_total()?;
         if life_total > i32::MAX as u32 {
@@ -1684,6 +1825,15 @@ impl CostSpec {
                 .bargain
                 .as_ref()
                 .is_some_and(BargainCostSpec::requires_v6)
+            || self
+                .cast_mode_limit
+                .as_ref()
+                .is_some_and(CastModeLimitSpec::requires_v6)
+            || self
+                .replicate
+                .as_ref()
+                .is_some_and(ReplicateCostSpec::requires_v6)
+            || self.casualty.iter().any(CasualtyCostSpec::requires_v6)
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
@@ -1814,6 +1964,8 @@ pub struct CostDeclaration {
     pub conspire_paid: Vec<ConspirePayment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bargain_sacrifice: Option<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casualty_paid: Vec<CasualtyPayment>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1972,6 +2124,34 @@ impl CostDeclaration {
                 ));
             }
         }
+        if !self.casualty_paid.is_empty() {
+            let mut seen_casualty = BTreeSet::new();
+            for payment in &self.casualty_paid {
+                let valid_instance = cost.is_some_and(|spec| {
+                    spec.casualty
+                        .iter()
+                        .any(|entry| entry.instance_id == payment.instance_id)
+                });
+                if !valid_instance {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "casualty_paid names an unauthored Casualty instance_id",
+                    ));
+                }
+                if !seen_casualty.insert(payment.instance_id.as_str()) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "casualty_paid contains a duplicate instance_id",
+                    ));
+                }
+                if !physical_sources.insert(payment.creature.id) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Casualty payment cannot reuse a creature already committed to a cost",
+                    ));
+                }
+            }
+        }
         if !self.conspire_paid.is_empty() {
             let mut seen_conspire = BTreeSet::new();
             for payment in &self.conspire_paid {
@@ -2029,6 +2209,17 @@ impl CostDeclaration {
                     return Err(Error::new(
                         ErrorCode::InvalidSelection,
                         "Declared modes must belong to entwine mode_ids",
+                    ));
+                }
+            }
+            if let Some(limit) = cost.and_then(|spec| spec.cast_mode_limit.as_ref()) {
+                let mut seen = BTreeSet::new();
+                if modes.len() > usize::from(limit.max_modes())
+                    || modes.iter().any(|mode| !seen.insert(*mode))
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Declared modes violate cast_mode_limit bounds or distinctness",
                     ));
                 }
             }
@@ -2099,6 +2290,12 @@ impl CostDeclaration {
 
     pub fn conspire_payment(&self, instance_id: &str) -> Option<&ConspirePayment> {
         self.conspire_paid
+            .iter()
+            .find(|payment| payment.instance_id == instance_id)
+    }
+
+    pub fn casualty_payment(&self, instance_id: &str) -> Option<&CasualtyPayment> {
+        self.casualty_paid
             .iter()
             .find(|payment| payment.instance_id == instance_id)
     }
@@ -2222,6 +2419,10 @@ impl PaidCostReceipt {
 
     pub fn conspire_paid(&self) -> &[ConspirePayment] {
         &self.declaration.conspire_paid
+    }
+
+    pub fn casualty_paid(&self) -> &[CasualtyPayment] {
+        &self.declaration.casualty_paid
     }
 
     /// Verify the link structure after restore. Scheduler/event authority
@@ -2857,6 +3058,7 @@ mod tests {
                 colored: [0; 6],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -2873,6 +3075,7 @@ mod tests {
                 colored: [1, 0, 0, 0, 0, 0],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -2944,6 +3147,7 @@ mod tests {
                 colored: [0; 6],
             },
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -2961,6 +3165,7 @@ mod tests {
                 colored: [0; 6],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -2986,6 +3191,7 @@ mod tests {
                 colored: [0; 6],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -3147,6 +3353,7 @@ mod tests {
         let sac_cost = |mana: ManaCost, tap_source: bool| ActivationCost {
             mana,
             tap_source,
+            untap_source: false,
             sacrifice_source: true,
             exile_source: false,
             discard_source: false,
@@ -3278,6 +3485,7 @@ mod tests {
                 ActivationCost {
                     mana: generic(0),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -3297,6 +3505,7 @@ mod tests {
                 ActivationCost {
                     mana: generic(1),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -4027,5 +4236,229 @@ mod tests {
             tap: None,
         };
         assert!(empty.validate().is_err());
+    }
+
+    #[test]
+    fn cast_mode_limit_cost_spec_validates_roundtrips_and_enforces_decl_bounds() {
+        for condition in [
+            CastModeLimitCondition::ControlsCommander,
+            CastModeLimitCondition::ControlsWizard,
+        ] {
+            let spec = CostSpec {
+                cast_mode_limit: Some(CastModeLimitSpec { condition }),
+                ..CostSpec::default()
+            };
+            assert!(spec.requires_v6());
+            assert!(spec.has_cast_mode_limit());
+            assert!(spec.validate().is_ok());
+            assert!(spec.validate_for_activation().is_err());
+            let encoded = serde_json::to_string(&spec).expect("serialize cast_mode_limit");
+            let decoded: CostSpec =
+                serde_json::from_str(&encoded).expect("deserialize cast_mode_limit");
+            assert_eq!(decoded, spec);
+
+            let one = CostDeclaration {
+                declared_modes: vec![ModeId(0)],
+                ..CostDeclaration::default()
+            };
+            let two = CostDeclaration {
+                declared_modes: vec![ModeId(0), ModeId(1)],
+                ..CostDeclaration::default()
+            };
+            let three = CostDeclaration {
+                declared_modes: vec![ModeId(0), ModeId(1), ModeId(2)],
+                ..CostDeclaration::default()
+            };
+            let dup = CostDeclaration {
+                declared_modes: vec![ModeId(1), ModeId(1)],
+                ..CostDeclaration::default()
+            };
+            assert!(one.validate_for(Some(&spec)).is_ok());
+            assert!(two.validate_for(Some(&spec)).is_ok());
+            assert!(three.validate_for(Some(&spec)).is_err());
+            assert!(dup.validate_for(Some(&spec)).is_err());
+        }
+
+        let conflict = CostSpec {
+            cast_mode_limit: Some(CastModeLimitSpec {
+                condition: CastModeLimitCondition::ControlsCommander,
+            }),
+            entwine: Some(EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(1)],
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+            }),
+            ..CostSpec::default()
+        };
+        assert!(conflict.validate().is_err());
+    }
+
+    #[test]
+    fn replicate_cost_spec_validates_roundtrip_and_requires_addon_slot() {
+        let valid = CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+            }],
+            replicate: Some(ReplicateCostSpec {
+                instance_id: "front:replicate:line:1".into(),
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(valid.has_replicate());
+        assert!(valid.requires_v6());
+        assert!(valid.validate().is_ok());
+        assert!(valid.validate_for_activation().is_err());
+
+        let rt: CostSpec = serde_json::from_str(&serde_json::to_string(&valid).unwrap()).unwrap();
+        assert_eq!(rt, valid);
+
+        // Missing matching RepeatableAddon slot fails closed.
+        let orphan = CostSpec {
+            replicate: Some(ReplicateCostSpec {
+                instance_id: "front:replicate:line:1".into(),
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(orphan.validate().is_err());
+
+        // Blank instance_id fails closed.
+        let blank_id = CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+            }],
+            replicate: Some(ReplicateCostSpec {
+                instance_id: "   ".into(),
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(blank_id.validate().is_err());
+
+        // Backwards compatibility: JSON without `replicate` deserializes to `None`.
+        let legacy: CostSpec = serde_json::from_str(r#"{"x_units":1}"#).unwrap();
+        assert!(legacy.replicate.is_none());
+    }
+
+    #[test]
+    fn casualty_cost_spec_and_declaration_validate_roundtrip_and_disjointness() {
+        let obj = |id: u64| ObjectRef {
+            id: crate::game::state::ObjectId(id),
+            incarnation: 1,
+        };
+        let casualty_spec = CostSpec {
+            x_units: 1,
+            casualty: vec![
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:1".into(),
+                    minimum_power: 3,
+                },
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:2".into(),
+                    minimum_power: 1,
+                },
+            ],
+            ..CostSpec::default()
+        };
+        assert!(casualty_spec.requires_v6());
+        assert!(casualty_spec.has_casualty());
+        assert!(casualty_spec.validate().is_ok());
+        assert!(casualty_spec.validate_for_activation().is_err());
+
+        let rt: CostSpec =
+            serde_json::from_str(&serde_json::to_string(&casualty_spec).unwrap()).unwrap();
+        assert_eq!(rt, casualty_spec);
+
+        let zero_power = CostSpec {
+            casualty: vec![CasualtyCostSpec {
+                instance_id: "front:casualty:line:1".into(),
+                minimum_power: 0,
+            }],
+            ..CostSpec::default()
+        };
+        assert!(zero_power.validate().is_err());
+
+        let empty_id = CostSpec {
+            casualty: vec![CasualtyCostSpec {
+                instance_id: String::new(),
+                minimum_power: 1,
+            }],
+            ..CostSpec::default()
+        };
+        assert!(empty_id.validate().is_err());
+
+        let dup_id = CostSpec {
+            casualty: vec![
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:1".into(),
+                    minimum_power: 1,
+                },
+                CasualtyCostSpec {
+                    instance_id: "front:casualty:line:1".into(),
+                    minimum_power: 2,
+                },
+            ],
+            ..CostSpec::default()
+        };
+        assert!(dup_id.validate().is_err());
+
+        let unpaid = CostDeclaration {
+            announced_x: Some(2),
+            ..CostDeclaration::default()
+        };
+        assert!(unpaid.validate_for(Some(&casualty_spec)).is_ok());
+        assert!(unpaid.casualty_payment("front:casualty:line:1").is_none());
+
+        let paid_one = CostDeclaration {
+            announced_x: Some(2),
+            casualty_paid: vec![CasualtyPayment {
+                instance_id: "front:casualty:line:1".into(),
+                creature: obj(41),
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(paid_one.validate_for(Some(&casualty_spec)).is_ok());
+        assert!(paid_one.validate_for(None).is_err());
+        assert!(paid_one.casualty_payment("front:casualty:line:1").is_some());
+        let paid_rt: CostDeclaration =
+            serde_json::from_str(&serde_json::to_string(&paid_one).unwrap()).unwrap();
+        assert_eq!(paid_rt, paid_one);
+
+        let unknown_instance = CostDeclaration {
+            announced_x: Some(0),
+            casualty_paid: vec![CasualtyPayment {
+                instance_id: "front:casualty:line:99".into(),
+                creature: obj(41),
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(unknown_instance.validate_for(Some(&casualty_spec)).is_err());
+
+        let reused_creature = CostDeclaration {
+            announced_x: Some(0),
+            casualty_paid: vec![
+                CasualtyPayment {
+                    instance_id: "front:casualty:line:1".into(),
+                    creature: obj(41),
+                },
+                CasualtyPayment {
+                    instance_id: "front:casualty:line:2".into(),
+                    creature: obj(41),
+                },
+            ],
+            ..CostDeclaration::default()
+        };
+        assert!(reused_creature.validate_for(Some(&casualty_spec)).is_err());
     }
 }

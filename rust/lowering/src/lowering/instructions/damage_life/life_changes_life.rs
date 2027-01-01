@@ -8,7 +8,9 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, SetLifeTotalValue};
+use _np_rules_native::game::artifacts::instruction::{
+    Operation, SetLifeTotalValue, SourceLifeExchangeCharacteristic,
+};
 use _np_rules_native::game::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
@@ -96,9 +98,6 @@ pub(crate) fn classify_w8_amount_descriptor_gap(kind: &str) -> Option<&'static s
         ),
         "devoured_entry_creatures_amount" => Some(
             "unrepresented amount kind `devoured_entry_creatures_amount`: requires `BoundAmountRef` devoured-entry count binding (3 corpus occ, e.g. Skullmulcher, Voracious Dragon)",
-        ),
-        "nonhand_spells_cast_this_turn" => Some(
-            "unrepresented amount kind `nonhand_spells_cast_this_turn`: requires `TurnMetric::NonhandSpellsCast` variant (e.g. Surge of Brilliance)",
         ),
         "paid_exile_creature_power" => Some(
             "unrepresented amount kind `paid_exile_creature_power`: requires paid-exile creature power binding (e.g. Corpse Explosion)",
@@ -331,6 +330,11 @@ fn is_attack_trigger_event(ctx: &LoweringContext<'_>) -> bool {
     )
 }
 
+fn is_becomes_blocked_trigger_event(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability
+        .is_some_and(|ability| ability.event == "creature.becomes_blocked")
+}
+
 fn is_target_controller_player_slot0(raw: &Value) -> bool {
     if let Some(s) = raw.as_str() {
         return s == "$target.current_controller.0";
@@ -355,9 +359,10 @@ fn is_non_player_object_or_stack_target(targets: &[TargetRequirement]) -> bool {
 ///
 /// Covers:
 /// - `player: "$context.defending_player"` -> `RecipientRef::DeclaredAttack`
-///   strictly on attack triggers (`creature.attacks`), matching
-///   `artifacts/recipient.rs:183` and `effects/admission.rs:978-988, 1818`.
-///   Rejects `creature.becomes_blocked` and any other non-attack event.
+///   strictly on attack triggers (`creature.attacks` / `trigger.attack` /
+///   `self.attacks`) and `creature.becomes_blocked` triggers (Afflict /
+///   Vedalken Ghoul), matching `effects/admission/behavior.rs` and
+///   `events::defending_player_for_block_pair_trigger`. Rejects other events.
 /// - `scope: "all_active_players"` -> `RecipientRef::AllPlayers` on schema v6+
 ///   with empty targets and fixed positive or supported dynamic `AmountExpr`
 ///   (including `cast_x_effect_amount` and `public_query_effect_amount`).
@@ -449,13 +454,13 @@ pub(crate) fn lower_lose_life_w7(
                     "defending-player lose_life cannot bind additional targets",
                 ));
             }
-            if !is_attack_trigger_event(ctx) {
+            if !is_attack_trigger_event(ctx) && !is_becomes_blocked_trigger_event(ctx) {
                 let ev = ctx
                     .current_ability
                     .map(|a| a.event.as_str())
                     .unwrap_or("<none>");
                 return Err(err(format!(
-                    "lose_life `$context.defending_player` requires an attack trigger binding (`TriggerEvent::Attacked`/`SelfAttacked`), got event `{ev}`"
+                    "lose_life `$context.defending_player` requires an attack or becomes-blocked trigger binding, got event `{ev}`"
                 )));
             }
             let amount = lower_dynamic_life_amount(
@@ -774,28 +779,198 @@ pub(crate) fn lower_set_life_total_gap_w7(
     Ok(op)
 }
 
-pub(crate) fn lower_exchange_two_life_totals_gap_w7(
-    _ctx: &LoweringContext<'_>,
+/// Lower `exchange_two_life_totals` (CR 701.12a / 701.12c / 119.7 / 119.8) matching
+/// `quorune/rules/player_life_exchange.py::PlayerLifeExchangeSpec`.
+pub(crate) fn lower_exchange_two_life_totals_w7(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let op = req_str(map, "op", "exchange_two_life_totals")?;
-    Err(err(format!(
-        "unsupported effect instruction opcode `{op}`: requires new `Operation::ExchangeLifeTotals` variant (5 corpus occ)"
-    )))
+    if ctx.schema_version < 6 {
+        return Err(err("exchange_two_life_totals requires schema version 6+"));
+    }
+    require_exact_keys(map, &["op", "exchange", "players"], "exchange_two_life_totals")?;
+    if req_str(map, "op", "exchange_two_life_totals")? != "exchange_two_life_totals" {
+        return Err(err("exchange_two_life_totals received unexpected opcode"));
+    }
+    let exchange = req_field(map, "exchange", "exchange_two_life_totals")?
+        .as_object()
+        .ok_or_else(|| err("exchange_two_life_totals.exchange must be an object"))?;
+    require_exact_keys(
+        exchange,
+        &["schema_version", "scope"],
+        "exchange_two_life_totals.exchange",
+    )?;
+    if as_u16(req_field(exchange, "schema_version", "exchange_two_life_totals.exchange")?)
+        != Some(1)
+    {
+        return Err(err("exchange_two_life_totals requires exchange.schema_version 1"));
+    }
+    let players: Vec<&str> = req_field(map, "players", "exchange_two_life_totals")?
+        .as_array()
+        .ok_or_else(|| err("exchange_two_life_totals.players must be an array"))?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .ok_or_else(|| err("exchange_two_life_totals.players entries must be strings"))
+        })
+        .collect::<LoweringResult<Vec<_>>>()?;
+    let scope = req_str(exchange, "scope", "exchange_two_life_totals.exchange")?;
+    let (first, second) = match scope {
+        "two_targets" => {
+            if players != ["$target.0", "$target.1"] {
+                return Err(err(
+                    "exchange_two_life_totals scope `two_targets` requires players [\"$target.0\", \"$target.1\"]",
+                ));
+            }
+            if targets.len() != 2
+                || !targets.iter().all(|req| {
+                    matches!(
+                        req,
+                        TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                    )
+                })
+            {
+                return Err(err(
+                    "exchange_two_life_totals scope `two_targets` requires exactly two player targets",
+                ));
+            }
+            (
+                RecipientRef::AnnouncedTarget { slot: 0 },
+                RecipientRef::AnnouncedTarget { slot: 1 },
+            )
+        }
+        "controller_and_opponent" => {
+            if players != ["$controller", "$target.0"] {
+                return Err(err(
+                    "exchange_two_life_totals scope `controller_and_opponent` requires players [\"$controller\", \"$target.0\"]",
+                ));
+            }
+            if targets.len() != 1 || !matches!(targets[0], TargetRequirement::OpponentPlayer) {
+                return Err(err(
+                    "exchange_two_life_totals scope `controller_and_opponent` requires exactly one OpponentPlayer target",
+                ));
+            }
+            (
+                RecipientRef::Controller,
+                RecipientRef::AnnouncedTarget { slot: 0 },
+            )
+        }
+        other => {
+            return Err(err(format!(
+                "exchange_two_life_totals has unsupported scope `{other}`"
+            )));
+        }
+    };
+    let op = Operation::ExchangeLifeTotals { first, second };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
 }
 
-pub(crate) fn lower_exchange_life_and_source_characteristic_gap_w7(
-    _ctx: &LoweringContext<'_>,
+/// Lower `exchange_life_and_source_characteristic` (CR 701.12a / 701.12g / 119.7 / 119.8 / 613.4b)
+/// matching `quorune/rules/characteristic_life_exchange.py::CharacteristicLifeExchangeSpec`.
+pub(crate) fn lower_exchange_life_and_source_characteristic_w7(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let op = req_str(map, "op", "exchange_life_and_source_characteristic")?;
-    Err(err(format!(
-        "unsupported effect instruction opcode `{op}`: requires new `Operation::ExchangeLifeAndSourceCharacteristic` variant (3 corpus occ)"
-    )))
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "exchange_life_and_source_characteristic requires schema version 6+",
+        ));
+    }
+    require_exact_keys(
+        map,
+        &["op", "exchange", "source", "player"],
+        "exchange_life_and_source_characteristic",
+    )?;
+    if req_str(map, "op", "exchange_life_and_source_characteristic")?
+        != "exchange_life_and_source_characteristic"
+    {
+        return Err(err(
+            "exchange_life_and_source_characteristic received unexpected opcode",
+        ));
+    }
+    if req_str(map, "source", "exchange_life_and_source_characteristic")? != "$source.zone_object" {
+        return Err(err(
+            "exchange_life_and_source_characteristic requires source `$source.zone_object`",
+        ));
+    }
+    let exchange = req_field(map, "exchange", "exchange_life_and_source_characteristic")?
+        .as_object()
+        .ok_or_else(|| err("exchange_life_and_source_characteristic.exchange must be an object"))?;
+    require_exact_keys(
+        exchange,
+        &["schema_version", "characteristic", "recipient"],
+        "exchange_life_and_source_characteristic.exchange",
+    )?;
+    if as_u16(req_field(
+        exchange,
+        "schema_version",
+        "exchange_life_and_source_characteristic.exchange",
+    )?) != Some(1)
+    {
+        return Err(err(
+            "exchange_life_and_source_characteristic requires exchange.schema_version 1",
+        ));
+    }
+    let characteristic = match req_str(
+        exchange,
+        "characteristic",
+        "exchange_life_and_source_characteristic.exchange",
+    )? {
+        "power" => SourceLifeExchangeCharacteristic::Power,
+        "toughness" => SourceLifeExchangeCharacteristic::Toughness,
+        other => {
+            return Err(err(format!(
+                "exchange_life_and_source_characteristic has unsupported characteristic `{other}`"
+            )));
+        }
+    };
+    let player = req_str(map, "player", "exchange_life_and_source_characteristic")?;
+    let recipient = match req_str(
+        exchange,
+        "recipient",
+        "exchange_life_and_source_characteristic.exchange",
+    )? {
+        "controller" => {
+            if player != "$controller" || !targets.is_empty() {
+                return Err(err(
+                    "exchange_life_and_source_characteristic recipient `controller` requires player `$controller` and no targets",
+                ));
+            }
+            RecipientRef::Controller
+        }
+        "target_opponent" => {
+            if characteristic != SourceLifeExchangeCharacteristic::Toughness {
+                return Err(err(
+                    "exchange_life_and_source_characteristic recipient `target_opponent` requires characteristic `toughness`",
+                ));
+            }
+            if player != "$target.0"
+                || targets.len() != 1
+                || !matches!(targets[0], TargetRequirement::OpponentPlayer)
+            {
+                return Err(err(
+                    "exchange_life_and_source_characteristic recipient `target_opponent` requires player `$target.0` and one OpponentPlayer target",
+                ));
+            }
+            RecipientRef::AnnouncedTarget { slot: 0 }
+        }
+        other => {
+            return Err(err(format!(
+                "exchange_life_and_source_characteristic has unsupported recipient `{other}`"
+            )));
+        }
+    };
+    let op = Operation::ExchangeLifeAndSourceCharacteristic {
+        recipient,
+        characteristic,
+    };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
 }
 
 pub(crate) fn lower_tap_any_number_creatures_gain_life_gap_w7(
@@ -940,10 +1115,10 @@ mod tests {
             .is_err()
         );
 
-        // Reject: creature.becomes_blocked (not admitted in effects/admission.rs:978-988)
+        // Accept: creature.becomes_blocked (Afflict / Vedalken Ghoul)
         let blk_prog = test_program_with_event("creature.becomes_blocked");
         let blk_ctx = ctx_for(&rec, &blk_prog, 6);
-        let blk_err = lower_lose_life_w7(
+        let blk_op = lower_lose_life_w7(
             &blk_ctx,
             &obj(json!({
                 "op": "lose_life",
@@ -953,9 +1128,34 @@ mod tests {
             &[],
             &mut derivs,
         )
+        .unwrap();
+        assert_eq!(
+            blk_op,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(4),
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        // Reject: non-attack, non-becomes-blocked event
+        let step_prog = test_program_with_event("step.begin");
+        let step_ctx = ctx_for(&rec, &step_prog, 6);
+        let step_err = lower_lose_life_w7(
+            &step_ctx,
+            &obj(json!({
+                "op": "lose_life",
+                "player": "$context.defending_player",
+                "amount": 2
+            })),
+            &[],
+            &mut derivs,
+        )
         .unwrap_err()
         .message;
-        assert!(blk_err.contains("creature.becomes_blocked"));
+        assert!(step_err.contains("step.begin"));
     }
 
     #[test]
@@ -1537,16 +1737,53 @@ mod tests {
             .contains("GainControlSet")
         );
 
-        assert!(
-            lower_exchange_two_life_totals_gap_w7(
+        assert_eq!(
+            lower_exchange_two_life_totals_w7(
                 &ctx,
-                &obj(json!({"op": "exchange_two_life_totals"})),
-                &[],
+                &obj(json!({
+                    "op": "exchange_two_life_totals",
+                    "exchange": {"schema_version": 1, "scope": "two_targets"},
+                    "players": ["$target.0", "$target.1"]
+                })),
+                &[TargetRequirement::Player, TargetRequirement::Player],
                 &mut derivs,
             )
-            .unwrap_err()
-            .message
-            .contains("ExchangeLifeTotals")
+            .unwrap(),
+            Operation::ExchangeLifeTotals {
+                first: RecipientRef::AnnouncedTarget { slot: 0 },
+                second: RecipientRef::AnnouncedTarget { slot: 1 },
+            }
+        );
+        assert_eq!(
+            lower_exchange_two_life_totals_w7(
+                &ctx,
+                &obj(json!({
+                    "op": "exchange_two_life_totals",
+                    "exchange": {"schema_version": 1, "scope": "controller_and_opponent"},
+                    "players": ["$controller", "$target.0"]
+                })),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ExchangeLifeTotals {
+                first: RecipientRef::Controller,
+                second: RecipientRef::AnnouncedTarget { slot: 0 },
+            }
+        );
+        // Reject missing/extra targets and mismatched player bindings.
+        assert!(
+            lower_exchange_two_life_totals_w7(
+                &ctx,
+                &obj(json!({
+                    "op": "exchange_two_life_totals",
+                    "exchange": {"schema_version": 1, "scope": "two_targets"},
+                    "players": ["$target.0", "$target.1"]
+                })),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .is_err()
         );
 
         assert!(
@@ -1580,16 +1817,93 @@ mod tests {
                 .contains("LoseGame")
         );
 
-        assert!(
-            lower_exchange_life_and_source_characteristic_gap_w7(
+        // Tree of Perdition
+        assert_eq!(
+            lower_exchange_life_and_source_characteristic_w7(
                 &ctx,
-                &obj(json!({"op": "exchange_life_and_source_characteristic"})),
+                &obj(json!({
+                    "op": "exchange_life_and_source_characteristic",
+                    "exchange": {
+                        "schema_version": 1,
+                        "characteristic": "toughness",
+                        "recipient": "target_opponent"
+                    },
+                    "source": "$source.zone_object",
+                    "player": "$target.0"
+                })),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ExchangeLifeAndSourceCharacteristic {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                characteristic: SourceLifeExchangeCharacteristic::Toughness,
+            }
+        );
+        // Tree of Redemption
+        assert_eq!(
+            lower_exchange_life_and_source_characteristic_w7(
+                &ctx,
+                &obj(json!({
+                    "op": "exchange_life_and_source_characteristic",
+                    "exchange": {
+                        "schema_version": 1,
+                        "characteristic": "toughness",
+                        "recipient": "controller"
+                    },
+                    "source": "$source.zone_object",
+                    "player": "$controller"
+                })),
                 &[],
                 &mut derivs,
             )
-            .unwrap_err()
-            .message
-            .contains("ExchangeLifeAndSourceCharacteristic")
+            .unwrap(),
+            Operation::ExchangeLifeAndSourceCharacteristic {
+                recipient: RecipientRef::Controller,
+                characteristic: SourceLifeExchangeCharacteristic::Toughness,
+            }
+        );
+        // Evra, Halcyon Witness
+        assert_eq!(
+            lower_exchange_life_and_source_characteristic_w7(
+                &ctx,
+                &obj(json!({
+                    "op": "exchange_life_and_source_characteristic",
+                    "exchange": {
+                        "schema_version": 1,
+                        "characteristic": "power",
+                        "recipient": "controller"
+                    },
+                    "source": "$source.zone_object",
+                    "player": "$controller"
+                })),
+                &[],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ExchangeLifeAndSourceCharacteristic {
+                recipient: RecipientRef::Controller,
+                characteristic: SourceLifeExchangeCharacteristic::Power,
+            }
+        );
+        // Reject target_opponent + power.
+        assert!(
+            lower_exchange_life_and_source_characteristic_w7(
+                &ctx,
+                &obj(json!({
+                    "op": "exchange_life_and_source_characteristic",
+                    "exchange": {
+                        "schema_version": 1,
+                        "characteristic": "power",
+                        "recipient": "target_opponent"
+                    },
+                    "source": "$source.zone_object",
+                    "player": "$target.0"
+                })),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs,
+            )
+            .is_err()
         );
 
         assert!(
@@ -1787,7 +2101,6 @@ mod tests {
             "per_player_public_query_life_loss_amount",
             "source_entry_x_amount",
             "devoured_entry_creatures_amount",
-            "nonhand_spells_cast_this_turn",
             "paid_exile_creature_power",
             "per_player_current_life_damage_amount",
         ] {

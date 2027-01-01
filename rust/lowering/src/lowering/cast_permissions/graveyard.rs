@@ -17,16 +17,14 @@ use crate::lowering::instructions::zone_moves::graveyard_return::{
 pub(crate) const GRANTED_ESCAPE_HANDLER_ID: &str = "permission.cast.source-granted-escape.v1";
 
 pub(crate) fn lower_cast_targeted_graveyard_spell(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let spec = crate::lowering::cast_permissions::graveyard_graveyard_hand_ext::parse_cast_targeted_graveyard_spell(map)?;
-    Err(err(format!(
-        "`cast_targeted_graveyard_spell` (has_target_card={}, owner_relation={:?}, exile_on_graveyard={}, modifier={:?}) requires missing native artifact variant `Operation::CastTargetedGraveyardSpell` (resolution-time free cast from graveyard with optional exile replacement)",
-        spec.has_target_card, spec.owner_relation, spec.exile_on_graveyard, spec.modifier
-    )))
+    crate::lowering::cast_permissions::targeted_graveyard::lower_cast_targeted_graveyard_spell(
+        ctx, map, targets, derivatives,
+    )
 }
 
 // ---------------------------------------------------------------------------

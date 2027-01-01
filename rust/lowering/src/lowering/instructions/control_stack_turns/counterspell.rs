@@ -59,12 +59,9 @@ impl DynamicCounterUnlessGeneric {
     }
 }
 
-/// Validate a `counter_unless_pay` instruction carrying a dynamic `cost.GENERIC` object
-/// (`schema_version == 3`) and return a structured fail-closed diagnostic naming the
-/// missing runtime primitive rather than misreporting the payer binding.
-pub(crate) fn validate_counter_unless_pay_dynamic_cost(
+fn classify_counter_unless_pay_dynamic_cost(
     map: &Map<String, Value>,
-) -> LoweringResult<()> {
+) -> LoweringResult<(DynamicCounterUnlessGeneric, &Value)> {
     check_map_exact_keys(map, COUNTER_UNLESS_PAY_KEYS, "counter_unless_pay")?;
     if exact_str(&map["op"], "counter_unless_pay.op")? != "counter_unless_pay" {
         return Err(err("expected op `counter_unless_pay`"));
@@ -94,9 +91,11 @@ pub(crate) fn validate_counter_unless_pay_dynamic_cost(
             ));
         }
     }
-    let generic = cost
+    let generic_value = cost
         .get("GENERIC")
-        .and_then(Value::as_object)
+        .ok_or_else(|| err("dynamic counter_unless_pay requires object `cost.GENERIC`"))?;
+    let generic = generic_value
+        .as_object()
         .ok_or_else(|| err("dynamic counter_unless_pay requires object `cost.GENERIC`"))?;
     let shape = match generic.get("kind").and_then(Value::as_str) {
         Some("public_query_effect_amount") => {
@@ -139,10 +138,40 @@ pub(crate) fn validate_counter_unless_pay_dynamic_cost(
             )));
         }
     };
+    Ok((shape, generic_value))
+}
+
+/// Validate a `counter_unless_pay` instruction carrying a dynamic `cost.GENERIC` object
+/// (`schema_version == 3`) and return a structured fail-closed diagnostic naming the
+/// missing runtime primitive rather than misreporting the payer binding.
+pub(crate) fn validate_counter_unless_pay_dynamic_cost(
+    map: &Map<String, Value>,
+) -> LoweringResult<()> {
+    let (shape, _) = classify_counter_unless_pay_dynamic_cost(map)?;
     Err(err(format!(
         "dynamic counter_unless_pay requires runtime {}",
         shape.missing_runtime_note()
     )))
+}
+
+/// Lower a `counter_unless_pay` instruction with dynamic `cost.GENERIC` (`schema_version == 3`).
+/// `public_query_effect_amount` v1 lowers to `Operation::CounterUnlessPaidAmount`; remaining
+/// dynamic shapes fail closed with explicit diagnostics.
+pub(crate) fn lower_counter_unless_pay_dynamic_cost(
+    schema_version: u16,
+    map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
+    let (shape, generic_value) = classify_counter_unless_pay_dynamic_cost(map)?;
+    match shape {
+        DynamicCounterUnlessGeneric::PublicQueryEffectAmount => {
+            let amount = crate::lowering::quantities::lower_amount(generic_value, schema_version)?;
+            Ok(Operation::CounterUnlessPaidAmount { target: 0, amount })
+        }
+        _ => Err(err(format!(
+            "dynamic counter_unless_pay requires runtime {}",
+            shape.missing_runtime_note()
+        ))),
+    }
 }
 
 const COUNTER_KEYS_BASE: &[&str] = &["op", "stack"];
@@ -1200,6 +1229,62 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("unsupported dynamic counter_unless_pay GENERIC kind")
+        );
+    }
+
+    #[test]
+    fn test_lower_counter_unless_pay_dynamic_public_query() {
+        let op = json!({
+            "op": "counter_unless_pay",
+            "schema_version": 3,
+            "player": "$target.current_controller.0",
+            "stack": "$target.0",
+            "cost": {
+                "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+                "GENERIC": {
+                    "schema_version": 1,
+                    "kind": "public_query_effect_amount",
+                    "coefficient": 1,
+                    "quantity": {
+                        "schema_version": 1,
+                        "scope": "controller",
+                        "counter_name": null,
+                        "exclude_source": false,
+                        "exclude_attached_object": false,
+                        "reduction": "object_count",
+                        "multiplier": 1,
+                        "offset": 0,
+                        "divide_round_down": null,
+                        "query": { "zones": ["graveyard"] }
+                    }
+                }
+            }
+        });
+        let lowered = lower_counter_unless_pay_dynamic_cost(6, op.as_object().unwrap()).unwrap();
+        assert!(matches!(
+            lowered,
+            Operation::CounterUnlessPaidAmount {
+                target: 0,
+                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery { .. }
+            }
+        ));
+
+        // Remaining unlowered shape still fails closed with its exact diagnostic.
+        let mv_op = json!({
+            "op": "counter_unless_pay",
+            "schema_version": 3,
+            "player": "$target.current_controller.0",
+            "stack": "$target.0",
+            "cost": {
+                "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+                "GENERIC": { "kind": "counter_payment_target_mana_value", "schema_version": 1 }
+            }
+        });
+        assert!(
+            lower_counter_unless_pay_dynamic_cost(6, mv_op.as_object().unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("target spell mana value")
         );
     }
 }

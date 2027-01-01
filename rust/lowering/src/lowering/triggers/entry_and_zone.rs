@@ -122,9 +122,14 @@ pub(super) fn w8_permanent_enter_is_lossless(ability: &AbilityIR, condition: &Va
             match event {
                 "permanent.enter" => w8_enter_clauses_lossless(branch_cond),
                 "creature.attacks" => conjuncts(Some(branch_cond)).into_iter().all(|clause| {
-                    is_atom(clause, "types", "contains_any").is_none()
-                        && is_atom(clause, "attacker_characteristics_types", "contains_any")
-                            .is_none()
+                    let types_val = is_atom(clause, "types", "contains_any")
+                        .or_else(|| is_atom(clause, "attacker_characteristics_types", "contains_any"));
+                    match types_val {
+                        None => true,
+                        Some(val) => val
+                            .as_array()
+                            .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("creature")),
+                    }
                 }),
                 _ => true,
             }

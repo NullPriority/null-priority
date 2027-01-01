@@ -34,6 +34,27 @@ pub(super) fn is_attack_occurrence_binding(version: u16, kind: &AbilityKind) -> 
         ))
 }
 
+/// Admits defending-player life-loss bindings for attack triggers and v6+
+/// `creature.becomes_blocked` triggers (both `Timing::BecomesBlocked` and
+/// legacy `Timing::Block { subject: BlockSubject::SourceBecomesBlocked }`).
+pub(super) fn is_defending_player_occurrence_binding(version: u16, kind: &AbilityKind) -> bool {
+    is_attack_occurrence_binding(version, kind)
+        || (version >= 6
+            && matches!(
+                kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(subscription)
+                } if subscription.cardinality == events::Cardinality::EachMember
+                    && matches!(
+                        subscription.timing,
+                        events::Timing::BecomesBlocked { .. }
+                            | events::Timing::Block {
+                                subject: events::BlockSubject::SourceBecomesBlocked
+                            }
+                    )
+            ))
+}
+
 pub(super) fn is_granted_equip(version: u16, kind: &AbilityKind) -> bool {
     version >= 6
         && matches!(

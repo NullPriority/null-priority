@@ -32,10 +32,11 @@ use super::predicates::{lower_object_predicate, lower_object_predicate_ext, pars
 use super::quantities::{lower_counter_kind, lower_public_condition};
 use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
 use _np_rules_native::game::artifacts::cost::{
-    BargainCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EntwineCostSpec, EscalateCostSpec,
+    BargainCostSpec, CasualtyCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EntwineCostSpec,
+    EscalateCostSpec,
     EscalateKind, ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec,
     KickerEntryKeyword, ModeId, ModeManaPriceSpec, ObjectCost, RepeatableAddon, RepeatableModeSpec,
-    parse_special_mana_symbol,
+    ReplicateCostSpec, parse_special_mana_symbol,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, DamageHistoryFilter, MAX_ANY_OF_BRANCHES,
@@ -90,6 +91,7 @@ const KICKED_ENTRY_HANDLER_ID: &str = "replacement.zone.kicked-entry.v1";
 
 const MULTIKICKER_CAPABILITY: &str = "casting.multikicker.fixed_mana";
 pub(super) const MULTIKICKER_COST_HANDLER: &str = "casting.multikicker.fixed-mana.v1";
+const REPLICATE_CAPABILITY: &str = "casting.additional_cost.replicate_fixed_mana";
 
 const FIXED_CAST_LIFECYCLE_HANDLER_ID: &str = "casting.lifecycle.fixed-public.v1";
 const FIXED_CAST_LIFECYCLE_CAPABILITY_ID: &str = "casting.lifecycle.fixed_public";
@@ -522,6 +524,93 @@ fn verified_repeatable_addons(ctx: &LoweringContext<'_>) -> LoweringResult<Vec<R
         addons.push(binding.addon);
     }
     Ok(addons)
+}
+
+struct VerifiedReplicate {
+    addon: RepeatableAddon,
+    spec: ReplicateCostSpec,
+}
+
+fn verified_replicate_addon(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<VerifiedReplicate>> {
+    if ctx.schema_version < 6 || ability.event != "cast.cost" || ability.active_zone != "all" {
+        return Ok(None);
+    }
+    let Some(descriptor) = closed_carrier(
+        ability,
+        &[additional::REPLICATE_HANDLER_ID],
+        Some("cast.cost"),
+        Some("all"),
+        &[REPLICATE_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    let parsed = additional::parse_replicate_handler(ctx.schema_version, descriptor)?;
+    if parsed.aura_spell == Some(true) {
+        return Err(LoweringError::native(
+            "Replicate handler with aura_spell=true is not yet admitted",
+        ));
+    }
+    let is_nonzero = parsed.requirements.generic > 0
+        || parsed.requirements.colored.iter().any(|&c| c > 0);
+    if !is_nonzero {
+        return Err(LoweringError::native(
+            "Native replicate requires a nonzero mana cost",
+        ));
+    }
+    let spec = ReplicateCostSpec {
+        instance_id: parsed.instance_id,
+        slot: CostSlotId(0),
+    };
+    spec.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(Some(VerifiedReplicate {
+        addon: RepeatableAddon {
+            slot: CostSlotId(0),
+            mana: parsed.requirements,
+        },
+        spec,
+    }))
+}
+
+/// Validate one attached fixed-mana Replicate cast-cost carrier (CR 702.56).
+pub fn replicate_addon(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<RepeatableAddon>> {
+    Ok(verified_replicate_addon(ctx, ability)?.map(|binding| binding.addon))
+}
+
+fn verified_repeatable_replicate(
+    ctx: &LoweringContext<'_>,
+) -> LoweringResult<Option<VerifiedReplicate>> {
+    if ctx.schema_version < 6 {
+        return Ok(None);
+    }
+    let mut found: Option<VerifiedReplicate> = None;
+    for source in &ctx.program.abilities {
+        if !ctx.is_current_face(source) {
+            continue;
+        }
+        let Some(binding) = verified_replicate_addon(ctx, source)? else {
+            continue;
+        };
+        if ctx.face.is_none() || ctx.record.layout != "normal" || !ctx.record.faces.is_empty() {
+            return Err(LoweringError::native(
+                "Native replicate requires a single normal verified face",
+            ));
+        }
+        if found.is_some() {
+            return Err(LoweringError::native(
+                "Native price admits at most one replicate cast-cost carrier",
+            ));
+        }
+        found = Some(binding);
+    }
+    Ok(found)
 }
 
 /// Validate one kicked self-entry +1/+1 counter replacement carrier.
@@ -1515,8 +1604,12 @@ fn is_cast_x_effect_amount_ref(value: &Value) -> bool {
     }
 }
 
+fn is_bound_neg_x_ref(value: &Value) -> bool {
+    matches!(value.as_str(), Some("$neg_x"))
+}
+
 fn is_modify_stats_bound_x_ref(value: &Value) -> bool {
-    is_bound_x_ref(value) || is_cast_x_effect_amount_ref(value)
+    is_bound_x_ref(value) || is_bound_neg_x_ref(value) || is_cast_x_effect_amount_ref(value)
 }
 
 fn has_modify_stats_bound_x(effects: &[Value]) -> bool {
@@ -1573,6 +1666,38 @@ fn has_bound_announced_x_prevention_shield(ability: &AbilityIR) -> bool {
     })
 }
 
+fn has_closed_multikicker_printed_x(ability: &AbilityIR) -> bool {
+    if !ability.has_capability("casting.multikicker.fixed_mana")
+        || !ability.has_capability("target.cardinality.multikicker_distinct")
+        || ability.effects.len() != 1
+        || !ability
+            .target_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(|obj| obj.contains_key("multikicker_target_cost"))
+    {
+        return false;
+    }
+    let Some(map) = ability.effects[0].as_object() else {
+        return false;
+    };
+    if map.get("source").and_then(Value::as_str) != Some("$source")
+        || map
+            .get("multikicker_target_spell_version")
+            .and_then(Value::as_u64)
+            != Some(1)
+    {
+        return false;
+    }
+    match map.get("op").and_then(Value::as_str) {
+        Some("damage_fixed_set") => ability.has_capability("damage.batch.fixed_set"),
+        Some("place_counters_on_targets") => {
+            ability.has_capability("counter.producer.fixed_permanent_target_set_effect")
+        }
+        _ => false,
+    }
+}
+
 fn has_closed_printed_x_amount(ability: &AbilityIR) -> bool {
     if ability.trust_level != "trusted" || ability.requires_arbiter {
         return false;
@@ -1618,6 +1743,7 @@ fn has_closed_printed_x_amount(ability: &AbilityIR) -> bool {
                             == Some(1)
                 })
         }
+        Some("multikicker-distinct-targets-v1") => has_closed_multikicker_printed_x(ability),
         _ => false,
     }
 }
@@ -2197,6 +2323,7 @@ pub fn lower_spell_cost(
     let mut x_units = 0u16;
     let mut kicker: Option<ManaCost> = None;
     let mut addons: Vec<RepeatableAddon> = Vec::new();
+    let mut replicate: Option<ReplicateCostSpec> = None;
     let mut objects: Vec<ObjectCost> = Vec::new();
     let mut extended_mana: Option<ExtendedManaCost> = None;
 
@@ -2225,6 +2352,15 @@ pub fn lower_spell_cost(
             }
         }
         addons = verified_repeatable_addons(ctx)?;
+        if let Some(binding) = verified_repeatable_replicate(ctx)? {
+            if !addons.is_empty() || !kickers.is_empty() {
+                return Err(LoweringError::native(
+                    "Native replicate cannot be combined with kicker or multikicker",
+                ));
+            }
+            addons.push(binding.addon);
+            replicate = Some(binding.spec);
+        }
         if kickers.is_empty()
             && addons.is_empty()
             && complex_symbols == ["X"]
@@ -2239,6 +2375,7 @@ pub fn lower_spell_cost(
         if kickers.len() > 1
             || addons.len() > 1
             || (x_units > 0 && !kickers.is_empty())
+            || (x_units > 0 && replicate.is_some())
             || (!kickers.is_empty() && !addons.is_empty())
         {
             return Err(LoweringError::native(
@@ -2259,12 +2396,19 @@ pub fn lower_spell_cost(
             addons,
             payment_modifiers: Vec::new(),
             extended_mana,
+            replicate,
             ..Default::default()
         };
         spec.validate()
             .map_err(|err| LoweringError::native(err.to_string()))?;
         return Ok(Some(spec));
     };
+
+    if replicate.is_some() {
+        return Err(LoweringError::native(
+            "Native replicate cannot be combined with a cost_schema additional cost",
+        ));
+    }
 
     if ctx.schema_version >= 5
         && schema
@@ -3770,7 +3914,6 @@ pub(crate) fn bargain_cost_spec(
 /// Lower a validated `casting.conspire.fixed-tap.v1` `cast.cost` ability into
 /// [`ConspireCostSpec`]. Caller (`lowering/mod.rs`) appends the returned spec
 /// onto the owning spell's `CostSpec::conspire` (rejecting duplicates).
-#[allow(dead_code)]
 pub(crate) fn conspire_cost_spec(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -3794,6 +3937,41 @@ pub(crate) fn conspire_cost_spec(
         }
         let spec = ConspireCostSpec {
             instance_id: parsed.instance_id,
+        };
+        spec.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        found = Some(spec);
+    }
+    Ok(found)
+}
+
+/// Lower a validated `casting.casualty.fixed-sacrifice.v1` `cast.cost` ability into
+/// [`CasualtyCostSpec`]. Caller (`lowering/mod.rs`) appends the returned spec onto
+/// the owning spell's `CostSpec::casualty` (rejecting duplicates).
+pub(crate) fn casualty_cost_spec(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<CasualtyCostSpec>> {
+    if ctx.schema_version < 6 || ability.event != "cast.cost" {
+        return Ok(None);
+    }
+    let mut found = None;
+    for row in &ability.handlers {
+        if row.get("handler_id").and_then(Value::as_str) != Some(additional::CASUALTY_HANDLER_ID) {
+            continue;
+        }
+        let map = row.as_object().ok_or_else(|| {
+            LoweringError::native("Casualty handler entry must be an object")
+        })?;
+        let parsed = additional::parse_casualty_handler(ctx.schema_version, map)?;
+        if found.is_some() {
+            return Err(LoweringError::native(
+                "Duplicate Casualty handler on cast.cost ability",
+            ));
+        }
+        let spec = CasualtyCostSpec {
+            instance_id: parsed.instance_id,
+            minimum_power: parsed.minimum_power,
         };
         spec.validate()
             .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -3855,7 +4033,7 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
             additional::REPLICATE_HANDLER_ID => {
                 let spec = additional::parse_replicate_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Replicate handler ({}, aura_spell={:?}) has no CostSpec/AbilityKind::Replicate variant yet",
+                    "Replicate handler ({}, aura_spell={:?}) was not routed through replicate_addon",
                     additional::REPLICATE_HANDLER_ID,
                     spec.aura_spell
                 )));
@@ -3863,7 +4041,7 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
             additional::CASUALTY_HANDLER_ID => {
                 let spec = additional::parse_casualty_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Casualty handler ({}, minimum_power={}) has no CostSpec/AbilityKind::Casualty variant yet",
+                    "Casualty handler ({}, minimum_power={}) must be lowered via costs::casualty_cost_spec onto the owning spell CostSpec",
                     additional::CASUALTY_HANDLER_ID,
                     spec.minimum_power
                 )));
@@ -3871,7 +4049,7 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
             additional::CONSPIRE_HANDLER_ID => {
                 let spec = additional::parse_conspire_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Conspire handler ({}, instance_id={}) runtime CostSpec::conspire is ready, awaiting lowering/mod.rs routing and optional copy retargeting",
+                    "Conspire handler ({}, instance_id={}) is routed in lowering/mod.rs (optional copy retargeting still pending PendingInstruction choice API)",
                     additional::CONSPIRE_HANDLER_ID,
                     spec.instance_id
                 )));
@@ -4182,11 +4360,9 @@ pub fn lower_cost_modifier(
                 if row.get("handler_id").and_then(Value::as_str)
                     == Some(splice::SPLICE_HANDLER_ID)
                 {
-                    let map = row.as_object().ok_or_else(|| {
-                        LoweringError::native("Splice cost handler must be an object")
-                    })?;
-                    let spec = splice::lower_splice_spec(ctx.schema_version, map)?;
-                    return Ok(Some(AbilityKind::Splice { spec }));
+                    return Err(LoweringError::native(
+                        "Splice cast.cost handler requires runtime Splice execution (not yet implemented)",
+                    ));
                 }
             }
         }
@@ -4849,6 +5025,117 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn lowers_replicate_fixed_mana_and_rejects_invalid_shapes() {
+        let make_rep = |mana: Value, aura: Option<bool>| AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "cast.cost".to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![REPLICATE_CAPABILITY.to_string()],
+            handlers: vec![if let Some(a) = aura {
+                json!({
+                    "handler_id": additional::REPLICATE_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "replicate": {
+                        "schema_version": 1,
+                        "instance_id": "front:replicate:line:1",
+                        "requirements": mana,
+                        "aura_spell": a
+                    }
+                })
+            } else {
+                json!({
+                    "handler_id": additional::REPLICATE_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "replicate": {
+                        "schema_version": 1,
+                        "instance_id": "front:replicate:line:1",
+                        "requirements": mana
+                    }
+                })
+            }],
+            ..AbilityIR::default()
+        };
+        let resolve_ab = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            ..AbilityIR::default()
+        };
+        let rep_ab = make_rep(mana_json(0, 0, 1, 0, 0, 0, 0), None);
+        let rec = base_record("oid", "Replicate {U}", Some("{1}{U}"));
+        let prog = base_program(
+            "oid",
+            "Replicate {U}",
+            Some("{1}{U}"),
+            vec![resolve_ab.clone(), rep_ab.clone()],
+        );
+
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        assert_eq!(
+            replicate_addon(&ctx_v6, &rep_ab).unwrap(),
+            Some(RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+            })
+        );
+        let cost = lower_spell_cost(&ctx_v6, &resolve_ab)
+            .unwrap()
+            .expect("replicate should produce a CostSpec");
+        assert_eq!(
+            cost.addons,
+            vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+            }]
+        );
+        assert_eq!(
+            cost.replicate,
+            Some(ReplicateCostSpec {
+                instance_id: "front:replicate:line:1".to_string(),
+                slot: CostSlotId(0),
+            })
+        );
+
+        // Schema v5 ignores/does not admit replicate.
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert_eq!(replicate_addon(&ctx_v5, &rep_ab).unwrap(), None);
+
+        // aura_spell=true fails closed for now.
+        let aura_ab = make_rep(mana_json(2, 0, 0, 0, 0, 0, 0), Some(true));
+        assert!(replicate_addon(&ctx_v6, &aura_ab).is_err());
+
+        // Zero mana cost fails closed.
+        let zero_ab = make_rep(mana_json(0, 0, 0, 0, 0, 0, 0), None);
+        assert!(replicate_addon(&ctx_v6, &zero_ab).is_err());
+
+        // Duplicate replicate handlers fail closed.
+        let dup_prog = base_program(
+            "oid",
+            "Replicate {U}",
+            Some("{1}{U}"),
+            vec![resolve_ab.clone(), rep_ab.clone(), rep_ab],
+        );
+        let dup_ctx = LoweringContext::new(&rec, &dup_prog, 6);
+        assert!(lower_spell_cost(&dup_ctx, &resolve_ab).is_err());
     }
 
     #[test]
@@ -9290,6 +9577,7 @@ mod tests {
         };
 
         let positive_cases = vec![
+            ("{X}{B}", json!("$neg_x"), json!("$neg_x")),
             (
                 "{X}{B}",
                 json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}),
@@ -9403,6 +9691,126 @@ mod tests {
             ..AbilityIR::default()
         };
         assert!(!has_bound_announced_x_prevention_shield(&shield_ab));
+
+        // Prevention shields stay strictly on $x/$X and must not accept "$neg_x".
+        let mut neg_x_shield = shield_ab;
+        neg_x_shield.effects[0]["amount"] = json!("$neg_x");
+        assert!(!has_bound_announced_x_prevention_shield(&neg_x_shield));
+    }
+
+    #[test]
+    fn multikicker_distinct_targets_lower_printed_x_units() {
+        let mk_handler = json!({
+            "event": "cast.cost",
+            "handler_id": MULTIKICKER_COST_HANDLER,
+            "multikicker": {
+                "instance_id": "front:multikicker:line:1",
+                "requirements": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 0, "W": 0},
+                "schema_version": 1
+            },
+            "requires_complete_card_program": true,
+            "schema_version": 1
+        });
+        let mk_static = AbilityIR {
+            key: "mk-oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "cast.cost".to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["casting.multikicker.fixed_mana".to_string()],
+            handlers: vec![mk_handler],
+            ..AbilityIR::default()
+        };
+        let comet_ab = AbilityIR {
+            key: "mk-oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "casting.multikicker.fixed_mana".to_string(),
+                "damage.batch.fixed_set".to_string(),
+                "target.cardinality.multikicker_distinct".to_string(),
+            ],
+            target_schema: Some(json!({
+                "categories": ["player", "permanent"],
+                "multikicker_target_cost": {
+                    "instance_id": "front:multikicker:line:1",
+                    "requirements": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 0, "W": 0},
+                    "schema_version": 1
+                },
+                "predicate": "damageable",
+                "zones": ["player", "battlefield"]
+            })),
+            effects: vec![json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "multikicker_target_spell_version": 1
+            })],
+            provenance: json!({"template_id": "multikicker-distinct-targets-v1"}),
+            ..AbilityIR::default()
+        };
+        let rec = base_record("mk-oid", "Comet Storm text.", Some("{X}{R}{R}"));
+        let prog = base_program(
+            "mk-oid",
+            "Comet Storm text.",
+            Some("{X}{R}{R}"),
+            vec![comet_ab.clone(), mk_static.clone()],
+        );
+        let spec = lower_spell_cost(&LoweringContext::new(&rec, &prog, 6), &comet_ab)
+            .expect("Comet Storm should lower CostSpec")
+            .expect("expected CostSpec");
+        assert_eq!(spec.x_units, 1);
+        assert_eq!(spec.addons.len(), 1);
+
+        let tajuru_ab = AbilityIR {
+            capability_dependencies: vec![
+                "casting.multikicker.fixed_mana".to_string(),
+                "counter.producer.fixed_permanent_target_set_effect".to_string(),
+                "target.cardinality.multikicker_distinct".to_string(),
+            ],
+            target_schema: Some(json!({
+                "categories": ["permanent"],
+                "multikicker_target_cost": {
+                    "instance_id": "front:multikicker:line:1",
+                    "requirements": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 0, "W": 0},
+                    "schema_version": 1
+                },
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            })),
+            effects: vec![json!({
+                "op": "place_counters_on_targets",
+                "source": "$source",
+                "multikicker_target_spell_version": 1
+            })],
+            ..comet_ab.clone()
+        };
+        let t_rec = base_record("mk-oid", "Strength of the Tajuru text.", Some("{X}{G}{G}"));
+        let t_prog = base_program(
+            "mk-oid",
+            "Strength of the Tajuru text.",
+            Some("{X}{G}{G}"),
+            vec![tajuru_ab.clone(), mk_static],
+        );
+        let t_spec = lower_spell_cost(&LoweringContext::new(&t_rec, &t_prog, 6), &tajuru_ab)
+            .expect("Strength of the Tajuru should lower CostSpec")
+            .expect("expected CostSpec");
+        assert_eq!(t_spec.x_units, 1);
+        assert_eq!(t_spec.addons.len(), 1);
+
+        // Missing multikicker_target_cost fails closed.
+        let mut bad_ab = comet_ab;
+        bad_ab.target_schema = Some(json!({
+            "categories": ["player", "permanent"],
+            "predicate": "damageable",
+            "zones": ["player", "battlefield"]
+        }));
+        let bad_prog = base_program("mk-oid", "Bad.", Some("{X}{R}{R}"), vec![bad_ab.clone()]);
+        assert!(lower_spell_cost(&LoweringContext::new(&rec, &bad_prog, 6), &bad_ab).is_err());
     }
 
     #[test]

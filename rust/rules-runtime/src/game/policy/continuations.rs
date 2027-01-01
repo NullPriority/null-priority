@@ -177,7 +177,7 @@ fn optional_effect(
                     .sum();
                 enemies > own
             }
-            PublicZoneSelection::Filtered { .. } => false,
+            PublicZoneSelection::Filtered { .. } | PublicZoneSelection::SameName { .. } => false,
         },
         [
             Operation::Draw { amount },

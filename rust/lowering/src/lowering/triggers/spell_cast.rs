@@ -387,7 +387,7 @@ fn parse_qualified_spell_cast_query(node: &Value) -> Option<QualifiedSpellCastQu
     })
 }
 
-fn parse_event_time_phase(name: &str) -> Option<EventTimePhase> {
+pub(super) fn parse_event_time_phase(name: &str) -> Option<EventTimePhase> {
     match name {
         "beginning" => Some(EventTimePhase::Beginning),
         "precombat_main" => Some(EventTimePhase::PrecombatMain),

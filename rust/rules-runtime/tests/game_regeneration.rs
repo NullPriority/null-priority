@@ -896,6 +896,7 @@ fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature()
         application_group: None,
         source: None,
         scope_filter: None,
+        aftermath_token: None,
     };
 
     // Questing Beast controller's combat damage ignores the prevention shield.

@@ -383,6 +383,7 @@ fn lowers_v6_new_operation_variants_and_operands() {
             destination: LinkedReturnDestination::BattlefieldOwner,
             tapped: false,
             delayed_next_end_step: false,
+            entry_counters: _,
         }
     ));
 
@@ -505,6 +506,10 @@ fn require_resolving_source_widens_v6_battlefield_occurrences_only() {
         "step.begin",
         "permanent.enter",
         "permanent.enter.self",
+        "land.played",
+        "creature.exploits.self",
+        "object.became_target",
+        "card.enter_graveyard",
     ] {
         let (rec, mut prog) =
             make_ctx_data(event, "battlefield", Some("{2}{B}"), vec![], vec![]);
@@ -538,6 +543,68 @@ fn require_resolving_source_widens_v6_battlefield_occurrences_only() {
         .unwrap()
         .for_instruction(0);
     assert!(require_resolving_source(&ctx, true, false).is_err());
+
+    // W7F: v5 rejects newly added occurrence events.
+    for event in [
+        "land.played",
+        "creature.exploits.self",
+        "object.became_target",
+        "card.enter_graveyard",
+    ] {
+        let (v5_rec, mut v5_prog) =
+            make_ctx_data(event, "battlefield", None, vec![], vec![]);
+        v5_prog.abilities[0]
+            .coverage
+            .push("current_ability_fragment_required".to_string());
+        let v5_base = LoweringContext::new(&v5_rec, &v5_prog, 5);
+        let v5_ctx = v5_base
+            .for_ability(&v5_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            require_resolving_source(&v5_ctx, true, false).is_err(),
+            "{event} must stay rejected on v5"
+        );
+    }
+
+    // W7F: hand activate (Channel) admitted on v6 only when cost_schema.discard_source == true.
+    let (ch_rec, mut ch_prog) = make_ctx_data("activate", "hand", Some("{2}{U}"), vec![], vec![]);
+    ch_prog.abilities[0].cost_schema = Some(json!({ "discard_source": true }));
+    let ch_base = LoweringContext::new(&ch_rec, &ch_prog, 6);
+    let ch_ctx = ch_base
+        .for_ability(&ch_prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert!(require_resolving_source(&ch_ctx, false, true).is_ok());
+    assert!(require_resolving_source(&ch_ctx, false, false).is_err());
+
+    let ch_v5_base = LoweringContext::new(&ch_rec, &ch_prog, 5);
+    let ch_v5_ctx = ch_v5_base
+        .for_ability(&ch_prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert!(require_resolving_source(&ch_v5_ctx, false, true).is_err());
+
+    // Fail-closed: hand activation without discard_source stays rejected.
+    let (bad_hand_rec, bad_hand_prog) =
+        make_ctx_data("activate", "hand", Some("{U}"), vec![], vec![]);
+    let bad_hand_base = LoweringContext::new(&bad_hand_rec, &bad_hand_prog, 6);
+    let bad_hand_ctx = bad_hand_base
+        .for_ability(&bad_hand_prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert!(require_resolving_source(&bad_hand_ctx, false, true).is_err());
+
+    // Fail-closed: graveyard activation stays rejected.
+    let (bad_gy_rec, mut bad_gy_prog) =
+        make_ctx_data("activate", "graveyard", Some("{1}{B}"), vec![], vec![]);
+    bad_gy_prog.abilities[0].cost_schema = Some(json!({ "discard_source": true }));
+    let bad_gy_base = LoweringContext::new(&bad_gy_rec, &bad_gy_prog, 6);
+    let bad_gy_ctx = bad_gy_base
+        .for_ability(&bad_gy_prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert!(require_resolving_source(&bad_gy_ctx, false, true).is_err());
 }
 
 #[test]
@@ -1661,10 +1728,19 @@ fn wave7o_registers_goad_detain_suspect_manifest_opcodes() {
             .unwrap(),
             Operation::ManifestTop
         );
-        assert!(
+        assert_eq!(
             lower_instruction(
                 &ctx_v6,
                 &json!({ "op": op_name, "mode": "dread", "player": "$controller" }),
+                &[],
+            )
+            .unwrap(),
+            Operation::ManifestDread
+        );
+        assert!(
+            lower_instruction(
+                &ctx_v6,
+                &json!({ "op": op_name, "mode": "death_counter_count", "player": "$controller" }),
                 &[],
             )
             .is_err()
@@ -2658,4 +2734,62 @@ fn v6_creature_power_damage_resolving_abilities_and_self_zone_move() {
         lower_instruction(&squee_nested, &gy_return, &[]).unwrap(),
         Operation::ReturnSourceToHand
     );
+}
+
+#[test]
+fn offer_draw_v6_attack_defending_player_lowers_to_context_player_optional_draw() {
+    let op = json!({
+        "op": "offer_draw",
+        "player": "$context.defending_player",
+        "drawer": "$context.defending_player",
+        "count": 1,
+        "private": true,
+        "event_optional_draw_version": 1,
+    });
+    let (rec, prog) = make_ctx_data(
+        "creature.attacks",
+        "battlefield",
+        Some("{3}{U}{U}"),
+        vec![
+            "resolution.event_player.fixed_result",
+            "resolution.event_player.optional_draw",
+            "zone.draw.library_to_hand",
+        ],
+        vec![op.clone()],
+    );
+    let v6_base = LoweringContext::new(&rec, &prog, 6);
+    let v6_ctx = v6_base
+        .for_ability(&prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert_eq!(
+        lower_instruction(&v6_ctx, &op, &[]).unwrap(),
+        Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::ContextPlayer,
+                body: vec![Operation::DrawFor {
+                    amount: 1,
+                    recipient: RecipientRef::ContextPlayer,
+                }],
+            },
+        }
+    );
+
+    // Reject targeted, V5, mismatched drawer, and non-v1 versions.
+    assert!(lower_instruction(&v6_ctx, &op, &[TargetRequirement::Player]).is_err());
+    let v5_base = LoweringContext::new(&rec, &prog, 5);
+    let v5_ctx = v5_base
+        .for_ability(&prog.abilities[0])
+        .unwrap()
+        .for_instruction(0);
+    assert!(lower_instruction(&v5_ctx, &op, &[]).is_err());
+    let mismatched = json!({
+        "op": "offer_draw",
+        "player": "$context.defending_player",
+        "drawer": "$controller",
+        "count": 1,
+        "private": true,
+        "event_optional_draw_version": 5,
+    });
+    assert!(lower_instruction(&v6_ctx, &mismatched, &[]).is_err());
 }

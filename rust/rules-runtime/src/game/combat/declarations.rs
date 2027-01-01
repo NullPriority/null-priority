@@ -1,6 +1,6 @@
 use super::attack_obligations::{
     attack_objective, best_independent_attack_aims, declared_required_attackers_snapshot,
-    required_attack_duties_with_rules,
+    required_attack_duties_with_read,
 };
 use super::constraints::{DeclarationProblem, Edge, Requirement, Restriction};
 use super::declaration_rules::{
@@ -443,11 +443,12 @@ fn evaluate_attacker_candidate(
         }
         &filtered_aims
     };
-    let mut duties = required_attack_duties_with_rules(
+    let mut duties = required_attack_duties_with_read(
+        read,
         card,
         required_attackers.contains(&attacker),
         &creature.declaration_rules,
-    );
+    )?;
     if let Some(required_defender) =
         state.forced_attack_player(attacker, crate::game::scheduler::turn(state).number)
     {
@@ -642,13 +643,14 @@ pub(super) fn attack_problem_with_costs(
         if !costed.is_empty() {
             let card = state.object(option.attacker)?;
             let rules = read.current(option.attacker)?;
-            let mut duties = required_attack_duties_with_rules(
+            let mut duties = required_attack_duties_with_read(
+                &read,
                 card,
                 state.combat.required_attackers.contains(&option.attacker),
                 rules
                     .as_ref()
                     .map_or(&[], |facts| facts.declaration_rules.as_slice()),
-            );
+            )?;
             if let Some(required_defender) = state.forced_attack_player(
                 option.attacker,
                 crate::game::scheduler::turn(state).number,
@@ -2091,6 +2093,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

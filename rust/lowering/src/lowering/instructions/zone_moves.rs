@@ -16,6 +16,7 @@ pub(crate) mod graveyard_return_gy_exact_ops;
 pub(crate) mod graveyard_return_reanimate_gy;
 pub(crate) mod reanimation_reanimate_ext;
 pub(crate) mod reanimation_reanimate_gy;
+pub(crate) mod put_graveyard_targets_in_library;
 pub(crate) mod reattachment;
 pub(crate) mod sacrifice_mana;
 pub(crate) mod sacrifice_removal_sac;
@@ -1253,29 +1254,49 @@ pub(super) fn lower_move_public_zone_set(
 ) -> LoweringResult<Operation> {
     match lower_move_public_zone_set_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => match exile::lower_move_public_zone_set(
-            ctx,
-            map,
-            targets,
-            derivatives,
-        ) {
-            Ok(op) => Ok(op),
-            Err(_) => match super::super::move_ops::lower_move_public_zone_set_command(
-                ctx,
-                map,
-                targets,
-                derivatives,
-            ) {
-                Ok(op) => Ok(op),
-                Err(_) => super::super::move_ops::lower_move_public_zone_set_battlefield_reanimate(
+        Err(existing_err) => {
+            let set_obj = map.get("set").and_then(Value::as_object);
+            if set_obj.is_some_and(|set| set.contains_key("same_name_target")) {
+                return super::super::move_ops::lower_move_public_zone_set_same_name(
                     ctx,
                     map,
                     targets,
                     derivatives,
-                )
-                .map_err(|_| existing_err),
-            },
-        },
+                );
+            }
+            if set_obj
+                .and_then(|set| set.get("schema_version"))
+                .and_then(Value::as_u64)
+                == Some(20)
+            {
+                return super::super::move_ops::lower_move_public_zone_set_command(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                );
+            }
+            match exile::lower_move_public_zone_set(ctx, map, targets, derivatives) {
+                Ok(op) => Ok(op),
+                Err(exile_err) => {
+                    match super::super::move_ops::lower_move_public_zone_set_battlefield_reanimate(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    ) {
+                        Ok(op) => Ok(op),
+                        Err(_) => {
+                            if ctx.schema_version >= 6 {
+                                Err(exile_err)
+                            } else {
+                                Err(existing_err)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1592,11 +1613,32 @@ fn lower_linked_exile_return_base(
     if tapped && destination == LinkedReturnDestination::Hand {
         return Err(err("linked exile returned to hand cannot enter tapped"));
     }
+    let entry_counters = super::super::linked_exile::parse_linked_entry_counters(
+        spec,
+        ctx.schema_version,
+        "linked_exile_return spec",
+    )?;
+    if !entry_counters.is_empty() && destination == LinkedReturnDestination::Hand {
+        return Err(err(
+            "linked exile returned to hand cannot enter with counters",
+        ));
+    }
+    if !entry_counters.is_empty()
+        && !matches!(
+            str_field(spec, "timing"),
+            Some("immediate" | "next_end_step")
+        )
+    {
+        return Err(err(
+            "linked_exile_return spec with non-empty `entry_counters` is only supported for immediate or next_end_step timing",
+        ));
+    }
     Ok(Operation::ReturnLinkedExiled {
         lifetime,
         destination,
         tapped,
         delayed_next_end_step: false,
+        entry_counters,
     })
 }
 

@@ -23,9 +23,9 @@ pub(crate) mod transfer;
 
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
+use _np_rules_native::game::artifacts::instruction::{InvestigateCount, Operation, RecipientRef};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
+use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::state::{PlayerCounterName, Zone};
 use super::super::context::{
@@ -57,6 +57,99 @@ use super::lower_counter_kind;
 
 use super::helpers::*;
 use super::permanent_state::parse_regeneration;
+
+pub(super) fn lower_investigate_sequential(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("investigate_sequential requires schema version 6+"));
+    }
+    if !targets.is_empty() {
+        return Err(err("investigate_sequential does not accept targets"));
+    }
+    let spec = token_batch_tokens_ext::parse_investigate_sequential(
+        &Value::Object(map.clone()),
+        ctx.schema_version,
+    )?;
+    let count = match spec.count {
+        token_batch_tokens_ext::InvestigateCountSpec::Fixed { value } => {
+            InvestigateCount::Amount {
+                expr: AmountExpr::Fixed(i32::try_from(value).map_err(|_| {
+                    err("investigate_sequential fixed count overflows i32")
+                })?),
+            }
+        }
+        token_batch_tokens_ext::InvestigateCountSpec::CommittedEventAmount {
+            coefficient, ..
+        } => {
+            let base = AmountExpr::Captured(BoundAmountRef::CommittedEventAmount);
+            let expr = if coefficient == 1 {
+                base
+            } else {
+                AmountExpr::Adjusted {
+                    expr: Box::new(base),
+                    arithmetic: AmountArithmetic {
+                        multiplier: i32::try_from(coefficient).map_err(|_| {
+                            err("investigate_sequential coefficient overflows i32")
+                        })?,
+                        offset: 0,
+                        divisor: None,
+                        rounding: None,
+                    },
+                }
+            };
+            InvestigateCount::Amount { expr }
+        }
+        token_batch_tokens_ext::InvestigateCountSpec::CastX { coefficient, .. } => {
+            let base = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+            let expr = if coefficient == 1 {
+                base
+            } else {
+                AmountExpr::Adjusted {
+                    expr: Box::new(base),
+                    arithmetic: AmountArithmetic {
+                        multiplier: i32::try_from(coefficient).map_err(|_| {
+                            err("investigate_sequential coefficient overflows i32")
+                        })?,
+                        offset: 0,
+                        divisor: None,
+                        rounding: None,
+                    },
+                }
+            };
+            InvestigateCount::Amount { expr }
+        }
+        token_batch_tokens_ext::InvestigateCountSpec::PublicQuery(pq) => {
+            let expr = pq.lowered_expr.ok_or_else(|| {
+                err("investigate_sequential public_query_effect_amount missing lowered AmountExpr")
+            })?;
+            InvestigateCount::Amount { expr }
+        }
+        token_batch_tokens_ext::InvestigateCountSpec::OpponentsWithLargerHands { .. } => {
+            InvestigateCount::OpponentsWithLargerHands
+        }
+    };
+    let clue_raw = serde_json::json!({
+        "op": "create_token",
+        "controller": "$controller",
+        "name": "Clue",
+        "quantity": 1,
+        "characteristics": {
+            "type_line": "Token Artifact \u{2014} Clue",
+            "literal_token_name_version": 1,
+            "activated_ability_profile": "two_sac_draw_card_v1",
+            "display_text": "{2}, Sacrifice this token: Draw a card.",
+        }
+    });
+    let clue_def = lower_fixed_token(ctx, &clue_raw)?;
+    let clue_token = register_token(derivatives, clue_def);
+    let op = Operation::InvestigateSequential { clue_token, count };
+    op.validate().map_err(|e| err(e.detail))?;
+    Ok(op)
+}
 
 pub(super) fn lower_populate(
     ctx: &LoweringContext<'_>,
@@ -1074,6 +1167,40 @@ pub(super) fn lower_create_token(
     let (tapped, attacking, cleanup) =
         extract_token_creation_options(&mut normalized, ctx.schema_version)?;
 
+    // Dynamic power/toughness AmountExpr objects (V6+) lowered onto
+    // `Operation::CreateTokenDynamicPT`, using placeholder "0" on TokenDefinition.
+    let mut power_expr = None;
+    let mut toughness_expr = None;
+    if let Some(chars) = normalized
+        .get_mut("characteristics")
+        .and_then(Value::as_object_mut)
+    {
+        if let Some(val) = chars.get("power").filter(|v| v.is_object()).cloned() {
+            if ctx.schema_version < 6 {
+                return Err(err("dynamic token power requires schema version 6+"));
+            }
+            power_expr = Some(super::damage_life::life_changes::lower_dynamic_amount(
+                ctx,
+                targets,
+                &val,
+                "token.characteristics.power",
+            )?);
+            chars.insert("power".to_owned(), Value::String("0".to_owned()));
+        }
+        if let Some(val) = chars.get("toughness").filter(|v| v.is_object()).cloned() {
+            if ctx.schema_version < 6 {
+                return Err(err("dynamic token toughness requires schema version 6+"));
+            }
+            toughness_expr = Some(super::damage_life::life_changes::lower_dynamic_amount(
+                ctx,
+                targets,
+                &val,
+                "token.characteristics.toughness",
+            )?);
+            chars.insert("toughness".to_owned(), Value::String("0".to_owned()));
+        }
+    }
+
     // Dynamic quantity token creation (V3+).
     let quantity_val = req_field(map, "quantity")?;
     if quantity_val.is_object() {
@@ -1084,6 +1211,18 @@ pub(super) fn lower_create_token(
         normalized.insert("quantity".to_owned(), Value::from(1));
         let token_def = lower_fixed_token(ctx, &Value::Object(normalized))?;
         let token = register_token(derivatives, token_def);
+        if power_expr.is_some() || toughness_expr.is_some() {
+            return Ok(Operation::CreateTokenDynamicPT {
+                token,
+                amount,
+                power_expr,
+                toughness_expr,
+                recipient,
+                tapped,
+                attacking,
+                cleanup,
+            });
+        }
         return Ok(Operation::CreateTokenAmount {
             token,
             amount,
@@ -1102,6 +1241,20 @@ pub(super) fn lower_create_token(
         .ok_or_else(|| err("create_token quantity must be a positive u32"))?;
     let token_def = lower_fixed_token(ctx, &Value::Object(normalized))?;
     let token = register_token(derivatives, token_def);
+    if power_expr.is_some() || toughness_expr.is_some() {
+        let count_i32 = i32::try_from(count)
+            .map_err(|_| err("create_token quantity exceeds i32 range"))?;
+        return Ok(Operation::CreateTokenDynamicPT {
+            token,
+            amount: AmountExpr::Fixed(count_i32),
+            power_expr,
+            toughness_expr,
+            recipient,
+            tapped,
+            attacking,
+            cleanup,
+        });
+    }
     Ok(Operation::CreateToken {
         token,
         count,
@@ -1345,9 +1498,7 @@ pub(super) fn lower_create_token_then_counters(
         amount: spec.amount,
     };
     op.validate().map_err(|e| err(e.detail))?;
-    Err(err(
-        "create_token_then_counters awaiting runtime execution in effects.rs (inline TokenDefinition)",
-    ))
+    Ok(op)
 }
 
 #[cfg(test)]
@@ -1423,5 +1574,68 @@ mod monstrosity_tests {
             .unwrap()
             .for_instruction(0);
         assert!(lower_adapt(&ctx_v5, as_map(&fixed), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn create_token_then_counters_lowers_v6_registers_derivative_and_fails_closed() {
+        let fixed = json!({
+            "op": "create_token_then_counters",
+            "controller": "$controller",
+            "source": "$source",
+            "amount": 3,
+            "schema_version": 1,
+            "token_mechanics": ["cr-111-tokens"],
+            "token": {
+                "op": "create_token",
+                "controller": "$controller",
+                "name": "Fractal Token",
+                "quantity": 1,
+                "characteristics": {
+                    "type_line": "Token Creature \u{2014} Fractal",
+                    "colors": ["U", "G"],
+                    "power": "0",
+                    "toughness": "0",
+                    "literal_token_name_version": 1
+                }
+            }
+        });
+        let (rec, mut prog) = make_ctx_data("resolve", "stack", None, vec![fixed.clone()]);
+        prog.abilities[0]
+            .capability_dependencies
+            .push("token.creation.fixed_definition".to_string());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+        let op = super::lower_create_token_then_counters(&ctx, as_map(&fixed), &[], &mut derivs)
+            .expect("v6 create_token_then_counters should lower");
+        match op {
+            Operation::CreateTokenThenCounters { token, amount } => {
+                assert_eq!(amount, _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(3));
+                assert_eq!(token.subtypes, vec!["fractal".to_string()]);
+                assert_eq!(derivs.len(), 1);
+                assert_eq!(derivs[0].id, token.id);
+            }
+            other => panic!("unexpected operation: {other:?}"),
+        }
+
+        // Zero counter amount fails closed.
+        let mut zero = fixed.clone();
+        zero["amount"] = json!(0);
+        let mut zero_derivs = Vec::new();
+        assert!(super::lower_create_token_then_counters(&ctx, as_map(&zero), &[], &mut zero_derivs).is_err());
+        assert!(zero_derivs.is_empty());
+
+        // Schema v5 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut v5_derivs = Vec::new();
+        assert!(super::lower_create_token_then_counters(&ctx_v5, as_map(&fixed), &[], &mut v5_derivs).is_err());
+        assert!(v5_derivs.is_empty());
     }
 }

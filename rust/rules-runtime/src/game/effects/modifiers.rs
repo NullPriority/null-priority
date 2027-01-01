@@ -211,6 +211,154 @@ pub(super) fn modify_source(
     apply_eot_modifiers(state, catalog, entry, &[source], EotPayload::Fixed(modifier))
 }
 
+/// Compute the signed Layer 7c delta for multiplying a single effective stat by
+/// `factor` (CR 107.1b, CR 613.4c). Missing stats default to `0` (CR 107.2).
+/// Negative effective stats are multiplied without flooring (e.g. `-2` doubled
+/// yields `-4`, delta `-2`).
+fn multiply_stat_delta(stat: Option<i32>, factor: u32) -> Result<i32, Error> {
+    let base = stat.unwrap_or(0);
+    let factor = i32::try_from(factor)
+        .map_err(|_| invalid_state("stat multiplier factor exceeds i32 range"))?;
+    let total = base
+        .checked_mul(factor)
+        .ok_or_else(|| invalid_state("stat multiplier result overflows i32"))?;
+    total
+        .checked_sub(base)
+        .ok_or_else(|| invalid_state("stat multiplier delta overflows i32"))
+}
+
+fn resolve_event_permanent_object(entry: &StackEntry) -> Result<ObjectRef, Error> {
+    match &entry.trigger_context {
+        events::TriggerContext::Attack { attacker, .. } => Ok(*attacker),
+        events::TriggerContext::Entry { permanent } => Ok(*permanent),
+        events::TriggerContext::SubscribedZone { subject, .. } => Ok(*subject),
+        _ => Err(invalid_state(
+            "stat multiplier event_permanent target requires an attack or entry trigger context",
+        )),
+    }
+}
+
+/// Execute `Operation::MultiplyStats` (CR 107.1b, CR 611.2c, CR 613.4c).
+///
+/// Reads each eligible creature's current signed effective power/toughness at
+/// resolution, groups recipients by exact `(power_delta, toughness_delta)`, and
+/// registers fixed Layer 7c (plus optional Layer 6 keyword) until-end-of-turn
+/// continuous modifiers so repeated doublings apply independently and later
+/// characteristic changes do not retroactively alter the delta.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn multiply_stats(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: &crate::game::artifacts::instruction::MultiplyStatsTarget,
+    stat: crate::game::artifacts::instruction::MultipliedStat,
+    factor: u32,
+    keywords: &[Keyword],
+    bound_target: Option<ObjectRef>,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::instruction::{MultipliedStat, MultiplyStatsTarget};
+
+    if factor < 2 {
+        return Err(invalid_artifact("multiply_stats requires factor >= 2"));
+    }
+    if !keywords_unique(keywords) {
+        return Err(invalid_artifact("duplicate keyword in multiply_stats"));
+    }
+    let candidates: Vec<ObjectRef> = match target {
+        MultiplyStatsTarget::Source => bindings::live_battlefield_source(state, entry)
+            .into_iter()
+            .collect(),
+        MultiplyStatsTarget::Target { .. } => bound_target.into_iter().collect(),
+        MultiplyStatsTarget::EventPermanent => vec![resolve_event_permanent_object(entry)?],
+        MultiplyStatsTarget::SourceAttachment {
+            relation: _,
+            required_types,
+            required_color,
+        } => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(false);
+            };
+            super::attached_permanent::resolve_attached_permanent(
+                state,
+                catalog,
+                source,
+                required_types,
+                *required_color,
+            )?
+            .into_iter()
+            .collect()
+        }
+        MultiplyStatsTarget::Predicate {
+            predicate,
+            exclude_source,
+        } => {
+            let matched = layers::select_battlefield(state, catalog, predicate, context(entry))?;
+            if *exclude_source {
+                matched
+                    .into_iter()
+                    .filter(|obj| entry.object.source.is_none_or(|src| src.id != obj.id))
+                    .collect()
+            } else {
+                matched
+            }
+        }
+    };
+    if candidates.is_empty() {
+        return Ok(false);
+    }
+
+    let mut groups: std::collections::BTreeMap<(i32, i32), Vec<ObjectRef>> =
+        std::collections::BTreeMap::new();
+    for obj in candidates {
+        if !state
+            .object(obj)
+            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+        {
+            continue;
+        }
+        let Some(facts) = layers::current_characteristics(state, catalog, obj)? else {
+            continue;
+        };
+        if !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        let power_delta = match stat {
+            MultipliedStat::Power | MultipliedStat::PowerAndToughness => {
+                multiply_stat_delta(facts.power, factor)?
+            }
+            MultipliedStat::Toughness => 0,
+        };
+        let toughness_delta = match stat {
+            MultipliedStat::Toughness | MultipliedStat::PowerAndToughness => {
+                multiply_stat_delta(facts.toughness, factor)?
+            }
+            MultipliedStat::Power => 0,
+        };
+        groups
+            .entry((power_delta, toughness_delta))
+            .or_default()
+            .push(obj);
+    }
+
+    let mut changed = false;
+    for ((power, toughness), recipients) in groups {
+        let modifier = Modifier {
+            granted_abilities: Vec::new(),
+            power,
+            toughness,
+            keywords: keywords.to_vec(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+        };
+        if modifier.is_empty() {
+            continue;
+        }
+        layers::add_until_end_of_turn_set(state, catalog, &recipients, modifier)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
 /// Apply `modifier` until end of turn strictly to the entering permanent's exact
 /// incarnation carried in `entry.trigger_context` (CR 400.7, CR 611.2c, CR 613).
 ///
@@ -1490,5 +1638,315 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn multiply_stat_delta_handles_positive_zero_negative_and_overflow() {
+        assert_eq!(multiply_stat_delta(Some(2), 2).unwrap(), 2);
+        assert_eq!(multiply_stat_delta(Some(3), 3).unwrap(), 6);
+        assert_eq!(multiply_stat_delta(Some(0), 2).unwrap(), 0);
+        assert_eq!(multiply_stat_delta(None, 2).unwrap(), 0);
+        // CR 107.1b: no floor on negative doubled power/toughness.
+        assert_eq!(multiply_stat_delta(Some(-2), 2).unwrap(), -2);
+        assert_eq!(multiply_stat_delta(Some(-2), 3).unwrap(), -4);
+        assert!(multiply_stat_delta(Some(i32::MAX), 2).is_err());
+        assert!(multiply_stat_delta(Some(i32::MIN), 2).is_err());
+    }
+
+    #[test]
+    fn multiply_stats_applies_independent_layer7c_deltas_and_keywords() {
+        use crate::game::artifacts::instruction::{
+            MultipliedStat, MultiplyStatsTarget, SourceAttachmentRelation,
+        };
+        use crate::game::artifacts::ControllerRelation;
+        use crate::game::combat::AttackRecipient;
+
+        let mut zero_pow_def = creature_def();
+        zero_pow_def.id = "40000000-0000-0000-0000-000000000002".into();
+        zero_pow_def.name = "Zero Wall".into();
+        zero_pow_def.power = Some(0);
+        zero_pow_def.toughness = Some(4);
+        zero_pow_def.abilities[0].id = format!("{}:spell", zero_pow_def.id);
+
+        let mut equip_def = creature_def();
+        equip_def.id = "40000000-0000-0000-0000-000000000003".into();
+        equip_def.name = "Test Jet".into();
+        equip_def.card_types = vec![CardType::Artifact];
+        equip_def.subtypes = vec!["equipment".into()];
+        equip_def.power = None;
+        equip_def.toughness = None;
+        equip_def.abilities[0].id = format!("{}:spell", equip_def.id);
+
+        let catalog = fixture_catalog_v6(vec![creature_def(), zero_pow_def, equip_def]).unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "multiply-stats-test".into(),
+                seed: 29,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "40000000-0000-0000-0000-000000000002".into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: "40000000-0000-0000-0000-000000000003".into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ids = state.objects_in(owner, Zone::Battlefield);
+        let bear = state.card(ids[0]).unwrap().reference();
+        let wall = state.card(ids[1]).unwrap().reference();
+        let equip = state.card(ids[2]).unwrap().reference();
+
+        // Double bear's power twice independently: 2/2 -> 4/2 -> 8/2.
+        let bear_entry = test_entry(owner, Some(bear));
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &bear_entry,
+                &MultiplyStatsTarget::Source,
+                MultipliedStat::Power,
+                2,
+                &[],
+                None,
+            )
+            .unwrap()
+        );
+        let f1 = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((f1.power, f1.toughness), (Some(4), Some(2)));
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &bear_entry,
+                &MultiplyStatsTarget::Source,
+                MultipliedStat::Power,
+                2,
+                &[],
+                None,
+            )
+            .unwrap()
+        );
+        let f2 = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((f2.power, f2.toughness), (Some(8), Some(2)));
+
+        // Zero-power creature with no keywords installs no empty modifier.
+        let wall_entry = test_entry(owner, Some(wall));
+        assert!(
+            !multiply_stats(
+                &mut state,
+                &catalog,
+                &wall_entry,
+                &MultiplyStatsTarget::Target { slot: 0 },
+                MultipliedStat::Power,
+                2,
+                &[],
+                Some(wall),
+            )
+            .unwrap()
+        );
+        // Zero-power creature with granted keyword still grants FirstStrike (Legion Leadership).
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &wall_entry,
+                &MultiplyStatsTarget::Target { slot: 0 },
+                MultipliedStat::Power,
+                2,
+                &[Keyword::FirstStrike],
+                Some(wall),
+            )
+            .unwrap()
+        );
+        let wf = layers::current_characteristics(&state, &catalog, wall)
+            .unwrap()
+            .unwrap();
+        assert_eq!((wf.power, wf.toughness), (Some(0), Some(4)));
+        assert!(wf.has_keyword(Keyword::FirstStrike));
+
+        // Negative effective power doubles without flooring: 0 - 3 = -3 -> -6 (delta -3).
+        layers::add_until_end_of_turn_set(
+            &mut state,
+            &catalog,
+            &[wall],
+            Modifier {
+                power: -3,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            },
+        )
+        .unwrap();
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &wall_entry,
+                &MultiplyStatsTarget::Target { slot: 0 },
+                MultipliedStat::Power,
+                2,
+                &[],
+                Some(wall),
+            )
+            .unwrap()
+        );
+        let wf_neg = layers::current_characteristics(&state, &catalog, wall)
+            .unwrap()
+            .unwrap();
+        assert_eq!((wf_neg.power, wf_neg.toughness), (Some(-6), Some(4)));
+
+        // SourceAttachment (Junk Jet): unattached fizzles; attached to bear doubles bear's power.
+        let equip_entry = test_entry(owner, Some(equip));
+        let equipped_target = MultiplyStatsTarget::SourceAttachment {
+            relation: SourceAttachmentRelation::EquippedObject,
+            required_types: vec![CardType::Creature],
+            required_color: None,
+        };
+        assert!(
+            !multiply_stats(
+                &mut state,
+                &catalog,
+                &equip_entry,
+                &equipped_target,
+                MultipliedStat::Power,
+                2,
+                &[],
+                None,
+            )
+            .unwrap()
+        );
+        state.attach_to_object_with_effect(equip, bear, None).unwrap();
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &equip_entry,
+                &equipped_target,
+                MultipliedStat::Power,
+                2,
+                &[],
+                None,
+            )
+            .unwrap()
+        );
+        let bf_eq = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((bf_eq.power, bf_eq.toughness), (Some(16), Some(2)));
+
+        // Predicate with exclude_source + Vigilance (God-Eternal Rhonas): excludes bear,
+        // doubles wall's toughness (4 -> 8) and grants Vigilance to wall only.
+        let pred_target = MultiplyStatsTarget::Predicate {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            exclude_source: true,
+        };
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &bear_entry,
+                &pred_target,
+                MultipliedStat::PowerAndToughness,
+                2,
+                &[Keyword::Vigilance],
+                None,
+            )
+            .unwrap()
+        );
+        let bf_after_pred = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((bf_after_pred.power, bf_after_pred.toughness), (Some(16), Some(2)));
+        assert!(!bf_after_pred.has_keyword(Keyword::Vigilance));
+        let wf_after_pred = layers::current_characteristics(&state, &catalog, wall)
+            .unwrap()
+            .unwrap();
+        assert_eq!((wf_after_pred.power, wf_after_pred.toughness), (Some(-12), Some(8)));
+        assert!(wf_after_pred.has_keyword(Keyword::Vigilance));
+
+        // EventPermanent requires an attack or entry trigger context.
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &bear_entry,
+                &MultiplyStatsTarget::EventPermanent,
+                MultipliedStat::Power,
+                2,
+                &[],
+                None,
+            )
+            .is_err()
+        );
+        let mut atk_entry = test_entry(owner, Some(equip));
+        atk_entry.trigger_context = events::TriggerContext::Attack {
+            declaration: EventId(1),
+            member: 0,
+            attacker: bear,
+            recipient: AttackRecipient::Player(opponent),
+        };
+        assert!(
+            multiply_stats(
+                &mut state,
+                &catalog,
+                &atk_entry,
+                &MultiplyStatsTarget::EventPermanent,
+                MultipliedStat::Power,
+                3,
+                &[],
+                None,
+            )
+            .unwrap()
+        );
+        let bf_tripled = layers::current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((bf_tripled.power, bf_tripled.toughness), (Some(48), Some(2)));
     }
 }

@@ -38,6 +38,7 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
             | S::BeginningPhaseAdvanced { .. }
+            | S::ExtraCombatAdvanced { .. }
             | S::TurnAgendaInitialized { .. }
             | S::ExtraTurnDeparted { .. }
             | S::TurnEntryBegan { .. },
@@ -51,7 +52,9 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::TurnBegan { .. }
             | S::ExtraTurnScheduled { .. }
             | S::TurnSkipped { .. }
+            | S::ExtraTurnSkippedByStatic { .. }
             | S::BeginningPhaseScheduled { .. }
+            | S::ExtraCombatScheduled { .. }
             | S::TurnSkipScheduled { .. }
             | S::TurnOrderReversed { .. }
             | S::StepBegan { .. }
@@ -77,6 +80,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::ResolutionManaPaid { .. }
         | EventKind::Cycled { .. }
         | EventKind::Exploited { .. }
+        | EventKind::BecameMonstrous { .. }
         | EventKind::AbilityActivated { .. }
         | EventKind::SpellCast { .. }
         | EventKind::ZoneChanged { .. }
@@ -312,6 +316,10 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         E::Exploited { source, sacrificed, controller, .. } => {
             result.object(*source);
             result.object(*sacrificed);
+            result.player(*controller);
+        }
+        E::BecameMonstrous { permanent, controller, .. } => {
+            result.object(*permanent);
             result.player(*controller);
         }
         E::SoulbondPaired { first, second, .. } => {

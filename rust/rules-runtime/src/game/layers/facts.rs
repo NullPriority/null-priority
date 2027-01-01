@@ -373,6 +373,23 @@ pub fn current_characteristics(
     CharacteristicRead::new(state, catalog).current(target)
 }
 
+/// Return the base power of a live creature object (printed, characteristic-defining,
+/// copy/token/face-down override) using the canonical `base_values` owner.
+pub fn base_power(
+    state: &State,
+    catalog: &Catalog,
+    target: ObjectRef,
+) -> Result<Option<i32>, Error> {
+    let Some(card) = available_card(state, target)? else {
+        return Ok(None);
+    };
+    let early = early_facts(state, catalog, card)?;
+    if !early.has_type(CardType::Creature) {
+        return Ok(None);
+    }
+    Ok(base_values(state, catalog, card, &early, card.controller)?.power)
+}
+
 /// The admitted single-face spell placed prospectively on the stack for pricing.
 /// The reference is still the exact original object for validating that proposal.
 pub fn casting_characteristics(

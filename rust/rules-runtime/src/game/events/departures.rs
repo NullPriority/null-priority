@@ -6,7 +6,7 @@ use super::{DamageSource, Event, EventError, EventId, EventKind, ZoneDeparture};
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::instruction_path::EffectCondition;
 use crate::game::artifacts::quantity::{
-    AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity,
+    AmountExpr, BoundAmountRef, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity,
 };
 use crate::game::artifacts::{AbilityId, CardDefinition, CardType, Catalog, Keyword, Operation};
 use crate::game::combat::{self, AttackRecipient, CombatEvent};
@@ -926,6 +926,15 @@ pub(super) fn capture_batch(
                 .and_then(|id| catalog.ability(id))
             {
                 capture_mentor_power(&mut requests, &refs, entry.object.source, ability);
+                if let Some(remaining) = ability.instructions.get(entry.instruction..) {
+                    capture_event_object_lki(
+                        state,
+                        &mut requests,
+                        &refs,
+                        entry.trigger_context,
+                        remaining,
+                    );
+                }
                 add_program_demands(
                     &mut requests,
                     &refs,
@@ -944,6 +953,13 @@ pub(super) fn capture_batch(
             note_attack(&mut requests, &refs, waiting.context);
             if let Some(ability) = catalog.ability(&waiting.ability) {
                 capture_mentor_power(&mut requests, &refs, waiting.source, ability);
+                capture_event_object_lki(
+                    state,
+                    &mut requests,
+                    &refs,
+                    waiting.context,
+                    &ability.instructions,
+                );
                 add_program_demands(
                     &mut requests,
                     &refs,
@@ -1026,6 +1042,78 @@ fn capture_mentor_power(
         ensure_demand(requests, source)
             .quantities
             .push(QuantityDemand::SourceStat(EffectiveStat::Power));
+    }
+}
+
+fn trigger_context_event_subject(
+    state: &State,
+    context: super::TriggerContext,
+) -> Option<ObjectRef> {
+    match context {
+        super::TriggerContext::Entry { permanent } => Some(permanent),
+        super::TriggerContext::SubscribedZone { subject, .. } => Some(subject),
+        super::TriggerContext::Cast { spell, .. } => Some(spell),
+        super::TriggerContext::Attack { attacker, .. } => Some(attacker),
+        super::TriggerContext::CounterPlaced { subject, .. }
+        | super::TriggerContext::CounterRemoved { subject, .. } => Some(subject),
+        super::TriggerContext::AttachmentChanged { attachment, .. } => Some(attachment),
+        super::TriggerContext::Mutated { permanent, .. } => Some(permanent),
+        super::TriggerContext::Tap { event } => {
+            match event_at_rows(&state.events.journal, event).map(|row| &row.kind) {
+                Some(EventKind::TapChanged { before, .. }) => Some(before.reference),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn amount_uses_event_object_departure(expr: &AmountExpr) -> bool {
+    match expr {
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            read: ObjectRead::CurrentOrDeparture,
+            ..
+        }) => true,
+        AmountExpr::Adjusted { expr, .. } => amount_uses_event_object_departure(expr),
+        _ => false,
+    }
+}
+
+fn instructions_use_event_object_departure(instructions: &[Operation]) -> bool {
+    instructions.iter().any(|operation| {
+        operation
+            .amount_operands()
+            .any(amount_uses_event_object_departure)
+            || match operation {
+                Operation::OptionalControlled { optional } => {
+                    instructions_use_event_object_departure(&optional.body)
+                }
+                Operation::Sequence { body } => instructions_use_event_object_departure(body),
+                Operation::Conditional {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    instructions_use_event_object_departure(then_body)
+                        || instructions_use_event_object_departure(else_body)
+                }
+                _ => false,
+            }
+    })
+}
+
+fn capture_event_object_lki(
+    state: &State,
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    context: super::TriggerContext,
+    instructions: &[Operation],
+) {
+    let Some(subject) = trigger_context_event_subject(state, context) else {
+        return;
+    };
+    if refs.contains(&subject) && instructions_use_event_object_departure(instructions) {
+        ensure_demand(requests, subject).effective = true;
     }
 }
 

@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -26,8 +26,13 @@ use crate::lowering::context::{
 ///     "controller_untap_step_count": N, "schema_version": 2}` (*Telekinesis*,
 ///   `N = 1..=u8::MAX`) -> `Operation::ProhibitNextUntap { target: 0, steps: N }`.
 ///
-/// Fails closed on event-bound cards (`$event.damaged_permanent`,
-/// `$event.block_counterpart`, `$event.permanent_object`), source-bound cards
+/// - `{"op": "prohibit_next_untap", "card": "$event.damaged_permanent"}`
+///   (9 corpus rows, e.g. *Kashi-Tribe Warriors*) ->
+///   `Operation::ProhibitNextUntapEventObject { source: EventObjectRef::DamagedPermanent, steps: 1 }`
+///   (also admits `controller_untap_step_count` in `1..=2` with `schema_version: 2`).
+///
+/// Fails closed on other event-bound cards (`$event.block_counterpart`,
+/// `$event.permanent_object`), source-bound cards
 /// (`$source.zone_object`), target-group bindings (`$target_group.*`),
 /// player-scoped sets (`player` + `scope`), and attacking-creature sets
 /// (`attacking_creatures_next_untap_version`).
@@ -103,6 +108,25 @@ pub(crate) fn lower_prohibit_next_untap(
                 )));
             }
             Ok(Operation::ProhibitNextUntap { target: 0, steps })
+        }
+        "$event.damaged_permanent" => {
+            if !targets.is_empty() {
+                return Err(err(format!(
+                    "prohibit_next_untap event binding `{card}` requires 0 targets, got {}",
+                    targets.len()
+                )));
+            }
+            if !matches!(steps, 1 | 2) {
+                return Err(err(format!(
+                    "prohibit_next_untap event binding `{card}` requires steps 1 or 2, got {steps}"
+                )));
+            }
+            let op = Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::DamagedPermanent,
+                steps,
+            };
+            op.validate().map_err(|e| err(e.to_string()))?;
+            Ok(op)
         }
         "$source.zone_object" | "$source" => Err(err(format!(
             "prohibit_next_untap source binding `{card}` requires a source-targeted untap prohibition Operation (target is non-optional u8)"
@@ -254,7 +278,6 @@ mod tests {
         let mut derivs = Vec::new();
 
         for bad in [
-            json!({ "op": "prohibit_next_untap", "card": "$event.damaged_permanent" }),
             json!({ "op": "prohibit_next_untap", "card": "$event.block_counterpart" }),
             json!({ "op": "prohibit_next_untap", "card": "$event.permanent_object" }),
             json!({ "op": "prohibit_next_untap", "card": "$source.zone_object" }),
@@ -270,5 +293,53 @@ mod tests {
                 "expected fail-closed error for {bad}"
             );
         }
+    }
+
+    #[test]
+    fn prohibit_next_untap_lowers_damaged_permanent_event_binding() {
+        let plain = json!({ "op": "prohibit_next_untap", "card": "$event.damaged_permanent" });
+        let two_steps = json!({
+            "op": "prohibit_next_untap",
+            "card": "$event.damaged_permanent",
+            "controller_untap_step_count": 2,
+            "schema_version": 2,
+        });
+        let three_steps = json!({
+            "op": "prohibit_next_untap",
+            "card": "$event.damaged_permanent",
+            "controller_untap_step_count": 3,
+            "schema_version": 2,
+        });
+        let (rec, prog) = make_ctx_data("damage.dealt", "battlefield", vec![], plain.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_prohibit_next_untap(&ctx, as_map(&plain), &[], &mut derivs).unwrap(),
+            Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::DamagedPermanent,
+                steps: 1,
+            }
+        );
+        assert_eq!(
+            lower_prohibit_next_untap(&ctx, as_map(&two_steps), &[], &mut derivs).unwrap(),
+            Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::DamagedPermanent,
+                steps: 2,
+            }
+        );
+        assert!(lower_prohibit_next_untap(&ctx, as_map(&three_steps), &[], &mut derivs).is_err());
+        let targets = [TargetRequirement::Creature];
+        assert!(lower_prohibit_next_untap(&ctx, as_map(&plain), &targets, &mut derivs).is_err());
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_prohibit_next_untap(&ctx_v5, as_map(&plain), &[], &mut derivs).is_err());
     }
 }

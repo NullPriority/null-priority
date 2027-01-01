@@ -73,6 +73,90 @@ impl State {
             .filter(|&seat| self.player(seat).is_ok_and(|player| player.in_game))
     }
 
+    /// CR 701.38: Live players continuously goading `card` via attached,
+    /// unphased, face-up battlefield Auras or Equipment with
+    /// `AbilityKind::AttachedGoad`. Callers must ensure `card` is a creature.
+    pub(crate) fn attached_goaders_with_read(
+        read: &crate::game::layers::CharacteristicRead<'_>,
+        card: &super::Card,
+    ) -> Result<Vec<SeatId>, crate::game::wire::Error> {
+        if card.zone != Zone::Battlefield || card.phased_out || card.attachments.is_empty() {
+            return Ok(Vec::new());
+        }
+        let state = read.state();
+        let mut goaders = std::collections::BTreeSet::new();
+        for &att_ref in &card.attachments {
+            let Ok(att_card) = state.object(att_ref) else {
+                continue;
+            };
+            if att_card.zone != Zone::Battlefield
+                || att_card.phased_out
+                || att_card.face_down
+                || att_card.attached_to != Some(super::AttachmentTarget::Object(card.reference()))
+                || !state.player(att_card.controller).is_ok_and(|p| p.in_game)
+            {
+                continue;
+            }
+            let Some(active) = crate::game::layers::active_source_abilities(read, att_ref)? else {
+                continue;
+            };
+            let matched = active.programs.iter().any(|ability| {
+                let crate::game::artifacts::AbilityKind::AttachedGoad { source_subtype } =
+                    &ability.kind
+                else {
+                    return false;
+                };
+                let expected = match source_subtype {
+                    crate::game::artifacts::AttachedGoadSubtype::Aura => "aura",
+                    crate::game::artifacts::AttachedGoadSubtype::Equipment => "equipment",
+                };
+                active
+                    .registry_owner
+                    .subtypes
+                    .iter()
+                    .any(|subtype| subtype.eq_ignore_ascii_case(expected))
+            });
+            if matched {
+                goaders.insert(att_card.controller);
+            }
+        }
+        Ok(goaders.into_iter().collect())
+    }
+
+    /// CR 701.38: Live players continuously goading `object` via attached
+    /// Auras or Equipment with `AbilityKind::AttachedGoad`.
+    pub fn attached_goaders(
+        &self,
+        catalog: &crate::game::artifacts::Catalog,
+        object: ObjectRef,
+    ) -> Result<Vec<SeatId>, crate::game::wire::Error> {
+        let Ok(card) = self.require_battlefield_object(object) else {
+            return Ok(Vec::new());
+        };
+        if card.phased_out || card.attachments.is_empty() {
+            return Ok(Vec::new());
+        }
+        let read = crate::game::layers::CharacteristicRead::new(self, catalog);
+        let is_creature = read
+            .current(object)?
+            .is_some_and(|facts| facts.has_type(crate::game::artifacts::CardType::Creature));
+        if !is_creature {
+            return Ok(Vec::new());
+        }
+        Self::attached_goaders_with_read(&read, card)
+    }
+
+    /// CR 701.38: Whether `object` is currently goaded by either an
+    /// event-committed designation or a live attached Aura/Equipment.
+    pub fn is_goaded_including_attached(
+        &self,
+        catalog: &crate::game::artifacts::Catalog,
+        object: ObjectRef,
+    ) -> Result<bool, crate::game::wire::Error> {
+        Ok(self.is_goaded(object) || !self.attached_goaders(catalog, object)?.is_empty())
+    }
+
+
     /// Return the new applicable lifetime, or None if the same goader's
     /// existing designation already supplies this full duration.
     pub(crate) fn prepare_goad_designation(
@@ -379,5 +463,169 @@ mod tests {
         assert_eq!(state.expire_goad_designations(bob, 1), vec![creature]);
         assert!(!state.is_goaded_by_multiple(creature));
         assert_eq!(state.goaders(creature).collect::<Vec<_>>(), vec![carol]);
+    }
+
+    #[test]
+    fn attached_goad_follows_aura_and_equipment_lifetime_and_phasing() {
+        use crate::game::artifacts::{
+            AbilityKind, AttachedGoadSubtype, CardDefinition, CardType, ManaCost,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::AttachmentTarget;
+
+        let make_def = |id: &str, name: &str, card_types: Vec<CardType>, subtypes: Vec<String>, extra_abilities| {
+            let is_creature = card_types.contains(&CardType::Creature);
+            let mut abilities = vec![fixture_ability(
+                &format!("{id}:fixture:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )];
+            abilities.extend(extra_abilities);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes,
+                power: is_creature.then_some(2),
+                toughness: is_creature.then_some(2),
+                keywords: Vec::new(),
+                color_identity: Vec::new(),
+                colors: Vec::new(),
+                mana_cost: Some(ManaCost { generic: 1, colored: [0; 6] }),
+                aura_enchant: None,
+                abilities,
+                source: fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+
+        let creature_id = "00000000-0000-0000-0000-000000000201";
+        let rock_id = "00000000-0000-0000-0000-000000000202";
+        let aura_id = "00000000-0000-0000-0000-000000000203";
+        let equip_id = "00000000-0000-0000-0000-000000000204";
+        let bad_subtype_id = "00000000-0000-0000-0000-000000000205";
+
+        let catalog = fixture_catalog_v6(vec![
+            make_def(creature_id, "Fixture Bear", vec![CardType::Creature], Vec::new(), vec![]),
+            make_def(rock_id, "Fixture Rock", vec![CardType::Artifact], Vec::new(), vec![]),
+            make_def(
+                aura_id,
+                "Fixture Impetus",
+                vec![CardType::Enchantment],
+                vec!["Aura".into()],
+                vec![fixture_ability(
+                    &format!("{aura_id}:static:goad"),
+                    AbilityKind::AttachedGoad { source_subtype: AttachedGoadSubtype::Aura },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+            make_def(
+                equip_id,
+                "Fixture Blade",
+                vec![CardType::Artifact],
+                vec!["Equipment".into()],
+                vec![fixture_ability(
+                    &format!("{equip_id}:static:goad"),
+                    AbilityKind::AttachedGoad { source_subtype: AttachedGoadSubtype::Equipment },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+            make_def(
+                bad_subtype_id,
+                "Mismatched Subtype Aura",
+                vec![CardType::Enchantment],
+                vec!["Aura".into()],
+                vec![fixture_ability(
+                    &format!("{bad_subtype_id}:static:goad"),
+                    AbilityKind::AttachedGoad { source_subtype: AttachedGoadSubtype::Equipment },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+        ])
+        .unwrap();
+
+        let mut state = super::super::tests::match_state(803, 3);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let insert = |state: &mut State, def: &str, owner: SeatId| {
+            state
+                .insert_card(
+                    FixtureCard {
+                        definition: def.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .unwrap()
+        };
+        let attach = |state: &mut State, att: ObjectRef, host: ObjectRef| {
+            state.object_mut(att).unwrap().attached_to = Some(AttachmentTarget::Object(host));
+            state.object_mut(host).unwrap().attachments.insert(att);
+        };
+
+        let bear = insert(&mut state, creature_id, bob);
+        let rock = insert(&mut state, rock_id, bob);
+        let aura = insert(&mut state, aura_id, alice);
+        let equip = insert(&mut state, equip_id, carol);
+        let mismatched = insert(&mut state, bad_subtype_id, carol);
+
+        assert!(!state.is_goaded_including_attached(&catalog, bear).unwrap());
+        attach(&mut state, aura, bear);
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![alice]);
+        assert!(state.is_goaded_including_attached(&catalog, bear).unwrap());
+
+        // Non-creature permanent is not goaded by attached Aura.
+        let rock_aura = insert(&mut state, aura_id, alice);
+        attach(&mut state, rock_aura, rock);
+        assert!(state.attached_goaders(&catalog, rock).unwrap().is_empty());
+
+        // Mismatched subtype does not goad.
+        attach(&mut state, mismatched, bear);
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![alice]);
+
+        // Equipment with matching subtype adds its controller.
+        attach(&mut state, equip, bear);
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![alice, carol]);
+
+        // Non-reciprocal attached_to stops goading.
+        state.object_mut(equip).unwrap().attached_to = None;
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![alice]);
+        state.object_mut(equip).unwrap().attached_to = Some(AttachmentTarget::Object(bear));
+
+        // Phasing out or turning face-down releases attached goad.
+        state.object_mut(aura).unwrap().phased_out = true;
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![carol]);
+        state.object_mut(aura).unwrap().phased_out = false;
+        state.object_mut(aura).unwrap().face_down = true;
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![carol]);
+        state.object_mut(aura).unwrap().face_down = false;
+
+        // Phasing out the creature releases attached goad.
+        state.object_mut(bear).unwrap().phased_out = true;
+        assert!(state.attached_goaders(&catalog, bear).unwrap().is_empty());
+        state.object_mut(bear).unwrap().phased_out = false;
+
+        // Moving attachments off the battlefield releases attached goad.
+        state.move_object(aura, Zone::Graveyard, None).unwrap();
+        assert_eq!(state.attached_goaders(&catalog, bear).unwrap(), vec![carol]);
+        state.move_object(equip, Zone::Exile, None).unwrap();
+        assert!(state.attached_goaders(&catalog, bear).unwrap().is_empty());
+        assert!(!state.is_goaded_including_attached(&catalog, bear).unwrap());
     }
 }

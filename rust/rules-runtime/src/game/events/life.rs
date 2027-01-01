@@ -321,6 +321,162 @@ pub fn apply_life_batch(
     Ok(())
 }
 
+fn signed_life_delta(from: i32, to: i32) -> Result<i64, EventError> {
+    i64::from(to)
+        .checked_sub(i64::from(from))
+        .ok_or(EventError::Invalid("life exchange delta overflow"))
+}
+
+fn resolve_exchange_leg(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+    delta: i64,
+) -> Result<super::life_replacement::LifeChangeResolution, EventError> {
+    if delta > 0 {
+        let amount = u32::try_from(delta)
+            .map_err(|_| EventError::Invalid("life exchange gain overflow"))?;
+        super::life_replacement::resolve_life_gain(state, catalog, seat, amount)
+    } else if delta < 0 {
+        let amount = u32::try_from(-delta)
+            .map_err(|_| EventError::Invalid("life exchange loss overflow"))?;
+        super::life_replacement::resolve_life_loss(state, catalog, seat, amount, false)
+    } else {
+        Ok(super::life_replacement::LifeChangeResolution::default())
+    }
+}
+
+/// Exchange the life totals of two distinct live players (CR 701.12a / 701.12c / 119.7 / 119.8).
+///
+/// Both deltas are computed simultaneously from the pre-exchange totals. If either player
+/// has departed, both seats refer to the same player, or a gaining player is prohibited from
+/// gaining life (`GainMultiply { multiplier: 0 }`), no part of the exchange occurs and `Ok(false)`
+/// is returned. Replacement effects (e.g. Rhox Faithmender, Tainted Remedy, Bloodletter) apply
+/// to the computed gain/loss legs before the atomic commit.
+pub fn exchange_life_totals(
+    state: &mut State,
+    catalog: &Catalog,
+    first: SeatId,
+    second: SeatId,
+    source: Option<DamageSource>,
+    cause: Option<EventId>,
+) -> Result<bool, EventError> {
+    require_optional_cause(state, cause, "life exchange has no committed cause")?;
+    if first == second {
+        return Ok(false);
+    }
+    let first_player = state.player(first)?;
+    let second_player = state.player(second)?;
+    if !first_player.in_game || !second_player.in_game {
+        return Ok(false);
+    }
+    let first_life = first_player.life;
+    let second_life = second_player.life;
+    let first_delta = signed_life_delta(first_life, second_life)?;
+    let second_delta = signed_life_delta(second_life, first_life)?;
+
+    // CR 119.7 / CR 701.12a: if a player would gain life and can't, neither half occurs.
+    if (first_delta > 0 && super::life_replacement::is_life_gain_prohibited(state, catalog, first)?)
+        || (second_delta > 0
+            && super::life_replacement::is_life_gain_prohibited(state, catalog, second)?)
+    {
+        return Ok(false);
+    }
+
+    let legs = [
+        (first, resolve_exchange_leg(state, catalog, first, first_delta)?),
+        (second, resolve_exchange_leg(state, catalog, second, second_delta)?),
+    ];
+
+    let mut changes = BTreeMap::new();
+    for (seat, resolved) in legs {
+        if resolved.gain > 0 {
+            stage_life_delta(
+                state,
+                &mut changes,
+                seat,
+                i64::from(resolved.gain),
+                "life gain recipient has departed",
+            )?;
+        }
+        if resolved.loss > 0 {
+            check_individual_loss_delta(resolved.loss, source, cause)?;
+            stage_life_delta(
+                state,
+                &mut changes,
+                seat,
+                -i64::from(resolved.loss),
+                "life loss recipient has departed",
+            )?;
+        }
+    }
+    commit_life_deltas(state, changes, "life change overflow")?;
+    for (seat, resolved) in legs {
+        if resolved.gain > 0 {
+            publish_gain(state, catalog, seat, resolved.gain, source, cause)?;
+        }
+        if resolved.loss > 0 {
+            publish_loss_inner(state, catalog, seat, resolved.loss, source, cause)?;
+        }
+    }
+    Ok(true)
+}
+
+/// Exchange `seat`'s life total with a live source permanent's observed characteristic
+/// value (CR 701.12a / 701.12g / 119.7 / 119.8).
+///
+/// Returns `Ok(Some(pre_exchange_life))` when the exchange completes so the caller can
+/// install the Layer 7b base characteristic override, or `Ok(None)` when the exchange
+/// cannot occur (departed player or prohibited life gain) with zero state mutated.
+pub fn exchange_life_with_value(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    characteristic_value: i32,
+    source: Option<DamageSource>,
+    cause: Option<EventId>,
+) -> Result<Option<i32>, EventError> {
+    require_optional_cause(state, cause, "life exchange has no committed cause")?;
+    let player = state.player(seat)?;
+    if !player.in_game {
+        return Ok(None);
+    }
+    let old_life = player.life;
+    let delta = signed_life_delta(old_life, characteristic_value)?;
+    if delta > 0 && super::life_replacement::is_life_gain_prohibited(state, catalog, seat)? {
+        return Ok(None);
+    }
+    let resolved = resolve_exchange_leg(state, catalog, seat, delta)?;
+    let mut changes = BTreeMap::new();
+    if resolved.gain > 0 {
+        stage_life_delta(
+            state,
+            &mut changes,
+            seat,
+            i64::from(resolved.gain),
+            "life gain recipient has departed",
+        )?;
+    }
+    if resolved.loss > 0 {
+        check_individual_loss_delta(resolved.loss, source, cause)?;
+        stage_life_delta(
+            state,
+            &mut changes,
+            seat,
+            -i64::from(resolved.loss),
+            "life loss recipient has departed",
+        )?;
+    }
+    commit_life_deltas(state, changes, "life change overflow")?;
+    if resolved.gain > 0 {
+        publish_gain(state, catalog, seat, resolved.gain, source, cause)?;
+    }
+    if resolved.loss > 0 {
+        publish_loss_inner(state, catalog, seat, resolved.loss, source, cause)?;
+    }
+    Ok(Some(old_life))
+}
+
 /// Pay an actual authorized entry cost. Its loss occurrence is discovered
 /// while the permanent has yet to enter and normal priority is still held.
 pub(super) fn apply_entry_life_payment(
@@ -612,4 +768,292 @@ pub(crate) fn pay_activation_life(
     )?;
     discover_life(state, catalog, event, payer, LifeDirection::Loss)?;
     Ok(event)
+}
+
+#[cfg(test)]
+mod exchange_life_tests {
+    use super::*;
+    use crate::game::events::life_replacement::{LifeReplacementPlayerScope, LifeReplacementRule};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    fn exchange_fixture(
+        lives: [i32; 2],
+        rules: &[(SeatId, LifeReplacementRule)],
+    ) -> (Catalog, State) {
+        let mut defs = Vec::new();
+        let mut cards = Vec::new();
+        let dummy = crate::game::artifacts::CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: "00000000-0000-0000-0000-000000000001".into(),
+            name: "Dummy".into(),
+            card_types: vec![crate::game::artifacts::CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                "00000000-0000-0000-0000-000000000001:spell",
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        defs.push(dummy);
+        for (idx, &(controller, rule)) in rules.iter().enumerate() {
+            let id = format!("00000000-0000-0000-0000-0000000001{:02x}", idx + 1);
+            defs.push(crate::game::artifacts::CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.clone().into(),
+                name: format!("Rule{idx}"),
+                card_types: vec![crate::game::artifacts::CardType::Enchantment],
+                legendary: false,
+                basic: false,
+                snow: false,
+                world: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: None,
+                toughness: None,
+                keywords: Vec::new(),
+                colors: Vec::new(),
+                color_identity: Vec::new(),
+                mana_cost: Some(crate::game::artifacts::ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities: vec![
+                    crate::game::artifacts::fixture_ability(
+                        format!("{id}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        format!("{id}:static"),
+                        AbilityKind::LifeReplacement { rule },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+                source: crate::game::artifacts::fixture_card_provenance(),
+                saga_final_chapter: None,
+            });
+            cards.push(FixtureCard {
+                definition: id.into(),
+                owner: controller,
+                controller,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            });
+        }
+        let catalog = crate::game::artifacts::fixture_catalog_v6(defs).unwrap();
+        let players = lives
+            .into_iter()
+            .enumerate()
+            .map(|(idx, life)| FixturePlayer {
+                label: format!("P{idx}"),
+                life,
+            })
+            .collect();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "exchange-life-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players,
+                cards,
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    #[test]
+    fn exchange_life_totals_emits_exact_gain_and_loss_deltas() {
+        let (catalog, mut state) = exchange_fixture([10, 25], &[]);
+        let cursor = super::super::tail(&state);
+        assert!(exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 25);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 10);
+        let events: Vec<(SeatId, i32)> = super::super::events_after(&state, cursor)
+            .iter()
+            .filter_map(|ev| match ev.kind {
+                EventKind::LifeGained { seat, amount, .. } => Some((seat, amount as i32)),
+                EventKind::LifeChanged { seat, delta } => Some((seat, delta)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(events, vec![(SeatId(0), 15), (SeatId(1), -15)]);
+    }
+
+    #[test]
+    fn exchange_life_totals_equal_life_emits_no_events() {
+        let (catalog, mut state) = exchange_fixture([20, 20], &[]);
+        let cursor = super::super::tail(&state);
+        assert!(exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert!(super::super::events_after(&state, cursor).is_empty());
+    }
+
+    #[test]
+    fn exchange_life_totals_respects_cant_gain_life_atomically() {
+        // Sulfuric Vortex blocks exchange when the gaining player (SeatId(0), 10 -> 25) can't gain.
+        let (catalog, mut state) = exchange_fixture(
+            [10, 25],
+            &[(
+                SeatId(1),
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Any,
+                    multiplier: 0,
+                },
+            )],
+        );
+        let cursor = super::super::tail(&state);
+        assert!(!exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 10);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 25);
+        assert!(super::super::events_after(&state, cursor).is_empty());
+
+        // SeatId(1) would gain (10 -> 25), so still blocked.
+        let (catalog, mut state) = exchange_fixture(
+            [25, 10],
+            &[(
+                SeatId(1),
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Controller,
+                    multiplier: 0,
+                },
+            )],
+        );
+        assert!(!exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 25);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 10);
+
+        // Now only SeatId(0) (losing 25 -> 10) can't gain life: exchange completes!
+        let (catalog, mut state) = exchange_fixture(
+            [25, 10],
+            &[(
+                SeatId(0),
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Controller,
+                    multiplier: 0,
+                },
+            )],
+        );
+        assert!(exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 10);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 25);
+    }
+
+    #[test]
+    fn exchange_life_totals_applies_gain_and_loss_replacements() {
+        // Rhox Faithmender doubles SeatId(0)'s +10 gain -> +20 (10 -> 30).
+        // Bloodletter doubles SeatId(1)'s -10 loss -> -20 (20 -> 0).
+        let (catalog, mut state) = exchange_fixture(
+            [10, 20],
+            &[
+                (
+                    SeatId(0),
+                    LifeReplacementRule::GainMultiply {
+                        scope: LifeReplacementPlayerScope::Controller,
+                        multiplier: 2,
+                    },
+                ),
+                (
+                    SeatId(0),
+                    LifeReplacementRule::LossMultiply {
+                        scope: LifeReplacementPlayerScope::Opponent,
+                        multiplier: 2,
+                        during_controller_turn_only: false,
+                    },
+                ),
+            ],
+        );
+        assert!(exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 30);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 0);
+
+        // Tainted Remedy converts SeatId(0)'s +10 gain into -10 loss (10 -> 0).
+        let (catalog, mut state) = exchange_fixture(
+            [10, 20],
+            &[(
+                SeatId(1),
+                LifeReplacementRule::GainToLoss {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                },
+            )],
+        );
+        assert!(exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 0);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 10);
+    }
+
+    #[test]
+    fn exchange_life_fizzles_on_departed_or_duplicate_seat() {
+        let (catalog, mut state) = exchange_fixture([10, 25], &[]);
+        assert!(!exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(0), None, None).unwrap());
+        state.player_mut(SeatId(1)).unwrap().in_game = false;
+        assert!(!exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 10);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 25);
+        assert!(exchange_life_with_value(&mut state, &catalog, SeatId(1), 13, None, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn exchange_life_with_value_returns_pre_exchange_life_and_honors_replacements() {
+        // Tree of Perdition (0/13) vs opponent at 20 -> opponent loses 7, returns Some(20).
+        let (catalog, mut state) = exchange_fixture([20, 20], &[]);
+        let old = exchange_life_with_value(&mut state, &catalog, SeatId(1), 13, None, None).unwrap();
+        assert_eq!(old, Some(20));
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 13);
+
+        // Tree of Redemption (0/13) with controller at 5 and cant-gain rule -> None, unchanged.
+        let (catalog, mut state) = exchange_fixture(
+            [5, 20],
+            &[(
+                SeatId(0),
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Controller,
+                    multiplier: 0,
+                },
+            )],
+        );
+        let old = exchange_life_with_value(&mut state, &catalog, SeatId(0), 13, None, None).unwrap();
+        assert_eq!(old, None);
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 5);
+
+        // Evra (4/4) with controller at 10 and Rhox Faithmender -> gains replaced, returns pre-exchange life.
+        let (catalog, mut state) = exchange_fixture(
+            [10, 20],
+            &[(
+                SeatId(0),
+                LifeReplacementRule::GainMultiply {
+                    scope: LifeReplacementPlayerScope::Controller,
+                    multiplier: 2,
+                },
+            )],
+        );
+        let old = exchange_life_with_value(&mut state, &catalog, SeatId(0), 14, None, None).unwrap();
+        assert_eq!(old, Some(10));
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 18);
+    }
 }

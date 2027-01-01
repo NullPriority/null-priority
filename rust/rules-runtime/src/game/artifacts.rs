@@ -39,6 +39,7 @@ pub mod target_prohibition;
 pub(crate) mod target_plan;
 pub mod token;
 pub mod trigger;
+pub mod turn_step_skip_rule;
 pub mod untap_rule;
 pub(crate) mod validation;
 
@@ -87,17 +88,21 @@ pub use entry::{
 };
 pub use instruction::{
     AttachmentReturnGraveyardScope, AttachmentReturnTiming, AttackDestinationScope,
-    AttackingTokenSource, ChosenCreatureTypeResult, ConniveCardRef, ConnivePlayerRef, CounterKind,
+    AttackingTokenSource, ChosenCreatureTypeResult, ColoredHandFollowup, ConniveCardRef,
+    ConnivePlayerRef, CounterKind,
     CreatureTypeAmount, CreatureTypeChoiceEffect, CreatureTypeTargetSet, DestroyAllFollowup,
-    EventObjectRef, ManaRetention, MultiTargetCounterAmount, Operation, ReanimateDelayedDeparture,
+    EventObjectRef, ExchangePermanentRef, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
+    ExtraCombatUntapScope, ManaRetention, MultiTargetCounterAmount, Operation,
+    ReanimateDelayedDeparture,
     ReanimateDeparture, ReanimateEndStep, ReanimateFollowup, ReanimateHasteDuration,
     ReanimateReturnController, ReanimateSubtypeBonusTokens, ReanimateTransformOverride,
-    RecipientRef, SupportSourceContext,
+    RecipientRef, RemoveFromCombatSubject, SupportSourceContext, UntapLandsControllerScope,
 };
 pub use instruction_path::InstructionPath;
 pub use library::{
     BasicLandDestination, ImpulseDuration, LibraryInstruction, LibrarySelectionMax, MillFollowup,
-    MillPlayer, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
+    MillPlayer, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
+    VariableSelectedDestination, VariableSelectionPolicy,
 };
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
@@ -115,8 +120,9 @@ pub use private_selection::{
     LibrarySelection,
 };
 pub use program::{
-    AbilityDefinition, AbilityKind, AttachedActivationScope, CounterProhibitionRule,
-    HandSizeScope, LegendRuleExemption,
+    AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
+    CounterProhibitionRule,
+    HandSizeScope, LegendRuleExemption, PlayerTargetProtection,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
     TokenReplacementSpec, ToughnessAssignmentRule, ToughnessAssignmentScope,
@@ -139,6 +145,10 @@ pub use token::TokenDefinition;
 mod token_modes;
 pub use token_modes::{TokenCopyMode, TokenNameMode, TokenRuleModes};
 pub use trigger::TriggerEvent;
+pub use turn_step_skip_rule::{
+    TURN_STEP_SKIP_RULE_SCHEMA_VERSION, TurnStepSkipRule, TurnStepSkipScope,
+    TurnStepSkipTarget,
+};
 pub use untap_rule::{
     UNTAP_STEP_RULE_SCHEMA_VERSION, UntapPublicCondition, UntapStepEffect, UntapStepRule,
     UntapStepRuleKind, UntapSubject, UntapTurnRelation,
@@ -570,6 +580,15 @@ impl CardDefinition {
             .iter()
             .filter_map(|ability| match &ability.kind {
                 AbilityKind::UntapStepRule { rule } => Some(rule),
+                _ => None,
+            })
+    }
+
+    pub fn turn_step_skip_rules(&self) -> impl Iterator<Item = &TurnStepSkipRule> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::TurnStepSkipRule { rule } => Some(rule),
                 _ => None,
             })
     }

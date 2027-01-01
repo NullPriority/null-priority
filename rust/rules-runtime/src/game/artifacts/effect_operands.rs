@@ -181,7 +181,8 @@ pub(crate) fn normalize_with_controller_damage_authority(
         | Operation::ChooseOption { .. }
         | Operation::DrawAmount { .. }
         | Operation::DrawEachPlayerAmount { .. }
-        | Operation::InspectHandAndAct { .. } => {
+        | Operation::InspectHandAndAct { .. }
+        | Operation::InspectTargetLibrary { .. } => {
             operation.validate()?;
             CanonicalEffect::Other
         }
@@ -254,6 +255,7 @@ mod tests {
                 destination: LinkedReturnDestination::BattlefieldOwner,
                 tapped: false,
                 delayed_next_end_step: false,
+                entry_counters: Vec::new(),
             },
             Operation::ReanimateTargets {
                 targets: vec![0, 1],
@@ -290,6 +292,7 @@ mod tests {
             destination: LinkedReturnDestination::Hand,
             tapped: true,
             delayed_next_end_step: false,
+            entry_counters: Vec::new(),
         })
         .is_err());
         assert!(normalize(Operation::ReanimateTargets {

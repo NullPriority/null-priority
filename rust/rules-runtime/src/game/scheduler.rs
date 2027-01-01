@@ -31,9 +31,12 @@ pub use opening::{
     OpeningHandActionKind, OpeningHandReply, mulligan_penalty, mulligan_round, mulligan_status,
     opening_decision_scope,
 };
-pub use phase_insertion::PhaseBoundary;
+pub use phase_insertion::{ExtraCombatScheduleKind, PhaseBoundary};
 pub use rule_modes::{IdenticalTriggerOrder, MulliganBottomTiming, SchedulerRuleModes};
-pub(crate) use phase_insertion::in_inserted_beginning;
+pub(crate) use phase_insertion::{
+    in_inserted_beginning, is_first_combat_phase_of_turn, schedule_extra_combat,
+    should_untap_turn_attackers_at_beginning_combat,
+};
 pub use policies::{
     PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus,
     PriorityWindowOutcome,

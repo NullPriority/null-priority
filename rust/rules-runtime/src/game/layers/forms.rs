@@ -1253,7 +1253,24 @@ fn early_facts_inner<'a>(
                 let types = facts.types.to_mut();
                 types.clear();
                 apply_type_add(types, &effect.added_card_types);
+                if !effect.retain_creature_subtypes {
+                    facts.subtypes.to_mut().clear();
+                    facts.all_creature_types = false;
+                }
             }
+        }
+        if effect.target == reference
+            && !effect.added_subtypes.is_empty()
+            && !effect.added_card_types.is_empty()
+            && !effect.retain_creature_subtypes
+            && effect.retain_types
+            && facts.types.contains(&CardType::Creature)
+        {
+            facts
+                .subtypes
+                .to_mut()
+                .retain(|subtype| is_non_creature_subtype(subtype));
+            facts.all_creature_types = false;
         }
         if effect.target == reference && !effect.added_subtypes.is_empty() {
             apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
@@ -2397,6 +2414,7 @@ mod tests {
                             colored: [0; 6],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,
@@ -3592,6 +3610,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

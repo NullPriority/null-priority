@@ -1301,6 +1301,7 @@ mod tests {
             division: None,
             division_spec: None,
             distinct_controllers: false,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,

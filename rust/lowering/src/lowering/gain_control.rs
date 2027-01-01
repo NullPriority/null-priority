@@ -18,6 +18,8 @@ pub(crate) mod transfer_life;
 
 pub(crate) mod transfer;
 
+pub(crate) mod gain_control_set;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};

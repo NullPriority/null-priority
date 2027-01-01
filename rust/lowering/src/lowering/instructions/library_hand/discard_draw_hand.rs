@@ -9,12 +9,15 @@ use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
-/// Lower schema-v6 `discard_hands_then_draw` strictly via `w8_lib_impulsive::parse_discard_hands_then_draw`.
+/// Lower schema-v6 `discard_hands_then_draw` strictly via `discard_lib_impulsive::parse_discard_hands_then_draw`.
 ///
-/// Only the strictly lossless whole-hand discard shape (`Standard { reduction: WheelReduction::None, offset: 0 }`)
-/// maps to the existing `Operation::DiscardHands { players, random_count: None }` variant
-/// (e.g. `Myojin of Night's Reach`). All other reductions (`own`, `greatest`), non-zero offsets,
-/// prompted-count variants, and unsupported player selectors fail closed with zero dropped clauses.
+/// - `Standard { reduction: WheelReduction::None, offset: 0 }` maps to the existing
+///   `Operation::DiscardHands { players, random_count: None }` variant (e.g. `Myojin of Night's Reach`).
+/// - `Standard { reduction: WheelReduction::Own, offset }` maps to
+///   `Operation::DiscardHandsThenDraw { players, draw_offset: offset }` (e.g. `Heartwarming Redemption`,
+///   `Tolarian Winds`, `Incendiary Command`, `Robber Fly`, `Shocker`, `Barbed Shocker`).
+/// - `reduction: WheelReduction::Greatest`, non-zero offsets with `reduction: None`,
+///   prompted-count variants, and unsupported player selectors fail closed.
 pub(crate) fn lower_discard_hands_then_draw_none(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -37,40 +40,82 @@ pub(crate) fn lower_discard_hands_then_draw_none(
             ));
         }
     };
-    if reduction != WheelReduction::None || offset != 0 {
-        return Err(err(format!(
-            "discard_hands_then_draw (reduction={reduction:?}, offset={offset}) requires a wheel draw-with-count-capture Operation variant"
-        )));
+    match reduction {
+        WheelReduction::None if offset == 0 => {
+            let players = match players_spec {
+                WheelPlayers::Opponents if targets.is_empty() => RecipientRef::Opponents,
+                WheelPlayers::All if targets.is_empty() => RecipientRef::AllPlayers,
+                WheelPlayers::Explicit(refs)
+                    if targets.is_empty() && refs.len() == 1 && refs[0] == "$controller" =>
+                {
+                    RecipientRef::Controller
+                }
+                WheelPlayers::Explicit(refs)
+                    if refs.len() == 1
+                        && refs[0] == "$target.0"
+                        && targets.len() == 1
+                        && matches!(
+                            targets[0],
+                            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                        ) =>
+                {
+                    RecipientRef::AnnouncedTarget { slot: 0 }
+                }
+                other => {
+                    return Err(err(format!(
+                        "discard_hands_then_draw unsupported player selector/target combination: {other:?}, targets={targets:?}"
+                    )));
+                }
+            };
+            Ok(Operation::DiscardHands {
+                players,
+                random_count: None,
+            })
+        }
+        WheelReduction::Own => {
+            let players = match players_spec {
+                WheelPlayers::Opponents => RecipientRef::Opponents,
+                WheelPlayers::All => RecipientRef::AllPlayers,
+                WheelPlayers::Explicit(refs) if refs.len() == 1 && refs[0] == "$controller" => {
+                    RecipientRef::Controller
+                }
+                WheelPlayers::Explicit(refs)
+                    if refs.len() == 1
+                        && matches!(refs[0].as_str(), "$context.player" | "$context.target") =>
+                {
+                    RecipientRef::ContextPlayer
+                }
+                WheelPlayers::Explicit(refs)
+                    if refs.len() == 1 && refs[0] == "$context.defending_player" =>
+                {
+                    RecipientRef::DeclaredAttack
+                }
+                WheelPlayers::Explicit(refs)
+                    if refs.len() == 1
+                        && refs[0] == "$target.0"
+                        && targets.len() == 1
+                        && matches!(
+                            targets[0],
+                            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                        ) =>
+                {
+                    RecipientRef::AnnouncedTarget { slot: 0 }
+                }
+                other => {
+                    return Err(err(format!(
+                        "discard_hands_then_draw (reduction=Own) unsupported player selector/target combination: {other:?}, targets={targets:?}"
+                    )));
+                }
+            };
+            Ok(Operation::DiscardHandsThenDraw {
+                players,
+                draw_offset: offset,
+            })
+        }
+        other => Err(err(format!(
+            "discard_hands_then_draw (reduction={other:?}, offset={offset}) requires a wheel draw-with-count-capture Operation variant"
+        ))),
     }
-    let players = match players_spec {
-        WheelPlayers::Opponents if targets.is_empty() => RecipientRef::Opponents,
-        WheelPlayers::All if targets.is_empty() => RecipientRef::AllPlayers,
-        WheelPlayers::Explicit(refs)
-            if targets.is_empty() && refs.len() == 1 && refs[0] == "$controller" =>
-        {
-            RecipientRef::Controller
-        }
-        WheelPlayers::Explicit(refs)
-            if refs.len() == 1
-                && refs[0] == "$target.0"
-                && targets.len() == 1
-                && matches!(
-                    targets[0],
-                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
-                ) =>
-        {
-            RecipientRef::AnnouncedTarget { slot: 0 }
-        }
-        other => {
-            return Err(err(format!(
-                "discard_hands_then_draw unsupported player selector/target combination: {other:?}, targets={targets:?}"
-            )));
-        }
-    };
-    Ok(Operation::DiscardHands {
-        players,
-        random_count: None,
-    })
 }
 
 #[cfg(test)]
@@ -277,6 +322,144 @@ mod tests {
             )
             .is_err()
         );
+
+        // Accept: Heartwarming Redemption (`players: ["$controller"], reduction: "own", offset: 1`).
+        let heartwarming = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$controller"],
+                "reduction": "own",
+                "offset": 1,
+                "schema_version": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Heartwarming Redemption wheel should lower");
+        assert_eq!(
+            heartwarming,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::Controller,
+                draw_offset: 1,
+            }
+        );
+
+        // Accept: Tolarian Winds (`players: ["$controller"], reduction: "own", offset: 0`).
+        let tolarian = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$controller"],
+                "reduction": "own",
+                "offset": 0,
+                "schema_version": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Tolarian Winds wheel should lower");
+        assert_eq!(
+            tolarian,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::Controller,
+                draw_offset: 0,
+            }
+        );
+
+        // Accept: Fateful Showdown (non-empty targets alongside `$controller` wheel).
+        let fateful = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$controller"],
+                "reduction": "own",
+                "offset": 0,
+                "schema_version": 1
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .expect("Fateful Showdown wheel should lower with spell target present");
+        assert_eq!(
+            fateful,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::Controller,
+                draw_offset: 0,
+            }
+        );
+
+        // Accept: Incendiary Command (`players: "all", reduction: "own", offset: 0`).
+        let incendiary = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": "all",
+                "reduction": "own",
+                "offset": 0,
+                "schema_version": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Incendiary Command wheel should lower");
+        assert_eq!(
+            incendiary,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::AllPlayers,
+                draw_offset: 0,
+            }
+        );
+
+        // Accept: Robber Fly (`$context.defending_player`, `reduction: "own", offset: 0`).
+        let robber_fly = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$context.defending_player"],
+                "reduction": "own",
+                "offset": 0,
+                "schema_version": 3
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Robber Fly wheel should lower");
+        assert_eq!(
+            robber_fly,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::DeclaredAttack,
+                draw_offset: 0,
+            }
+        );
+
+        // Accept: Shocker / Barbed Shocker (`$context.target`, `reduction: "own", offset: 0`).
+        let shocker = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$context.target"],
+                "reduction": "own",
+                "offset": 0,
+                "schema_version": 3
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Shocker wheel should lower");
+        assert_eq!(
+            shocker,
+            Operation::DiscardHandsThenDraw {
+                players: RecipientRef::ContextPlayer,
+                draw_offset: 0,
+            }
+        );
     }
 
     #[test]
@@ -333,10 +516,32 @@ mod tests {
             selection::lower_exile_fixed_library_tops_and_cast(&ctx_v5, &exile_tops, &[], &mut derivs)
                 .is_err()
         );
-        let err =
+        let lowered =
             selection::lower_exile_fixed_library_tops_and_cast(&ctx_v6, &exile_tops, &[], &mut derivs)
-                .expect_err("chosen impulse must fail closed on ExileTopAndPermit");
-        assert!(format!("{err:?}").contains("controller_chosen_impulse"));
+                .expect("controller_chosen_impulse lowers to ExileTopAndChooseForPlay on v6");
+        assert_eq!(
+            lowered,
+            _np_rules_native::game::artifacts::instruction::Operation::ExileTopAndChooseForPlay {
+                count: 2,
+                duration: _np_rules_native::game::artifacts::ImpulseDuration::ThisTurn,
+            }
+        );
+        let unrepresented = obj(json!({
+            "op": "exile_fixed_library_tops_and_cast",
+            "schema_version": 1,
+            "player": "$controller",
+            "scope": "each_library",
+            "supplier": null,
+            "decline": null
+        }));
+        let err = selection::lower_exile_fixed_library_tops_and_cast(
+            &ctx_v6,
+            &unrepresented,
+            &[],
+            &mut derivs,
+        )
+        .expect_err("each_library must remain fail-closed");
+        assert!(format!("{err:?}").contains("each_library"));
 
         // 3. reveal_until_library_selection (Standard matching shape).
         let reveal_until = obj(json!({
@@ -352,9 +557,14 @@ mod tests {
             "remainder_order": "random"
         }));
         assert!(selection::lower_reveal_until(&ctx_v5, &reveal_until, &[], &mut derivs).is_err());
-        let err = selection::lower_reveal_until(&ctx_v6, &reveal_until, &[], &mut derivs)
-            .expect_err("reveal_until_library_selection must fail closed on missing RevealUntil");
-        assert!(format!("{err:?}").contains("LibrarySelection::RevealUntil"));
+        let op = selection::lower_reveal_until(&ctx_v6, &reveal_until, &[], &mut derivs)
+            .expect("standard reveal_until_library_selection should lower to LibraryInstruction::RevealUntil");
+        assert!(matches!(
+            op,
+            _np_rules_native::game::artifacts::instruction::Operation::Library {
+                instruction: _np_rules_native::game::artifacts::LibraryInstruction::RevealUntil { .. }
+            }
+        ));
 
         // 4. choose_owner_library_position (canonical single corpus shape).
         let choose_pos = obj(json!({
@@ -402,9 +612,18 @@ mod tests {
             "op": "exile_top_library_card",
             "player": "$context.target"
         }));
-        let err = selection::lower_exile_top(&ctx_v6, &exile_top, &[], &mut derivs)
-            .expect_err("exile_top_library_card must fail closed on missing ExileTop");
-        assert!(format!("{err:?}").contains("LibraryInstruction::ExileTop"));
+        let lowered = selection::lower_exile_top(&ctx_v6, &exile_top, &[], &mut derivs)
+            .expect("exile_top_library_card plain shape lowers in v6");
+        assert_eq!(
+            lowered,
+            Operation::Library {
+                instruction: _np_rules_native::game::artifacts::LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: _np_rules_native::game::artifacts::MillPlayer::EventRecipient,
+                    face_down: false,
+                },
+            }
+        );
         let err_v5 = selection::lower_exile_top(&ctx_v5, &exile_top, &[], &mut derivs)
             .expect_err("exile_top_library_card must fail closed in v5");
         assert!(format!("{err_v5:?}").contains("LibraryInstruction::ExileTop"));

@@ -5,7 +5,8 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
-    Operation, PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection, RecipientRef,
+    Operation, PublicZoneFollowup, PublicZoneFollowupAction, PublicZoneRelationAxis,
+    PublicZoneSeatScope, PublicZoneSelection, RecipientRef,
 };
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
@@ -90,18 +91,52 @@ fn parse_seat_scope(
             Ok(PublicZoneSeatScope::Opponents)
         }
         "target_player" => {
-            let binding = target_seat.and_then(Value::as_str).ok_or_else(|| {
-                err(format!(
-                    "`{op}` seat_relation `target_player` requires string `target_seat`"
-                ))
-            })?;
-            let (slot, target) = require_target_slot(binding, targets, op)?;
-            if !is_player_target(target) {
-                return Err(err(format!(
-                    "`{op}` seat_relation `target_player` requires a player target in slot {slot}"
-                )));
+            if let Some(binding) = target_seat.and_then(Value::as_str) {
+                let (slot, target) = require_target_slot(binding, targets, op)?;
+                if !is_player_target(target) {
+                    return Err(err(format!(
+                        "`{op}` seat_relation `target_player` requires a player target in slot {slot}"
+                    )));
+                }
+                Ok(PublicZoneSeatScope::TargetPlayer { slot })
+            } else if let Some(obj) = target_seat.and_then(Value::as_object) {
+                require_exact_keys(
+                    obj,
+                    &["index", "kind", "schema_version"],
+                    "move_public_zone_set.set.target_seat",
+                )?;
+                if obj.get("kind").and_then(Value::as_str) != Some("target_owner_information")
+                    || obj.get("schema_version").and_then(Value::as_u64) != Some(1)
+                {
+                    return Err(err(format!(
+                        "`{op}` object `target_seat` only supports `target_owner_information` v1"
+                    )));
+                }
+                let index = obj
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| {
+                        err(format!(
+                            "`{op}` `target_owner_information` requires integer `index`"
+                        ))
+                    })?;
+                let target = targets.get(usize::from(index)).ok_or_else(|| {
+                    err(format!(
+                        "`{op}` `target_owner_information` slot {index} out of bounds"
+                    ))
+                })?;
+                if !is_graveyard_target(target) && !is_battlefield_object_target(target) {
+                    return Err(err(format!(
+                        "`{op}` `target_owner_information` requires an object target in slot {index}"
+                    )));
+                }
+                Ok(PublicZoneSeatScope::TargetOwner { slot: index })
+            } else {
+                Err(err(format!(
+                    "`{op}` seat_relation `target_player` requires string or `target_owner_information` `target_seat`"
+                )))
             }
-            Ok(PublicZoneSeatScope::TargetPlayer { slot })
         }
         "target_players" => Err(err(format!(
             "`{op}` seat_relation `target_players` (multi-seat) has no PublicZoneSeatScope variant"
@@ -493,12 +528,16 @@ pub(crate) fn lower_move_public_zone_set(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("`move_public_zone_set` requires schema_version >= 6"));
     }
-    require_exact_keys(map, &["op", "set", "source"], "move_public_zone_set")?;
+    require_allowed_keys(
+        map,
+        &["op", "set", "source", "followup"],
+        "move_public_zone_set",
+    )?;
     if !is_source_binding(req_str(map, "source", "move_public_zone_set")?) {
         return Err(err(
             "`move_public_zone_set` requires `source` to be `\"$source\"` or `\"$source.zone_object\"`",
@@ -514,7 +553,178 @@ pub(crate) fn lower_move_public_zone_set(
         ));
     }
     let selection = lower_filtered_set_spec(ctx, set, targets, None, "move_public_zone_set")?;
+    if let Some(followup_value) = map.get("followup") {
+        let followup =
+            lower_public_zone_followup(ctx, &selection, followup_value, derivatives)?;
+        return Ok(Operation::MovePublicZoneSetWithFollowup {
+            selection,
+            followup,
+        });
+    }
     Ok(Operation::MovePublicZoneSet { selection })
+}
+
+fn lower_public_zone_followup(
+    ctx: &LoweringContext<'_>,
+    selection: &PublicZoneSelection,
+    followup_value: &Value,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<PublicZoneFollowup> {
+    let fu = followup_value
+        .as_object()
+        .ok_or_else(|| err("`move_public_zone_set` `followup` must be an object"))?;
+    require_exact_keys(
+        fu,
+        &["schema_version", "query", "effect"],
+        "move_public_zone_set.followup",
+    )?;
+    let fu_sv = fu
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("`move_public_zone_set.followup` requires integer `schema_version`"))?;
+    let effect_value = fu
+        .get("effect")
+        .ok_or_else(|| err("`move_public_zone_set.followup` requires field `effect`"))?;
+    let effect = effect_value
+        .as_object()
+        .ok_or_else(|| err("`move_public_zone_set.followup` `effect` must be an object"))?;
+
+    if fu_sv == 2 || fu_sv == 3 || fu_sv == 4 {
+        let kind = effect
+            .get("kind")
+            .or_else(|| effect.get("op"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        return Err(err(format!(
+            "`move_public_zone_set` followup schema_version={fu_sv} (`{kind}`) has no native PublicZoneFollowupAction variant"
+        )));
+    }
+    if !matches!(
+        selection,
+        PublicZoneSelection::Filtered {
+            origin: Zone::Graveyard,
+            destination: Zone::Exile,
+            axis: PublicZoneRelationAxis::Owner,
+            exclude_source: false,
+            ..
+        }
+    ) {
+        return Err(err(
+            "`move_public_zone_set` followup requires filtered graveyard-to-exile owner selection",
+        ));
+    }
+
+    let action = match (fu_sv, effect.get("op").and_then(Value::as_str)) {
+        (1, Some("life")) => {
+            require_exact_keys(
+                effect,
+                &["op", "delta", "player"],
+                "move_public_zone_set.followup.effect",
+            )?;
+            if str_field(effect, "player") != Some("$controller") {
+                return Err(err(
+                    "`move_public_zone_set` life followup requires `player: \"$controller\"`",
+                ));
+            }
+            let amount_per_card = effect
+                .get("delta")
+                .and_then(Value::as_u64)
+                .and_then(|v| if v > 0 { u32::try_from(v).ok() } else { None })
+                .ok_or_else(|| {
+                    err("`move_public_zone_set` life followup requires positive u32 `delta`")
+                })?;
+            PublicZoneFollowupAction::GainLifePerCard { amount_per_card }
+        }
+        (1, Some("place_counters")) => {
+            require_exact_keys(
+                effect,
+                &["op", "amount", "card", "counter", "source"],
+                "move_public_zone_set.followup.effect",
+            )?;
+            if str_field(effect, "card") != Some("$source.zone_object")
+                || !str_field(effect, "source").is_some_and(is_source_binding)
+            {
+                return Err(err(
+                    "`move_public_zone_set` place_counters followup requires `card: \"$source.zone_object\"` and source binding",
+                ));
+            }
+            let amount_per_card = effect
+                .get("amount")
+                .and_then(Value::as_u64)
+                .and_then(|v| if v > 0 { u32::try_from(v).ok() } else { None })
+                .ok_or_else(|| {
+                    err("`move_public_zone_set` place_counters followup requires positive u32 `amount`")
+                })?;
+            let counter_raw = req_str(effect, "counter", "move_public_zone_set.followup.effect")?;
+            let counter =
+                crate::lowering::quantities::lower_counter_kind(counter_raw, ctx.schema_version)?;
+            PublicZoneFollowupAction::AddSourceCountersPerCard {
+                counter,
+                amount_per_card,
+            }
+        }
+        (1, Some("create_token")) => {
+            if str_field(effect, "controller") != Some("$controller") {
+                return Err(err(
+                    "`move_public_zone_set` create_token followup requires `controller: \"$controller\"`",
+                ));
+            }
+            let quantity_per_card = effect
+                .get("quantity")
+                .and_then(Value::as_u64)
+                .and_then(|v| if v > 0 { u32::try_from(v).ok() } else { None })
+                .ok_or_else(|| {
+                    err("`move_public_zone_set` create_token followup requires positive u32 `quantity`")
+                })?;
+            if quantity_per_card != 1 {
+                return Err(err(
+                    "`move_public_zone_set` create_token followup currently requires `quantity: 1`",
+                ));
+            }
+            let token_def = crate::lowering::tokens::lower_fixed_token(ctx, effect_value)?;
+            let token = crate::lowering::tokens::register_token(derivatives, token_def);
+            PublicZoneFollowupAction::CreateTokenPerCard {
+                token,
+                quantity_per_card,
+            }
+        }
+        (5, Some("lose_life_each_opponent")) => {
+            require_exact_keys(
+                effect,
+                &["op", "amount"],
+                "move_public_zone_set.followup.effect",
+            )?;
+            let amount_per_card = effect
+                .get("amount")
+                .and_then(Value::as_u64)
+                .and_then(|v| if v > 0 { u32::try_from(v).ok() } else { None })
+                .ok_or_else(|| {
+                    err("`move_public_zone_set` lose_life_each_opponent followup requires positive u32 `amount`")
+                })?;
+            PublicZoneFollowupAction::LoseLifeEachOpponentPerCard { amount_per_card }
+        }
+        (other_sv, other_op) => {
+            return Err(err(format!(
+                "`move_public_zone_set` followup schema_version={other_sv} effect={other_op:?} is unsupported"
+            )));
+        }
+    };
+
+    let query = fu
+        .get("query")
+        .ok_or_else(|| err("`move_public_zone_set.followup` requires field `query`"))?;
+    let predicate = lower_object_predicate_ext(
+        query,
+        Some(&[Zone::Graveyard]),
+        None,
+        Some(false),
+        ctx.schema_version,
+        false,
+        false,
+        false,
+    )?;
+
+    Ok(PublicZoneFollowup { predicate, action })
 }
 
 
@@ -990,5 +1200,258 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn wave7_move_public_zone_set_followup_and_target_owner() {
+        let (rec, prog) = make_ctx_data(
+            "permanent.enter.self",
+            "battlefield",
+            vec!["token.creation.fixed_definition"],
+            vec![],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Grey Host Reinforcements / Malanthrope: place_counters per exiled creature card.
+        let grey_host = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+            "followup": {
+                "schema_version": 1,
+                "query": { "zones": ["graveyard"], "token": false, "types_all": ["creature"] },
+                "effect": {
+                    "op": "place_counters",
+                    "card": "$source.zone_object",
+                    "counter": "+1/+1",
+                    "amount": 1,
+                    "source": "$source",
+                },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(
+                &ctx,
+                as_map(&grey_host),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSetWithFollowup {
+                followup: PublicZoneFollowup {
+                    action: PublicZoneFollowupAction::AddSourceCountersPerCard {
+                        amount_per_card: 1,
+                        ..
+                    },
+                    ..
+                },
+                ..
+            }
+        ));
+
+        // Crypt Incursion: gain 3 life per exiled card.
+        let crypt_incursion = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"], "token": false, "types_all": ["creature"] },
+            },
+            "followup": {
+                "schema_version": 1,
+                "query": { "zones": ["graveyard"], "token": false },
+                "effect": { "op": "life", "delta": 3, "player": "$controller" },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(
+                &ctx,
+                as_map(&crypt_incursion),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSetWithFollowup {
+                followup: PublicZoneFollowup {
+                    action: PublicZoneFollowupAction::GainLifePerCard { amount_per_card: 3 },
+                    ..
+                },
+                ..
+            }
+        ));
+
+        // Sins of the Father: sv=5 lose_life_each_opponent per exiled creature card.
+        let sins = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+            "followup": {
+                "schema_version": 5,
+                "query": { "zones": ["graveyard"], "token": false, "types_all": ["creature"] },
+                "effect": { "op": "lose_life_each_opponent", "amount": 1 },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(
+                &ctx,
+                as_map(&sins),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSetWithFollowup {
+                followup: PublicZoneFollowup {
+                    action: PublicZoneFollowupAction::LoseLifeEachOpponentPerCard {
+                        amount_per_card: 1,
+                    },
+                    ..
+                },
+                ..
+            }
+        ));
+
+        // Canoptek Scarab Swarm: create_token per exiled artifact/land card.
+        let scarab = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+            "followup": {
+                "schema_version": 1,
+                "query": { "zones": ["graveyard"], "token": false, "types_any": ["artifact", "land"] },
+                "effect": {
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "quantity": 1,
+                    "name": "Insect Token",
+                    "characteristics": {
+                        "colors": [],
+                        "keywords": ["Flying"],
+                        "literal_token_name_version": 1,
+                        "power": "1",
+                        "toughness": "1",
+                        "type_line": "Token Artifact Creature — Insect",
+                    },
+                },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(
+                &ctx,
+                as_map(&scarab),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSetWithFollowup {
+                followup: PublicZoneFollowup {
+                    action: PublicZoneFollowupAction::CreateTokenPerCard {
+                        quantity_per_card: 1,
+                        ..
+                    },
+                    ..
+                },
+                ..
+            }
+        ));
+
+        // Nurgle's Conscription: target_owner_information v1 descriptor.
+        let nurgle = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": { "index": 0, "kind": "target_owner_information", "schema_version": 1 },
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+        });
+        let gy_target = TargetRequirement::AnyGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: None,
+        };
+        assert!(matches!(
+            lower_move_public_zone_set(&ctx, as_map(&nurgle), &[gy_target], &mut derivs).unwrap(),
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::Filtered {
+                    scope: PublicZoneSeatScope::TargetOwner { slot: 0 },
+                    ..
+                },
+            }
+        ));
+
+        // Honest fail-closed: Settle the Wreckage sv=2 basic land search followup.
+        let settle = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "battlefield",
+                "destination": "exile",
+                "relation_axis": "controller",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["battlefield"], "types_all": ["creature"] },
+            },
+            "followup": {
+                "schema_version": 2,
+                "query": { "zones": ["battlefield"], "types_all": ["creature"] },
+                "effect": { "kind": "affected_player_basic_land_search" },
+            },
+        });
+        let settle_err = lower_move_public_zone_set(
+            &ctx,
+            as_map(&settle),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(settle_err.message.contains("affected_player_basic_land_search"));
     }
 }

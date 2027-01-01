@@ -288,7 +288,8 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
         | EventKind::LifeGained { seat, .. }
         | EventKind::LifeLost { seat, .. }
         | EventKind::Cycled { seat, .. }
-        | EventKind::Exploited { controller: seat, .. } => Some(*seat),
+        | EventKind::Exploited { controller: seat, .. }
+        | EventKind::BecameMonstrous { controller: seat, .. } => Some(*seat),
         EventKind::ControlChanged { previous, .. } => Some(*previous),
         EventKind::TapChanged { before, .. } => Some(before.controller),
         EventKind::EffectDiscarded { actor, .. } => Some(*actor),
@@ -390,7 +391,7 @@ pub(super) fn bound_player_set(
             let player = state.player(owner).map_err(invalid_state)?;
             Ok(player.in_game.then_some(owner).into_iter().collect())
         }
-        RecipientRef::DeclaredAttack => Ok(declared_attack_defending_player(state, entry)?
+        RecipientRef::DeclaredAttack => Ok(defending_player_for_trigger(state, entry)?
             .into_iter()
             .collect()),
         RecipientRef::Opponents => {
@@ -781,6 +782,22 @@ pub(super) fn declared_attack_defending_player(
     let recipient = events::attack_recipient_for_trigger(state, &entry.trigger_context)
         .map_err(|error| effect_error(entry, error))?;
     Ok(resolve_declared_attack_defending_player(state, recipient))
+}
+
+/// The live defending player for an attack or becomes-blocked trigger's
+/// original declaration (CR 508.5: when attacking a planeswalker or battle,
+/// this is its controller/protector).
+pub(super) fn defending_player_for_trigger(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<SeatId>, Error> {
+    match &entry.trigger_context {
+        TriggerContext::BlockPair { .. } => {
+            events::defending_player_for_block_pair_trigger(state, &entry.trigger_context)
+                .map_err(|error| effect_error(entry, error))
+        }
+        _ => declared_attack_defending_player(state, entry),
+    }
 }
 
 pub(super) fn declared_attack_recipient(

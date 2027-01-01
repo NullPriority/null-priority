@@ -96,12 +96,13 @@ pub use library_results::{
     publish_library_result,
 };
 pub use life::{
-    LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain, can_pay_life, lose_life,
-    lose_life_batch, pay_life, pay_life_with_event,
+    LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain, can_pay_life,
+    exchange_life_totals, exchange_life_with_value, lose_life, lose_life_batch, pay_life,
+    pay_life_with_event,
 };
 pub use life_replacement::{
-    LifeChangeResolution, LifeReplacementPlayerScope, LifeReplacementRule, resolve_life_gain,
-    resolve_life_loss,
+    LifeChangeResolution, LifeReplacementPlayerScope, LifeReplacementRule, is_life_gain_prohibited,
+    resolve_life_gain, resolve_life_loss,
 };
 pub use replacement_order::{
     ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, TokenBatchEntry,
@@ -127,11 +128,13 @@ pub use mana_production::{
 pub use occurrences::{
     PreparedTargetAnnouncement, TargetedPermanent, TriggerContext, TriggerReceiptId,
     attack_recipient_for_trigger, bound_soulbond_entry,
+    defending_player_for_block_pair_trigger,
     prepare_target_announcement, publish_target_announcement,
     bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
     commit_effect_phase_out, commit_goad, commit_untap_phasing, discover_mutated, discover_unblocked_attackers, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
-    publish_committed_draw, publish_exploited, publish_soulbond, publish_step,
+    publish_became_monstrous, publish_committed_draw, publish_exploited, publish_soulbond,
+    publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
 pub(crate) use occurrences::discover_attachment_changed;
@@ -294,6 +297,13 @@ pub enum EventKind {
         source: ObjectRef,
         ability: AbilityId,
         discard_event: EventId,
+    },
+    /// CR 701.31a: emitted once when a permanent transitions from not monstrous
+    /// to monstrous. Never emitted when the permanent is already monstrous.
+    BecameMonstrous {
+        permanent: ObjectRef,
+        controller: SeatId,
+        amount: u32,
     },
     /// CR 702.110b/c: emitted when an exploit ability's controller actually
     /// sacrifices a creature as that ability resolves while the exploiting
@@ -731,7 +741,8 @@ impl EventState {
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
-                    | EventKind::Exploited { .. })))
+                    | EventKind::Exploited { .. }
+                    | EventKind::BecameMonstrous { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
         }
@@ -954,6 +965,24 @@ mod transaction_tests {
         assert!(encoded.contains("\"zone_event\":9"));
         let decoded: EventKind =
             serde_json::from_str(&encoded).expect("deserialize exploited event");
+        assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn became_monstrous_event_kind_serde_roundtrip() {
+        let event = EventKind::BecameMonstrous {
+            permanent: ObjectRef {
+                id: crate::game::state::ObjectId(5),
+                incarnation: 2,
+            },
+            controller: SeatId(1),
+            amount: 3,
+        };
+        let encoded = serde_json::to_string(&event).expect("serialize became_monstrous event");
+        assert!(encoded.contains("\"kind\":\"became_monstrous\""));
+        assert!(encoded.contains("\"amount\":3"));
+        let decoded: EventKind =
+            serde_json::from_str(&encoded).expect("deserialize became_monstrous event");
         assert_eq!(decoded, event);
     }
 }

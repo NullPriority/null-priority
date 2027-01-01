@@ -151,6 +151,7 @@ fn modifier(
             application_group: None,
             source: None,
             scope_filter: None,
+            aftermath_token: None,
         },
     )
     .unwrap()
@@ -2046,6 +2047,7 @@ mod v6_event_witnesses {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2116,6 +2118,7 @@ mod v6_event_witnesses {
                                     colored: [0; 6],
                                 },
                                 tap_source: false,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -2722,6 +2725,7 @@ mod v6_event_witnesses {
                     source: SourceRoster::Battlefield,
                     timing: Timing::ControlledCombatDamageToPlayer {
                         excluded_subtype: Some("goblin".into()),
+                        required_subtype: None,
                     },
                     cardinality: Cardinality::OneOrMore,
                     limit: None,
@@ -2966,6 +2970,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -2980,6 +2985,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -2997,6 +3003,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -3360,6 +3367,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -3444,6 +3452,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -3458,6 +3467,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -3472,6 +3482,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -3486,6 +3497,7 @@ mod v6_event_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();

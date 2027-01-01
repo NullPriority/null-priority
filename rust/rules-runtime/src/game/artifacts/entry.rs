@@ -277,6 +277,16 @@ pub enum ExternalEntryRelation {
     Opponents,
 }
 
+/// Qualified permanent type/supertype clause for `replacement.zone.external-entry-state.v2`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalEntrySubjectQuery {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_supertypes: Vec<String>,
+}
+
 /// Counter amount source for external permanent entry-counter replacements.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -305,6 +315,10 @@ pub enum GraveyardExileScope {
     /// Applies to the object itself from any non-graveyard zone on its active face
     /// (e.g., Disturb back faces under CR 614.6 / CR 712.8 / CR 702.146a).
     SelfFromAnywhere,
+    /// CR 614.6 / CR 400.7: creature dealt damage by this permanent this turn dies -> exile.
+    DamagedBySelfThisTurn,
+    /// CR 614.6 / CR 400.7: creature dealt damage by the enchanted creature this turn dies -> exile.
+    DamagedByEnchantedCreatureThisTurn,
 }
 
 /// Draw replacement rule mirroring `events::DrawReplacementSpec` for schema-v6 artifacts
@@ -520,6 +534,8 @@ pub enum EntryRule {
         source_relation: ExternalEntryRelation,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         types_any: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subject_queries: Vec<ExternalEntrySubjectQuery>,
     },
     ControlledLandsEnterUntapped,
     EntersPrepared,
@@ -534,9 +550,14 @@ pub enum EntryRule {
         excluded_subtype: Option<String>,
         #[serde(default)]
         add_mutant: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        nontoken_only: bool,
     },
     GraveyardExileReplacement {
         scope: GraveyardExileScope,
+    },
+    NoncastCreatureEntryExile {
+        nontoken_only: bool,
     },
     DrawReplacement {
         rule: DrawReplacementRule,
@@ -619,7 +640,8 @@ impl EntryRule {
             Self::IntrinsicCounter { .. } => EntryAxis::IntrinsicCounters,
             Self::ReadAhead { .. } => EntryAxis::ReadAhead,
             Self::OpponentDiscardToBattlefield { .. }
-            | Self::MadnessDiscard { .. } => {
+            | Self::MadnessDiscard { .. }
+            | Self::NoncastCreatureEntryExile { .. } => {
                 EntryAxis::ZoneDestination
             }
             Self::EntersAsCopy { .. } => EntryAxis::Copy,
@@ -673,6 +695,7 @@ impl EntryRule {
             | Self::ReadAhead { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
+            | Self::NoncastCreatureEntryExile { .. }
             | Self::DrawReplacement { .. } => true,
             Self::Tapped
             | Self::PlusOneCounters { .. }
@@ -817,6 +840,7 @@ impl EntryRule {
             | Self::ReadAhead { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
+            | Self::NoncastCreatureEntryExile { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
             | Self::IfMultikickedCounters { .. }
@@ -1249,11 +1273,38 @@ impl EntryRule {
                 }
                 Ok(())
             }
-            Self::ExternalEntryTapped { types_any, .. } => {
+            Self::ExternalEntryTapped {
+                types_any,
+                subject_queries,
+                ..
+            } => {
                 if !is_normalized_unique(types_any) {
                     return Err(invalid_artifact(
                         "external entry tapped types_any must be normalized and unique",
                     ));
+                }
+                if !types_any.is_empty() && !subject_queries.is_empty() {
+                    return Err(invalid_artifact(
+                        "external entry tapped cannot combine types_any and subject_queries",
+                    ));
+                }
+                const SUPERTYPES: &[&str] = &["basic", "legendary", "snow", "world"];
+                for query in subject_queries {
+                    if query.types_all.is_empty() || !is_normalized_unique(&query.types_all) {
+                        return Err(invalid_artifact(
+                            "external entry tapped query types_all must be nonempty, normalized, and unique",
+                        ));
+                    }
+                    if !is_normalized_unique(&query.excluded_supertypes)
+                        || query
+                            .excluded_supertypes
+                            .iter()
+                            .any(|s| !SUPERTYPES.contains(&s.as_str()))
+                    {
+                        return Err(invalid_artifact(
+                            "external entry tapped query excluded_supertypes must be normalized known supertypes",
+                        ));
+                    }
                 }
                 Ok(())
             }
@@ -1281,6 +1332,7 @@ impl EntryRule {
                 Ok(())
             }
             Self::GraveyardExileReplacement { .. }
+            | Self::NoncastCreatureEntryExile { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared => Ok(()),
             Self::DrawReplacement { rule } => rule.validate(),
@@ -2153,18 +2205,36 @@ mod tests {
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::Opponents,
                 types_any: vec!["creature".into()],
+                subject_queries: Vec::new(),
             },
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::Opponents,
                 types_any: vec!["artifact".into(), "creature".into()],
+                subject_queries: Vec::new(),
             },
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::All,
                 types_any: Vec::new(),
+                subject_queries: Vec::new(),
             },
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::Controller,
                 types_any: vec!["land".into()],
+                subject_queries: Vec::new(),
+            },
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: Vec::new(),
+                subject_queries: vec![
+                    ExternalEntrySubjectQuery {
+                        types_all: vec!["creature".into()],
+                        excluded_supertypes: Vec::new(),
+                    },
+                    ExternalEntrySubjectQuery {
+                        types_all: vec!["land".into()],
+                        excluded_supertypes: vec!["basic".into()],
+                    },
+                ],
             },
         ] {
             assert!(rule.validate().is_ok());
@@ -2181,6 +2251,7 @@ mod tests {
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::Opponents,
                 types_any: vec!["Creature".into()],
+                subject_queries: Vec::new(),
             }
             .validate()
             .is_err()
@@ -2189,6 +2260,19 @@ mod tests {
             EntryRule::ExternalEntryTapped {
                 source_relation: ExternalEntryRelation::Opponents,
                 types_any: vec!["creature".into(), "creature".into()],
+                subject_queries: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: vec!["creature".into()],
+                subject_queries: vec![ExternalEntrySubjectQuery {
+                    types_all: vec!["land".into()],
+                    excluded_supertypes: vec!["basic".into()],
+                }],
             }
             .validate()
             .is_err()
@@ -2216,6 +2300,7 @@ mod tests {
                 required_subtype: None,
                 excluded_subtype: None,
                 add_mutant: false,
+                nontoken_only: false,
             };
             assert!(rule.validate().is_ok());
             assert!(rule.validate_for_definition(&enchantment_def).is_ok());
@@ -2231,6 +2316,7 @@ mod tests {
             required_subtype: Some("warrior".into()),
             excluded_subtype: Some("human".into()),
             add_mutant: true,
+            nontoken_only: true,
         };
         assert!(with_subtypes.validate().is_ok());
         let wire = serde_json::to_string(&with_subtypes).unwrap();
@@ -2242,6 +2328,7 @@ mod tests {
                 required_subtype: Some("Warrior".into()),
                 excluded_subtype: None,
                 add_mutant: false,
+                nontoken_only: false,
             }
             .validate()
             .is_err()
@@ -2252,6 +2339,7 @@ mod tests {
                 required_subtype: None,
                 excluded_subtype: Some(" ".into()),
                 add_mutant: false,
+                nontoken_only: false,
             }
             .validate()
             .is_err()
@@ -2262,6 +2350,7 @@ mod tests {
                 required_subtype: Some("elf".into()),
                 excluded_subtype: Some("elf".into()),
                 add_mutant: false,
+                nontoken_only: false,
             }
             .validate()
             .is_err()
@@ -2283,6 +2372,8 @@ mod tests {
             GraveyardExileScope::OpponentControlledCreature,
             GraveyardExileScope::SourceDies,
             GraveyardExileScope::SelfFromAnywhere,
+            GraveyardExileScope::DamagedBySelfThisTurn,
+            GraveyardExileScope::DamagedByEnchantedCreatureThisTurn,
         ] {
             let rule = EntryRule::GraveyardExileReplacement { scope };
             assert!(rule.validate().is_ok());
@@ -2300,6 +2391,19 @@ mod tests {
             )
             .is_err()
         );
+
+        // NoncastCreatureEntryExile
+        for nontoken_only in [true, false] {
+            let rule = EntryRule::NoncastCreatureEntryExile { nontoken_only };
+            assert!(rule.validate().is_ok());
+            assert!(rule.validate_for_definition(&enchantment_def).is_ok());
+            assert!(rule.validate_for_definition(&instant_def).is_err());
+            assert_eq!(rule.stacking_axis(), EntryAxis::ZoneDestination);
+            assert!(rule.requires_v6());
+            assert!(!rule.is_tap_replacement());
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
     }
 
     #[test]

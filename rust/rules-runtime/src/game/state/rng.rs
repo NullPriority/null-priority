@@ -335,7 +335,7 @@ impl State {
         }
         // Shuffling ends positional knowledge. A live reveal also has a
         // fresh incarnation, even when the same card remains on top.
-        self.library_knowledge.retain(|_, look| look.viewer != seat);
+        self.library_knowledge.retain(|_, look| look.viewer != seat && look.owner.unwrap_or(look.viewer) != seat);
         for id in &cards {
             let card = self.cards.get(id).expect("shuffle card validated");
             if !card.revealed_to.is_empty() || public_top == Some(card.reference()) {

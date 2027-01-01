@@ -13,7 +13,8 @@ use super::{cause, effect_error, invalid_artifact, invalid_state};
 use crate::game::artifacts::continuous::{
     ControlChange, QualifiedContinuousModifier, RecipientBinding,
 };
-use crate::game::artifacts::{AbilityKind, CardLayout, Catalog, ObjectPredicate};
+use crate::game::artifacts::instruction::{ControlTarget, EventCounterBinding, ExchangePermanentRef};
+use crate::game::artifacts::{AbilityKind, CardLayout, Catalog, ObjectPredicate, RecipientRef};
 use crate::game::combat;
 use crate::game::events::{self, EventId};
 use crate::game::layers::{
@@ -195,6 +196,271 @@ pub(crate) fn apply_gain_control(
         (None, None, None)
     };
 
+    commit_control_effect(
+        state,
+        journal,
+        entry,
+        target,
+        current_controller,
+        controller,
+        duration,
+        duration_source,
+        duration_controller,
+        duration_snapshot,
+    )
+}
+
+/// Resolve and commit one `Operation::GiveControl` instruction.
+///
+/// Reuses the shared Layer 2 `ControlEffect` journal (CR 613.1b, CR 613.7),
+/// combat removal (CR 506.4), `EventKind::ControlChanged`, expiration, and
+/// CR 800.4a departure release.
+///
+/// Returns `Ok(true)` when a control effect was appended and synchronized,
+/// or `Ok(false)` when the target permanent left the battlefield / phased out,
+/// or the recipient player could not be resolved or has left the game (CR 800.4b).
+pub(crate) fn apply_give_control(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+    entry: &StackEntry,
+    target: ControlTarget,
+    recipient: &RecipientRef,
+    duration: Duration,
+) -> Result<bool, Error> {
+    if !matches!(duration, Duration::UntilEndOfTurn | Duration::ZoneObject) {
+        return Err(invalid_artifact(
+            "give_control duration must be until_end_of_turn or zone_object",
+        ));
+    }
+    if !matches!(
+        recipient,
+        RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetController { .. }
+    ) {
+        return Err(invalid_artifact(
+            "give_control recipient must be announced_target or target_controller",
+        ));
+    }
+
+    let target_ref = match target {
+        ControlTarget::Source => {
+            let Some(source) = entry.object.source else {
+                return Ok(false);
+            };
+            source
+        }
+        ControlTarget::Target { slot } => {
+            let raw_target = *entry
+                .object
+                .targets
+                .get(usize::from(slot))
+                .ok_or_else(|| invalid_state("missing announced give_control target"))?;
+            let Target::Object { object } = raw_target else {
+                return Err(invalid_state("give_control target must be an object"));
+            };
+            object
+        }
+    };
+
+    let (current_controller, live_target) = match state.object(target_ref) {
+        Ok(card) => (
+            card.controller,
+            card.zone == Zone::Battlefield
+                && !card.phased_out
+                && card.reference() == target_ref,
+        ),
+        Err(_) => return Ok(false),
+    };
+    if !live_target {
+        return Ok(false);
+    }
+
+    let recipients = super::bindings::bound_player_set(state, entry, recipient)?;
+    let [controller] = recipients.as_slice() else {
+        // CR 800.4b: fizzle cleanly if the recipient player left the game or
+        // the target's controller information is no longer live.
+        return Ok(false);
+    };
+
+    commit_control_effect(
+        state,
+        journal,
+        entry,
+        target_ref,
+        current_controller,
+        *controller,
+        duration,
+        None,
+        None,
+        None,
+    )
+}
+
+fn resolve_exchange_permanent_ref(
+    state: &State,
+    entry: &StackEntry,
+    endpoint: ExchangePermanentRef,
+) -> Result<Option<ObjectRef>, Error> {
+    match endpoint {
+        ExchangePermanentRef::Source => Ok(entry.object.source),
+        ExchangePermanentRef::EntryObject => Ok(super::bindings::event_counter_object(
+            state,
+            entry,
+            EventCounterBinding::EntryObject,
+        )),
+        ExchangePermanentRef::Target { slot } => {
+            let raw_target = *entry
+                .object
+                .targets
+                .get(usize::from(slot))
+                .ok_or_else(|| {
+                    invalid_state("missing announced exchange_permanent_control target")
+                })?;
+            let Target::Object { object } = raw_target else {
+                return Err(invalid_state(
+                    "exchange_permanent_control target must be an object",
+                ));
+            };
+            Ok(Some(object))
+        }
+    }
+}
+
+/// Resolve and commit one `Operation::ExchangePermanentControl` instruction
+/// (CR 701.10a/b).
+///
+/// Reuses the shared Layer 2 `ControlEffect` journal (CR 613.1b, CR 613.7),
+/// combat removal (CR 506.4), `EventKind::ControlChanged`, expiration, and
+/// CR 800.4a departure release.
+///
+/// Returns `Ok(true)` when both permanents were live, unphased, distinct,
+/// controlled by different in-game players, and their controllers were
+/// swapped atomically. Returns `Ok(false)` (no-op) if either permanent left
+/// the battlefield, phased out, resolved to the same incarnation, shared the
+/// same controller (CR 701.10b), or either controller left the game
+/// (CR 800.4b).
+pub(crate) fn apply_exchange_permanent_control(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+    entry: &StackEntry,
+    left: ExchangePermanentRef,
+    right: ExchangePermanentRef,
+) -> Result<bool, Error> {
+    if left == right {
+        return Err(invalid_artifact(
+            "exchange_permanent_control requires two distinct permanent references",
+        ));
+    }
+    let Some(left_ref) = resolve_exchange_permanent_ref(state, entry, left)? else {
+        return Ok(false);
+    };
+    let Some(right_ref) = resolve_exchange_permanent_ref(state, entry, right)? else {
+        return Ok(false);
+    };
+    if left_ref == right_ref {
+        return Ok(false);
+    }
+
+    // CR 701.10a: if either permanent left the battlefield or phased out,
+    // no part of the exchange occurs.
+    let left_ctrl = match state.object(left_ref) {
+        Ok(card)
+            if card.zone == Zone::Battlefield
+                && !card.phased_out
+                && card.reference() == left_ref =>
+        {
+            card.controller
+        }
+        _ => return Ok(false),
+    };
+    let right_ctrl = match state.object(right_ref) {
+        Ok(card)
+            if card.zone == Zone::Battlefield
+                && !card.phased_out
+                && card.reference() == right_ref =>
+        {
+            card.controller
+        }
+        _ => return Ok(false),
+    };
+
+    // CR 701.10b: if both permanents have the same controller, do nothing.
+    if left_ctrl == right_ctrl {
+        return Ok(false);
+    }
+    // CR 800.4b: neither player may have left the game.
+    if !state.player(left_ctrl).is_ok_and(|player| player.in_game)
+        || !state.player(right_ctrl).is_ok_and(|player| player.in_game)
+    {
+        return Ok(false);
+    }
+
+    let applied_turn = state.turn_sequence();
+    // CR 613.7: allocate one shared timestamp for the simultaneous exchange.
+    let timestamp = state
+        .next_timestamp()
+        .map_err(|error| effect_error(entry, error))?;
+
+    // Record immutable origin baselines (timestamp == 0) before the first
+    // control effect touches either incarnation.
+    for (target, origin_controller) in [(left_ref, left_ctrl), (right_ref, right_ctrl)] {
+        if !journal
+            .iter()
+            .any(|effect| effect.target == target && effect.is_origin())
+        {
+            journal.push(ControlEffect {
+                target,
+                controller: origin_controller,
+                timestamp: 0,
+                applied_turn,
+                duration: Duration::ZoneObject,
+                duration_source: None,
+                duration_controller: None,
+                duration_snapshot: None,
+            });
+        }
+    }
+
+    // Commit both swapped Layer 2 control rows together before synchronizing
+    // so `projected_controllers` and `synchronize_control_effects` perform
+    // the exchange atomically (including any attached-source cascades).
+    journal.push(ControlEffect {
+        target: left_ref,
+        controller: right_ctrl,
+        timestamp,
+        applied_turn,
+        duration: Duration::ZoneObject,
+        duration_source: None,
+        duration_controller: None,
+        duration_snapshot: None,
+    });
+    journal.push(ControlEffect {
+        target: right_ref,
+        controller: left_ctrl,
+        timestamp,
+        applied_turn,
+        duration: Duration::ZoneObject,
+        duration_source: None,
+        duration_controller: None,
+        duration_snapshot: None,
+    });
+
+    synchronize_control_effects(state, journal, cause(entry))?;
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_control_effect(
+    state: &mut State,
+    journal: &mut Vec<ControlEffect>,
+    entry: &StackEntry,
+    target: ObjectRef,
+    current_controller: SeatId,
+    controller: SeatId,
+    duration: Duration,
+    duration_source: Option<ObjectRef>,
+    duration_controller: Option<SeatId>,
+    duration_snapshot: Option<SourceContinuitySnapshot>,
+) -> Result<bool, Error> {
     let applied_turn = state.turn_sequence();
     // Record an immutable origin baseline before the first control effect touches
     // this incarnation so expiration and CR 800.4a elimination preserve prior custody.
@@ -1968,6 +2234,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: false,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -2453,5 +2720,666 @@ mod tests {
             ..valid
         };
         assert!(validate_control_journal(&state, &catalog, &[with_snapshot]).is_err());
+    }
+
+    fn give_control_entry(
+        id: u64,
+        controller: SeatId,
+        kind: StackKind,
+        source: Option<ObjectRef>,
+        targets: Vec<Target>,
+    ) -> StackEntry {
+        StackEntry {
+            id: StackId(id),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind,
+                source,
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        }
+    }
+
+    #[test]
+    fn give_control_donate_transfers_to_opponent_and_releases_on_departure() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![fixture_card(CREATURE, A, A, Zone::Battlefield)],
+        );
+        let permanent = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+        let entry = give_control_entry(
+            1,
+            A,
+            StackKind::Spell,
+            None,
+            vec![Target::Player { seat: B }, Target::Object { object: permanent }],
+        );
+
+        assert!(
+            apply_give_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ControlTarget::Target { slot: 1 },
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(permanent).unwrap().controller, B);
+        assert_eq!(journal.len(), 2); // origin baseline + active ZoneObject row
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ControlChanged { permanent: p, previous, controller, .. }
+                if p == permanent && previous == A && controller == B
+        )));
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+
+        // CR 800.4a: when recipient B departs, permanent returns to owner A.
+        let released = eliminate_players_release(&state, &mut journal, &[B]).unwrap();
+        assert_eq!(released, vec![(permanent, A)]);
+        state.change_control(permanent, A).unwrap();
+        assert_eq!(prune_stale_control_effects(&state, &mut journal), 1);
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn give_control_humble_defector_transfers_source_and_preserves_chain() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            3,
+            vec![fixture_card(SOURCE, A, A, Zone::Battlefield)],
+        );
+        let defector = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+
+        // A activates Humble Defector -> transfers to B.
+        let first = give_control_entry(
+            1,
+            A,
+            StackKind::ActivatedAbility,
+            Some(defector),
+            vec![Target::Player { seat: B }],
+        );
+        assert!(
+            apply_give_control(
+                &mut state,
+                &mut journal,
+                &first,
+                ControlTarget::Source,
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(defector).unwrap().controller, B);
+
+        // B activates Humble Defector -> transfers to C.
+        let second = give_control_entry(
+            2,
+            B,
+            StackKind::ActivatedAbility,
+            Some(defector),
+            vec![Target::Player { seat: C }],
+        );
+        assert!(
+            apply_give_control(
+                &mut state,
+                &mut journal,
+                &second,
+                ControlTarget::Source,
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(defector).unwrap().controller, C);
+
+        // C departs -> returns to surviving intermediate controller B, not owner A.
+        let released = eliminate_players_release(&state, &mut journal, &[C]).unwrap();
+        assert_eq!(released, vec![(defector, B)]);
+        state.change_control(defector, B).unwrap();
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+    }
+
+    #[test]
+    fn give_control_fizzles_when_recipient_eliminated_or_target_left() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, A, A, Zone::Battlefield),
+            ],
+        );
+        let permanent = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let source = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+
+        // Recipient B has already left the game (CR 800.4b).
+        state.player_mut(B).unwrap().in_game = false;
+        let dead_recipient = give_control_entry(
+            1,
+            A,
+            StackKind::Spell,
+            None,
+            vec![Target::Player { seat: B }, Target::Object { object: permanent }],
+        );
+        assert!(
+            !apply_give_control(
+                &mut state,
+                &mut journal,
+                &dead_recipient,
+                ControlTarget::Target { slot: 1 },
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(permanent).unwrap().controller, A);
+        assert!(journal.is_empty());
+
+        // Restore B, move target permanent to graveyard before resolution.
+        state.player_mut(B).unwrap().in_game = true;
+        state.move_object(permanent, Zone::Graveyard, None).unwrap();
+        assert!(
+            !apply_give_control(
+                &mut state,
+                &mut journal,
+                &dead_recipient,
+                ControlTarget::Target { slot: 1 },
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert!(journal.is_empty());
+
+        // Source left battlefield before Humble Defector transfer.
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        let dead_source = give_control_entry(
+            2,
+            A,
+            StackKind::ActivatedAbility,
+            Some(source),
+            vec![Target::Player { seat: B }],
+        );
+        assert!(
+            !apply_give_control(
+                &mut state,
+                &mut journal,
+                &dead_source,
+                ControlTarget::Source,
+                &RecipientRef::AnnouncedTarget { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert!(journal.is_empty());
+    }
+
+    #[test]
+    fn give_control_starke_uses_target_controller_lki_after_departure() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(SOURCE, A, A, Zone::Battlefield),
+                fixture_card(CREATURE, B, B, Zone::Battlefield),
+            ],
+        );
+        let starke = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let victim = card_ref(&state, B, Zone::Battlefield, CREATURE);
+        let leave =
+            events::ZoneProposal::for_object(&state, victim, Zone::Graveyard, None).unwrap();
+        let events::ZoneProgress::Complete(draft) =
+            events::prepare_zone_change(&state, &catalog, vec![leave]).unwrap()
+        else {
+            panic!("unexpected replacement prompt");
+        };
+        events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            BTreeMap::from([(victim, events::DepartureDemand::default())]),
+        )
+        .unwrap();
+
+        let mut journal = Vec::new();
+        let entry = give_control_entry(
+            1,
+            A,
+            StackKind::ActivatedAbility,
+            Some(starke),
+            vec![Target::Object { object: victim }],
+        );
+        assert!(
+            apply_give_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ControlTarget::Source,
+                &RecipientRef::TargetController { slot: 0 },
+                Duration::ZoneObject,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(starke).unwrap().controller, B);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+    }
+
+    fn exchange_entry(
+        id: u64,
+        controller: SeatId,
+        kind: StackKind,
+        source: Option<ObjectRef>,
+        targets: Vec<Target>,
+    ) -> StackEntry {
+        StackEntry {
+            id: StackId(id),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind,
+                source,
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        }
+    }
+
+    #[test]
+    fn exchange_permanent_control_swaps_controllers_emits_events_and_validates() {
+        let catalog = v6_catalog(vec![Keyword::Haste]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let left = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let right = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        combat::begin_combat(&mut state);
+        combat::declare_attackers(
+            &catalog,
+            &mut state,
+            A,
+            &[AttackAssignment {
+                attacker: left,
+                defender: B,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(state.combat().attacks().count(), 1);
+
+        let mut journal = Vec::new();
+        let entry = exchange_entry(
+            1,
+            A,
+            StackKind::Spell,
+            None,
+            vec![
+                Target::Object { object: left },
+                Target::Object { object: right },
+            ],
+        );
+        assert!(
+            apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(left).unwrap().controller, B);
+        assert_eq!(state.object(right).unwrap().controller, A);
+        assert_eq!(state.combat().attacks().count(), 0);
+        assert_eq!(journal.len(), 4);
+        let active_ts: Vec<u64> = journal
+            .iter()
+            .filter(|e| !e.is_origin())
+            .map(|e| e.timestamp)
+            .collect();
+        assert_eq!(active_ts.len(), 2);
+        assert_eq!(active_ts[0], active_ts[1]);
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ControlChanged { permanent, previous, controller, .. }
+                if permanent == left && previous == A && controller == B
+        )));
+        assert!(events::journal(&state).iter().any(|event| matches!(
+            event.kind,
+            EventKind::ControlChanged { permanent, previous, controller, .. }
+                if permanent == right && previous == B && controller == A
+        )));
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+
+        let released = eliminate_players_release(&state, &mut journal, &[B]).unwrap();
+        assert_eq!(released, vec![(left, A)]);
+    }
+
+    #[test]
+    fn exchange_permanent_control_same_controller_is_noop() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, A, A, Zone::Battlefield),
+            ],
+        );
+        let left = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let right = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+        let ts_before = state.timestamp();
+        let entry = exchange_entry(
+            1,
+            A,
+            StackKind::Spell,
+            None,
+            vec![
+                Target::Object { object: left },
+                Target::Object { object: right },
+            ],
+        );
+
+        assert!(
+            !apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(left).unwrap().controller, A);
+        assert_eq!(state.object(right).unwrap().controller, A);
+        assert!(journal.is_empty());
+        assert_eq!(state.timestamp(), ts_before);
+        assert!(events::journal(&state).is_empty());
+    }
+
+    #[test]
+    fn exchange_permanent_control_partial_departure_and_phased_out_are_noop() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let left = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let right = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+        let ts_before = state.timestamp();
+
+        // Same incarnation in both slots is a no-op.
+        let same_ref = exchange_entry(
+            1,
+            A,
+            StackKind::Spell,
+            None,
+            vec![
+                Target::Object { object: left },
+                Target::Object { object: left },
+            ],
+        );
+        assert!(
+            !apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &same_ref,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+
+        // Phased-out permanent cancels the entire exchange (CR 701.10a).
+        state.object_mut(left).unwrap().phased_out = true;
+        let entry = exchange_entry(
+            2,
+            A,
+            StackKind::Spell,
+            None,
+            vec![
+                Target::Object { object: left },
+                Target::Object { object: right },
+            ],
+        );
+        assert!(
+            !apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+        state.object_mut(left).unwrap().phased_out = false;
+
+        // Right departing the battlefield cancels the entire exchange (CR 701.10a).
+        assert_eq!(state.timestamp(), ts_before);
+        state.move_object(right, Zone::Graveyard, None).unwrap();
+        let ts_before_depart = state.timestamp();
+        assert!(
+            !apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &entry,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(left).unwrap().controller, A);
+        assert!(journal.is_empty());
+        assert_eq!(state.timestamp(), ts_before_depart);
+        assert!(events::journal(&state).is_empty());
+    }
+
+    #[test]
+    fn exchange_permanent_control_source_and_entry_object_refs() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(SOURCE, A, A, Zone::Battlefield),
+                fixture_card(CREATURE, B, B, Zone::Battlefield),
+            ],
+        );
+        let source = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let other = card_ref(&state, B, Zone::Battlefield, CREATURE);
+        let mut journal = Vec::new();
+
+        // Avarice Totem / Eyes Everywhere / Phyrexian Infiltrator shape.
+        let source_entry = exchange_entry(
+            1,
+            A,
+            StackKind::ActivatedAbility,
+            Some(source),
+            vec![Target::Object { object: other }],
+        );
+        assert!(
+            apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &source_entry,
+                ExchangePermanentRef::Source,
+                ExchangePermanentRef::Target { slot: 0 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(source).unwrap().controller, B);
+        assert_eq!(state.object(other).unwrap().controller, A);
+
+        // Confusion in the Ranks shape: `$event.entry_object` swaps back with `$target.0`.
+        let mut trigger_entry = exchange_entry(
+            2,
+            A,
+            StackKind::TriggeredAbility,
+            Some(source),
+            vec![Target::Object { object: other }],
+        );
+        trigger_entry.trigger_context =
+            crate::game::events::occurrences::TriggerContext::Entry { permanent: source };
+        assert!(
+            apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &trigger_entry,
+                ExchangePermanentRef::EntryObject,
+                ExchangePermanentRef::Target { slot: 0 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(source).unwrap().controller, A);
+        assert_eq!(state.object(other).unwrap().controller, B);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+    }
+
+    #[test]
+    fn exchange_permanent_control_outlasts_earlier_eot_steal() {
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(SOURCE, B, B, Zone::Battlefield),
+            ],
+        );
+        let left = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let right = card_ref(&state, B, Zone::Battlefield, SOURCE);
+        let mut journal = Vec::new();
+
+        // B steals left until EOT.
+        let steal = stack_entry(1, B, StackKind::Spell, None, left);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &steal,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(left).unwrap().controller, B);
+
+        // Give A control of right first so left (B) and right (A) have different controllers.
+        let steal_right = stack_entry(2, A, StackKind::Spell, None, right);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &steal_right,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        let swap = exchange_entry(
+            3,
+            A,
+            StackKind::Spell,
+            None,
+            vec![
+                Target::Object { object: left },
+                Target::Object { object: right },
+            ],
+        );
+        assert!(
+            apply_exchange_permanent_control(
+                &mut state,
+                &mut journal,
+                &swap,
+                ExchangePermanentRef::Target { slot: 0 },
+                ExchangePermanentRef::Target { slot: 1 },
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(left).unwrap().controller, A);
+        assert_eq!(state.object(right).unwrap().controller, B);
+
+        // Expiring B's earlier EOT steal on left leaves the newer exchange intact (CR 613.7).
+        assert!(!expire_end_of_turn_control(&mut state, &mut journal).unwrap());
+        assert_eq!(state.object(left).unwrap().controller, A);
+        assert_eq!(state.object(right).unwrap().controller, B);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
     }
 }

@@ -213,7 +213,7 @@ pub(super) fn operation_target_is_supported(
                             | TargetRequirement::OwnGraveyard { .. }
                     ))
         }
-        Operation::ExtraTurn { .. } => {
+        Operation::ExtraTurn { .. } | Operation::ScheduleTurnSkip { .. } => {
             matches!(requirement, TargetRequirement::Player)
                 || (schema_version >= 6
                     && matches!(requirement, TargetRequirement::OpponentPlayer))
@@ -252,6 +252,16 @@ pub(super) fn operation_target_is_supported(
             requirement,
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
         ),
+        Operation::InspectTargetLibrary { opponent_only, .. } if schema_version >= 6 => {
+            if *opponent_only {
+                matches!(requirement, TargetRequirement::OpponentPlayer)
+            } else {
+                matches!(
+                    requirement,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                )
+            }
+        }
         Operation::Library {
             instruction:
                 LibraryInstruction::Mill {
@@ -267,6 +277,10 @@ pub(super) fn operation_target_is_supported(
                     ..
                 }
                 | LibraryInstruction::MillAmountAndFollowup {
+                    player: crate::game::artifacts::library::MillPlayer::Target { .. },
+                    ..
+                }
+                | LibraryInstruction::ExileTop {
                     player: crate::game::artifacts::library::MillPlayer::Target { .. },
                     ..
                 },
@@ -295,6 +309,11 @@ pub(super) fn operation_target_is_supported(
                     player:
                         crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. },
                     ..
+                }
+                | LibraryInstruction::ExileTop {
+                    player:
+                        crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. },
+                    ..
                 },
         } if schema_version >= 6 => {
             permanent
@@ -305,17 +324,61 @@ pub(super) fn operation_target_is_supported(
                         | TargetRequirement::StackAbility { .. }
                 )
         }
-        Operation::MovePublicZoneSet {
-            selection:
+        Operation::MovePublicZoneSet { selection }
+        | Operation::MovePublicZoneSetWithFollowup { selection, .. }
+            if schema_version >= 6 =>
+        {
+            match selection {
                 crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
                     scope:
-                        crate::game::artifacts::instruction::PublicZoneSeatScope::TargetPlayer { .. },
+                        crate::game::artifacts::instruction::PublicZoneSeatScope::TargetPlayer {
+                            ..
+                        },
                     ..
-                },
-        } if schema_version >= 6 => matches!(
-            requirement,
-            TargetRequirement::Player | TargetRequirement::OpponentPlayer
-        ),
+                } => matches!(
+                    requirement,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                ),
+                crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                    scope:
+                        crate::game::artifacts::instruction::PublicZoneSeatScope::TargetOwner {
+                            ..
+                        },
+                    ..
+                } => {
+                    permanent
+                        || matches!(
+                            requirement,
+                            TargetRequirement::OwnGraveyard { .. }
+                                | TargetRequirement::AnyGraveyard { .. }
+                        )
+                        || matches!(
+                            requirement,
+                            TargetRequirement::Object { predicate }
+                                if predicate.zones == [Zone::Graveyard]
+                        )
+                }
+                crate::game::artifacts::instruction::PublicZoneSelection::SameName {
+                    origin: Zone::Battlefield,
+                    ..
+                } => permanent,
+                crate::game::artifacts::instruction::PublicZoneSelection::SameName {
+                    origin: Zone::Graveyard,
+                    ..
+                } => {
+                    matches!(
+                        requirement,
+                        TargetRequirement::OwnGraveyard { .. }
+                            | TargetRequirement::AnyGraveyard { .. }
+                    ) || matches!(
+                        requirement,
+                        TargetRequirement::Object { predicate }
+                            if predicate.zones == [Zone::Graveyard]
+                    )
+                }
+                _ => false,
+            }
+        }
         Operation::RecycleGraveyardsIntoLibraries {
             players: RecipientRef::AnnouncedTarget { .. },
             ..
@@ -352,7 +415,8 @@ pub(super) fn operation_target_is_supported(
         }
         Operation::Regenerate { .. } if schema_version >= 6 => permanent,
         Operation::CreateToken { recipient, .. }
-        | Operation::CreateTokenAmount { recipient, .. } => {
+        | Operation::CreateTokenAmount { recipient, .. }
+        | Operation::CreateTokenDynamicPT { recipient, .. } => {
             if schema_version >= 6
                 && matches!(recipient, Some(RecipientRef::AnnouncedTarget { .. }))
             {
@@ -409,6 +473,7 @@ pub(super) fn operation_target_is_supported(
         | Operation::ModifyTargets { .. }
         | Operation::RemoveCounters { .. }
         | Operation::DoubleCountersOnTargets { .. }
+        | Operation::DestroyTargets { .. }
         | Operation::MoveCounters { .. }
             if schema_version >= 6 =>
         {
@@ -462,7 +527,13 @@ pub(super) fn operation_target_is_supported(
         Operation::Detain { .. } if schema_version >= 6 => permanent,
         Operation::Suspect { .. } if schema_version >= 6 => creature,
         Operation::SwitchPowerToughness { .. } if schema_version >= 6 => permanent,
+        Operation::ChooseGraveyardCardToZone { .. } if schema_version >= 6 => matches!(
+            requirement,
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        ),
+        Operation::MultiplyStats { .. } if schema_version >= 6 => permanent,
         Operation::RequireBlockingThisCombat { .. } if schema_version >= 6 => creature,
+        Operation::RemoveFromCombat { .. } if schema_version >= 6 => permanent,
         Operation::OfferModularCounterTransfer { .. } if schema_version >= 6 => permanent,
         Operation::ChooseBasicLandType {
             targets: crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0,
@@ -503,8 +574,15 @@ pub(super) fn operation_target_is_supported(
         {
             permanent
         }
-        Operation::ProhibitNextUntap { .. } if schema_version >= 6 => permanent,
-        Operation::SetPublicTapState { .. } | Operation::DiscardHands { .. }
+        Operation::ProhibitNextUntap { .. }
+        | Operation::TapTargetWhileSourceRemainsTapped { .. }
+            if schema_version >= 6 =>
+        {
+            permanent
+        }
+        Operation::SetPublicTapState { .. }
+        | Operation::DiscardHands { .. }
+        | Operation::DiscardHandsThenDraw { .. }
             if schema_version >= 6 =>
         {
             matches!(
@@ -542,7 +620,9 @@ pub(super) fn operation_target_is_supported(
                 )
             }
         }
-        Operation::CreateDamagePreventionShield { .. } if schema_version >= 6 => {
+        Operation::CreateDamagePreventionShield { .. }
+        | Operation::CreateDamageRedirection { .. }
+            if schema_version >= 6 => {
             permanent
                 || matches!(
                     requirement,
@@ -602,6 +682,14 @@ pub(super) fn operation_target_is_supported(
                     if predicate.zones == [Zone::Graveyard])
         }
         Operation::GainControl { .. } if schema_version >= 6 => permanent,
+        Operation::ExchangePermanentControl { .. } if schema_version >= 6 => permanent,
+        Operation::GiveControl { target, .. } if schema_version >= 6 => match target {
+            crate::game::artifacts::instruction::ControlTarget::Target { .. } => permanent,
+            crate::game::artifacts::instruction::ControlTarget::Source => matches!(
+                requirement,
+                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+            ),
+        },
         Operation::ControlledAttachmentSet { .. } => matches!(requirement, TargetRequirement::PermanentOrPlayer),
         Operation::AttachSource { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
@@ -692,7 +780,22 @@ pub(super) fn operation_target_is_supported(
                 permanent
             }
         }
-        Operation::SetLifeTotal { .. } | Operation::WinGame { .. } if schema_version >= 6 => {
+        Operation::CastTargetedGraveyardSpell {
+            source: crate::game::artifacts::instruction::GraveyardSpellSource::Target { .. },
+            ..
+        } if schema_version >= 6 => {
+            matches!(
+                requirement,
+                TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
+            ) || matches!(requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Graveyard])
+        }
+        Operation::SetLifeTotal { .. }
+        | Operation::ExchangeLifeTotals { .. }
+        | Operation::ExchangeLifeAndSourceCharacteristic { .. }
+        | Operation::WinGame { .. }
+            if schema_version >= 6 =>
+        {
             matches!(
                 requirement,
                 TargetRequirement::Player | TargetRequirement::OpponentPlayer

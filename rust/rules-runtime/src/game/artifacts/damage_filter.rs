@@ -31,6 +31,15 @@ pub struct DamageDealtFilter {
     /// Required recipient of the dealt damage.
     #[serde(default)]
     pub recipient: DamageRecipientFilter,
+    /// Optional inclusive lower bound on committed dealt damage (`amount >= N`, `N >= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_min: Option<u32>,
+    /// Optional exact match on committed dealt damage (`amount == N`, `N >= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_exact: Option<u32>,
+    /// Optional check comparing the damage source's current power to its base power.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_power_above_base: Option<bool>,
 }
 
 /// Relationship between the damage-dealing object and the ability's source object.
@@ -50,6 +59,17 @@ pub enum DamageSourceRelation {
     /// Damage source is either the triggering object itself or a permanent it is
     /// attached to (e.g. *Acquisition Octopus*).
     SourceOrAttached,
+    /// Damage source is another object controlled by the triggering ability's controller
+    /// (`source != $source.ref && source_controller == $source.controller`).
+    OtherControlledBySourceController,
+    /// Damage source is either the triggering object itself (ignoring `source_predicate`)
+    /// or another object controlled by the triggering ability's controller matching
+    /// `source_predicate` (e.g. *Tyranid Harridan*, *Millicent, Restless Revenant*).
+    SourceOrControlledOther,
+    /// CR 109.2 zone-dependent opponent source check: controller != trigger_controller
+    /// for battlefield/stack sources; owner != trigger_controller for graveyard/exile/
+    /// command/hand/library sources (e.g. *Retaliator Griffin*, *Michiko Konda*, *Farsight Mask*).
+    OpponentByZone,
 }
 
 /// Required recipient of a `damage.dealt` event.
@@ -87,6 +107,10 @@ pub struct DamageDealtContext {
     /// Caller-evaluated result of `filter.source_predicate` against the damage source.
     /// Ignored when `filter.source_predicate` is `None`.
     pub damage_source_matches_predicate: bool,
+    /// Caller-evaluated CR 109.2 opponent-source check for `DamageSourceRelation::OpponentByZone`.
+    pub damage_source_is_opponent_by_zone: bool,
+    /// Caller-evaluated check whether the damage source's current power exceeds its base power.
+    pub damage_source_power_above_base: bool,
     pub target_is_player: bool,
     pub target_seat: Option<SeatId>,
     pub target_is_creature: bool,
@@ -130,6 +154,17 @@ impl DamageSourceRelation {
                 ctx.damage_source == Some(ctx.trigger_source)
                     || ctx.damage_source_attached_to_trigger_source
             }
+            Self::OtherControlledBySourceController => {
+                ctx.damage_source.is_some()
+                    && ctx.damage_source != Some(ctx.trigger_source)
+                    && ctx.damage_source_controller == Some(ctx.trigger_controller)
+            }
+            Self::SourceOrControlledOther => {
+                ctx.damage_source == Some(ctx.trigger_source)
+                    || (ctx.damage_source.is_some()
+                        && ctx.damage_source_controller == Some(ctx.trigger_controller))
+            }
+            Self::OpponentByZone => ctx.damage_source_is_opponent_by_zone,
         }
     }
 }
@@ -188,8 +223,23 @@ impl DamageDealtFilter {
         true
     }
 
-    /// Validate all embedded predicates and zone constraints.
+    /// Validate all embedded predicates, amount bounds, and zone constraints.
     pub fn validate(&self) -> Result<(), Error> {
+        if self.amount_min == Some(0) {
+            return Err(invalid_filter(
+                "damage filter amount_min must be at least 1",
+            ));
+        }
+        if self.amount_exact == Some(0) {
+            return Err(invalid_filter(
+                "damage filter amount_exact must be at least 1",
+            ));
+        }
+        if self.amount_min.is_some() && self.amount_exact.is_some() {
+            return Err(invalid_filter(
+                "damage filter cannot combine amount_min and amount_exact",
+            ));
+        }
         if let Some(source_predicate) = &self.source_predicate {
             validate_damage_object_predicate(source_predicate)?;
         }
@@ -203,6 +253,16 @@ impl DamageDealtFilter {
         if ctx.amount == 0 {
             return false;
         }
+        if let Some(min) = self.amount_min
+            && ctx.amount < min
+        {
+            return false;
+        }
+        if let Some(exact) = self.amount_exact
+            && ctx.amount != exact
+        {
+            return false;
+        }
         if let Some(combat_only) = self.combat_only
             && ctx.is_combat != combat_only
         {
@@ -211,8 +271,18 @@ impl DamageDealtFilter {
         if !self.source_relation.matches(ctx) {
             return false;
         }
-        if self.source_predicate.is_some() && !ctx.damage_source_matches_predicate {
-            return false;
+        let self_bypass_source_checks = self.source_relation
+            == DamageSourceRelation::SourceOrControlledOther
+            && ctx.damage_source == Some(ctx.trigger_source);
+        if !self_bypass_source_checks {
+            if self.source_predicate.is_some() && !ctx.damage_source_matches_predicate {
+                return false;
+            }
+            if let Some(want_above_base) = self.source_power_above_base
+                && ctx.damage_source_power_above_base != want_above_base
+            {
+                return false;
+            }
         }
         self.recipient.matches(ctx)
     }
@@ -239,6 +309,8 @@ mod tests {
             damage_source_controller: Some(SeatId(0)),
             damage_source_attached_to_trigger_source: false,
             damage_source_matches_predicate: true,
+            damage_source_is_opponent_by_zone: false,
+            damage_source_power_above_base: false,
             target_is_player: true,
             target_seat: Some(SeatId(1)),
             target_is_creature: false,
@@ -256,6 +328,7 @@ mod tests {
             source_relation: DamageSourceRelation::ControlledBySourceController,
             source_predicate: None,
             recipient: DamageRecipientFilter::Player,
+                    ..DamageDealtFilter::default()
         };
         assert!(recon.requires_v6());
         assert!(recon.validate().is_ok());
@@ -289,6 +362,7 @@ mod tests {
                 ..ObjectPredicate::default()
             }),
             recipient: DamageRecipientFilter::Player,
+                    ..DamageDealtFilter::default()
         };
         assert!(creature_filter.validate().is_ok());
         assert!(creature_filter.matches(&ctx));
@@ -306,6 +380,7 @@ mod tests {
                 ..ObjectPredicate::default()
             }),
             recipient: DamageRecipientFilter::Player,
+                    ..DamageDealtFilter::default()
         };
         assert!(subtype_filter.validate().is_ok());
         assert!(subtype_filter.matches(&ctx));
@@ -323,6 +398,7 @@ mod tests {
             source_relation: DamageSourceRelation::AttachedToSource,
             source_predicate: None,
             recipient: DamageRecipientFilter::Any,
+                    ..DamageDealtFilter::default()
         };
         assert!(cloak.validate().is_ok());
         let attached_noncombat = DamageDealtContext {
@@ -342,6 +418,7 @@ mod tests {
             source_relation: DamageSourceRelation::AttachedToSource,
             source_predicate: None,
             recipient: DamageRecipientFilter::OpponentOfSourceController,
+                    ..DamageDealtFilter::default()
         };
         assert!(curiosity.matches(&attached_noncombat));
         assert!(!curiosity.matches(&DamageDealtContext {
@@ -355,6 +432,7 @@ mod tests {
             source_relation: DamageSourceRelation::SourceOrAttached,
             source_predicate: None,
             recipient: DamageRecipientFilter::Player,
+                    ..DamageDealtFilter::default()
         };
         assert!(octopus.matches(&DamageDealtContext {
             damage_source: Some(obj(10)),
@@ -386,6 +464,7 @@ mod tests {
                     ..ObjectPredicate::default()
                 },
             },
+                    ..DamageDealtFilter::default()
         };
         assert!(perm_filter.validate().is_ok());
         assert!(perm_filter.matches(&DamageDealtContext {
@@ -411,6 +490,7 @@ mod tests {
             source_relation: DamageSourceRelation::Any,
             source_predicate: None,
             recipient: DamageRecipientFilter::SourceController,
+                    ..DamageDealtFilter::default()
         };
         assert!(to_ctrl.matches(&DamageDealtContext {
             target_seat: Some(SeatId(0)),
@@ -467,6 +547,7 @@ mod tests {
                 ..ObjectPredicate::default()
             }),
             recipient: DamageRecipientFilter::Player,
+                    ..DamageDealtFilter::default()
         };
         let json = serde_json::to_string(&filter).expect("serialize DamageDealtFilter");
         let parsed: DamageDealtFilter =
@@ -504,5 +585,126 @@ mod tests {
             target_is_creature: false,
             ..base_ctx()
         }));
+    }
+
+    #[test]
+    fn wave7_amount_bounds_source_relations_and_power_above_base() {
+        // Dragonborn Champion: amount >= 5, controlled source, player recipient
+        let dragonborn = DamageDealtFilter {
+            source_relation: DamageSourceRelation::ControlledBySourceController,
+            recipient: DamageRecipientFilter::Player,
+            amount_min: Some(5),
+            ..DamageDealtFilter::default()
+        };
+        assert!(dragonborn.validate().is_ok());
+        assert!(!dragonborn.matches(&DamageDealtContext { amount: 4, ..base_ctx() }));
+        assert!(dragonborn.matches(&DamageDealtContext { amount: 5, ..base_ctx() }));
+
+        // Ghyrson Starn: amount == 1, other controlled source, any target
+        let ghyrson = DamageDealtFilter {
+            source_relation: DamageSourceRelation::OtherControlledBySourceController,
+            recipient: DamageRecipientFilter::Any,
+            amount_exact: Some(1),
+            ..DamageDealtFilter::default()
+        };
+        assert!(ghyrson.validate().is_ok());
+        assert!(ghyrson.matches(&DamageDealtContext { amount: 1, ..base_ctx() }));
+        assert!(!ghyrson.matches(&DamageDealtContext { amount: 2, ..base_ctx() }));
+        assert!(!ghyrson.matches(&DamageDealtContext {
+            amount: 1,
+            damage_source: Some(obj(10)),
+            ..base_ctx()
+        }));
+        assert!(!ghyrson.matches(&DamageDealtContext {
+            amount: 1,
+            damage_source_controller: Some(SeatId(1)),
+            ..base_ctx()
+        }));
+
+        // Tyranid Harridan: self (bypassing subtype predicate) OR other controlled matching subtype
+        let harridan = DamageDealtFilter {
+            combat_only: Some(true),
+            source_relation: DamageSourceRelation::SourceOrControlledOther,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                subtypes_any: vec!["tyranid".to_owned()],
+                ..ObjectPredicate::default()
+            }),
+            recipient: DamageRecipientFilter::Player,
+            ..DamageDealtFilter::default()
+        };
+        assert!(harridan.validate().is_ok());
+        assert!(harridan.matches(&DamageDealtContext {
+            damage_source: Some(obj(10)),
+            damage_source_matches_predicate: false,
+            ..base_ctx()
+        }));
+        assert!(harridan.matches(&DamageDealtContext {
+            damage_source: Some(obj(20)),
+            damage_source_matches_predicate: true,
+            ..base_ctx()
+        }));
+        assert!(!harridan.matches(&DamageDealtContext {
+            damage_source: Some(obj(20)),
+            damage_source_matches_predicate: false,
+            ..base_ctx()
+        }));
+        assert!(!harridan.matches(&DamageDealtContext {
+            damage_source: Some(obj(20)),
+            damage_source_controller: Some(SeatId(1)),
+            damage_source_matches_predicate: true,
+            ..base_ctx()
+        }));
+
+        // Retaliator Griffin / Michiko Konda: zone-dependent opponent source
+        let opp_by_zone = DamageDealtFilter {
+            source_relation: DamageSourceRelation::OpponentByZone,
+            recipient: DamageRecipientFilter::SourceController,
+            ..DamageDealtFilter::default()
+        };
+        assert!(opp_by_zone.validate().is_ok());
+        assert!(opp_by_zone.matches(&DamageDealtContext {
+            target_seat: Some(SeatId(0)),
+            damage_source_is_opponent_by_zone: true,
+            ..base_ctx()
+        }));
+        assert!(!opp_by_zone.matches(&DamageDealtContext {
+            target_seat: Some(SeatId(0)),
+            damage_source_is_opponent_by_zone: false,
+            ..base_ctx()
+        }));
+
+        // Kutzil / Ms. Marvel: source_power_above_base
+        let above_base = DamageDealtFilter {
+            combat_only: Some(true),
+            source_relation: DamageSourceRelation::ControlledBySourceController,
+            recipient: DamageRecipientFilter::Player,
+            source_power_above_base: Some(true),
+            ..DamageDealtFilter::default()
+        };
+        assert!(above_base.validate().is_ok());
+        assert!(above_base.matches(&DamageDealtContext {
+            damage_source_power_above_base: true,
+            ..base_ctx()
+        }));
+        assert!(!above_base.matches(&DamageDealtContext {
+            damage_source_power_above_base: false,
+            ..base_ctx()
+        }));
+
+        // Invalid amount bounds fail validation
+        assert!(DamageDealtFilter {
+            amount_min: Some(0),
+            ..DamageDealtFilter::default()
+        }.validate().is_err());
+        assert!(DamageDealtFilter {
+            amount_exact: Some(0),
+            ..DamageDealtFilter::default()
+        }.validate().is_err());
+        assert!(DamageDealtFilter {
+            amount_min: Some(2),
+            amount_exact: Some(2),
+            ..DamageDealtFilter::default()
+        }.validate().is_err());
     }
 }

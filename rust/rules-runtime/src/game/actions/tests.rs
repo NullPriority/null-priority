@@ -570,6 +570,7 @@ fn mana_activation(source: &str, output: ManaOutput) -> AbilityDefinition {
         ActivationCost {
             mana: fixed_cost(0),
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -616,6 +617,7 @@ fn action_cards() -> Vec<CardDefinition> {
         ActivationCost {
             mana: fixed_cost(1),
             tap_source: true,
+            untap_source: false,
             sacrifice_source: true,
             exile_source: false,
             discard_source: false,
@@ -646,6 +648,7 @@ fn action_cards() -> Vec<CardDefinition> {
         ActivationCost {
             mana: fixed_cost(2),
             tap_source: true,
+            untap_source: false,
             sacrifice_source: true,
             exile_source: false,
             discard_source: false,
@@ -1167,6 +1170,7 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
                 cost: ActivationCost {
                     mana: fixed_cost(1),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -1301,6 +1305,7 @@ fn face_up_game(mountains: usize) -> Game {
                 generic: 4,
                 colored: [0, 0, 0, 1, 0, 0],
             },
+            additional_costs: Vec::new(),
         },
     };
     source.abilities.push(morph);
@@ -1794,6 +1799,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                 cost: ActivationCost {
                     mana: fixed_cost(0),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -1835,6 +1841,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                 cost: ActivationCost {
                     mana: fixed_cost(0),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
                     discard_source: false,
@@ -2003,12 +2010,144 @@ fn crew_validator_enforces_cr_702_122_power_distinctness_control_and_summoning_s
 }
 
 #[test]
+fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
+    use super::object_payment::{crew_power_bonus_for_object, validate_crew_tap};
+    use crate::game::artifacts::continuous::{
+        ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
+    };
+    use crate::game::artifacts::{AbilityDefinition, AbilityKind, ObjectPredicate};
+    use crate::game::layers::Modifier;
+
+    const VEHICLE: &str = "40000000-0000-0000-0000-000000000015";
+    const PILOT_CREW_ONLY: &str = "40000000-0000-0000-0000-000000000016";
+    const PILOT_CREW_SADDLE: &str = "40000000-0000-0000-0000-000000000017";
+
+    let make_pilot_bonus = |id: &str, saddle_mounts: bool| AbilityDefinition {
+        id: id.into(),
+        kind: AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::SourceObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier {
+                        granted_abilities: Vec::new(),
+                        power: 0,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
+                    },
+                },
+                condition: None,
+                quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: None,
+                protection: Vec::new(),
+                declaration_rules: Vec::new(),
+                form: None,
+                form_changes: Vec::new(),
+                hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(),
+                granted_abilities: vec![GrantedAbility::CrewPowerBonus {
+                    amount: 2,
+                    saddle_mounts,
+                }],
+                all_creature_types: false,
+                leveler_bands: None,
+                control_change: None,
+                station_symbols: None,
+            },
+        },
+        targets: Vec::new(),
+        instructions: Vec::new(),
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
+        target_groups: Vec::new(),
+    };
+
+    let mut vehicle = v6_card(
+        VEHICLE,
+        "Test Vehicle",
+        CardType::Artifact,
+        ManaColor::Colorless,
+        Some(fixed_cost(2)),
+    );
+    vehicle.subtypes = vec!["vehicle".into()];
+
+    let mut pilot_crew = v6_card(
+        PILOT_CREW_ONLY,
+        "Pilot Token",
+        CardType::Creature,
+        ManaColor::White,
+        Some(fixed_cost(1)),
+    );
+    pilot_crew.power = Some(1);
+    pilot_crew.toughness = Some(1);
+    pilot_crew
+        .abilities
+        .push(make_pilot_bonus(&format!("{PILOT_CREW_ONLY}:crew_bonus:0"), false));
+
+    let mut pilot_saddle = v6_card(
+        PILOT_CREW_SADDLE,
+        "Mount Pilot Token",
+        CardType::Creature,
+        ManaColor::White,
+        Some(fixed_cost(1)),
+    );
+    pilot_saddle.power = Some(1);
+    pilot_saddle.toughness = Some(1);
+    pilot_saddle
+        .abilities
+        .push(make_pilot_bonus(&format!("{PILOT_CREW_SADDLE}:saddle_bonus:0"), true));
+
+    let game = v6_game(
+        vec![vehicle, pilot_crew, pilot_saddle],
+        vec![
+            fixture_card(VEHICLE, A, Zone::Battlefield),
+            fixture_card(PILOT_CREW_ONLY, A, Zone::Battlefield),
+            fixture_card(PILOT_CREW_SADDLE, A, Zone::Battlefield),
+        ],
+    );
+    let vehicle_ref = stable_object(&game, VEHICLE);
+    let crew_ref = stable_object(&game, PILOT_CREW_ONLY);
+    let saddle_ref = stable_object(&game, PILOT_CREW_SADDLE);
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+
+    // 1/1 Pilot with +2 crew bonus satisfies Crew 3 alone, with 0 saddle bonus.
+    assert_eq!(crew_power_bonus_for_object(&frame, crew_ref, false).unwrap(), 2);
+    assert_eq!(crew_power_bonus_for_object(&frame, crew_ref, true).unwrap(), 0);
+    assert_eq!(
+        validate_crew_tap(&frame, A, vehicle_ref, 3, &[crew_ref]).unwrap(),
+        3
+    );
+    assert!(validate_crew_tap(&frame, A, vehicle_ref, 4, &[crew_ref]).is_err());
+
+    // 1/1 Pilot with saddle_mounts=true contributes +2 for both Crew and Saddle.
+    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, false).unwrap(), 2);
+    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, true).unwrap(), 2);
+    assert_eq!(
+        validate_crew_tap(&frame, A, vehicle_ref, 3, &[saddle_ref]).unwrap(),
+        3
+    );
+}
+
+#[test]
 fn activation_life_payment_and_mana_self_damage_validation() {
     use crate::game::artifacts::activation_requirements::{ActivationRequirements, AttachmentActivation};
 
     let life_cost = ActivationCost {
         mana: fixed_cost(0),
         tap_source: false,
+        untap_source: false,
         sacrifice_source: false,
         exile_source: false,
         discard_source: false,
@@ -2145,6 +2284,107 @@ fn target_count_up_to_and_distinct_controllers_grouped_targets() {
 }
 
 #[test]
+fn target_group_same_owner_graveyard_accepts_same_and_rejects_mixed_owners() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+
+    const SAME_OWNER_SPELL: &str = "40000000-0000-0000-0000-000000000008";
+    let mut spell = v6_card(
+        SAME_OWNER_SPELL,
+        "Same Owner Graveyard Spell",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    spell.abilities[0].target_groups = vec![TargetGroup {
+        same_owner: true,
+        ..TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::AnyGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                maximum_mana_value: None,
+            },
+            TargetCount::up_to(2),
+        )
+    }];
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let mut game = v6_game(
+        vec![
+            spell,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(ISAMARU, "Isamaru, Hound of Konda", CardType::Creature, ManaColor::White),
+        ],
+        vec![
+            fixture_card(SAME_OWNER_SPELL, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(ISAMARU, A, Zone::Graveyard),
+            fixture_card(ISAMARU, B, Zone::Graveyard),
+            fixture_card(ISAMARU, B, Zone::Graveyard),
+        ],
+    );
+    let a_gy = game
+        .state
+        .objects_in(A, Zone::Graveyard)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .find(|card| card.definition == ISAMARU)
+        .unwrap()
+        .reference();
+    let b_gy: Vec<_> = game
+        .state
+        .objects_in(B, Zone::Graveyard)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .filter(|card| card.definition == ISAMARU)
+        .map(Card::reference)
+        .collect();
+
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    // Reject two graveyard cards owned by different players (A and B).
+    let mixed = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "target_group_0",
+            vec![
+                ChoiceValue::Target {
+                    target: Target::Object { object: a_gy },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object { object: b_gy[0] },
+                },
+            ],
+        )],
+    );
+    reject_unchanged(&mut game, &mixed, ErrorCode::InvalidSelection);
+
+    // Accept two graveyard cards sharing the same owner (B).
+    let same = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "target_group_0",
+            vec![
+                ChoiceValue::Target {
+                    target: Target::Object { object: b_gy[0] },
+                },
+                ChoiceValue::Target {
+                    target: Target::Object { object: b_gy[1] },
+                },
+            ],
+        )],
+    );
+    game.submit(&same).unwrap();
+}
+
+#[test]
 fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
     use crate::game::artifacts::cost::ModeId;
     use crate::game::artifacts::ModeDefinition;
@@ -2234,4 +2474,402 @@ fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
     assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 1);
     assert_eq!(game.state.player(A).unwrap().life, 43);
     assert_eq!(game.state.player(B).unwrap().life, 40);
+}
+
+#[test]
+fn target_group_same_player_group_enforces_controller_and_owner_parity() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+
+    const YOSEI_LIKE: &str = "40000000-0000-0000-0000-000000000013";
+    const WELDER_LIKE: &str = "40000000-0000-0000-0000-000000000014";
+    const RELIC: &str = "40000000-0000-0000-0000-000000000015";
+
+    let mut yosei = v6_card(
+        YOSEI_LIKE,
+        "Same Player Permanent Spell",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    yosei.abilities[0].target_groups = vec![
+        TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Player,
+            TargetCount::Fixed(1),
+        ),
+        TargetGroup {
+            same_player_group: Some(TargetGroupId(0)),
+            ..TargetGroup::new(
+                TargetGroupId(1),
+                TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                TargetCount::up_to(2),
+            )
+        },
+    ];
+    yosei.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+
+    let mut game = v6_game(
+        vec![
+            yosei,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(ISAMARU, "Isamaru, Hound of Konda", CardType::Creature, ManaColor::White),
+        ],
+        vec![
+            fixture_card(YOSEI_LIKE, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(ISAMARU, B, Zone::Battlefield),
+        ],
+    );
+    let a_land = game
+        .state
+        .objects_in(A, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .find(|c| c.definition == MOUNTAIN)
+        .unwrap()
+        .reference();
+    let b_perm = game
+        .state
+        .objects_in(B, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| game.state.card(id))
+        .find(|c| c.definition == ISAMARU)
+        .unwrap()
+        .reference();
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+
+    // Reject pairing Player A with Player B's permanent.
+    let mismatch = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choice("target_group_0", vec![ChoiceValue::Target { target: Target::Player { seat: A } }]),
+            choice("target_group_1", vec![ChoiceValue::Target { target: Target::Object { object: b_perm } }]),
+        ],
+    );
+    reject_unchanged(&mut game, &mismatch, ErrorCode::InvalidSelection);
+
+    // Accept pairing Player A with Player A's permanent.
+    let matching = command(
+        &game,
+        A,
+        cast,
+        vec![
+            choice("target_group_0", vec![ChoiceValue::Target { target: Target::Player { seat: A } }]),
+            choice("target_group_1", vec![ChoiceValue::Target { target: Target::Object { object: a_land } }]),
+        ],
+    );
+    game.submit(&matching).unwrap();
+
+    // Optional right group: targeting a player with no permanents and choosing [] is accepted.
+    let mut yosei_empty_def = v6_card(
+        YOSEI_LIKE,
+        "Same Player Permanent Spell",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    yosei_empty_def.abilities[0].target_groups = vec![
+        TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Player,
+            TargetCount::Fixed(1),
+        ),
+        TargetGroup {
+            same_player_group: Some(TargetGroupId(0)),
+            ..TargetGroup::new(
+                TargetGroupId(1),
+                TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                TargetCount::up_to(2),
+            )
+        },
+    ];
+    yosei_empty_def.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let mut yosei_empty_game = v6_game(
+        vec![
+            yosei_empty_def,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+        ],
+        vec![
+            fixture_card(YOSEI_LIKE, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        ],
+    );
+    let empty_optional = command(
+        &yosei_empty_game,
+        A,
+        cast,
+        vec![
+            choice("target_group_0", vec![ChoiceValue::Target { target: Target::Player { seat: B } }]),
+            choice("target_group_1", vec![]),
+        ],
+    );
+    yosei_empty_game.submit(&empty_optional).unwrap();
+
+    // Goblin Welder-shaped pair: battlefield artifact -> graveyard artifact owned by same player.
+    let mut welder = v6_card(
+        WELDER_LIKE,
+        "Same Player Artifact Pair Spell",
+        CardType::Instant,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 0,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    welder.abilities[0].target_groups = vec![
+        TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+            TargetCount::Fixed(1),
+        ),
+        TargetGroup {
+            same_player_group: Some(TargetGroupId(0)),
+            ..TargetGroup::new(
+                TargetGroupId(1),
+                TargetRequirement::AnyGraveyard {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        types_any: vec![CardType::Artifact],
+                        ..ObjectPredicate::default()
+                    },
+                    maximum_mana_value: None,
+                },
+                TargetCount::Fixed(1),
+            )
+        },
+    ];
+    welder.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+
+    let mut welder_game = v6_game(
+        vec![
+            welder.clone(),
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(RELIC, "Test Relic", CardType::Artifact, ManaColor::Colorless),
+        ],
+        vec![
+            fixture_card(WELDER_LIKE, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(RELIC, A, Zone::Battlefield),
+            fixture_card(RELIC, A, Zone::Graveyard),
+            fixture_card(RELIC, B, Zone::Graveyard),
+        ],
+    );
+    let a_bf_artifact = welder_game
+        .state
+        .objects_in(A, Zone::Battlefield)
+        .iter()
+        .filter_map(|&id| welder_game.state.card(id))
+        .find(|c| c.definition == RELIC)
+        .unwrap()
+        .reference();
+    let a_gy_artifact = welder_game
+        .state
+        .objects_in(A, Zone::Graveyard)
+        .iter()
+        .filter_map(|&id| welder_game.state.card(id))
+        .find(|c| c.definition == RELIC)
+        .unwrap()
+        .reference();
+    let b_gy_artifact = welder_game
+        .state
+        .objects_in(B, Zone::Graveyard)
+        .iter()
+        .filter_map(|&id| welder_game.state.card(id))
+        .find(|c| c.definition == RELIC)
+        .unwrap()
+        .reference();
+
+    // Reject A's battlefield artifact paired with B's graveyard artifact.
+    let cross_player = command(
+        &welder_game,
+        A,
+        cast,
+        vec![
+            choice("target_group_0", vec![ChoiceValue::Target { target: Target::Object { object: a_bf_artifact } }]),
+            choice("target_group_1", vec![ChoiceValue::Target { target: Target::Object { object: b_gy_artifact } }]),
+        ],
+    );
+    reject_unchanged(&mut welder_game, &cross_player, ErrorCode::InvalidSelection);
+
+    // Accept A's battlefield artifact paired with A's graveyard artifact.
+    let same_player = command(
+        &welder_game,
+        A,
+        cast,
+        vec![
+            choice("target_group_0", vec![ChoiceValue::Target { target: Target::Object { object: a_bf_artifact } }]),
+            choice("target_group_1", vec![ChoiceValue::Target { target: Target::Object { object: a_gy_artifact } }]),
+        ],
+    );
+    welder_game.submit(&same_player).unwrap();
+
+    // Feasibility gate: when A controls the only battlefield artifact and B owns the only
+    // graveyard artifact, the spell cannot be legally offered.
+    let unofferable = v6_game(
+        vec![
+            welder,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(RELIC, "Test Relic", CardType::Artifact, ManaColor::Colorless),
+        ],
+        vec![
+            fixture_card(WELDER_LIKE, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(RELIC, A, Zone::Battlefield),
+            fixture_card(RELIC, B, Zone::Graveyard),
+        ],
+    );
+    assert!(!decision(&unofferable, A).offers.iter().any(|offer| cast(&offer.action)));
+}
+
+#[test]
+fn conspire_end_to_end_paid_copies_declined_does_not_and_wrong_color_rejected() {
+    use crate::game::artifacts::cost::{ConspireCostSpec, CostSpec};
+
+    const CONSPIRE_SPELL: &str = "40000000-0000-0000-0000-000000000097";
+    const RED_CRE: &str = "40000000-0000-0000-0000-000000000098";
+    const BLUE_CRE: &str = "40000000-0000-0000-0000-000000000099";
+
+    let make_game = || {
+        let mut spell = v6_card(
+            CONSPIRE_SPELL,
+            "Conspire Draw",
+            CardType::Sorcery,
+            ManaColor::Red,
+            Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+        );
+        spell.abilities[0].instructions = vec![Operation::Draw { amount: 1 }];
+        spell.abilities[0].costs = Some(CostSpec {
+            conspire: vec![ConspireCostSpec {
+                instance_id: "front:conspire:line:2".into(),
+            }],
+            ..CostSpec::default()
+        });
+        v6_game(
+            vec![
+                spell,
+                card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+                card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+                card(RED_CRE, "Red Creature", CardType::Creature, ManaColor::Red),
+                card(BLUE_CRE, "Blue Creature", CardType::Creature, ManaColor::Blue),
+            ],
+            vec![
+                fixture_card(CONSPIRE_SPELL, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(RED_CRE, A, Zone::Battlefield),
+                fixture_card(RED_CRE, A, Zone::Battlefield),
+                fixture_card(BLUE_CRE, A, Zone::Battlefield),
+                fixture_card(FOREST, A, Zone::Library),
+                fixture_card(FOREST, A, Zone::Library),
+            ],
+        )
+    };
+    let creatures = |game: &Game| {
+        let mut reds = Vec::new();
+        let mut blue = None;
+        for &id in game.state.objects_in(A, Zone::Battlefield) {
+            let c = game.state.card(id).unwrap();
+            if c.definition == RED_CRE {
+                reds.push(c.reference());
+            } else if c.definition == BLUE_CRE {
+                blue = Some(c.reference());
+            }
+        }
+        assert_eq!(reds.len(), 2);
+        (reds[0], reds[1], blue.unwrap())
+    };
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+
+    // 1. Wrong-color creature is excluded from the conspire offer and rejected atomically.
+    let mut game = make_game();
+    let (red_0, red_1, blue_0) = creatures(&game);
+    let offer = decision(&game, A)
+        .offers
+        .into_iter()
+        .find(|o| cast(&o.action))
+        .unwrap();
+    let conspire_slot = offer.choices.iter().find(|s| s.id == "conspire").unwrap();
+    assert_eq!(conspire_slot.options.len(), 2);
+    assert!(!conspire_slot.options.contains(&ChoiceValue::CostObject { object: blue_0 }));
+
+    let bad_cmd = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "conspire",
+            vec![
+                ChoiceValue::CostObject { object: red_0 },
+                ChoiceValue::CostObject { object: blue_0 },
+            ],
+        )],
+    );
+    reject_unchanged(&mut game, &bad_cmd, ErrorCode::InvalidSelection);
+
+    // 2. Paid conspire taps both red creatures, places one non-recursive copy, and draws 2.
+    let paid_cmd = command(
+        &game,
+        A,
+        cast,
+        vec![choice(
+            "conspire",
+            vec![
+                ChoiceValue::CostObject { object: red_0 },
+                ChoiceValue::CostObject { object: red_1 },
+            ],
+        )],
+    );
+    game.submit(&paid_cmd).unwrap();
+    assert!(game.state.object(red_0).unwrap().tapped);
+    assert!(game.state.object(red_1).unwrap().tapped);
+    assert!(!game.state.object(blue_0).unwrap().tapped);
+    let stack = crate::game::scheduler::stack(&game.state);
+    assert_eq!(stack.len(), 2);
+    assert!(!stack[0].is_copy);
+    assert!(stack[1].is_copy);
+    assert!(stack[1].paid_cost.is_none());
+    assert!(stack[1].action_announcement.is_none());
+    pass(&mut game, A);
+    pass(&mut game, B);
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 2);
+
+    // 3. Declined conspire leaves creatures untapped, creates no copy, and draws 1.
+    let mut declined = make_game();
+    let (d_red_0, d_red_1, _d_blue_0) = creatures(&declined);
+    let declined_cmd = command(&declined, A, cast, Vec::new());
+    declined.submit(&declined_cmd).unwrap();
+    assert!(!declined.state.object(d_red_0).unwrap().tapped);
+    assert!(!declined.state.object(d_red_1).unwrap().tapped);
+    assert_eq!(crate::game::scheduler::stack(&declined.state).len(), 1);
+    pass(&mut declined, A);
+    pass(&mut declined, B);
+    assert_eq!(declined.state.objects_in(A, Zone::Hand).len(), 1);
 }

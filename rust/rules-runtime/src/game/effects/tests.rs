@@ -467,6 +467,7 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
                     colored: [0; 6],
                 },
                 tap_source: true,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
@@ -513,6 +514,7 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
                 combat: None,
                 application_group: None,
                 source: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -1440,6 +1442,7 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
                         colored: [0; 6],
                     },
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: true,
                     exile_source: false,
                     discard_source: false,
@@ -1708,6 +1711,7 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
                                 colored: [0; 6],
                             },
                             tap_source: spec.tap_source,
+                            untap_source: false,
                             sacrifice_source: true,
                             exile_source: false,
                             discard_source: false,
@@ -2252,4 +2256,133 @@ fn discard_actor_tracks_hand_to_graveyard_and_rejects_other_zone_moves() {
     let wrong_origin =
         events::ZoneProposal::for_object(&state, on_board, Zone::Graveyard, None).unwrap();
     assert!(wrong_origin.with_discard_actor(OPPONENT).is_err());
+}
+
+#[test]
+fn investigate_sequential_creates_clues_and_publishes_distinct_events() {
+    use crate::game::artifacts::instruction::InvestigateCount;
+    use crate::game::artifacts::quantity::AmountExpr;
+    use crate::game::artifacts::token::predefined_token_by_profile;
+    use crate::game::artifacts::{ActivationAccess, fixture_catalog_v6_with_tokens};
+    use crate::game::events::EventKind;
+
+    let parent_ability = format!("{SPELL}{ABILITY_SUFFIX}");
+    let spec = predefined_token_by_profile("two_sac_draw_card_v1").expect("clue spec");
+    let make_clue = |index: usize| {
+        let token_id = format!("token:{parent_ability}:{index}");
+        TokenDefinition {
+            instruction_path: None,
+            id: token_id.clone(),
+            parent_card: SPELL.into(),
+            parent_ability: parent_ability.clone(),
+            definition_sha256: String::new(),
+            name: "Clue".into(),
+            card_types: spec.card_types.to_vec(),
+            subtypes: vec![spec.subtype.into()],
+            colors: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            abilities: vec![AbilityDefinition {
+                id: format!("{token_id}:{}", spec.ability_suffix),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: spec.timing,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: spec.generic,
+                                colored: [0; 6],
+                            },
+                            tap_source: spec.tap_source,
+                            untap_source: false,
+                            sacrifice_source: true,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }],
+            legendary: false,
+        }
+    };
+    let clue_0 = make_clue(0);
+    let clue_1 = make_clue(1);
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        Vec::new(),
+        vec![
+            Operation::InvestigateSequential {
+                clue_token: clue_0.id.clone(),
+                count: InvestigateCount::Amount {
+                    expr: AmountExpr::Fixed(3),
+                },
+            },
+            Operation::InvestigateSequential {
+                clue_token: clue_1.id.clone(),
+                count: InvestigateCount::OpponentsWithLargerHands,
+            },
+        ],
+    );
+    let catalog = fixture_catalog_v6_with_tokens(vec![spell], vec![clue_0, clue_1]).unwrap();
+    let mut state = fixture_state(
+        &catalog,
+        vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(SPELL, OPPONENT, OPPONENT, Zone::Hand),
+            fixture_card(SPELL, OPPONENT, OPPONENT, Zone::Hand),
+        ],
+    );
+    let mut entry = begin_fixture_resolution(&mut state, Vec::new());
+
+    // Fixed count = 3: 3 Clue tokens and 3 distinct TokensCreated events.
+    entry.instruction = 0;
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert_eq!(state.objects_in(CASTER, Zone::Battlefield).len(), 3);
+    let created_events: Vec<_> = events::journal(&state)
+        .iter()
+        .filter(|ev| matches!(ev.kind, EventKind::TokensCreated { .. }))
+        .collect();
+    assert_eq!(created_events.len(), 3);
+    for ev in &created_events {
+        match &ev.kind {
+            EventKind::TokensCreated { objects, .. } => assert_eq!(objects.len(), 1),
+            _ => unreachable!(),
+        }
+    }
+
+    // OpponentsWithLargerHands: OPPONENT has 2 cards in hand, CASTER has 0 -> 1 more Clue & event.
+    entry.instruction = 1;
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    assert_eq!(state.objects_in(CASTER, Zone::Battlefield).len(), 4);
+    let created_events_after = events::journal(&state)
+        .iter()
+        .filter(|ev| matches!(ev.kind, EventKind::TokensCreated { .. }))
+        .count();
+    assert_eq!(created_events_after, 4);
 }

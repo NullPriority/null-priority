@@ -901,6 +901,7 @@ pub(super) fn gather_with_counter_removals(
                         application_group: None,
                         source: None,
                         scope_filter: None,
+                        aftermath_token: None,
                     },
                 },
                 qualified_sources,
@@ -1230,6 +1231,7 @@ pub(crate) fn build_chosen_source_shield_modifier(
         application_group: None,
         source: Some(chosen_source),
         scope_filter: None,
+        aftermath_token: None,
     })
 }
 
@@ -1279,6 +1281,7 @@ pub(crate) fn build_chosen_source_redirection_modifier(
         application_group: None,
         source: Some(chosen_source),
         scope_filter: None,
+        aftermath_token: None,
     })
 }
 
@@ -1401,6 +1404,7 @@ mod tests {
                     application_group: None,
                     source: None,
                     scope_filter: None,
+                    aftermath_token: None,
                 },
             },
             qualified_sources: vec![qualified],

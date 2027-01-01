@@ -4,15 +4,21 @@
 //! and `events::triggers::schedule_registered_trigger` so scheduled triggers participate
 //! in the existing event-time journal, save/reopen validation, and APNAP step dispatch.
 
-use super::{cause, effect_error, invalid_state};
-use crate::game::artifacts::instruction::DelayedScheduleTiming;
-use crate::game::artifacts::{AbilityId, AbilityKind, Catalog};
-use crate::game::events::{
-    self, DelayClock, DelayRepetition, DelayedRegistration, TriggerSpec,
+use super::{cause, effect_error, invalid_state, zone_results};
+use crate::game::artifacts::instruction::{
+    DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming,
 };
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::artifacts::{AbilityId, AbilityKind, Catalog};
+use crate::game::combat::CombatEvent;
+use crate::game::events::{
+    self, DamageTarget, DelayClock, DelayRepetition, DelayedRegistration, EventKind,
+    TriggerContext, TriggerSpec,
+};
+use crate::game::layers::PhaseReturn;
 use crate::game::scheduler::{self, StackEntry, Step};
-use crate::game::state::State;
-use crate::game::wire::Error;
+use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::wire::{Error, ErrorCode};
 
 /// Compute the target `DelayClock` and inclusive expiration turn for a closed
 /// `DelayedScheduleTiming`.
@@ -114,10 +120,65 @@ fn validate_companion_ability(
     Ok(())
 }
 
+fn resolve_delayed_object_binding(
+    state: &State,
+    entry: &StackEntry,
+    binding: DelayedObjectBinding,
+) -> Option<ObjectRef> {
+    let raw = match binding {
+        DelayedObjectBinding::Source => entry.object.source,
+        DelayedObjectBinding::EventBlockCounterpart => {
+            match (&entry.trigger_context, entry.object.source) {
+                (TriggerContext::BlockPair { event, pair }, Some(self_obj)) => {
+                    match events::event_at(state, *event).map(|row| &row.kind) {
+                        Some(EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. })) => {
+                            pairs.get(*pair as usize).and_then(|row| {
+                                if row.attacker == self_obj {
+                                    Some(row.blocker)
+                                } else if row.blocker == self_obj {
+                                    Some(row.attacker)
+                                } else {
+                                    None
+                                }
+                            })
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        DelayedObjectBinding::EventDamagedPermanent => match &entry.trigger_context {
+            TriggerContext::Damage { event } => {
+                match events::event_at(state, *event).map(|row| &row.kind) {
+                    Some(EventKind::Damage {
+                        target: DamageTarget::Object(obj),
+                        ..
+                    }) => Some(*obj),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        DelayedObjectBinding::EventPermanentObject => match &entry.trigger_context {
+            TriggerContext::Attack { attacker, .. } => Some(*attacker),
+            TriggerContext::Entry { permanent } => Some(*permanent),
+            TriggerContext::SubscribedZone { subject, .. } => Some(*subject),
+            _ => None,
+        },
+    };
+    raw.filter(|&obj| {
+        state
+            .object(obj)
+            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.face_down && !card.phased_out)
+    })
+}
+
 /// Execute `Operation::ScheduleDelayedTrigger` for the currently resolving stack entry.
 ///
 /// Returns `Ok(true)` when a delayed trigger was registered, or `Ok(false)` if the
-/// scheduling controller is no longer in the game.
+/// scheduling controller is no longer in the game or a requested `object_binding`
+/// does not resolve to a live public battlefield object incarnation.
 pub(crate) fn execute_schedule_delayed_trigger(
     state: &mut State,
     catalog: &Catalog,
@@ -125,6 +186,7 @@ pub(crate) fn execute_schedule_delayed_trigger(
     timing: DelayedScheduleTiming,
     ability_id: &AbilityId,
     bind_source: bool,
+    object_binding: Option<DelayedObjectBinding>,
 ) -> Result<bool, Error> {
     if !events::has_event_time(state) {
         return Err(effect_error(
@@ -168,6 +230,13 @@ pub(crate) fn execute_schedule_delayed_trigger(
     {
         return Ok(false);
     }
+    let referred = match object_binding {
+        Some(binding) => match resolve_delayed_object_binding(state, entry, binding) {
+            Some(object) => vec![object],
+            None => return Ok(false),
+        },
+        None => Vec::new(),
+    };
     let turn = scheduler::turn(state);
     let (clock, expires_turn) =
         resolve_clock_and_expiry(timing, turn.number, turn.step)
@@ -187,11 +256,142 @@ pub(crate) fn execute_schedule_delayed_trigger(
         DelayedRegistration {
             repetition: DelayRepetition::Once,
             expires_turn: Some(expires_turn),
-            referred: Vec::new(),
+            referred,
         },
     )
     .map_err(|error| effect_error(entry, error))?;
     Ok(true)
+}
+
+/// Execute `Operation::ApplyDelayedReferredObject` for a fired `DelayedBoundary`
+/// companion ability.
+///
+/// Validates the exact `(ObjectId, incarnation)` stored in
+/// `EventKind::DelayedTriggerFired.referred`. If the incarnation no longer exists
+/// on the battlefield (e.g. flickered, left play, or phased out), the action
+/// fizzles cleanly and returns `Ok(false)`.
+pub(crate) fn execute_delayed_referred_object_action(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    action: DelayedFixedObjectAction,
+    path: &InstructionPath,
+) -> Result<bool, Error> {
+    let TriggerContext::Delayed { event } = entry.trigger_context else {
+        return Err(effect_error(
+            entry,
+            invalid_state("delayed referred-object action requires TriggerContext::Delayed"),
+        ));
+    };
+    let Some(EventKind::DelayedTriggerFired { referred, .. }) =
+        events::event_at(state, event).map(|row| &row.kind)
+    else {
+        return Err(effect_error(
+            entry,
+            invalid_state("delayed referred-object action lacks a DelayedTriggerFired event"),
+        ));
+    };
+    let [object] = referred.as_slice() else {
+        return Err(effect_error(
+            entry,
+            invalid_state("delayed referred-object action requires exactly one referred ObjectRef"),
+        ));
+    };
+    let object = *object;
+    let Ok(card) = state.object(object) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(false);
+    }
+    let controller = card.controller;
+    match action {
+        DelayedFixedObjectAction::Destroy { regeneration } => {
+            let proposal = events::DestructionProposal {
+                subject: object,
+                cause: events::DestructionCause::Effect {
+                    event: cause(entry),
+                },
+                regeneration,
+            };
+            let draft = match events::prepare_destruction_progress(
+                state,
+                catalog,
+                vec![proposal],
+                Vec::new(),
+            )
+            .map_err(|error| effect_error(entry, error))?
+            {
+                events::DestructionProgress::Complete(draft) => draft,
+                events::DestructionProgress::Awaiting(_) => {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "delayed referred-object destroy replacement selection requires continuation support",
+                    ));
+                }
+            };
+            let demands = zone_results::departure_demands(catalog, entry, Some(path))?;
+            let outcome = draft
+                .commit_with_demands(state, catalog, demands)
+                .map_err(|error| effect_error(entry, error))?;
+            Ok(outcome
+                .arrivals
+                .iter()
+                .any(|arrival| arrival.previous == object))
+        }
+        DelayedFixedObjectAction::Exile => {
+            commit_delayed_zone_move(state, catalog, entry, object, Zone::Exile, path)
+        }
+        DelayedFixedObjectAction::Sacrifice => {
+            if controller != entry.object.controller {
+                return Ok(false);
+            }
+            commit_delayed_zone_move(state, catalog, entry, object, Zone::Graveyard, path)
+        }
+        DelayedFixedObjectAction::ReturnToOwnerHand => {
+            commit_delayed_zone_move(state, catalog, entry, object, Zone::Hand, path)
+        }
+        DelayedFixedObjectAction::PhaseOut => {
+            let event = events::commit_effect_phase_out(
+                state,
+                catalog,
+                entry,
+                &[object],
+                PhaseReturn::Untap,
+            )
+            .map_err(|error| effect_error(entry, error))?;
+            Ok(event.is_some())
+        }
+    }
+}
+
+fn commit_delayed_zone_move(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    object: ObjectRef,
+    destination: Zone,
+    path: &InstructionPath,
+) -> Result<bool, Error> {
+    let proposals = vec![
+        events::ZoneProposal::for_object(state, object, destination, None)
+            .map_err(|error| effect_error(entry, error))?,
+    ];
+    let draft = match events::prepare_zone_change(state, catalog, proposals)
+        .map_err(|error| effect_error(entry, error))?
+    {
+        events::ZoneProgress::Complete(draft) => draft,
+        events::ZoneProgress::Awaiting(_) => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "delayed referred-object zone move replacement selection requires continuation support",
+            ));
+        }
+    };
+    let demands = zone_results::departure_demands(catalog, entry, Some(path))?;
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(arrivals.iter().any(|arrival| arrival.previous == object))
 }
 
 #[cfg(test)]
@@ -201,7 +401,7 @@ mod tests {
         AbilityDefinition, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
         Operation, TriggerEvent, fixture_catalog_v6,
     };
-    use crate::game::events::{EventId, EventKind};
+    use crate::game::events::EventId;
     use crate::game::scheduler::{ProgramRef, SchedulerEvent, StackKind, StackObject};
     use crate::game::state::{
         Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, StackId, Zone,
@@ -253,10 +453,8 @@ mod tests {
                 },
                 AbilityDefinition {
                     id: DELAYED_ABILITY.into(),
-                    // Uses an existing triggered variant so tests compile independently
-                    // of the `TriggerEvent::DelayedBoundary` addition.
                     kind: AbilityKind::Triggered {
-                        event: TriggerEvent::SelfEnteredBattlefield,
+                        event: TriggerEvent::DelayedBoundary,
                     },
                     targets: vec![],
                     instructions: companion_ops,
@@ -438,6 +636,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -486,6 +685,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -516,6 +716,7 @@ mod tests {
                 DelayedScheduleTiming::NextEndStep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -545,6 +746,7 @@ mod tests {
                 DelayedScheduleTiming::NextEndStep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -576,6 +778,7 @@ mod tests {
                 DelayedScheduleTiming::NextEndStep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -604,6 +807,7 @@ mod tests {
                 DelayedScheduleTiming::EndOfCombat,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -633,6 +837,7 @@ mod tests {
                 DelayedScheduleTiming::EndOfCombat,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -664,6 +869,7 @@ mod tests {
                 DelayedScheduleTiming::EndOfCombat,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .unwrap()
         );
@@ -698,6 +904,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &"".into(),
                 false,
+                None,
             )
             .is_err()
         );
@@ -709,6 +916,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &SPELL_ABILITY.into(),
                 false,
+                None,
             )
             .is_err()
         );
@@ -720,6 +928,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &"missing:delayed".into(),
                 false,
+                None,
             )
             .is_err()
         );
@@ -732,6 +941,7 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &DELAYED_ABILITY.into(),
                 true,
+                None,
             )
             .is_err()
         );
@@ -746,8 +956,486 @@ mod tests {
                 DelayedScheduleTiming::NextAnyUpkeep,
                 &DELAYED_ABILITY.into(),
                 false,
+                None,
             )
             .is_err()
+        );
+    }
+
+    fn setup_battlefield_pair(
+        catalog: &Catalog,
+        start_step: Step,
+        controller_b: SeatId,
+    ) -> (State, StackEntry, EventId, ObjectRef, ObjectRef) {
+        let mut state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "fixture-delayed-fixed-obj".into(),
+                seed: 29,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: controller_b,
+                        controller: controller_b,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let a_id = state.objects_in(CASTER, Zone::Battlefield)[0];
+        let obj_a = state.card(a_id).unwrap().reference();
+        let b_id = state
+            .objects_in(controller_b, Zone::Battlefield)
+            .into_iter()
+            .find(|&&id| id != a_id)
+            .copied()
+            .unwrap();
+        let obj_b = state.card(b_id).unwrap().reference();
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = CASTER;
+        state.scheduler.turn.step = Step::Opening;
+        state.scheduler.step_occurrence = 0;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: CASTER,
+                number: 1,
+            }),
+        )
+        .unwrap();
+        state.scheduler.turn.step = start_step;
+        state.scheduler.step_occurrence = 1;
+        let created = events::publish_step(&mut state, catalog, 1, CASTER, start_step).unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: Some(created),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::TriggeredAbility,
+                source: Some(obj_a),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(SPELL_ABILITY.into()),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        (state, entry, created, obj_a, obj_b)
+    }
+
+    fn last_fired_event_id(state: &State) -> EventId {
+        events::journal(state)
+            .iter()
+            .rev()
+            .find(|row| matches!(row.kind, EventKind::DelayedTriggerFired { .. }))
+            .expect("DelayedTriggerFired event")
+            .id
+    }
+
+    fn delayed_resolution_entry(base: &StackEntry, fired_event: EventId) -> StackEntry {
+        let mut resolved = base.clone();
+        resolved.id = StackId(2);
+        resolved.action_announcement = Some(fired_event);
+        resolved.trigger_context = TriggerContext::Delayed { event: fired_event };
+        resolved.object.program.ability = Some(DELAYED_ABILITY.into());
+        resolved
+    }
+
+    #[test]
+    fn fixed_object_destroy_exile_sacrifice_return_and_phase_out_execute() {
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        let path = InstructionPath::flat(0).unwrap();
+
+        // 1. Source destroy at EndOfCombat (Cinder Wall shape)
+        let destroy_action = DelayedFixedObjectAction::Destroy {
+            regeneration: RegenerationPolicy::Allowed,
+        };
+        let catalog = fixture_catalog(
+            DelayedScheduleTiming::EndOfCombat,
+            vec![Operation::ApplyDelayedReferredObject {
+                action: destroy_action,
+            }],
+        );
+        let (mut state, entry, _created, obj_a, _obj_b) =
+            setup_battlefield_pair(&catalog, Step::CombatDamage, OPPONENT);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::Source),
+            )
+            .unwrap()
+        );
+        let mut state = round_trip(&state, &catalog);
+        advance_step(&mut state, &catalog, 1, CASTER, Step::EndCombat);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &catalog, &resolved, destroy_action, &path)
+                .unwrap()
+        );
+        assert!(state.object(obj_a).is_err());
+        assert_eq!(state.objects_in(CASTER, Zone::Graveyard).len(), 1);
+
+        // 2. EventDamagedPermanent destroy at EndOfCombat (Sosuke shape)
+        let (mut state, mut entry, _created, obj_a, obj_b) =
+            setup_battlefield_pair(&catalog, Step::CombatDamage, OPPONENT);
+        let dmg_event = events::emit(
+            &mut state,
+            EventKind::Damage {
+                source: events::DamageSource {
+                    object: Some(obj_a),
+                    controller: CASTER,
+                    keywords: events::DamageKeywords::default(),
+                    colors: events::SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Object(obj_b),
+                attempted: 2,
+                dealt: 2,
+                combat: true,
+                assigned_target: None,
+                combat_source: None,
+                affected: None,
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        entry.trigger_context = TriggerContext::Damage { event: dmg_event };
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::EventDamagedPermanent),
+            )
+            .unwrap()
+        );
+        advance_step(&mut state, &catalog, 1, CASTER, Step::EndCombat);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &catalog, &resolved, destroy_action, &path)
+                .unwrap()
+        );
+        assert!(state.object(obj_b).is_err());
+        assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(), 1);
+
+        // 3. EventBlockCounterpart bounce at EndOfCombat (Wall of Tears shape)
+        let bounce_action = DelayedFixedObjectAction::ReturnToOwnerHand;
+        let bounce_catalog = fixture_catalog(
+            DelayedScheduleTiming::EndOfCombat,
+            vec![Operation::ApplyDelayedReferredObject {
+                action: bounce_action,
+            }],
+        );
+        let (mut state, mut entry, created, obj_a, obj_b) =
+            setup_battlefield_pair(&bounce_catalog, Step::DeclareBlockers, OPPONENT);
+        let block_event = events::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::BlockingPairs {
+                declaration: created,
+                pairs: vec![crate::game::combat::DeclaredBlockPair {
+                    attacker: obj_b,
+                    blocker: obj_a,
+                    attacker_facts: None,
+                    blocker_facts: None,
+                    equipment: Vec::new(),
+                }],
+            }),
+        )
+        .unwrap();
+        entry.trigger_context = TriggerContext::BlockPair {
+            event: block_event,
+            pair: 0,
+        };
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &bounce_catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::EventBlockCounterpart),
+            )
+            .unwrap()
+        );
+        advance_step(&mut state, &bounce_catalog, 1, CASTER, Step::EndCombat);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            execute_delayed_referred_object_action(
+                &mut state,
+                &bounce_catalog,
+                &resolved,
+                bounce_action,
+                &path,
+            )
+            .unwrap()
+        );
+        assert!(state.object(obj_b).is_err());
+        assert_eq!(state.objects_in(OPPONENT, Zone::Hand).len(), 1);
+
+        // 4. Exile at NextEndStep
+        let exile_action = DelayedFixedObjectAction::Exile;
+        let exile_catalog = fixture_catalog(
+            DelayedScheduleTiming::NextEndStep,
+            vec![Operation::ApplyDelayedReferredObject {
+                action: exile_action,
+            }],
+        );
+        let (mut state, entry, _created, obj_a, _obj_b) =
+            setup_battlefield_pair(&exile_catalog, Step::PrecombatMain, OPPONENT);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &exile_catalog,
+                &entry,
+                DelayedScheduleTiming::NextEndStep,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::Source),
+            )
+            .unwrap()
+        );
+        advance_step(&mut state, &exile_catalog, 1, CASTER, Step::End);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &exile_catalog, &resolved, exile_action, &path)
+                .unwrap()
+        );
+        assert!(state.object(obj_a).is_err());
+        assert_eq!(state.objects_in(CASTER, Zone::Exile).len(), 1);
+
+        // 5. Sacrifice at NextEndStep (fizzles if control changed)
+        let sac_action = DelayedFixedObjectAction::Sacrifice;
+        let sac_catalog = fixture_catalog(
+            DelayedScheduleTiming::NextEndStep,
+            vec![Operation::ApplyDelayedReferredObject { action: sac_action }],
+        );
+        let (mut state, entry, _created, obj_a, _obj_b) =
+            setup_battlefield_pair(&sac_catalog, Step::PrecombatMain, OPPONENT);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &sac_catalog,
+                &entry,
+                DelayedScheduleTiming::NextEndStep,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::Source),
+            )
+            .unwrap()
+        );
+        advance_step(&mut state, &sac_catalog, 1, CASTER, Step::End);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &sac_catalog, &resolved, sac_action, &path)
+                .unwrap()
+        );
+        assert!(state.object(obj_a).is_err());
+        assert_eq!(state.objects_in(CASTER, Zone::Graveyard).len(), 1);
+
+        // 6. EventPermanentObject phase_out at EndOfCombat (Teferi's Veil shape)
+        let phase_action = DelayedFixedObjectAction::PhaseOut;
+        let phase_catalog = fixture_catalog(
+            DelayedScheduleTiming::EndOfCombat,
+            vec![Operation::ApplyDelayedReferredObject {
+                action: phase_action,
+            }],
+        );
+        let (mut state, mut entry, created, _obj_a, obj_b) =
+            setup_battlefield_pair(&phase_catalog, Step::DeclareAttackers, CASTER);
+        entry.trigger_context = TriggerContext::Attack {
+            declaration: created,
+            member: 0,
+            attacker: obj_b,
+            recipient: crate::game::combat::AttackRecipient::Player(OPPONENT),
+        };
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &phase_catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                false,
+                Some(DelayedObjectBinding::EventPermanentObject),
+            )
+            .unwrap()
+        );
+        advance_step(&mut state, &phase_catalog, 1, CASTER, Step::EndCombat);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        state.scheduler.stack.push(resolved.clone());
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &phase_catalog, &resolved, phase_action, &path)
+                .unwrap()
+        );
+        assert!(state.object(obj_b).unwrap().phased_out);
+    }
+
+    #[test]
+    fn fixed_object_incarnation_mismatch_fizzles_and_malformed_inputs_reject() {
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        let path = InstructionPath::flat(0).unwrap();
+        let destroy_action = DelayedFixedObjectAction::Destroy {
+            regeneration: RegenerationPolicy::Allowed,
+        };
+        let catalog = fixture_catalog(
+            DelayedScheduleTiming::EndOfCombat,
+            vec![Operation::ApplyDelayedReferredObject {
+                action: destroy_action,
+            }],
+        );
+        let (mut state, mut entry, _created, obj_a, _obj_b) =
+            setup_battlefield_pair(&catalog, Step::CombatDamage, OPPONENT);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::Source),
+            )
+            .unwrap()
+        );
+        // Flicker the permanent: incarnation changes, so old ObjectRef is stale.
+        let exiled = state.move_object(obj_a, Zone::Exile, None).unwrap();
+        let blinked = state
+            .move_object(exiled, Zone::Battlefield, Some(CASTER))
+            .unwrap();
+        assert_ne!(blinked, obj_a);
+
+        advance_step(&mut state, &catalog, 1, CASTER, Step::EndCombat);
+        let fired = last_fired_event_id(&state);
+        let resolved = delayed_resolution_entry(&entry, fired);
+        assert!(
+            !execute_delayed_referred_object_action(&mut state, &catalog, &resolved, destroy_action, &path)
+                .unwrap()
+        );
+        // New incarnation remains untouched on the battlefield.
+        assert_eq!(state.object(blinked).unwrap().zone, Zone::Battlefield);
+
+        // Non-delayed trigger context rejected.
+        assert!(
+            execute_delayed_referred_object_action(&mut state, &catalog, &entry, destroy_action, &path)
+                .is_err()
+        );
+
+        // Empty referred list rejected.
+        let empty_fired = events::emit(
+            &mut state,
+            EventKind::DelayedTriggerFired {
+                trigger: crate::game::effects::delayed::DelayedTriggerId(99),
+                controller: CASTER,
+                clock: DelayClock::EndOfCombat { turn: 1 },
+                boundary: None,
+                referred: Vec::new(),
+            },
+        )
+        .unwrap();
+        let empty_resolved = delayed_resolution_entry(&entry, empty_fired);
+        assert!(
+            execute_delayed_referred_object_action(
+                &mut state,
+                &catalog,
+                &empty_resolved,
+                destroy_action,
+                &path,
+            )
+            .is_err()
+        );
+
+        // Damage targeting a player does not schedule a phantom permanent binding.
+        let player_dmg = events::emit(
+            &mut state,
+            EventKind::Damage {
+                source: events::DamageSource {
+                    object: Some(blinked),
+                    controller: CASTER,
+                    keywords: events::DamageKeywords::default(),
+                    colors: events::SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Player(OPPONENT),
+                attempted: 1,
+                dealt: 1,
+                combat: true,
+                assigned_target: None,
+                combat_source: None,
+                affected: None,
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        entry.object.source = Some(blinked);
+        entry.trigger_context = TriggerContext::Damage { event: player_dmg };
+        assert!(
+            !execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                true,
+                Some(DelayedObjectBinding::EventDamagedPermanent),
+            )
+            .unwrap()
         );
     }
 }

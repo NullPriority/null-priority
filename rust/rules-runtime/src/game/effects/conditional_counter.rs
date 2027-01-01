@@ -78,7 +78,6 @@ pub(super) fn begin(
 
 /// Begin a `CounterUnlessPaid` hold whose generic mana cost was computed dynamically.
 /// Per CR 118.5, a dynamic price of {0} is automatically satisfied without countering.
-#[allow(dead_code)]
 pub(super) fn begin_dynamic(
     state: &State,
     entry: &StackEntry,
@@ -122,7 +121,6 @@ pub(super) fn validate(
     )
 }
 
-#[allow(dead_code)]
 pub(super) fn validate_dynamic(
     state: &State,
     entry: &StackEntry,

@@ -1667,6 +1667,7 @@ fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
                             colored: [0; 6],
                         },
                         tap_source: false,
+                        untap_source: false,
                         sacrifice_source: true,
                         exile_source: false,
                         discard_source: false,
@@ -2088,5 +2089,380 @@ fn v6_mana_observer_resolution_payment_and_cold_save_reopen_consistency() {
     assert_eq!(
         reopened.snapshot().state().card(bear.id).unwrap().zone,
         Zone::Battlefield
+    );
+}
+
+#[test]
+fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
+    use _np_rules_native::game::artifacts::quantity::{
+        AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
+    };
+    use _np_rules_native::game::artifacts::{
+        ObjectPredicate, Operation, TargetRequirement,
+    };
+    use _np_rules_native::game::scheduler::{SchedulerEvent, stack};
+    use serde_json::json;
+
+    let pin = "2".repeat(64);
+    let forest_id = "60000000-0000-4000-8000-000000000601";
+    let island_id = "60000000-0000-4000-8000-000000000602";
+    let bear_id = "60000000-0000-4000-8000-000000000603";
+    let counter_id = "60000000-0000-4000-8000-000000000604";
+    let gy_card_id = "60000000-0000-4000-8000-000000000605";
+
+    let stack_target = serde_json::to_value(TargetRequirement::StackSpell {
+        exclude_self: true,
+        predicate: None,
+    })
+    .unwrap();
+    let counter_op = serde_json::to_value(Operation::CounterUnlessPaidAmount {
+        target: 0,
+        amount: AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        },
+    })
+    .unwrap();
+
+    let catalog = build_v6_catalog(vec![
+        v6_land_def(
+            forest_id,
+            "Forest",
+            &["forest"],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+            }),
+        ),
+        v6_land_def(
+            island_id,
+            "Island",
+            &["island"],
+            false,
+            json!({
+                "timing": "priority",
+                "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 1, 0, 0, 0, 0] } }
+            }),
+        ),
+        json!({
+            "id": bear_id,
+            "name": "Zero Bear",
+            "card_types": ["creature"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": 1,
+            "toughness": 1,
+            "keywords": [],
+            "colors": ["green"],
+            "color_identity": ["green"],
+            "mana_cost": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+            "abilities": [{
+                "id": format!("{bear_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [],
+                "instructions": []
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+        json!({
+            "id": gy_card_id,
+            "name": "Spent Card",
+            "card_types": ["sorcery"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": null,
+            "toughness": null,
+            "keywords": [],
+            "colors": ["blue"],
+            "color_identity": ["blue"],
+            "mana_cost": { "generic": 0, "colored": [0, 1, 0, 0, 0, 0] },
+            "abilities": [{
+                "id": format!("{gy_card_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [],
+                "instructions": []
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+        json!({
+            "id": counter_id,
+            "name": "Dynamic Winds",
+            "card_types": ["instant"],
+            "legendary": false,
+            "basic": false,
+            "token": false,
+            "subtypes": [],
+            "power": null,
+            "toughness": null,
+            "keywords": [],
+            "colors": ["blue"],
+            "color_identity": ["blue"],
+            "mana_cost": { "generic": 0, "colored": [0, 1, 0, 0, 0, 0] },
+            "abilities": [{
+                "id": format!("{counter_id}:spell:front"),
+                "kind": { "kind": "spell" },
+                "targets": [stack_target],
+                "instructions": [counter_op]
+            }],
+            "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
+        }),
+    ]);
+
+    // Case 1: Controller B has 1 card in graveyard -> dynamic price {1} at resolution.
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (forest_id, A, Zone::Battlefield),
+            (bear_id, A, Zone::Hand),
+            (island_id, B, Zone::Battlefield),
+            (counter_id, B, Zone::Hand),
+            (gy_card_id, B, Zone::Graveyard),
+        ],
+    );
+    let bear = object(&game, A, "Zero Bear");
+    let counter = object(&game, B, "Dynamic Winds");
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == bear),
+        |_| Selection::default(),
+    );
+    let bear_stack = stack(game.snapshot().state())[0].id;
+    pass(&mut game);
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == counter),
+        |offer| {
+            let value = ChoiceValue::Target {
+                target: Target::Stack { stack: bear_stack },
+            };
+            let slot = offer.choices.iter().find(|s| s.accepts(&value)).unwrap();
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: vec![value],
+                }],
+            }
+        },
+    );
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(game.decision_owner(), Some(A));
+
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+
+    // Branch 1a: Decline -> Zero Bear is countered.
+    let mut declined =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&held).unwrap()).unwrap();
+    let decline_transition = issue(
+        &mut declined,
+        |action| *action == Action::Choose,
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "decline".into(),
+                }],
+            }],
+        },
+    );
+    assert!(decline_transition.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::Scheduler(SchedulerEvent::StackCountered { stack, .. }) if stack == bear_stack
+    )));
+    assert_eq!(
+        declined.snapshot().state().card(bear.id).unwrap().zone,
+        Zone::Graveyard
+    );
+
+    // Branch 1b: Pay -> Forest taps for {1}, Zero Bear resolves to battlefield.
+    let mut paid =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&held).unwrap()).unwrap();
+    let pay_transition = issue(
+        &mut paid,
+        |action| *action == Action::Choose,
+        |_| Selection {
+            choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: "pay".into() }],
+            }],
+        },
+    );
+    assert!(pay_transition.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::ResolutionManaPaid {
+            payer: A,
+            spent: [0, 0, 0, 0, 1, 0],
+            target_spell: Some(target),
+            ..
+        } if target == bear_stack
+    )));
+    pass(&mut paid);
+    pass(&mut paid);
+    assert_eq!(
+        paid.snapshot().state().card(bear.id).unwrap().zone,
+        Zone::Battlefield
+    );
+
+    // Case 2: Controller B has 0 cards in graveyard -> dynamic price {0} auto-satisfied (CR 118.5).
+    let mut zero_game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (bear_id, A, Zone::Hand),
+            (island_id, B, Zone::Battlefield),
+            (counter_id, B, Zone::Hand),
+        ],
+    );
+    let zero_bear = object(&zero_game, A, "Zero Bear");
+    let zero_counter = object(&zero_game, B, "Dynamic Winds");
+    issue(
+        &mut zero_game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == zero_bear),
+        |_| Selection::default(),
+    );
+    let zero_bear_stack = stack(zero_game.snapshot().state())[0].id;
+    pass(&mut zero_game);
+    issue(
+        &mut zero_game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == zero_counter),
+        |offer| {
+            let value = ChoiceValue::Target {
+                target: Target::Stack { stack: zero_bear_stack },
+            };
+            let slot = offer.choices.iter().find(|s| s.accepts(&value)).unwrap();
+            Selection {
+                choices: vec![ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: vec![value],
+                }],
+            }
+        },
+    );
+    pass(&mut zero_game);
+    pass(&mut zero_game);
+    // No resolution payment hold; Zero Bear resolves without being countered.
+    assert_eq!(
+        zero_game.snapshot().state().card(zero_bear.id).unwrap().zone,
+        Zone::Battlefield
+    );
+}
+
+#[test]
+fn v6_skip_actor_untap_adds_mana_skips_one_untap_then_untaps_normally() {
+    use _np_rules_native::game::events::{
+        ManaProductionProposal, commit_mana_production_with_undo, prepare_mana_production,
+    };
+    use _np_rules_native::game::scheduler::Step;
+    use _np_rules_native::game::state::ReversibleManaStamp;
+    use std::collections::BTreeSet;
+
+    let land_id = "60000000-0000-4000-8000-000000000093";
+    let catalog = build_v6_catalog(vec![v6_land_def(
+        land_id,
+        "Mogg Hollows",
+        &[],
+        false,
+        serde_json::json!({
+            "timing": "priority",
+            "cost": {
+                "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+                "tap_source": true,
+                "sacrifice_source": false
+            },
+            "result": {
+                "kind": "mana",
+                "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 1, 0, 0] }
+            },
+            "requirements": {
+                "skip_actor_untap": true
+            }
+        }),
+    )]);
+    let mut game = v6_game(Arc::clone(&catalog), &[(land_id, A, Zone::Battlefield)]);
+    let land = object(&game, A, "Mogg Hollows");
+    let ability = format!("{land_id}:mana:front:0");
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    let prepared = prepare_mana_production(
+        &state,
+        &catalog,
+        &ManaProductionProposal {
+            actor: A,
+            source: land,
+            ability: ability.clone(),
+            paid_tap: true,
+            replaced_bundle: [0, 0, 0, 1, 0, 0],
+            input_spent: None,
+            restriction: None,
+        },
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(!prepared.can_ignore_in_priority());
+    let turn_sequence = state.turn_sequence();
+    let receipt = commit_mana_production_with_undo(
+        &mut state,
+        &catalog,
+        prepared,
+        Some(ReversibleManaStamp {
+            ability,
+            turn_sequence,
+            step: Step::PrecombatMain,
+            priority_epoch: 0,
+            before_pool: [0; 6],
+            previous_activation_turn: None,
+        }),
+    )
+    .unwrap();
+    assert!(!receipt.preserves_ordinary_undo());
+    assert_eq!(state.player(A).unwrap().mana, [0, 0, 0, 1, 0, 0]);
+    assert!(state.card(land.id).unwrap().tapped);
+    assert_eq!(state.card(land.id).unwrap().next_untap_skip_steps, 1);
+
+    // Restore mutated state into game and advance through player A's next two untap steps.
+    let encoded = serde_json::to_vec(&state).unwrap();
+    let mut snap = game.snapshot();
+    *snap.state_mut() = serde_json::from_slice(&encoded).unwrap();
+    game = Game::restore(Arc::clone(&catalog), snap).unwrap();
+
+    // Advance until player A begins their next turn (first untap step consumes the skip).
+    let start_turn = game.snapshot().state().turn_sequence();
+    while game.snapshot().state().turn_sequence() == start_turn
+        || game.snapshot().state().active_player() != A
+    {
+        pass(&mut game);
+    }
+    let after_first = game.snapshot();
+    assert!(
+        after_first.state().card(land.id).unwrap().tapped,
+        "land must stay tapped during controller's next untap step"
+    );
+    assert_eq!(
+        after_first.state().card(land.id).unwrap().next_untap_skip_steps,
+        0
+    );
+
+    // Advance until player A begins the following turn (second untap step untaps normally).
+    let second_turn = after_first.state().turn_sequence();
+    while game.snapshot().state().turn_sequence() == second_turn
+        || game.snapshot().state().active_player() != A
+    {
+        pass(&mut game);
+    }
+    let after_second = game.snapshot();
+    assert!(
+        !after_second.state().card(land.id).unwrap().tapped,
+        "land must untap normally on the following turn"
     );
 }

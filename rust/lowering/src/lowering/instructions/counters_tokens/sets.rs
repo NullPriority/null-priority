@@ -1374,6 +1374,77 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
             "place_counters_on_targets divided target groups require Operation::DistributeCounters",
         ));
     }
+    if map.contains_key("multikicker_target_spell_version") {
+        if !crate::lowering::context::is_spell_source(ctx) || ab.effects.len() != 1 {
+            return Err(err(
+                "multikicker place_counters_on_targets requires its single resolving spell body",
+            ));
+        }
+        require_exact_keys(map, &["op", "source", "multikicker_target_spell_version"])?;
+        if str_field(map, "source") != Some("$source")
+            || as_u16(&map["multikicker_target_spell_version"]) != Some(1)
+            || !ctx.has_capability("casting.multikicker.fixed_mana")
+            || !ctx.has_capability("target.cardinality.multikicker_distinct")
+            || !ctx.has_capability("counter.producer.fixed_permanent_target_set_effect")
+        {
+            return Err(err(
+                "multikicker place_counters_on_targets lacks its authored X and distinct target cohort",
+            ));
+        }
+        let schema = ab
+            .target_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .ok_or_else(|| err("multikicker place_counters_on_targets requires a target schema"))?;
+        let raw_cost = schema.get("multikicker_target_cost").ok_or_else(|| {
+            err("multikicker place_counters_on_targets requires multikicker_target_cost")
+        })?;
+        let cost_spec = crate::lowering::costs::multikicker::parse_multikicker_target_cost(
+            ctx.schema_version,
+            raw_cost,
+        )?;
+        if cost_spec.requirements.generic != 1 || cost_spec.requirements.colored != [0; 6] {
+            return Err(err("multikicker target cost must be {GENERIC: 1}"));
+        }
+        let mana_cost = ctx
+            .face
+            .and_then(|f| f.mana_cost.as_deref())
+            .or(ctx.record.mana_cost.as_deref());
+        if !mana_cost.is_some_and(|m| m.starts_with("{X}")) {
+            return Err(err(
+                "multikicker place_counters_on_targets requires an {X} printed mana cost",
+            ));
+        }
+        let expected_slot = crate::lowering::costs::multikicker::resolve_multikicker_addon_slot(
+            ctx,
+            ab,
+            &cost_spec.instance_id,
+        )?;
+        if !matches!(
+            group.count,
+            TargetCount::PaidAddon { slot, base: 1 } if slot.0 == expected_slot
+        ) {
+            return Err(err(
+                "multikicker place_counters_on_targets target group slot does not match add-on slot",
+            ));
+        }
+        if !is_permanent_target_req(&group.requirement) {
+            return Err(err(
+                "multikicker place_counters_on_targets requires battlefield permanent targets",
+            ));
+        }
+        let op = Operation::AddCountersToTargets {
+            targets: Vec::new(),
+            kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::AnnouncedX,
+            up_to: None,
+            support_source_context: None,
+            announced_target_count: true,
+        };
+        op.validate()
+            .map_err(|e| err(format!("invalid AddCountersToTargets: {e}")))?;
+        return Ok(op);
+    }
     let max = match group.count {
         TargetCount::UpTo(max) => max,
         TargetCount::Range { minimum, maximum } if minimum <= maximum => maximum,
@@ -2494,6 +2565,7 @@ mod tests {
             division: None,
             division_spec: None,
             distinct_controllers: false,
+            same_owner: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,

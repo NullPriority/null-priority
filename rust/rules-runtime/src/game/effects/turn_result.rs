@@ -40,11 +40,41 @@ pub(crate) fn turn_skip_beneficiary(
     entry: &StackEntry,
     authored: &InstructionPath,
 ) -> Result<Option<SeatId>, Error> {
-    let Operation::SkipNextTurn { recipient } = path::operation_at(catalog, entry, authored)?
-    else {
-        return Err(invalid_state("turn skip has no exact authored operation"));
+    match path::operation_at(catalog, entry, authored)? {
+        Operation::SkipNextTurn { recipient }
+        | Operation::ScheduleTurnSkip { recipient, .. } => {
+            beneficiary(state, entry, recipient, "turn skip")
+        }
+        _ => Err(invalid_state("turn skip has no exact authored operation")),
+    }
+}
+
+pub(crate) fn turn_skip_plan(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    authored: &InstructionPath,
+) -> Result<Option<(SeatId, u32)>, Error> {
+    let count = match path::operation_at(catalog, entry, authored)? {
+        Operation::SkipNextTurn { .. } => 1u32,
+        Operation::ScheduleTurnSkip {
+            boundary,
+            count,
+            scope,
+            ..
+        } => {
+            if *boundary != crate::game::scheduler::SkippableBoundary::NextTurn
+                || *scope != crate::game::artifacts::instruction::TurnSkipScope::Next
+            {
+                return Err(invalid_state(
+                    "scheduled step/phase skip requires mounting BoundarySkipQueue on TurnAgenda",
+                ));
+            }
+            u32::from(*count)
+        }
+        _ => return Err(invalid_state("turn skip has no exact authored operation")),
     };
-    beneficiary(state, entry, recipient, "turn skip")
+    Ok(turn_skip_beneficiary(state, catalog, entry, authored)?.map(|player| (player, count)))
 }
 
 /// Build the deterministic CR 721.1 end-the-turn plan for the currently

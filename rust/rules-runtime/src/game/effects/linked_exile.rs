@@ -16,7 +16,7 @@ use super::{
     invalid_artifact, invalid_state,
 };
 use crate::game::artifacts::Catalog;
-use crate::game::artifacts::instruction::{LinkedExileSubject, LinkedReturnDestination};
+use crate::game::artifacts::instruction::{LinkedEntryCounter, LinkedExileSubject, LinkedReturnDestination};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
     self, DepartureDemand, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress,
@@ -35,13 +35,14 @@ pub(crate) struct LinkedReturnKey {
 
 /// Request describing one due delayed linked-exile return (e.g. `next_end_step`
 /// slow blink executed at `Step::End`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct LinkedReturnRequest {
     pub(crate) source: ObjectRef,
     pub(crate) lifetime: ExileLinkLifetime,
     pub(crate) destination: LinkedReturnDestination,
     pub(crate) tapped: bool,
     pub(crate) controller: SeatId,
+    pub(crate) entry_counters: Vec<LinkedEntryCounter>,
 }
 
 /// Outcome of an immediate CR 610.3 departure return or delayed `next_end_step`
@@ -317,7 +318,42 @@ pub(crate) fn reconcile_linked_exile_departures(
     };
     let progress =
         events::prepare_zone_with_options(state, catalog, proposals, options).map_err(Error::from)?;
-    finish_linked_return_batch(catalog, state, links, progress)
+    finish_linked_return_batch(catalog, state, links, &BTreeMap::new(), None, progress)
+}
+
+/// Place unconditional `entry_counters` on every battlefield arrival of a
+/// `ReturnLinkedExiled` batch via `events::prepare_resolved_counters` and
+/// `events::commit_counters` so counter replacement effects and observers run.
+pub(crate) fn place_return_entry_counters(
+    state: &mut State,
+    arrivals: &[ZoneArrival],
+    entry_counters: &[LinkedEntryCounter],
+    cause: Option<EventId>,
+) -> Result<(), Error> {
+    if entry_counters.is_empty() {
+        return Ok(());
+    }
+    let mut legs = Vec::new();
+    for arrival in arrivals {
+        if arrival.destination != Zone::Battlefield {
+            continue;
+        }
+        for counter in entry_counters {
+            legs.push(events::ResolvedCounterLeg {
+                object: arrival.object,
+                counter: counter.kind,
+                direction: events::CounterDirection::Place,
+                amount: counter.count,
+                cause,
+            });
+        }
+    }
+    if legs.is_empty() {
+        return Ok(());
+    }
+    let prepared = events::prepare_resolved_counters(state, legs).map_err(Error::from)?;
+    events::commit_counters(state, prepared).map_err(Error::from)?;
+    Ok(())
 }
 
 /// Compute the `due_turn` for a delayed `next_end_step` linked-exile return.
@@ -359,11 +395,19 @@ pub(crate) fn execute_due_linked_returns(
     let mut seen_subjects = BTreeSet::new();
     let mut proposals = Vec::new();
     let mut enters_tapped = Vec::new();
+    let mut subject_counters: BTreeMap<ObjectRef, Vec<LinkedEntryCounter>> = BTreeMap::new();
 
     for request in due {
         if request.tapped && request.destination == LinkedReturnDestination::Hand {
             return Err(invalid_artifact(
                 "linked exile returned to hand cannot enter tapped",
+            ));
+        }
+        if !request.entry_counters.is_empty()
+            && request.destination == LinkedReturnDestination::Hand
+        {
+            return Err(invalid_artifact(
+                "linked exile returned to hand cannot enter with counters",
             ));
         }
         let key = LinkedReturnKey {
@@ -403,6 +447,9 @@ pub(crate) fn execute_due_linked_returns(
             if request.tapped && destination == Zone::Battlefield {
                 enters_tapped.push(subject);
             }
+            if !request.entry_counters.is_empty() && destination == Zone::Battlefield {
+                subject_counters.insert(subject, request.entry_counters.clone());
+            }
         }
     }
 
@@ -417,7 +464,14 @@ pub(crate) fn execute_due_linked_returns(
     };
     let progress =
         events::prepare_zone_with_options(state, catalog, proposals, options).map_err(Error::from)?;
-    finish_linked_return_batch(catalog, state, links, progress)
+    finish_linked_return_batch(
+        catalog,
+        state,
+        links,
+        &subject_counters,
+        Some(step_event),
+        progress,
+    )
 }
 
 /// Complete a linked-exile return batch (either immediate CR 610.3 departure or
@@ -427,6 +481,8 @@ pub(crate) fn finish_linked_return_batch(
     catalog: &Catalog,
     state: &mut State,
     links: Vec<LinkedReturnKey>,
+    subject_counters: &BTreeMap<ObjectRef, Vec<LinkedEntryCounter>>,
+    cause: Option<EventId>,
     progress: ZoneProgress,
 ) -> Result<LinkedReturnOutcome, Error> {
     match progress {
@@ -434,6 +490,18 @@ pub(crate) fn finish_linked_return_batch(
             let arrivals =
                 events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
                     .map_err(Error::from)?;
+            if !subject_counters.is_empty() {
+                for arrival in &arrivals {
+                    if let Some(counters) = subject_counters.get(&arrival.previous) {
+                        place_return_entry_counters(
+                            state,
+                            std::slice::from_ref(arrival),
+                            counters,
+                            cause,
+                        )?;
+                    }
+                }
+            }
             drain_link_keys(state, &links);
             Ok(LinkedReturnOutcome::Returned(arrivals))
         }
@@ -983,6 +1051,7 @@ mod tests {
                 destination: LinkedReturnDestination::BattlefieldOwner,
                 tapped: true,
                 controller: ALICE,
+                entry_counters: Vec::new(),
             }],
             step_event,
         )
@@ -1034,6 +1103,7 @@ mod tests {
                     destination: LinkedReturnDestination::Hand,
                     tapped: true,
                     controller: ALICE,
+                    entry_counters: Vec::new(),
                 }],
                 step_event,
             )
@@ -1090,5 +1160,90 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn delayed_return_places_entry_counters_on_battlefield_arrival() {
+        use crate::game::artifacts::instruction::{CounterKeyword, CounterKind};
+        let (catalog, mut state, _) = build_v6_fixture(
+            vec![
+                fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+            ],
+            false,
+        );
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let victim = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let entry = stack_entry(
+            ALICE,
+            source,
+            StackKind::TriggeredAbility,
+            vec![Target::Object { object: victim }],
+        );
+        let path = InstructionPath::flat(0).unwrap();
+        let progress = start_linked_exile_setup(
+            &mut state,
+            &catalog,
+            &entry,
+            ExileLinkLifetime::LinkedSourceEffect,
+            &LinkedExileSubject::Targets { slots: vec![0] },
+            &path,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let step_event = events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: ALICE,
+                step: Step::End,
+            }),
+        )
+        .unwrap();
+        let LinkedReturnOutcome::Returned(arrivals) = execute_due_linked_returns(
+            &catalog,
+            &mut state,
+            &[LinkedReturnRequest {
+                source,
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                destination: LinkedReturnDestination::BattlefieldOwner,
+                tapped: false,
+                controller: ALICE,
+                entry_counters: vec![
+                    LinkedEntryCounter {
+                        kind: CounterKind::PlusOnePlusOne,
+                        count: 1,
+                    },
+                    LinkedEntryCounter {
+                        kind: CounterKind::Keyword(CounterKeyword::Flying),
+                        count: 1,
+                    },
+                ],
+            }],
+            step_event,
+        )
+        .unwrap() else {
+            panic!("expected delayed return with entry counters");
+        };
+        assert_eq!(arrivals.len(), 1);
+        let returned = arrivals[0].object;
+        assert_eq!(state.object(returned).unwrap().zone, Zone::Battlefield);
+        assert_eq!(
+            state.counter_count(
+                returned,
+                events::counter_name(CounterKind::PlusOnePlusOne)
+            ),
+            Ok(1)
+        );
+        assert_eq!(
+            state.counter_count(
+                returned,
+                events::counter_name(CounterKind::Keyword(CounterKeyword::Flying))
+            ),
+            Ok(1)
+        );
+        assert!(state.all_exile_links().is_empty());
     }
 }

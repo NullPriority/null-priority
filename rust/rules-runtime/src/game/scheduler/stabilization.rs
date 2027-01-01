@@ -99,6 +99,17 @@ pub(super) fn settle(
             ));
         }
     }
+    match crate::game::effects::earthbend::reconcile_earthbend_returns(
+        catalog, state, None,
+    )? {
+        crate::game::effects::earthbend::EarthbendReturnOutcome::None
+        | crate::game::effects::earthbend::EarthbendReturnOutcome::Returned(_) => {}
+        crate::game::effects::earthbend::EarthbendReturnOutcome::Awaiting { .. } => {
+            return Err(invalid_state(
+                "earthbend return requires an awaiting choice before PendingKind::EarthbendReturn exists",
+            ));
+        }
+    }
     let progress = sba::prepare(catalog, state, &apnap_order(state))?;
     continue_sba(catalog, state, resume, progress)
 }

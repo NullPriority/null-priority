@@ -1,6 +1,6 @@
 //! Shared multi-target slot planning and validation limits for authored programs.
 
-use super::instruction::{CopySpecOrigin, LinkedExileSubject};
+use super::instruction::{ControlTarget, CopySpecOrigin, ExchangePermanentRef, LinkedExileSubject};
 use super::{Operation, RecipientRef, TargetRequirement};
 
 const MAX_MULTI_TARGET_DEPTH: u8 = 1;
@@ -76,6 +76,8 @@ fn is_simple_tap_control_op(operation: &Operation) -> bool {
             | Operation::Detain { .. }
             | Operation::Suspect { .. }
             | Operation::ProhibitNextUntap { .. }
+            | Operation::TapTargetWhileSourceRemainsTapped { .. }
+            | Operation::GrantDeclarationRestriction { .. }
     )
 }
 
@@ -136,6 +138,7 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
         | Operation::ReturnToHandTargets { targets: slots }
         | Operation::ModifyTargets { targets: slots, .. }
         | Operation::DoubleCountersOnTargets { targets: slots, .. }
+        | Operation::DestroyTargets { targets: slots, .. }
         | Operation::LinkedExileSetup {
             subject: LinkedExileSubject::Targets { slots },
             ..
@@ -148,6 +151,19 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
             to: Some(to),
             ..
         } if from != to => Some(2),
+        Operation::ExchangePermanentControl {
+            left: ExchangePermanentRef::Target { slot: left },
+            right: ExchangePermanentRef::Target { slot: right },
+        } if left != right => Some(2),
+        Operation::GiveControl {
+            target: ControlTarget::Target { slot: target },
+            recipient: RecipientRef::AnnouncedTarget { slot: recipient },
+            ..
+        } if target != recipient => Some(2),
+        Operation::ExchangeLifeTotals {
+            first: RecipientRef::AnnouncedTarget { slot: first },
+            second: RecipientRef::AnnouncedTarget { slot: second },
+        } if first != second => Some(2),
         Operation::Sequence { body }
             if !body.is_empty() && body.iter().all(is_simple_tap_control_op) =>
         {

@@ -292,6 +292,7 @@ pub(crate) fn lower_etb_hand_exile_until_ltb_return(
         destination: LinkedReturnDestination::Hand,
         tapped: false,
         delayed_next_end_step: false,
+        entry_counters: Vec::new(),
     })
 }
 
@@ -399,6 +400,7 @@ mod tests {
                 destination: LinkedReturnDestination::Hand,
                 tapped: false,
                 delayed_next_end_step: false,
+                entry_counters: Vec::new(),
             }
         );
     }

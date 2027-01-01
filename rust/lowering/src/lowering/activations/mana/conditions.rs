@@ -516,6 +516,7 @@ pub(crate) fn try_lower_w8_mana_condition(
             price_options,
             attachment: None,
             mana_self_damage: None,
+            skip_actor_untap: false,
             class_level_equals: None,
             local_mana_adjustment: None,
             forecast: false,
@@ -530,6 +531,7 @@ pub(crate) fn try_lower_w8_mana_condition(
             cost: ActivationCost {
                 mana,
                 tap_source,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,

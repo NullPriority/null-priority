@@ -241,6 +241,14 @@ pub(crate) fn lower_choose_fixed_attacking_token_destinations(
     } else {
         destination_scope
     };
+    if matches!(
+        destination_scope,
+        AttackDestinationScope::OpponentPlayerOrPlaneswalker
+    ) {
+        return Err(err(
+            "choose_fixed_attacking_token_destinations legacy scope `OpponentPlayerOrPlaneswalker` requires runtime re-projection (unsupported by attacking.rs)",
+        ));
+    }
 
     let source = if map.contains_key("copy_of") {
         if map.contains_key("name") || map.contains_key("characteristics") {
@@ -644,26 +652,15 @@ mod tests {
                 "type_line": "Token Creature \u{2014} Warrior"
             }
         });
-        let najeela_op = lower_choose_fixed_attacking_token_destinations(
+        let najeela_err = lower_choose_fixed_attacking_token_destinations(
             &ctx,
             najeela.as_object().unwrap(),
             &[],
             &mut derivs,
         )
-        .expect("najeela should lower");
-        assert!(matches!(
-            najeela_op,
-            Operation::ChooseAttackingTokenDestinations {
-                source: AttackingTokenSource::Fixed { .. },
-                amount: AmountExpr::Fixed(1),
-                tapped: true,
-                cleanup: None,
-                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
-                declared_defender_token: false,
-                other_attacker_token_result: false,
-            }
-        ));
-        assert_eq!(derivs.len(), 1);
+        .expect_err("najeela legacy OpponentPlayerOrPlaneswalker scope fails closed");
+        assert!(najeela_err.to_string().contains("OpponentPlayerOrPlaneswalker"));
+        assert!(derivs.is_empty());
 
         // Fixed variant with tapped=false, explicit opponent_scope, cleanup, and flags
         let mut untapped = najeela.clone();

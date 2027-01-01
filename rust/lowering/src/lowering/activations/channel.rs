@@ -179,6 +179,7 @@ fn lower_channel_discard_activation(
     let cost = ActivationCost {
         mana,
         tap_source: false,
+        untap_source: false,
         sacrifice_source: false,
         exile_source: false,
         discard_source: true,
@@ -418,6 +419,7 @@ fn lower_forecast_hand_activation(
     let cost = ActivationCost {
         mana,
         tap_source: false,
+        untap_source: false,
         sacrifice_source: false,
         exile_source: false,
         discard_source: false,

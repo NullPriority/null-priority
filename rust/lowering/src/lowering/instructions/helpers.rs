@@ -342,6 +342,20 @@ pub(super) fn lower_batch_amount(
                 ));
             }
         }
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic { .. }) => {
+            if !is_v6_event_object_trigger(ctx) {
+                return Err(err(
+                    "batch event_object_characteristic requires a V6+ battlefield event-object trigger",
+                ));
+            }
+        }
+        AmountExpr::Adjusted { .. } if contains_event_object_binding(&amount) => {
+            if !is_v6_event_object_trigger(ctx) {
+                return Err(err(
+                    "batch event_object_characteristic requires a V6+ battlefield event-object trigger",
+                ));
+            }
+        }
         AmountExpr::Captured(BoundAmountRef::PaidObject { .. }) => {
             validate_activation_paid_object_amount(ctx, &amount, field)?;
         }
@@ -351,7 +365,7 @@ pub(super) fn lower_batch_amount(
         AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
         _ => {
             return Err(err(
-                "batch requires a source stat, public query, committed event amount, paid activation stat, or announced X",
+                "batch requires a source stat, public query, committed event amount, event object characteristic, paid activation stat, or announced X",
             ));
         }
     }
@@ -471,6 +485,32 @@ const V6_DAMAGE_TRIGGER_EVENTS: &[(&str, &str)] = &[
     ("combat.damage.received", "battlefield"),
 ];
 
+fn contains_event_object_binding(amount: &AmountExpr) -> bool {
+    match amount {
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic { .. }) => true,
+        AmountExpr::Adjusted { expr, .. } => contains_event_object_binding(expr),
+        _ => false,
+    }
+}
+
+fn is_v6_event_object_trigger(ctx: &LoweringContext<'_>) -> bool {
+    ctx.schema_version >= 6
+        && ctx.current_ability.is_some_and(|ab| {
+            ab.active_zone == "battlefield"
+                && matches!(
+                    ab.event.as_str(),
+                    "creature.dies"
+                        | "creature.enter"
+                        | "permanent.enter"
+                        | "permanent.leaves"
+                        | "creature.leaves"
+                        | "creature.attacks"
+                        | "permanent.taps"
+                        | "spell.cast"
+                )
+        })
+}
+
 pub(super) fn is_v6_damage_trigger(ctx: &LoweringContext<'_>) -> bool {
     ctx.schema_version >= 6
         && ctx.current_ability.is_some_and(|ab| {
@@ -538,6 +578,10 @@ pub(super) fn require_resolving_source(
         "card.second_draw",
         "card.discarded",
         "card.leave_graveyard",
+        "card.enter_graveyard",
+        "land.played",
+        "creature.exploits.self",
+        "object.became_target",
         "life.gained",
     ];
     let ab = require_ability(ctx)?;
@@ -576,7 +620,13 @@ pub(super) fn require_resolving_source(
     if allow_activated
         && ctx.schema_version >= 6
         && ab.event == "activate"
-        && ab.active_zone == "battlefield"
+        && (ab.active_zone == "battlefield"
+            || (ab.active_zone == "hand"
+                && ab.cost_schema
+                    .as_ref()
+                    .and_then(|c| c.get("discard_source"))
+                    .and_then(Value::as_bool)
+                    == Some(true)))
     {
         return Ok(());
     }

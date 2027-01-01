@@ -10,7 +10,8 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
-    DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject, Operation,
+    CounterKind, DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
+    DamageRedirectionDestination, DamageRedirectionScope, Operation, ShieldAftermath,
 };
 use _np_rules_native::game::artifacts::prevention_scope::{
     DamagePreventionScope, ScopeControllerRelation, ScopeObjectRef, ScopeTargetKind,
@@ -37,6 +38,8 @@ const ALLOWED_KEYS: &[&str] = &[
     "source_subject_version",
     "chosen_source",
     "source_predicate",
+    "source_next_instance_batch_version",
+    "aftermath",
 ];
 
 const ALLOWED_SCOPE_KEYS: &[&str] = &[
@@ -60,12 +63,10 @@ const ALLOWED_SCOPE_KEYS: &[&str] = &[
 ];
 
 const TIER3_REJECTED_KEYS: &[&str] = &[
-    "aftermath",
     "selector",
     "subject_binding_version",
     "source_controller_target",
     "source_controller_target_version",
-    "source_next_instance_batch_version",
     "target_source_next_damage_version",
     "triggered_ability",
     "base_amount",
@@ -217,9 +218,23 @@ fn parse_mode(
                 amount: parse_amount(ctx, raw)?,
             })
         }
-        "next_instance" => Err(err(
-            "damage prevention mode `next_instance` is not yet supported",
-        )),
+        "next_instance" => {
+            if subject == DamagePreventionSubject::Any
+                && map.contains_key("chosen_source")
+                && map.get("source_next_instance_batch_version").and_then(Value::as_u64) == Some(1)
+                && map.contains_key("aftermath")
+                && matches!(
+                    map.get("damage_kind").and_then(Value::as_str),
+                    None | Some("any")
+                )
+            {
+                Ok(DamagePreventionMode::NextInstance)
+            } else {
+                Err(err(
+                    "damage prevention mode `next_instance` is not yet supported",
+                ))
+            }
+        }
         other => Err(err(format!("unsupported damage prevention mode `{other}`"))),
     }
 }
@@ -485,11 +500,229 @@ fn parse_scope(
 
 /// Lower a `create_damage_prevention_shield` effect node into
 /// `Operation::CreateDamagePreventionShield`.
+fn check_exact_keys(
+    obj: &Map<String, Value>,
+    required: &[&str],
+    optional: &[&str],
+    label: &str,
+) -> LoweringResult<()> {
+    for key in required {
+        if !obj.contains_key(*key) {
+            return Err(err(format!("{label} missing required field `{key}`")));
+        }
+    }
+    for key in obj.keys() {
+        if !required.contains(&key.as_str()) && !optional.contains(&key.as_str()) {
+            return Err(err(format!("{label} has unsupported field `{key}`")));
+        }
+    }
+    Ok(())
+}
+
+fn parse_positive_u32(val: &Value, label: &str) -> LoweringResult<u32> {
+    let raw = val
+        .as_u64()
+        .ok_or_else(|| err(format!("{label} must be a positive integer")))?;
+    let parsed = u32::try_from(raw).map_err(|_| err(format!("{label} exceeds u32 range")))?;
+    if parsed == 0 {
+        return Err(err(format!("{label} must be positive")));
+    }
+    Ok(parsed)
+}
+
+fn parse_aftermath(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    subject: DamagePreventionSubject,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Option<ShieldAftermath>> {
+    let Some(raw) = map.get("aftermath") else {
+        return Ok(None);
+    };
+    let items = raw
+        .as_array()
+        .ok_or_else(|| err("unsupported Tier-3 damage prevention field `aftermath`"))?;
+    let [item] = items.as_slice() else {
+        return Err(err(
+            "damage prevention `aftermath` must contain exactly one entry",
+        ));
+    };
+    let obj = item
+        .as_object()
+        .ok_or_else(|| err("damage prevention `aftermath` entry must be an object"))?;
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| err("damage prevention `aftermath` entry requires string `kind`"))?;
+    let aftermath = match kind {
+        "gain_life" => {
+            check_exact_keys(
+                obj,
+                &["kind", "fixed_amount", "per_prevented", "player"],
+                &[],
+                "damage prevention gain_life aftermath",
+            )?;
+            if obj["fixed_amount"].as_u64() != Some(0) {
+                return Err(err(
+                    "damage prevention gain_life aftermath requires `fixed_amount` == 0",
+                ));
+            }
+            let per_prevented = parse_positive_u32(
+                &obj["per_prevented"],
+                "damage prevention gain_life aftermath `per_prevented`",
+            )?;
+            if per_prevented != 1 {
+                return Err(err(
+                    "damage prevention gain_life aftermath currently requires `per_prevented` == 1",
+                ));
+            }
+            if obj["player"].as_str() != Some("$controller") {
+                return Err(err(
+                    "damage prevention gain_life aftermath requires `player` == `$controller`",
+                ));
+            }
+            ShieldAftermath::GainLifeToController { per_prevented }
+        }
+        "place_counters" => {
+            check_exact_keys(
+                obj,
+                &[
+                    "kind",
+                    "counter_name",
+                    "fixed_amount",
+                    "per_prevented",
+                    "placing_player",
+                    "subject",
+                ],
+                &["schema_version"],
+                "damage prevention place_counters aftermath",
+            )?;
+            if let Some(sv) = obj.get("schema_version")
+                && sv.as_u64() != Some(2)
+            {
+                return Err(err(
+                    "unsupported damage prevention place_counters aftermath `schema_version`",
+                ));
+            }
+            if obj["fixed_amount"].as_u64() != Some(0) {
+                return Err(err(
+                    "damage prevention place_counters aftermath requires `fixed_amount` == 0",
+                ));
+            }
+            let per_prevented = parse_positive_u32(
+                &obj["per_prevented"],
+                "damage prevention place_counters aftermath `per_prevented`",
+            )?;
+            if obj["placing_player"].as_str() != Some("$controller") {
+                return Err(err(
+                    "damage prevention place_counters aftermath requires `placing_player` == `$controller`",
+                ));
+            }
+            let counter_name = obj["counter_name"].as_str().ok_or_else(|| {
+                err("damage prevention place_counters aftermath `counter_name` must be a string")
+            })?;
+            let counter = CounterKind::for_name(counter_name).ok_or_else(|| {
+                err(format!(
+                    "damage prevention place_counters aftermath counter `{counter_name}` has no native CounterKind"
+                ))
+            })?;
+            let shield_subject = map.get("subject").and_then(Value::as_str);
+            if obj["subject"].as_str() != shield_subject
+                || subject == DamagePreventionSubject::Any
+            {
+                return Err(err(
+                    "damage prevention place_counters aftermath `subject` must match single-recipient shield subject",
+                ));
+            }
+            ShieldAftermath::PutCountersOnRecipient {
+                counter,
+                per_prevented,
+            }
+        }
+        "create_tokens" => {
+            check_exact_keys(
+                obj,
+                &["kind", "name", "schema_version", "characteristics"],
+                &[],
+                "damage prevention create_tokens aftermath",
+            )?;
+            if obj["schema_version"].as_u64() != Some(1) {
+                return Err(err(
+                    "unsupported damage prevention create_tokens aftermath `schema_version`",
+                ));
+            }
+            let synthetic = serde_json::json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "name": obj["name"],
+                "quantity": 1,
+                "characteristics": obj["characteristics"],
+            });
+            let token_def = super::tokens::lower_fixed_token(ctx, &synthetic)?;
+            let token_id = token_def.id.clone();
+            derivatives.push(token_def);
+            ShieldAftermath::CreateTokens {
+                token: token_id,
+                per_prevented: 1,
+            }
+        }
+        "deal_damage" => {
+            check_exact_keys(
+                obj,
+                &[
+                    "kind",
+                    "fixed_amount",
+                    "per_prevented",
+                    "recipient",
+                    "recipient_kind",
+                    "source",
+                ],
+                &[],
+                "damage prevention deal_damage aftermath",
+            )?;
+            if obj["fixed_amount"].as_u64() != Some(0) {
+                return Err(err(
+                    "damage prevention deal_damage aftermath requires `fixed_amount` == 0",
+                ));
+            }
+            let per_prevented = parse_positive_u32(
+                &obj["per_prevented"],
+                "damage prevention deal_damage aftermath `per_prevented`",
+            )?;
+            if !obj["recipient"].is_null() {
+                return Err(err(
+                    "damage prevention deal_damage aftermath requires `recipient` == null",
+                ));
+            }
+            if obj["recipient_kind"].as_str() != Some("prevented_source_creature_or_controller") {
+                return Err(err(
+                    "unsupported damage prevention deal_damage aftermath `recipient_kind`",
+                ));
+            }
+            if obj["source"].as_str() != Some("$source") {
+                return Err(err(
+                    "damage prevention deal_damage aftermath requires `source` == `$source`",
+                ));
+            }
+            ShieldAftermath::DealDamageToPreventedSourceCreatureOrController { per_prevented }
+        }
+        other => {
+            return Err(err(format!(
+                "unsupported damage prevention aftermath kind `{other}`"
+            )));
+        }
+    };
+    aftermath
+        .validate(subject)
+        .map_err(|e| err(e.to_string()))?;
+    Ok(Some(aftermath))
+}
+
 pub(super) fn lower_create_damage_prevention_shield(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err(
@@ -516,6 +749,14 @@ pub(super) fn lower_create_damage_prevention_shield(
     let mode = parse_mode(ctx, map, subject)?;
     let application_group = parse_application_group(map)?;
     let mut scope = parse_scope(map, targets)?;
+    if map.contains_key("source_next_instance_batch_version")
+        && (!matches!(mode, DamagePreventionMode::NextInstance)
+            || map.get("source_next_instance_batch_version").and_then(Value::as_u64) != Some(1))
+    {
+        return Err(err(
+            "unsupported Tier-3 damage prevention field `source_next_instance_batch_version`",
+        ));
+    }
 
     let has_source_combat_dir = map.contains_key("source_combat_direction");
     let has_source_subject_ver = map.contains_key("source_subject_version");
@@ -680,12 +921,14 @@ pub(super) fn lower_create_damage_prevention_shield(
             .map_err(|error| err(format!("invalid damage prevention scope: {error}")))?;
     }
 
+    let aftermath = parse_aftermath(ctx, map, subject, derivatives)?;
     Ok(Operation::CreateDamagePreventionShield {
         subject,
         mode,
         damage_kind,
         application_group,
         scope,
+        aftermath,
     })
 }
 
@@ -725,10 +968,15 @@ fn parse_chosen_source_combat_filter(
     ];
     const NULL_KEYS: &[&str] = &["controller", "exclude_ref", "owner", "tapped", "token"];
 
-    if subject != DamagePreventionSubject::Any
-        || !matches!(mode, DamagePreventionMode::All)
-        || damage_kind != DamagePreventionKind::Combat
-    {
+    let is_combat_all = subject == DamagePreventionSubject::Any
+        && matches!(mode, DamagePreventionMode::All)
+        && damage_kind == DamagePreventionKind::Combat;
+    let is_any_next_instance_batch = subject == DamagePreventionSubject::Any
+        && matches!(mode, DamagePreventionMode::NextInstance)
+        && damage_kind == DamagePreventionKind::Any
+        && map.get("source_next_instance_batch_version").and_then(Value::as_u64) == Some(1)
+        && map.contains_key("aftermath");
+    if !is_combat_all && !is_any_next_instance_batch {
         return Err(err(
             "unsupported Tier-3 damage prevention field `chosen_source`",
         ));
@@ -829,6 +1077,178 @@ fn parse_chosen_source_combat_filter(
     Ok((chosen_ref, require_creature))
 }
 
+const REDIRECTION_ALLOWED_KEYS: &[&str] = &[
+    "op",
+    "source",
+    "subject",
+    "destination",
+    "maximum_damage",
+    "consume_on_application",
+    "controller_damage_redirection",
+];
+
+fn parse_redirection_destination(
+    value: &Value,
+    targets: &[TargetRequirement],
+) -> LoweringResult<DamageRedirectionDestination> {
+    if let Some(token) = value.as_str() {
+        return match token {
+            "$source" => Ok(DamageRedirectionDestination::Source),
+            "$controller" => Ok(DamageRedirectionDestination::Controller),
+            other => {
+                let raw_slot = other.strip_prefix("$target.").ok_or_else(|| {
+                    err(format!(
+                        "unsupported create_damage_redirection destination `{other}`"
+                    ))
+                })?;
+                let slot = raw_slot.parse::<u8>().map_err(|_| {
+                    err(format!(
+                        "invalid create_damage_redirection target slot `{other}`"
+                    ))
+                })?;
+                if usize::from(slot) >= targets.len() {
+                    return Err(err(format!(
+                        "create_damage_redirection destination `{other}` has no declared target slot"
+                    )));
+                }
+                Ok(DamageRedirectionDestination::Target { slot })
+            }
+        };
+    }
+    if let Some(obj) = value.as_object() {
+        if obj.get("kind").and_then(Value::as_str) == Some("source_attachment")
+            && obj.get("relation").and_then(Value::as_str) == Some("enchanted_object")
+            && obj.get("required_card_type").and_then(Value::as_str) == Some("creature")
+            && obj.get("schema_version").and_then(Value::as_u64) == Some(2)
+            && obj.len() == 4
+        {
+            return Ok(DamageRedirectionDestination::EnchantedCreature);
+        }
+    }
+    Err(err(
+        "create_damage_redirection has unsupported `destination` operand",
+    ))
+}
+
+/// Lower a `create_damage_redirection` effect node into
+/// `Operation::CreateDamageRedirection` (schema v6+).
+///
+/// Covers both:
+/// - Next-N-damage redirection (en-Kor, Zealous Inquisitor, Daughter of Autumn, Vassal's Duty)
+/// - Controller damage redirection until end of turn (Heroic Sacrifice, Saving Grace)
+pub(super) fn lower_create_damage_redirection(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "create_damage_redirection requires schema version 6+",
+        ));
+    }
+    for key in map.keys() {
+        if !REDIRECTION_ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "create_damage_redirection has unsupported key `{key}`"
+            )));
+        }
+    }
+    if map.get("op").and_then(Value::as_str) != Some("create_damage_redirection") {
+        return Err(err("expected `create_damage_redirection` opcode"));
+    }
+    if map.get("source").and_then(Value::as_str) != Some("$source") {
+        return Err(err(
+            "create_damage_redirection requires `source` to be `$source`",
+        ));
+    }
+    let destination_val = map
+        .get("destination")
+        .ok_or_else(|| err("create_damage_redirection requires `destination`"))?;
+    let destination = parse_redirection_destination(destination_val, targets)?;
+
+    if let Some(ctrl_val) = map.get("controller_damage_redirection") {
+        let ctrl = ctrl_val
+            .as_str()
+            .ok_or_else(|| err("controller_damage_redirection must be a string"))?;
+        if map.contains_key("subject") || map.contains_key("maximum_damage") {
+            return Err(err(
+                "controller_damage_redirection cannot be combined with subject/maximum_damage",
+            ));
+        }
+        let consume = map
+            .get("consume_on_application")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| err("controller_damage_redirection requires consume_on_application: false"))?;
+        if consume {
+            return Err(err(
+                "controller_damage_redirection requires consume_on_application: false",
+            ));
+        }
+        let scope = match ctrl {
+            "targeted_creature" => {
+                if !matches!(destination, DamageRedirectionDestination::Target { .. }) {
+                    return Err(err(
+                        "controller_damage_redirection=targeted_creature requires target destination",
+                    ));
+                }
+                DamageRedirectionScope::ControllerAndControlledCreatures
+            }
+            "enchanted_creature" => {
+                if !matches!(destination, DamageRedirectionDestination::EnchantedCreature) {
+                    return Err(err(
+                        "controller_damage_redirection=enchanted_creature requires enchanted_object destination",
+                    ));
+                }
+                DamageRedirectionScope::ControllerAndControlledPermanents
+            }
+            other => {
+                return Err(err(format!(
+                    "unsupported controller_damage_redirection `{other}`"
+                )));
+            }
+        };
+        return Ok(Operation::CreateDamageRedirection {
+            scope,
+            destination,
+            maximum_damage: None,
+            consume_on_application: false,
+        });
+    }
+
+    let subject = parse_subject(map, targets)?;
+    if matches!(subject, DamagePreventionSubject::Any) {
+        return Err(err(
+            "create_damage_redirection requires a single `subject`",
+        ));
+    }
+    let max_damage = map
+        .get("maximum_damage")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("create_damage_redirection requires positive integer `maximum_damage`"))?;
+    let maximum_damage = u32::try_from(max_damage)
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| err("create_damage_redirection `maximum_damage` must be a positive u32"))?;
+    let consume_on_application = match map.get("consume_on_application") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| err("consume_on_application must be a boolean"))?,
+    };
+    if !consume_on_application {
+        return Err(err(
+            "create_damage_redirection with maximum_damage requires consume_on_application: true",
+        ));
+    }
+    Ok(Operation::CreateDamageRedirection {
+        scope: DamageRedirectionScope::Subject { subject },
+        destination,
+        maximum_damage: Some(maximum_damage),
+        consume_on_application: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -891,6 +1311,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
     }
@@ -921,6 +1342,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
     }
@@ -948,6 +1370,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
 
@@ -997,6 +1420,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
     }
@@ -1026,6 +1450,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: Some("$stack".to_string()),
                 scope: None,
+                aftermath: None,
             }
         );
     }
@@ -1133,6 +1558,7 @@ mod tests {
                     target_characteristics_all: vec!["creature".into()],
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1165,6 +1591,7 @@ mod tests {
                     source_characteristics_all: vec!["creature".into()],
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1195,6 +1622,7 @@ mod tests {
                     source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1229,6 +1657,7 @@ mod tests {
                     source_colors_any: expected_colors,
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
     }
@@ -1335,6 +1764,7 @@ mod tests {
                     source_characteristics_all: vec!["creature".into()],
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
     }
@@ -1366,6 +1796,7 @@ mod tests {
                     target_kinds: vec![ScopeTargetKind::Player],
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1396,6 +1827,7 @@ mod tests {
                     excluded_source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1423,6 +1855,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: Some("$stack".to_string()),
                 scope: None,
+                aftermath: None,
             }
         );
 
@@ -1453,6 +1886,7 @@ mod tests {
                     source_ref: Some(ScopeObjectRef::Source),
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
     }
@@ -1502,6 +1936,7 @@ mod tests {
                     source_ref: Some(ScopeObjectRef::Source),
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1549,6 +1984,7 @@ mod tests {
                     source_characteristics_all: vec!["creature".into()],
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1595,6 +2031,7 @@ mod tests {
                     source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
                     ..DamagePreventionScope::default()
                 }),
+                aftermath: None,
             }
         );
 
@@ -1676,6 +2113,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
 
@@ -1701,6 +2139,7 @@ mod tests {
                 damage_kind: DamagePreventionKind::Combat,
                 application_group: None,
                 scope: None,
+                aftermath: None,
             }
         );
 
@@ -1857,6 +2296,566 @@ mod tests {
             assert!(
                 lower_json(6, case.clone(), &[TargetRequirement::AnyTarget]).is_err(),
                 "expected rejection for {case}"
+            );
+        }
+    }
+
+    fn lower_redir_json(
+        schema_version: u16,
+        value: Value,
+        targets: &[TargetRequirement],
+    ) -> LoweringResult<Operation> {
+        let (record, program) = test_data();
+        let ctx = LoweringContext::new(&record, &program, schema_version);
+        let map = value.as_object().expect("effect must be an object");
+        let mut derivatives = Vec::new();
+        lower_create_damage_redirection(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn lowers_all_create_damage_redirection_shapes() {
+        // en-Kor / Zealous Inquisitor: source -> target.0 (max 1)
+        let op = lower_redir_json(
+            6,
+            json!({
+                "op": "create_damage_redirection",
+                "source": "$source",
+                "subject": "$source",
+                "destination": "$target.0",
+                "maximum_damage": 1
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::Subject {
+                    subject: DamagePreventionSubject::Source,
+                },
+                destination: DamageRedirectionDestination::Target { slot: 0 },
+                maximum_damage: Some(1),
+                consume_on_application: true,
+            }
+        );
+
+        // Daughter of Autumn: target.0 -> source (max 1)
+        let op = lower_redir_json(
+            6,
+            json!({
+                "op": "create_damage_redirection",
+                "source": "$source",
+                "subject": "$target.0",
+                "destination": "$source",
+                "maximum_damage": 1
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::Subject {
+                    subject: DamagePreventionSubject::Target { slot: 0 },
+                },
+                destination: DamageRedirectionDestination::Source,
+                maximum_damage: Some(1),
+                consume_on_application: true,
+            }
+        );
+
+        // Vassal's Duty: target.0 -> controller (max 1)
+        let op = lower_redir_json(
+            6,
+            json!({
+                "op": "create_damage_redirection",
+                "source": "$source",
+                "subject": "$target.0",
+                "destination": "$controller",
+                "maximum_damage": 1
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::Subject {
+                    subject: DamagePreventionSubject::Target { slot: 0 },
+                },
+                destination: DamageRedirectionDestination::Controller,
+                maximum_damage: Some(1),
+                consume_on_application: true,
+            }
+        );
+
+        // Heroic Sacrifice: controller + creatures -> target.0 (until EOT, non-consuming)
+        let op = lower_redir_json(
+            6,
+            json!({
+                "op": "create_damage_redirection",
+                "source": "$source",
+                "destination": "$target.0",
+                "controller_damage_redirection": "targeted_creature",
+                "consume_on_application": false
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::ControllerAndControlledCreatures,
+                destination: DamageRedirectionDestination::Target { slot: 0 },
+                maximum_damage: None,
+                consume_on_application: false,
+            }
+        );
+
+        // Saving Grace: controller + permanents -> enchanted creature (until EOT, non-consuming)
+        let op = lower_redir_json(
+            6,
+            json!({
+                "op": "create_damage_redirection",
+                "source": "$source",
+                "destination": {
+                    "kind": "source_attachment",
+                    "relation": "enchanted_object",
+                    "required_card_type": "creature",
+                    "schema_version": 2
+                },
+                "controller_damage_redirection": "enchanted_creature",
+                "consume_on_application": false
+            }),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::CreateDamageRedirection {
+                scope: DamageRedirectionScope::ControllerAndControlledPermanents,
+                destination: DamageRedirectionDestination::EnchantedCreature,
+                maximum_damage: None,
+                consume_on_application: false,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_create_damage_redirection_shapes() {
+        // Schema v5 rejected
+        assert!(
+            lower_redir_json(
+                5,
+                json!({
+                    "op": "create_damage_redirection",
+                    "source": "$source",
+                    "subject": "$source",
+                    "destination": "$target.0",
+                    "maximum_damage": 1
+                }),
+                &[TargetRequirement::AnyTarget],
+            )
+            .is_err()
+        );
+        // Zero maximum_damage rejected
+        assert!(
+            lower_redir_json(
+                6,
+                json!({
+                    "op": "create_damage_redirection",
+                    "source": "$source",
+                    "subject": "$source",
+                    "destination": "$target.0",
+                    "maximum_damage": 0
+                }),
+                &[TargetRequirement::AnyTarget],
+            )
+            .is_err()
+        );
+        // Unknown key rejected
+        assert!(
+            lower_redir_json(
+                6,
+                json!({
+                    "op": "create_damage_redirection",
+                    "source": "$source",
+                    "subject": "$source",
+                    "destination": "$target.0",
+                    "maximum_damage": 1,
+                    "extra": true
+                }),
+                &[TargetRequirement::AnyTarget],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_all_eight_aftermath_prevention_shapes() {
+        // 1. Test of Faith (fixed amount + +1/+1 counters)
+        let test_of_faith = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$target.0",
+                "mode": "amount",
+                "amount": 3,
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "place_counters",
+                    "counter_name": "+1/+1",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "placing_player": "$controller",
+                    "subject": "$target.0"
+                }]
+            }),
+            &[TargetRequirement::Creature],
+        )
+        .expect("Test of Faith should lower");
+        assert!(matches!(
+            test_of_faith,
+            Operation::CreateDamagePreventionShield {
+                aftermath: Some(ShieldAftermath::PutCountersOnRecipient {
+                    counter: CounterKind::PlusOnePlusOne,
+                    per_prevented: 1,
+                }),
+                ..
+            }
+        ));
+
+        // 2. Temper ($x amount + +1/+1 counters)
+        let (record, mut program) = test_data();
+        program.faces.push(crate::lowering::input::FaceIR::default());
+        program.abilities.push(crate::lowering::input::AbilityIR {
+            key: "spell:front".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            capability_dependencies: vec!["token.creation.fixed_definition".to_string()],
+            ..Default::default()
+        });
+        let spell_ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivatives = Vec::new();
+        let temper_ir = json!({
+            "op": "create_damage_prevention_shield",
+            "source": "$source",
+            "subject": "$target.0",
+            "mode": "amount",
+            "amount": "$x",
+            "duration": "until_end_of_turn",
+            "aftermath": [{
+                "kind": "place_counters",
+                "counter_name": "+1/+1",
+                "fixed_amount": 0,
+                "per_prevented": 1,
+                "placing_player": "$controller",
+                "subject": "$target.0"
+            }]
+        });
+        let temper = lower_create_damage_prevention_shield(
+            &spell_ctx,
+            temper_ir.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .expect("Temper should lower");
+        assert!(matches!(
+            temper,
+            Operation::CreateDamagePreventionShield {
+                mode: DamagePreventionMode::Amount {
+                    amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                },
+                aftermath: Some(ShieldAftermath::PutCountersOnRecipient {
+                    counter: CounterKind::PlusOnePlusOne,
+                    per_prevented: 1,
+                }),
+                ..
+            }
+        ));
+
+        // 3. Gatta and Luzzu (all + +1/+1 counters with schema_version: 2)
+        let gatta = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$target.0",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "place_counters",
+                    "counter_name": "+1/+1",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "placing_player": "$controller",
+                    "schema_version": 2,
+                    "subject": "$target.0"
+                }]
+            }),
+            &[TargetRequirement::Creature],
+        )
+        .expect("Gatta and Luzzu should lower");
+        assert!(matches!(
+            gatta,
+            Operation::CreateDamagePreventionShield {
+                mode: DamagePreventionMode::All,
+                aftermath: Some(ShieldAftermath::PutCountersOnRecipient {
+                    counter: CounterKind::PlusOnePlusOne,
+                    per_prevented: 1,
+                }),
+                ..
+            }
+        ));
+
+        // 4. Candles' Glow (amount 3 + gain_life)
+        let candles = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$target.0",
+                "mode": "amount",
+                "amount": 3,
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "gain_life",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "player": "$controller"
+                }]
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .expect("Candles' Glow should lower");
+        assert!(matches!(
+            candles,
+            Operation::CreateDamagePreventionShield {
+                aftermath: Some(ShieldAftermath::GainLifeToController { per_prevented: 1 }),
+                ..
+            }
+        ));
+
+        // 5. Chant of Vitu-Ghazi (all from creatures + gain_life)
+        let chant = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "damage_kind": "any",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "scope": {
+                    "source_characteristics_all": ["creature"],
+                    "source_controller_relation": "any",
+                    "target_controller_relation": "any"
+                },
+                "aftermath": [{
+                    "kind": "gain_life",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "player": "$controller"
+                }]
+            }),
+            &[],
+        )
+        .expect("Chant of Vitu-Ghazi should lower");
+        assert!(matches!(
+            chant,
+            Operation::CreateDamagePreventionShield {
+                aftermath: Some(ShieldAftermath::GainLifeToController { per_prevented: 1 }),
+                ..
+            }
+        ));
+
+        // 6. Inkshield (combat all to controller + create_tokens Inkling Token)
+        let inkshield_ir = json!({
+            "op": "create_damage_prevention_shield",
+            "source": "$source",
+            "subject": "$controller",
+            "damage_kind": "combat",
+            "mode": "all",
+            "duration": "until_end_of_turn",
+            "aftermath": [{
+                "kind": "create_tokens",
+                "name": "Inkling Token",
+                "schema_version": 1,
+                "characteristics": {
+                    "colors": ["W", "B"],
+                    "keywords": ["Flying"],
+                    "literal_token_name_version": 1,
+                    "power": "2",
+                    "toughness": "1",
+                    "type_line": "Token Creature — Inkling"
+                }
+            }]
+        });
+        let inkshield = lower_create_damage_prevention_shield(
+            &spell_ctx,
+            inkshield_ir.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("Inkshield should lower");
+        assert_eq!(derivatives.len(), 1);
+        assert_eq!(derivatives[0].name, "Inkling Token");
+        assert!(matches!(
+            inkshield,
+            Operation::CreateDamagePreventionShield {
+                aftermath: Some(ShieldAftermath::CreateTokens { per_prevented: 1, .. }),
+                ..
+            }
+        ));
+
+        // 7. Comeuppance (paired $stack shields + deal_damage aftermath)
+        let comeuppance = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "application_group_id": "$stack",
+                "damage_kind": "any",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "scope": {
+                    "source_controller_relation": "opponent",
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["player"]
+                },
+                "aftermath": [{
+                    "kind": "deal_damage",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "recipient": null,
+                    "recipient_kind": "prevented_source_creature_or_controller",
+                    "source": "$source"
+                }]
+            }),
+            &[],
+        )
+        .expect("Comeuppance should lower");
+        assert!(matches!(
+            comeuppance,
+            Operation::CreateDamagePreventionShield {
+                application_group: Some(ref g),
+                aftermath: Some(ShieldAftermath::DealDamageToPreventedSourceCreatureOrController {
+                    per_prevented: 1,
+                }),
+                ..
+            } if g == "$stack"
+        ));
+
+        // 8. Awe Strike (chosen_source + next_instance + batch_version=1 + gain_life)
+        let awe_strike = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$target.0",
+                "mode": "next_instance",
+                "source_next_instance_batch_version": 1,
+                "duration": "until_end_of_turn",
+                "source_predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": true,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": ["battlefield", "command", "exile", "graveyard", "stack"]
+                },
+                "aftermath": [{
+                    "kind": "gain_life",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "player": "$controller"
+                }]
+            }),
+            &[TargetRequirement::Creature],
+        )
+        .expect("Awe Strike should lower");
+        assert!(matches!(
+            awe_strike,
+            Operation::CreateDamagePreventionShield {
+                mode: DamagePreventionMode::NextInstance,
+                aftermath: Some(ShieldAftermath::GainLifeToController { per_prevented: 1 }),
+                ..
+            }
+        ));
+
+        // Malformed aftermath shapes remain rejected.
+        for bad in [
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$controller",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "aftermath": []
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$controller",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "gain_life",
+                    "fixed_amount": 1,
+                    "per_prevented": 1,
+                    "player": "$controller"
+                }]
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$target.0",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "place_counters",
+                    "counter_name": "+1/+1",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "placing_player": "$controller",
+                    "subject": "$source"
+                }]
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "mode": "all",
+                "duration": "until_end_of_turn",
+                "aftermath": [{
+                    "kind": "deal_damage",
+                    "fixed_amount": 0,
+                    "per_prevented": 1,
+                    "recipient": "$controller",
+                    "recipient_kind": "prevented_source_creature_or_controller",
+                    "source": "$source"
+                }]
+            }),
+        ] {
+            assert!(
+                lower_json(6, bad.clone(), &[TargetRequirement::Creature]).is_err(),
+                "expected rejection for {bad}"
             );
         }
     }

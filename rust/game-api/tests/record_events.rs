@@ -719,6 +719,7 @@ mod native_e2e {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

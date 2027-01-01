@@ -216,6 +216,15 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// Active untap-step prohibition tied to a source permanent remaining on the
+/// battlefield, phased in, and continuously tapped since resolution (CR 611.2a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UntapSourceLock {
+    pub source: ObjectRef,
+    pub snapshot: super::layers::SourceContinuitySnapshot,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Card {
@@ -239,6 +248,8 @@ pub struct Card {
     pub tapped: bool,
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub next_untap_skip_steps: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untap_locks_while_source_tapped: Vec<UntapSourceLock>,
     pub marked_damage: u32,
     pub deathtouch_damage: bool,
     pub counters: BTreeMap<String, u32>,
@@ -871,6 +882,8 @@ pub struct State {
     stock_import_origin: Option<StockImportOrigin>,
     #[serde(default, skip_serializing_if = "designations_is_empty")]
     pub(crate) designations: super::effects::designations::DesignationState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dungeon_state: Option<super::effects::dungeon::DungeonState>,
     pub(crate) scheduler: SchedulerState,
     pub(crate) events: EventState,
     pub(crate) combat: CombatState,
@@ -886,7 +899,21 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) death_exile_marks: Vec<super::events::DeathExileMark>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) earthbend_return_marks: Vec<crate::game::effects::earthbend::EarthbendReturnMark>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) damage_pairs_this_turn: Vec<(ObjectRef, ObjectRef)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) ability_resolutions_this_turn: Vec<AbilityResolutionEntry>,
+}
+
+/// Per-incarnation, per-ability count of resolutions that began during the
+/// current turn (for `PublicCondition::AbilityResolutionOrdinal`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AbilityResolutionEntry {
+    pub source: ObjectRef,
+    pub ability: String,
+    pub count: u32,
 }
 
 fn designations_is_empty(designations: &super::effects::designations::DesignationState) -> bool {
@@ -1192,6 +1219,7 @@ impl State {
             isolated_import_aliases: false,
             stock_import_origin: None,
             designations: super::effects::designations::DesignationState::default(),
+            dungeon_state: None,
             scheduler: SchedulerState::default(),
             events: EventState::default(),
             combat: CombatState::default(),
@@ -1201,7 +1229,9 @@ impl State {
             forced_attack_targets: Vec::new(),
             emblems: Vec::new(),
             death_exile_marks: Vec::new(),
+            earthbend_return_marks: Vec::new(),
             damage_pairs_this_turn: Vec::new(),
+            ability_resolutions_this_turn: Vec::new(),
         })
     }
 
@@ -1321,6 +1351,36 @@ impl State {
         if let Some(player) = self.players.iter_mut().find(|player| player.id == seat) {
             player.ring_state = (!ring.is_empty()).then_some(ring);
         }
+    }
+
+    pub fn initiative(&self) -> Option<SeatId> {
+        self.dungeon_state.as_ref().and_then(|d| d.initiative())
+    }
+
+    pub fn dungeon_journey(
+        &self,
+        seat: SeatId,
+    ) -> Option<&crate::game::effects::dungeon::DungeonJourney> {
+        self.dungeon_state.as_ref().and_then(|d| d.journey(seat))
+    }
+
+    pub(crate) fn take_dungeon_state(&mut self) -> crate::game::effects::dungeon::DungeonState {
+        self.dungeon_state.take().unwrap_or_default()
+    }
+
+    pub(crate) fn set_dungeon_state(
+        &mut self,
+        mut dungeon: crate::game::effects::dungeon::DungeonState,
+    ) {
+        dungeon.prune_empty();
+        self.dungeon_state = (!dungeon.is_empty()).then_some(dungeon);
+    }
+
+    pub(crate) fn validate_dungeon_state(&self) -> Result<(), StateError> {
+        if let Some(dungeon) = &self.dungeon_state {
+            dungeon.validate(self)?;
+        }
+        Ok(())
     }
 
     pub fn has_citys_blessing(&self, seat: SeatId) -> bool {
@@ -1752,6 +1812,35 @@ impl State {
         self.damage_pairs_this_turn.clear();
     }
 
+    pub(crate) fn record_ability_resolution(&mut self, source: ObjectRef, ability: &str) -> u32 {
+        if let Some(entry) = self
+            .ability_resolutions_this_turn
+            .iter_mut()
+            .find(|entry| entry.source == source && entry.ability == ability)
+        {
+            entry.count = entry.count.saturating_add(1);
+            return entry.count;
+        }
+        self.ability_resolutions_this_turn
+            .push(AbilityResolutionEntry {
+                source,
+                ability: ability.to_owned(),
+                count: 1,
+            });
+        1
+    }
+
+    pub(crate) fn ability_resolution_count(&self, source: ObjectRef, ability: &str) -> u32 {
+        self.ability_resolutions_this_turn
+            .iter()
+            .find(|entry| entry.source == source && entry.ability == ability)
+            .map_or(0, |entry| entry.count)
+    }
+
+    pub(crate) fn expire_ability_resolutions(&mut self) {
+        self.ability_resolutions_this_turn.clear();
+    }
+
     pub(crate) fn record_commander_cast(
         &mut self,
         seat: SeatId,
@@ -2130,5 +2219,42 @@ mod wave5a_ledger_tests {
         assert!(state.damage_pairs_this_turn.is_empty());
         let expired_json = serde_json::to_string(&state).expect("serialize expired state");
         assert!(!expired_json.contains("\"damage_pairs_this_turn\""));
+    }
+
+    #[test]
+    fn ability_resolutions_this_turn_tracks_incarnation_roundtrips_and_expires() {
+        let mut state = empty_state();
+        assert!(state.ability_resolutions_this_turn.is_empty());
+        let default_json = serde_json::to_string(&state).expect("serialize default state");
+        assert!(!default_json.contains("ability_resolutions_this_turn"));
+
+        let source_a = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 0,
+        };
+        let source_a_blinked = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 1,
+        };
+        assert_eq!(state.ability_resolution_count(source_a, "ab:1"), 0);
+        assert_eq!(state.record_ability_resolution(source_a, "ab:1"), 1);
+        assert_eq!(state.record_ability_resolution(source_a, "ab:1"), 2);
+        assert_eq!(state.record_ability_resolution(source_a, "ab:2"), 1);
+        assert_eq!(state.ability_resolution_count(source_a, "ab:1"), 2);
+        assert_eq!(state.ability_resolution_count(source_a, "ab:2"), 1);
+        assert_eq!(state.ability_resolution_count(source_a_blinked, "ab:1"), 0);
+
+        let active_json = serde_json::to_string(&state).expect("serialize active state");
+        assert!(active_json.contains("ability_resolutions_this_turn"));
+        let decoded: State = serde_json::from_str(&active_json).expect("deserialize active state");
+        assert_eq!(
+            decoded.ability_resolutions_this_turn,
+            state.ability_resolutions_this_turn
+        );
+
+        state.expire_ability_resolutions();
+        assert_eq!(state.ability_resolution_count(source_a, "ab:1"), 0);
+        let expired_json = serde_json::to_string(&state).expect("serialize expired state");
+        assert!(!expired_json.contains("ability_resolutions_this_turn"));
     }
 }

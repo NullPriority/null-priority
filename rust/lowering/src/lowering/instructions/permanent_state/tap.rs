@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{Operation, UntapLandsControllerScope};
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
 use _np_rules_native::game::state::Zone;
@@ -266,24 +266,55 @@ pub(crate) fn lower_tap_ext(
 // Explicitly fail-closed gap handlers (no existing `Operation::*` variant)
 // ============================================================================
 
-/// `choose_untap_lands` (Palinchron, `dist=13` / `solo=12`) — fails closed until
-/// a native `Operation::ChooseUntapLands { player, maximum, controller_scope }`
-/// variant exists.
+/// Lower v1 `choose_untap_lands` into `Operation::ChooseUntapLands`.
+///
+/// Closed schema matches `quorune/untargeted_untap_model.py`:
+/// `{"op": "choose_untap_lands", "player": "$controller", "maximum": 1..=10, "controller_scope": "any" | "controller"}`.
+/// Scheduled v2 (`schema_version: 2`) remains fail-closed until a scheduled
+/// land-untap participant binding is lowered.
 pub(crate) fn lower_choose_untap_lands(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let max = map
+    if ctx.schema_version < 6 {
+        return Err(err("choose_untap_lands requires schema version 6+"));
+    }
+    if map.contains_key("schema_version") {
+        return Err(err(
+            "choose_untap_lands scheduled schema_version=2 is not yet lowered",
+        ));
+    }
+    require_exact_keys(
+        "choose_untap_lands",
+        map,
+        &["op", "player", "maximum", "controller_scope"],
+    )?;
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err(
+            "choose_untap_lands requires `player: \"$controller\"`",
+        ));
+    }
+    let maximum = map
         .get("maximum")
         .and_then(Value::as_u64)
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| "<non-int>".to_string());
-    let scope = str_field(map, "controller_scope").unwrap_or("<missing>");
-    Err(err(format!(
-        "choose_untap_lands (maximum={max}, controller_scope={scope:?}) requires missing variant Operation::ChooseUntapLands"
-    )))
+        .filter(|n| (1..=10).contains(n))
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| err("choose_untap_lands requires integer `maximum` in 1..=10"))?;
+    let controller_scope = match str_field(map, "controller_scope") {
+        Some("any") => UntapLandsControllerScope::Any,
+        Some("controller") => UntapLandsControllerScope::Controller,
+        other => {
+            return Err(err(format!(
+                "choose_untap_lands has unsupported `controller_scope`: {other:?}"
+            )));
+        }
+    };
+    Ok(Operation::ChooseUntapLands {
+        maximum,
+        controller_scope,
+    })
 }
 
 /// `prohibit_next_untap` with player-scoped `scope` (Kefnet's Last Word,
@@ -844,18 +875,50 @@ mod tests {
         let ctx = LoweringContext::new(&record, &program, 6);
         let mut defs = Vec::new();
 
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
         let palinchron = as_map(json!({
             "op": "choose_untap_lands",
             "player": "$controller",
             "maximum": 7,
             "controller_scope": "any"
         }));
+        assert_eq!(
+            lower_choose_untap_lands(&ctx, &palinchron, &[], &mut defs).unwrap(),
+            Operation::ChooseUntapLands {
+                maximum: 7,
+                controller_scope: UntapLandsControllerScope::Any,
+            }
+        );
+        let own_lands = as_map(json!({
+            "op": "choose_untap_lands",
+            "player": "$controller",
+            "maximum": 2,
+            "controller_scope": "controller"
+        }));
+        assert_eq!(
+            lower_choose_untap_lands(&ctx, &own_lands, &[], &mut defs).unwrap(),
+            Operation::ChooseUntapLands {
+                maximum: 2,
+                controller_scope: UntapLandsControllerScope::Controller,
+            }
+        );
         assert!(
-            lower_choose_untap_lands(&ctx, &palinchron, &[], &mut defs)
+            lower_choose_untap_lands(&ctx_v5, &palinchron, &[], &mut defs)
                 .unwrap_err()
                 .to_string()
-                .contains("Operation::ChooseUntapLands")
+                .contains("schema version 6+")
         );
+        for bad in [
+            json!({"op": "choose_untap_lands", "player": "$controller", "maximum": 0, "controller_scope": "any"}),
+            json!({"op": "choose_untap_lands", "player": "$controller", "maximum": 11, "controller_scope": "any"}),
+            json!({"op": "choose_untap_lands", "player": "$controller", "maximum": 2, "controller_scope": "opponent"}),
+            json!({"op": "choose_untap_lands", "player": "$target.0", "maximum": 2, "controller_scope": "any"}),
+            json!({"op": "choose_untap_lands", "player": "$context.player", "maximum": 1, "controller_scope": "controller", "schema_version": 2}),
+        ] {
+            assert!(
+                lower_choose_untap_lands(&ctx, &as_map(bad), &[], &mut defs).is_err()
+            );
+        }
 
         let kefnet = as_map(json!({
             "op": "prohibit_next_untap",

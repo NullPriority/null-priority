@@ -151,6 +151,7 @@ fn mountain_def(pin_char: &str) -> CardDefinition {
                             colored: [0; 6],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,

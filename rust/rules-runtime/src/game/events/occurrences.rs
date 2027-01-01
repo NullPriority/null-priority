@@ -1,11 +1,12 @@
-use super::history::{event_kind_at, next_event_id, reserve_event_ids};
+use super::history::{event_at, event_kind_at, next_event_id, reserve_event_ids};
 use super::subscriptions::{
     AttackSubject, BlockSubject, ObservationWindow, Observer, PlayerAttackedAttacker,
     PlayerAttackedDefender, SelfCombatDamageRecipient,
     SubscriptionContext, UsageLimit, ZoneMember, match_actual_step_in_state, match_zone_batch,
     matches_attachment_changed, matches_card_cycled, matches_counter_placed,
     matches_counter_removed, matches_cycled,
-    matches_discard, matches_draw, matches_land_played, matches_self_exploited, matches_spell_cast_facts,
+    matches_discard, matches_draw, matches_land_played, matches_self_became_monstrous,
+    matches_self_exploited, matches_spell_cast_facts,
     normalize_shipped_entry,
 };
 use super::{
@@ -807,6 +808,7 @@ impl Occurrence<'_> {
                 | Timing::Cycled
                 | Timing::CardCycled { .. }
                 | Timing::SelfExploited
+                | Timing::SelfBecameMonstrous
                 | Timing::LandPlayed { .. }
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
@@ -1461,6 +1463,17 @@ fn step_matches_in_state(
             }
             Ok(true)
         }
+        super::StepPlayer::AttachedPlayer => {
+            if !allow_attached_step || event.0 == 0 {
+                return Ok(false);
+            }
+            let Ok(source_card) = state.object(observer.source) else {
+                return Ok(false);
+            };
+            Ok(source_card.zone == Zone::Battlefield
+                && !source_card.phased_out
+                && source_card.attached_to == Some(AttachmentTarget::Player(active)))
+        }
         _ => Ok(
             match_actual_step_in_state(state, subscription, observer, event, turn, active, actual)?
                 .is_some(),
@@ -1827,26 +1840,44 @@ fn discover(
                         }
                     } else if catalog.schema_version() >= 6
                         && matches!(occurrence, Occurrence::Damage { .. })
-                        && let TriggerEvent::DamageDealtFiltered { filter, batch } = trigger_event
-                    {
-                        if matches_damage_dealt_filtered(
-                            state,
-                            catalog,
-                            event,
+                        && let TriggerEvent::DamageDealtFiltered {
                             filter,
-                            reference,
-                            card.controller,
-                        )? && (!*batch
-                            || !damage_batch_already_discovered(
+                            batch,
+                            limit,
+                            intervening,
+                        } = trigger_event
+                    {
+                        let intervening_ok = match intervening {
+                            Some(condition) => condition.holds(
                                 state,
+                                catalog,
+                                MatchContext {
+                                    controller: card.controller,
+                                    source: Some(reference),
+                                },
+                            )?,
+                            None => true,
+                        };
+                        if intervening_ok
+                            && matches_damage_dealt_filtered(
+                                state,
+                                catalog,
                                 event,
+                                filter,
                                 reference,
                                 card.controller,
-                                ability.id.as_str(),
-                                None,
-                            ))
+                            )?
+                            && (!*batch
+                                || !damage_batch_already_discovered(
+                                    state,
+                                    event,
+                                    reference,
+                                    card.controller,
+                                    ability.id.as_str(),
+                                    None,
+                                ))
                         {
-                            matched.push((ability, None));
+                            matched.push((ability, *limit));
                         }
                     } else if catalog.schema_version() >= 6
                         && matches!(occurrence, Occurrence::Cast(_))
@@ -3503,6 +3534,22 @@ pub fn intervening_condition_holds(
             };
             matched
         }
+        TriggerEvent::DamageDealtFiltered {
+            intervening: Some(condition),
+            ..
+        } => {
+            let Some(source) = entry.object.source else {
+                return Ok(false);
+            };
+            return condition.holds(
+                state,
+                catalog,
+                MatchContext {
+                    controller: entry.object.controller,
+                    source: Some(source),
+                },
+            );
+        }
         _ => return Ok(true),
     };
     if subscription.timing == super::Timing::Echo {
@@ -4064,6 +4111,7 @@ fn bound_timing_subscription(
             | super::Timing::Cycled
             | super::Timing::CardCycled { .. }
             | super::Timing::SelfExploited
+            | super::Timing::SelfBecameMonstrous
             | super::Timing::LandPlayed { .. }
             | super::Timing::RoomFullyUnlocked { .. }
             | super::Timing::BecameTarget { .. }
@@ -5947,6 +5995,141 @@ fn validate_exploit_sacrifice(
     }))
 }
 
+/// Emit `EventKind::BecameMonstrous` and enqueue matching
+/// `Timing::SelfBecameMonstrous` triggers when a permanent transitions from
+/// `!monstrous` to `monstrous` (CR 701.31a).
+///
+/// Returns `Ok(None)` without emitting when schema version is below 6, when
+/// the permanent is not live on the battlefield, when it is not marked
+/// monstrous, or when this exact incarnation has already emitted
+/// `EventKind::BecameMonstrous`.
+pub fn publish_became_monstrous(
+    state: &mut State,
+    catalog: &Catalog,
+    permanent: ObjectRef,
+    amount: u32,
+) -> Result<Option<EventId>, EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(None);
+    }
+    if !state.is_monstrous(permanent) {
+        return Ok(None);
+    }
+    let already_emitted = super::journal(state).iter().any(|row| {
+        matches!(
+            row.kind,
+            EventKind::BecameMonstrous { permanent: prev, .. } if prev == permanent
+        )
+    });
+    if already_emitted {
+        return Ok(None);
+    }
+    let Ok(card) = state.object(permanent) else {
+        return Ok(None);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        return Ok(None);
+    }
+    let controller = card.controller;
+    let owner = card.owner;
+    let definition_id = card.definition.clone();
+    let monstrous_event = emit(
+        state,
+        EventKind::BecameMonstrous {
+            permanent,
+            controller,
+            amount,
+        },
+    )?;
+    let Some(definition) = catalog.card(&definition_id) else {
+        return Ok(Some(monstrous_event));
+    };
+    let observer = Observer {
+        source: permanent,
+        owner,
+        controller,
+        zone: Zone::Battlefield,
+    };
+    let mut matched = Vec::new();
+    for ability in &definition.abilities {
+        let AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(subscription),
+        } = &ability.kind
+        else {
+            continue;
+        };
+        if !matches_self_became_monstrous(subscription, observer, controller, permanent) {
+            continue;
+        }
+        if !condition_holds(state, catalog, subscription, observer.controller, Some(permanent))? {
+            continue;
+        }
+        matched.push(ability);
+    }
+    if matched.is_empty() {
+        return Ok(Some(monstrous_event));
+    }
+    let source_damage = damage_source_for_object(state, catalog, permanent)?;
+    let pending = matched
+        .into_iter()
+        .map(|ability| {
+            (
+                TriggerSpec {
+                    source: Some(permanent),
+                    controller,
+                    card: definition.id.clone(),
+                    ability: ability.id.clone(),
+                },
+                TriggerContext::None,
+                source_damage,
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    enqueue_discoveries_with_multipliers(state, catalog, monstrous_event, pending)?;
+    Ok(Some(monstrous_event))
+}
+
+fn bound_self_became_monstrous_subscription(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    subscription: &super::Subscription,
+    source: ObjectRef,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6
+        || !matches!(subscription.timing, super::Timing::SelfBecameMonstrous)
+    {
+        return Ok(false);
+    }
+    let Some(EventKind::BecameMonstrous {
+        permanent,
+        controller,
+        ..
+    }) = event_kind_at(state, trigger.cause)
+    else {
+        return Ok(false);
+    };
+    if *permanent != source || *controller != trigger.controller {
+        return Ok(false);
+    }
+    let owner = state
+        .card(source.id)
+        .map(|card| card.owner)
+        .unwrap_or(*controller);
+    Ok(matches_self_became_monstrous(
+        subscription,
+        Observer {
+            source,
+            owner,
+            controller: trigger.controller,
+            zone: Zone::Battlefield,
+        },
+        *controller,
+        *permanent,
+    ))
+}
+
 /// Emit `EventKind::Exploited` and enqueue matching `Timing::SelfExploited`
 /// triggers for a committed exploit sacrifice (CR 702.110b/c).
 ///
@@ -7555,6 +7738,50 @@ pub fn attack_recipient_for_trigger(
         ))
 }
 
+/// Resolve the live defending player for a `TriggerContext::BlockPair`
+/// occurrence (e.g. Afflict / `creature.becomes_blocked`, CR 509.1h / 702.130).
+/// Falls back to the saved departure attack relationship if the attacker left
+/// the battlefield before the trigger resolved (CR 508.5 / LKI).
+pub fn defending_player_for_block_pair_trigger(
+    state: &State,
+    context: &TriggerContext,
+) -> Result<Option<SeatId>, EventError> {
+    let TriggerContext::BlockPair { event, pair } = *context else {
+        return Err(EventError::Invalid(
+            "block-pair defending player lacks a BlockPair occurrence binding",
+        ));
+    };
+    let Some(EventKind::Combat(CombatEvent::BlockingPairs { declaration, pairs })) =
+        event_at(state, event).map(|row| &row.kind)
+    else {
+        return Err(EventError::Invalid(
+            "block-pair defending player references a non-BlockingPairs event",
+        ));
+    };
+    let Some(row) = pairs.get(pair as usize) else {
+        return Err(EventError::Invalid(
+            "block-pair defending player index is out of bounds",
+        ));
+    };
+    let attacker = row.attacker;
+    let recipient = if state
+        .object(attacker)
+        .is_ok_and(|card| card.zone == Zone::Battlefield)
+    {
+        combat::attack_recipient_for_declaration(state, *declaration, attacker)
+            .map_err(facts_error)?
+    } else {
+        state
+            .events
+            .departures
+            .attack(attacker, *declaration)
+            .and_then(|entry| entry.recipient)
+    };
+    Ok(recipient
+        .map(AttackRecipient::defending_player)
+        .filter(|seat| state.player(*seat).is_ok_and(|player| player.in_game)))
+}
+
 pub fn validate_trigger_receipt(
     state: &State,
     catalog: &Catalog,
@@ -7622,6 +7849,13 @@ pub fn validate_trigger_receipt(
                     subscription,
                     source,
                 )?;
+                bound |= bound_self_became_monstrous_subscription(
+                    state,
+                    catalog,
+                    trigger,
+                    subscription,
+                    source,
+                )?;
                 bound |= bound_land_played_subscription(
                     state,
                     catalog,
@@ -7660,7 +7894,7 @@ pub fn validate_trigger_receipt(
             TriggerContext::Damage { event: bound }
                 if matches!(event, TriggerEvent::DamageDealtFiltered { .. }) =>
             {
-                let TriggerEvent::DamageDealtFiltered { filter, batch } = event else {
+                let TriggerEvent::DamageDealtFiltered { filter, batch, .. } = event else {
                     unreachable!();
                 };
                 match trigger.source {
@@ -8009,33 +8243,78 @@ fn validate_counter_removed_legacy(
 }
 
 fn matches_damage_predicate(
+    state: &State,
+    catalog: &Catalog,
     facts: &CharacteristicFacts,
     predicate: &crate::game::artifacts::ObjectPredicate,
     relative: MatchContext,
 ) -> bool {
-    if predicate.zones.is_empty() {
+    let owned;
+    let effective = if predicate.zones.is_empty() {
         let mut with_zone = predicate.clone();
         with_zone.zones.push(Zone::Battlefield);
-        matches(facts, &with_zone, relative)
+        owned = with_zone;
+        &owned
     } else {
-        matches(facts, predicate, relative)
+        predicate
+    };
+    if let Some(card) = state
+        .card(facts.reference.id)
+        .filter(|card| card.reference() == facts.reference)
+    {
+        crate::game::layers::matches_with_state(state, catalog, card, facts, effective, relative)
+    } else if effective.state_predicate.is_some() {
+        false
+    } else {
+        matches(facts, effective, relative)
     }
 }
 
 fn any_damage_recipient_permanent_matches(
+    state: &State,
+    catalog: &Catalog,
     recipient: &crate::game::artifacts::DamageRecipientFilter,
     facts: &CharacteristicFacts,
     relative: MatchContext,
 ) -> bool {
     match recipient {
         crate::game::artifacts::DamageRecipientFilter::Permanent { predicate } => {
-            matches_damage_predicate(facts, predicate, relative)
+            matches_damage_predicate(state, catalog, facts, predicate, relative)
         }
         crate::game::artifacts::DamageRecipientFilter::AnyOf { filters } => filters
             .iter()
-            .any(|inner| any_damage_recipient_permanent_matches(inner, facts, relative)),
+            .any(|inner| any_damage_recipient_permanent_matches(state, catalog, inner, facts, relative)),
         _ => false,
     }
+}
+
+fn damage_source_is_opponent_by_zone(
+    state: &State,
+    catalog: &Catalog,
+    damage_source: Option<ObjectRef>,
+    trigger_controller: SeatId,
+) -> Result<bool, EventError> {
+    let Some(dmg_src) = damage_source else {
+        return Ok(false);
+    };
+    let live_card = state
+        .card(dmg_src.id)
+        .filter(|card| card.reference() == dmg_src);
+    let (zone, controller, owner) = if let Some(card) = live_card {
+        (card.zone, card.controller, Some(card.owner))
+    } else if let Some(facts) = current_or_departed_facts(state, catalog, dmg_src)? {
+        let owner = state.card(dmg_src.id).map(|card| card.owner);
+        (facts.zone, facts.controller, owner)
+    } else {
+        return Ok(false);
+    };
+    Ok(match zone {
+        Zone::Battlefield | Zone::Stack => controller != trigger_controller,
+        Zone::Graveyard | Zone::Exile | Zone::Command | Zone::Hand | Zone::Library => {
+            owner.is_some_and(|seat| seat != trigger_controller)
+        }
+        Zone::Outside => false,
+    })
 }
 
 fn has_damage_recipient_permanent_predicate(
@@ -8091,9 +8370,30 @@ fn matches_damage_dealt_filtered(
         None => true,
         Some(predicate) => match source.object {
             None => false,
-            Some(dmg_src) => current_or_departed_facts(state, catalog, dmg_src)?
-                .is_some_and(|facts| matches_damage_predicate(&facts, predicate, relative)),
+            Some(dmg_src) => current_or_departed_facts(state, catalog, dmg_src)?.is_some_and(
+                |facts| matches_damage_predicate(state, catalog, &facts, predicate, relative),
+            ),
         },
+    };
+    let damage_source_is_opponent_by_zone =
+        if filter.source_relation == crate::game::artifacts::DamageSourceRelation::OpponentByZone {
+            damage_source_is_opponent_by_zone(state, catalog, source.object, trigger_controller)?
+        } else {
+            false
+        };
+    let damage_source_power_above_base = if filter.source_power_above_base.is_some() {
+        match source.object {
+            None => false,
+            Some(dmg_src) => {
+                let current = current_or_departed_facts(state, catalog, dmg_src)?
+                    .and_then(|facts| facts.power);
+                let base = crate::game::layers::base_power(state, catalog, dmg_src)
+                    .map_err(facts_error)?;
+                matches!((current, base), (Some(cur), Some(b)) if cur > b)
+            }
+        }
+    } else {
+        false
     };
     let (target_is_player, target_seat, target_is_creature, target_matches_predicate) =
         match *target {
@@ -8102,7 +8402,13 @@ fn matches_damage_dealt_filtered(
                 let (is_creature, _, _) = damage_target_types(state, catalog, *target)?;
                 let matches_pred = if has_damage_recipient_permanent_predicate(&filter.recipient) {
                     current_or_departed_facts(state, catalog, target_ref)?.is_some_and(|facts| {
-                        any_damage_recipient_permanent_matches(&filter.recipient, &facts, relative)
+                        any_damage_recipient_permanent_matches(
+                            state,
+                            catalog,
+                            &filter.recipient,
+                            &facts,
+                            relative,
+                        )
                     })
                 } else {
                     false
@@ -8117,6 +8423,8 @@ fn matches_damage_dealt_filtered(
         damage_source_controller: Some(source.controller),
         damage_source_attached_to_trigger_source,
         damage_source_matches_predicate,
+        damage_source_is_opponent_by_zone,
+        damage_source_power_above_base,
         target_is_player,
         target_seat,
         target_is_creature,
@@ -9997,6 +10305,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -10368,6 +10677,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -11097,8 +11407,11 @@ mod tests {
                             source_relation: DamageSourceRelation::ControlledBySourceController,
                             source_predicate: None,
                             recipient: DamageRecipientFilter::Player,
+                                                    ..DamageDealtFilter::default()
                         },
                         batch,
+                        limit: None,
+                        intervening: None,
                     },
                 },
                 targets: Vec::new(),
@@ -12170,6 +12483,94 @@ mod tests {
         assert!(
             !bound_self_exploited_subscription(&state, &catalog, &trigger, &sac_sub, self_ref)
                 .unwrap()
+        );
+    }
+
+    #[test]
+    fn self_became_monstrous_emits_once_and_fails_closed_on_wrong_event() {
+        let controller = SeatId(0);
+        let card_id = "00000000-0000-0000-0000-000000000147";
+        let mut creature = w8_base_card(
+            card_id,
+            "Ember Swallower",
+            vec![CardType::Creature],
+            vec![],
+            vec![],
+            false,
+            Some(4),
+        );
+        creature.abilities.push(AbilityDefinition {
+            id: format!("{card_id}:on_monstrous"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::SelfBecameMonstrous)),
+            },
+            targets: vec![],
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature]).unwrap();
+        let mut state = w8_state(&catalog, vec![(card_id, controller, Zone::Battlefield)]);
+        let self_ref = state
+            .card(state.objects_in(controller, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        // Not yet monstrous -> does not emit.
+        assert!(publish_became_monstrous(&mut state, &catalog, self_ref, 3).unwrap().is_none());
+        // Transition !monstrous -> monstrous emits once and discovers trigger.
+        state
+            .commit_permanent_status_change(
+                self_ref,
+                crate::game::layers::PermanentStatusChange::BecomeMonstrous(3),
+            )
+            .unwrap();
+        let monstrous_event = publish_became_monstrous(&mut state, &catalog, self_ref, 3)
+            .unwrap()
+            .expect("first monstrous transition emits EventKind::BecameMonstrous");
+        // Calling again on the same already-monstrous incarnation does not emit.
+        assert!(publish_became_monstrous(&mut state, &catalog, self_ref, 3).unwrap().is_none());
+        let trigger = super::super::journal(&state)
+            .iter()
+            .find_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence }
+                    if event.cause == Some(monstrous_event) =>
+                {
+                    Some(occurrence.clone())
+                }
+                _ => None,
+            })
+            .expect("self-became-monstrous trigger discovered");
+        let receipt_sub = sub(Timing::SelfBecameMonstrous);
+        assert!(
+            bound_self_became_monstrous_subscription(&state, &catalog, &trigger, &receipt_sub, self_ref)
+                .unwrap()
+        );
+        // Fails closed on wrong source and wrong timing.
+        assert!(
+            !bound_self_became_monstrous_subscription(
+                &state,
+                &catalog,
+                &trigger,
+                &receipt_sub,
+                obj(999, 1),
+            )
+            .unwrap()
+        );
+        let exploit_sub = sub(Timing::SelfExploited);
+        assert!(
+            !bound_self_became_monstrous_subscription(
+                &state,
+                &catalog,
+                &trigger,
+                &exploit_sub,
+                self_ref,
+            )
+            .unwrap()
         );
     }
 }

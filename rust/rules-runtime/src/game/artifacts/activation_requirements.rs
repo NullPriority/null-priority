@@ -24,6 +24,8 @@ pub struct ActivationRequirements {
     pub attachment: Option<AttachmentActivation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_self_damage: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip_actor_untap: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class_level_equals: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,6 +268,7 @@ impl ActivationRequirements {
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
+            || self.skip_actor_untap
             || self.class_level_equals.is_some()
             || self.local_mana_adjustment.is_some()
             || self.forecast
@@ -318,6 +321,21 @@ impl ActivationRequirements {
     pub fn has_only_mana_self_damage(&self) -> bool {
         self.mana_self_damage
             .is_some_and(|amount| amount > 0 && amount <= MAX_MANA_SELF_DAMAGE)
+            && self.condition.is_none()
+            && self.source_counter.is_none()
+            && !self.has_limits()
+            && self.price_options.is_empty()
+            && !self.skip_actor_untap
+            && self.attachment.is_none()
+            && self.class_level_equals.is_none()
+            && self.local_mana_adjustment.is_none()
+            && !self.forecast
+    }
+
+    /// True when the sole requirement is `skip_actor_untap: true`.
+    pub fn has_only_skip_actor_untap(&self) -> bool {
+        self.skip_actor_untap
+            && self.mana_self_damage.is_none()
             && self.condition.is_none()
             && self.source_counter.is_none()
             && !self.has_limits()
@@ -602,6 +620,24 @@ mod tests {
         };
         assert!(self_damage_only.has_only_mana_self_damage());
         assert!(self_damage_only.validate().is_ok());
+
+        let skip_untap_only = ActivationRequirements {
+            skip_actor_untap: true,
+            ..ActivationRequirements::default()
+        };
+        assert!(skip_untap_only.requires_v6());
+        assert!(!skip_untap_only.is_empty());
+        assert!(skip_untap_only.has_only_skip_actor_untap());
+        assert!(!skip_untap_only.has_only_mana_self_damage());
+        assert!(skip_untap_only.validate().is_ok());
+
+        let skip_untap_with_damage = ActivationRequirements {
+            mana_self_damage: Some(1),
+            skip_actor_untap: true,
+            ..ActivationRequirements::default()
+        };
+        assert!(!skip_untap_with_damage.has_only_skip_actor_untap());
+        assert!(!skip_untap_with_damage.has_only_mana_self_damage());
 
         let self_damage_with_limit = ActivationRequirements {
             limit: Some(ActivationUseLimit::OncePerTurn),

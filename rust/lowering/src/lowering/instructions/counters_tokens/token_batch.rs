@@ -1109,12 +1109,14 @@ mod tests {
             "target": "$target.0",
             "amount": 2
         });
-        assert!(
+        assert!(matches!(
             lower_earthbend_land(&ctx, earthbend.as_object().unwrap(), &[], &mut Vec::new())
-                .unwrap_err()
-                .message
-                .contains("Operation::Earthbend")
-        );
+                .expect("schema-v6 earthbend_land lowers directly to Operation::Earthbend"),
+            Operation::Earthbend {
+                target: 0,
+                amount: AmountExpr::Fixed(2),
+            }
+        ));
 
         let populate = json!({ "op": "populate" });
         let pop_op = lower_populate(&ctx, populate.as_object().unwrap(), &[], &mut Vec::new())

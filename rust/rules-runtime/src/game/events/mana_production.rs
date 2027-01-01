@@ -67,6 +67,7 @@ pub struct PreparedManaProduction {
     tap_free_gold_sacrifice: bool,
     tap_free_non_token_sacrifice: bool,
     self_damage: Option<u32>,
+    skip_actor_untap: bool,
     base_bundle: ManaBundle,
     lots: Vec<ManaLotSpec>,
     base_snow: bool,
@@ -1184,12 +1185,23 @@ fn prepare_mana_production_inner(
             return Err(EventError::Unsupported("sacrificial mana self-damage"));
         }
     }
+    let skip_actor_untap = spec.requirements.skip_actor_untap;
+    if skip_actor_untap {
+        if catalog.schema_version() < 6 {
+            return Err(EventError::Unsupported(
+                "skip-actor-untap mana requires schema version 6",
+            ));
+        }
+        if sacrifice.is_some() || departed_source.is_some() {
+            return Err(EventError::Unsupported("sacrificial skip-actor-untap mana"));
+        }
+    }
     let can_ignore_in_priority = match &tap {
         Some(plan)
             if is_plain_single_lot_tap(
                 true,
                 sacrifice.is_some(),
-                self_damage.is_some(),
+                self_damage.is_some() || skip_actor_untap,
                 lots.len(),
                 proposal.input_spent.as_ref(),
                 proposal.restriction.as_ref(),
@@ -1215,6 +1227,7 @@ fn prepare_mana_production_inner(
         tap_free_gold_sacrifice,
         tap_free_non_token_sacrifice,
         self_damage,
+        skip_actor_untap,
         base_bundle,
         lots,
         base_snow,
@@ -1797,7 +1810,7 @@ pub fn commit_mana_production_with_undo(
             && is_plain_single_lot_tap(
                 prepared.tap.is_some(),
                 prepared.sacrifice.is_some(),
-                prepared.self_damage.is_some(),
+                prepared.self_damage.is_some() || prepared.skip_actor_untap,
                 prepared.lots.len(),
                 production.input_spent.as_ref(),
                 production.restriction.as_ref(),
@@ -1924,6 +1937,12 @@ pub fn commit_mana_production_with_undo(
     }
     if let Some(draft) = self_damage_draft {
         super::damage::commit_damage_with_catalog_cause(state, catalog, draft, Some(base))?;
+    }
+    if prepared.skip_actor_untap {
+        if prepared.sacrifice.is_some() {
+            return Err(EventError::Unsupported("sacrificial skip-actor-untap mana"));
+        }
+        state.prohibit_next_untap(production.source, 1)?;
     }
     let observed_ordinary_tap = match (prepared.tap.as_ref(), tap, sacrifice) {
         (Some(plan), Some(tap), None) => {
@@ -2709,6 +2728,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -3069,6 +3089,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source,
+                                untap_source: false,
                                 sacrifice_source: true,
                                 exile_source: false,
                                 discard_source: false,
@@ -3265,6 +3286,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: true,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -3360,6 +3382,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: true,
                             exile_source: false,
                             discard_source: false,
@@ -3554,6 +3577,7 @@ mod tests {
                     cost: ActivationCost {
                         mana: ability_mana,
                         tap_source,
+                        untap_source: false,
                         sacrifice_source: true,
                         exile_source: false,
                         discard_source: false,
@@ -4451,6 +4475,7 @@ mod tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

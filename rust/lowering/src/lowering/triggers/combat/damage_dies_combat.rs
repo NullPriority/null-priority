@@ -323,6 +323,7 @@ fn lower_damage_received_self(
             source_relation: DamageSourceRelation::Any,
             source_predicate: None,
             recipient: DamageRecipientFilter::SourceController,
+                    ..DamageDealtFilter::default()
         };
         if filter.validate().is_err() {
             return Ok(None);
@@ -330,6 +331,8 @@ fn lower_damage_received_self(
         let event = TriggerEvent::DamageDealtFiltered {
             filter,
             batch: false,
+            limit: None,
+            intervening: None,
         };
         return if event.is_closed() {
             Ok(Some(event))
@@ -559,6 +562,8 @@ fn lower_damage_dealt_lossless(
     let event = TriggerEvent::DamageDealtFiltered {
         filter,
         batch: ability.has_coverage(COVERAGE_BATCH_GENERIC),
+        limit: None,
+        intervening: None,
     };
     if event.is_closed() {
         Ok(Some(event))
@@ -1097,7 +1102,7 @@ mod tests {
         );
         batched.coverage.push(COVERAGE_BATCH_GENERIC.to_string());
         match lower_w8_trig_dies_combat(6, &batched).unwrap().unwrap() {
-            TriggerEvent::DamageDealtFiltered { filter, batch } => {
+            TriggerEvent::DamageDealtFiltered { filter, batch, .. } => {
                 assert!(batch);
                 assert_eq!(filter.combat_only, Some(true));
                 assert_eq!(

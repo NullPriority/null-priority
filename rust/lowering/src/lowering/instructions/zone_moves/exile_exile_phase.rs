@@ -559,6 +559,26 @@ pub(crate) fn lower_linked_exile_return_companion(
             )));
         }
     };
+    let entry_counters = crate::lowering::linked_exile::parse_linked_entry_counters(
+        spec,
+        ctx.schema_version,
+        "linked_exile_return spec",
+    )?;
+    if !entry_counters.is_empty() && destination == LinkedReturnDestination::Hand {
+        return Err(err(
+            "linked exile returned to hand cannot enter with counters",
+        ));
+    }
+    if !entry_counters.is_empty()
+        && !matches!(
+            str_field(spec, "timing"),
+            Some("immediate" | "next_end_step")
+        )
+    {
+        return Err(err(
+            "linked_exile_return spec with non-empty `entry_counters` is only supported for immediate or next_end_step timing",
+        ));
+    }
     let delayed_next_end_step = matches!(
         str_field(spec, "timing"),
         Some("next_end_step" | "end_step" | "owner_next_end_step")
@@ -568,6 +588,7 @@ pub(crate) fn lower_linked_exile_return_companion(
         destination,
         tapped,
         delayed_next_end_step,
+        entry_counters,
     };
     result.validate().map_err(|e| {
         err(format!(
@@ -1217,6 +1238,7 @@ mod tests {
                 destination: LinkedReturnDestination::BattlefieldOwner,
                 tapped: false,
                 delayed_next_end_step: false,
+                entry_counters: Vec::new(),
             }
         );
 
@@ -1274,6 +1296,45 @@ mod tests {
                 &mut d
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn linked_exile_return_companion_lowers_entry_counters() {
+        use _np_rules_native::game::artifacts::instruction::{CounterKind, LinkedEntryCounter};
+        let (r, p) = make_ctx(6, "resolve", "stack", vec![], vec![], None);
+        let base = LoweringContext::new(&r, &p, 6);
+        let ctx = base
+            .for_ability(&p.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut d = Vec::new();
+        let node = json!({
+            "op": "linked_exile_return",
+            "phase": "return",
+            "binding_id": "blink:daydream",
+            "spec": {
+                "controller": "owner",
+                "entry_counters": [["+1/+1", 1]],
+                "keywords": [],
+                "schema_version": 1,
+                "tapped": false,
+                "timing": "next_end_step",
+            },
+        });
+        assert_eq!(
+            lower_linked_exile_return_companion(&ctx, node.as_object().unwrap(), &[], &mut d)
+                .unwrap(),
+            Operation::ReturnLinkedExiled {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                destination: LinkedReturnDestination::BattlefieldOwner,
+                tapped: false,
+                delayed_next_end_step: true,
+                entry_counters: vec![LinkedEntryCounter {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                }],
+            }
         );
     }
 }

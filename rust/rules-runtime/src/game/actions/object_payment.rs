@@ -12,7 +12,8 @@ use crate::game::artifacts::quantity::{
 };
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardType, Catalog, CounterKind, ManaColor, ObjectPredicate,
+    AbilityDefinition, AbilityKind, CardType, Catalog, CounterKind, GrantedAbility, ManaColor,
+    ObjectPredicate, RecipientBinding,
 };
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidCounterRemoval, PaidDepartureKind,
@@ -21,7 +22,9 @@ use crate::game::events::{
     prepare_counter_payment, publish_effect_discard,
 };
 use crate::game::layers::predicates::matches_with_state;
-use crate::game::layers::{CharacteristicRead, MatchContext};
+use crate::game::layers::{
+    CharacteristicRead, MatchContext, active_source_abilities, public_condition_holds,
+};
 use crate::game::state::{Card, ObjectId, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection};
 
@@ -497,6 +500,52 @@ pub(super) fn validate_conspire_pair(
     Ok(())
 }
 
+/// Canonical CR 702.153 Casualty N sacrifice eligibility check:
+/// controlled, unphased, battlefield creature known to `actor` (excluding the
+/// spell `source` itself by object id) whose effective power is >= `minimum_power`.
+pub(super) fn is_casualty_creature_eligible(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    minimum_power: u16,
+    chosen: ObjectRef,
+) -> Result<bool, Error> {
+    if minimum_power == 0 || !is_other_object(chosen, source) {
+        return Ok(false);
+    }
+    let Ok(card) = frame.state().object(chosen) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield
+        || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
+        || !card.known_to.contains(&actor)
+    {
+        return Ok(false);
+    }
+    Ok(frame.current(chosen)?.is_some_and(|facts| {
+        facts.has_type(CardType::Creature)
+            && facts
+                .power
+                .is_some_and(|power| i64::from(power) >= i64::from(minimum_power))
+    }))
+}
+
+/// Fail-closed CR 702.153 Casualty N sacrifice validator.
+pub(super) fn validate_casualty_creature(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    minimum_power: u16,
+    chosen: ObjectRef,
+) -> Result<(), Error> {
+    if !is_casualty_creature_eligible(frame, actor, source, minimum_power, chosen)? {
+        return Err(reject(
+            "Casualty requires sacrificing a creature you control with power at least N",
+        ));
+    }
+    Ok(())
+}
+
 /// Resolves the live spell incarnation when `actions::cast` has already moved
 /// `source` onto the stack before calling `object_payment::commit`.
 fn resolve_live_spell_ref(
@@ -570,14 +619,77 @@ pub(super) fn validate_crew_tap(
                 "Crew creature lacks a resolved power value",
             )
         })?;
+        let bonus = crew_power_bonus_for_object(frame, chosen, false)?;
         total_power = total_power
             .checked_add(i64::from(power))
+            .and_then(|sum| sum.checked_add(i64::from(bonus)))
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Crew total power overflowed"))?;
     }
     if total_power < i64::from(required_power) {
         return Err(reject("Tapped creatures do not meet the required crew power"));
     }
     Ok(total_power)
+}
+
+/// Resolve the total active Crew or Saddle power bonus for a permanent from live
+/// self-scoped `GrantedAbility::CrewPowerBonus` modifiers on its card
+/// (CR 702.122 / CR 702.171).
+///
+/// When `is_saddle` is `false`, all active `CrewPowerBonus` amounts are summed.
+/// When `is_saddle` is `true`, only bonuses with `saddle_mounts: true` are summed.
+pub(super) fn crew_power_bonus_for_object(
+    frame: &CharacteristicRead<'_>,
+    object: ObjectRef,
+    is_saddle: bool,
+) -> Result<u32, Error> {
+    let Some(active) = active_source_abilities(frame, object)? else {
+        return Ok(0);
+    };
+    let card = frame.state().object(object)?;
+    let context = MatchContext {
+        controller: card.controller,
+        source: Some(object),
+    };
+    let mut total = 0_u32;
+    for ability in active.programs {
+        let modifiers = match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
+            _ => &[],
+        };
+        for modifier in modifiers {
+            if !matches!(
+                &modifier.base.recipients,
+                RecipientBinding::SourceObject { .. }
+            ) {
+                continue;
+            }
+            let condition_met = match &modifier.condition {
+                Some(condition) => public_condition_holds(
+                    frame.state(),
+                    frame.catalog(),
+                    condition,
+                    context,
+                    Some(object),
+                )?,
+                None => true,
+            };
+            if !condition_met {
+                continue;
+            }
+            for granted in &modifier.granted_abilities {
+                if let GrantedAbility::CrewPowerBonus {
+                    amount,
+                    saddle_mounts,
+                } = granted
+                    && (!is_saddle || *saddle_mounts)
+                {
+                    total = total.saturating_add(*amount);
+                }
+            }
+        }
+    }
+    Ok(total)
 }
 
 fn index(value: usize) -> Result<CostSlotId, Error> {
@@ -784,6 +896,34 @@ pub(super) fn offer_slots(
                 max: 1,
                 options,
             });
+        }
+    }
+    if frame.catalog().schema_version() >= 6 && !spec.casualty.is_empty() {
+        for (idx, casualty) in spec.casualty.iter().enumerate() {
+            let mut options = Vec::new();
+            for &object in frame.state().objects_in(actor, Zone::Battlefield) {
+                let Some(card) = frame.state().card(object) else {
+                    continue;
+                };
+                let candidate = card.reference();
+                if is_casualty_creature_eligible(
+                    frame,
+                    actor,
+                    source,
+                    casualty.minimum_power,
+                    candidate,
+                )? {
+                    options.push(ChoiceValue::CostObject { object: candidate });
+                }
+            }
+            if !options.is_empty() {
+                slots.push(ChoiceSlot {
+                    id: super::declaration::casualty_slot_name(idx),
+                    min: 0,
+                    max: 1,
+                    options,
+                });
+            }
         }
     }
     Ok(Some(slots))
@@ -999,6 +1139,7 @@ pub(super) fn declare(
     }
     let conspire_paid = super::declaration::read_conspire_payments(spec, selection)?;
     let bargain_sacrifice = super::declaration::read_bargain_sacrifice(spec, selection)?;
+    let casualty_paid = super::declaration::read_casualty_payments(spec, selection)?;
     if !conspire_paid.is_empty() {
         if frame.catalog().schema_version() < 6 {
             return Err(reject("Conspire requires schema version 6"));
@@ -1023,8 +1164,32 @@ pub(super) fn declare(
             ));
         }
     }
+    if !casualty_paid.is_empty() {
+        if frame.catalog().schema_version() < 6 {
+            return Err(reject("Casualty requires schema version 6"));
+        }
+        let casualty_specs = spec.map_or(&[][..], |cost| cost.casualty.as_slice());
+        for payment in &casualty_paid {
+            let Some(entry) = casualty_specs
+                .iter()
+                .find(|entry| entry.instance_id == payment.instance_id)
+            else {
+                return Err(reject(
+                    "Casualty payment names an unauthored instance_id",
+                ));
+            };
+            validate_casualty_creature(
+                frame,
+                actor,
+                source,
+                entry.minimum_power,
+                payment.creature,
+            )?;
+        }
+    }
     declaration.conspire_paid = conspire_paid;
     declaration.bargain_sacrifice = bargain_sacrifice;
+    declaration.casualty_paid = casualty_paid;
     declaration.validate_for(spec)?;
     Ok(declaration)
 }
@@ -1264,9 +1429,14 @@ pub(super) fn commit(
     let Some(spec) = ability.costs.as_ref() else {
         return Ok(Vec::new());
     };
-    if !declaration.conspire_paid.is_empty() || declaration.bargain_sacrifice.is_some() {
+    if !declaration.conspire_paid.is_empty()
+        || declaration.bargain_sacrifice.is_some()
+        || !declaration.casualty_paid.is_empty()
+    {
         if catalog.schema_version() < 6 {
-            return Err(reject("Conspire and Bargain require schema version 6"));
+            return Err(reject(
+                "Conspire, Bargain, and Casualty require schema version 6",
+            ));
         }
         let frame = CharacteristicRead::new(state, catalog);
         if !declaration.conspire_paid.is_empty() {
@@ -1286,6 +1456,31 @@ pub(super) fn commit(
                 return Err(reject(
                     "Bargain sacrifice object changed before payment",
                 ));
+            }
+        }
+        if !declaration.casualty_paid.is_empty() {
+            let live_spell = resolve_live_spell_ref(state, actor, source)?;
+            for payment in &declaration.casualty_paid {
+                let Some(entry) = spec
+                    .casualty
+                    .iter()
+                    .find(|entry| entry.instance_id == payment.instance_id)
+                else {
+                    return Err(reject(
+                        "Casualty payment names an unauthored instance_id",
+                    ));
+                };
+                if !is_casualty_creature_eligible(
+                    &frame,
+                    actor,
+                    live_spell,
+                    entry.minimum_power,
+                    payment.creature,
+                )? {
+                    return Err(reject(
+                        "Casualty sacrifice creature changed or fell below minimum power before payment",
+                    ));
+                }
             }
         }
     }
@@ -1620,6 +1815,36 @@ pub(super) fn commit(
             return Err(reject(
                 "Bargain sacrifice did not retain the exact sacrificed permanent",
             ));
+        }
+    }
+    if !declaration.casualty_paid.is_empty() {
+        for (occ_idx, payment) in declaration.casualty_paid.iter().enumerate() {
+            let occ = u16::try_from(occ_idx).map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "Casualty sacrifice occurrence overflow",
+                )
+            })?;
+            let mut demand = DepartureDemand::default();
+            demand
+                .quantities
+                .push(QuantityDemand::SourceStat(EffectiveStat::Power));
+            let movement =
+                ZoneProposal::for_object(state, payment.creature, Zone::Graveyard, None)
+                    .map_err(Error::from)?;
+            let cause = DepartureCause::SelectedPaidCost {
+                payer: actor,
+                ability: ability.id.clone(),
+                cost_slot: CostSlotId::CASUALTY_SACRIFICE,
+                occurrence: occ,
+                operation: PaidDepartureKind::Sacrifice,
+            };
+            let arrivals = move_zones_for_cost(state, catalog, vec![(movement, cause, demand)])?;
+            if arrivals.len() != 1 || arrivals[0].previous != payment.creature {
+                return Err(reject(
+                    "Casualty sacrifice did not retain the exact sacrificed creature",
+                ));
+            }
         }
     }
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
@@ -2756,6 +2981,277 @@ mod tests {
     }
 
     #[test]
+    fn casualty_slot_offers_validates_power_and_commits_sacrifice() {
+        use crate::game::artifacts::cost::{CasualtyCostSpec, CasualtyPayment};
+        use crate::game::wire::ChoiceInput;
+
+        let spell_id = "00000000-0000-0000-0000-000000000901";
+        let small_id = "00000000-0000-0000-0000-000000000902";
+        let exact_id = "00000000-0000-0000-0000-000000000903";
+        let big_id = "00000000-0000-0000-0000-000000000904";
+        let non_cre_id = "00000000-0000-0000-0000-000000000905";
+
+        let casualty_spec = CostSpec {
+            casualty: vec![CasualtyCostSpec {
+                instance_id: "front:casualty:line:1".into(),
+                minimum_power: 2,
+            }],
+            ..CostSpec::default()
+        };
+        let spell_def = simple_card_def(
+            spell_id,
+            "Casualty Spell",
+            vec![CardType::Sorcery],
+            vec![ManaColor::Black],
+            false,
+            Some(casualty_spec.clone()),
+        );
+        let mut small_def = simple_card_def(
+            small_id,
+            "Power 1 Creature",
+            vec![CardType::Creature],
+            vec![ManaColor::Black],
+            false,
+            None,
+        );
+        small_def.power = Some(1);
+        small_def.toughness = Some(1);
+        let mut exact_def = simple_card_def(
+            exact_id,
+            "Power 2 Creature",
+            vec![CardType::Creature],
+            vec![ManaColor::Black],
+            false,
+            None,
+        );
+        exact_def.power = Some(2);
+        exact_def.toughness = Some(2);
+        let mut big_def = simple_card_def(
+            big_id,
+            "Power 4 Creature",
+            vec![CardType::Creature],
+            vec![ManaColor::Black],
+            false,
+            None,
+        );
+        big_def.power = Some(4);
+        big_def.toughness = Some(3);
+        let non_cre_def = simple_card_def(
+            non_cre_id,
+            "Artifact Permanent",
+            vec![CardType::Artifact],
+            Vec::new(),
+            false,
+            None,
+        );
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            spell_def,
+            small_def,
+            exact_def,
+            big_def,
+            non_cre_def,
+        ])
+        .expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "casualty-payment-test".into(),
+                seed: 5,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: spell_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: small_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: exact_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: big_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: non_cre_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: big_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+
+        let spell_ref = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let p0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap().reference())
+            .collect();
+        let small_ref = p0_bf[0];
+        let exact_ref = p0_bf[1];
+        let big_ref = p0_bf[2];
+        let non_cre_ref = p0_bf[3];
+        let opp_big_ref = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let ability = catalog.card(spell_id).unwrap().abilities[0].clone();
+
+        // Eligibility: power >= 2 creatures you control only.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            assert!(!is_casualty_creature_eligible(&frame, SeatId(0), spell_ref, 2, small_ref).unwrap());
+            assert!(is_casualty_creature_eligible(&frame, SeatId(0), spell_ref, 2, exact_ref).unwrap());
+            assert!(is_casualty_creature_eligible(&frame, SeatId(0), spell_ref, 2, big_ref).unwrap());
+            assert!(!is_casualty_creature_eligible(&frame, SeatId(0), spell_ref, 2, non_cre_ref).unwrap());
+            assert!(!is_casualty_creature_eligible(&frame, SeatId(0), spell_ref, 2, opp_big_ref).unwrap());
+        }
+
+        let slots = offer_slots(
+            &CharacteristicRead::new(&state, &catalog),
+            SeatId(0),
+            spell_ref,
+            &casualty_spec,
+        )
+        .unwrap()
+        .expect("casualty spell remains castable");
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].id, super::super::declaration::CASUALTY_SLOT);
+        assert_eq!(slots[0].min, 0);
+        assert_eq!(slots[0].max, 1);
+        assert_eq!(slots[0].options.len(), 2);
+
+        // Declined casualty commits with zero sacrifices and zero events.
+        let cursor = tail(&state);
+        let declined = CostDeclaration::default();
+        let paid_declined = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            spell_ref,
+            &ability,
+            &declined,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert!(paid_declined.is_empty());
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Under-power creature fails atomically on declare and commit.
+        let under_sel = Selection {
+            choices: vec![ChoiceInput {
+                slot: super::super::declaration::CASUALTY_SLOT.into(),
+                values: vec![ChoiceValue::CostObject { object: small_ref }],
+            }],
+        };
+        assert!(
+            declare(
+                &CharacteristicRead::new(&state, &catalog),
+                SeatId(0),
+                spell_ref,
+                Some(&casualty_spec),
+                &under_sel,
+                super::super::declaration::Terms::default(),
+            )
+            .is_err()
+        );
+        let under_decl = CostDeclaration {
+            casualty_paid: vec![CasualtyPayment {
+                instance_id: "front:casualty:line:1".into(),
+                creature: small_ref,
+            }],
+            ..CostDeclaration::default()
+        };
+        let stack_spell = state
+            .move_object(spell_ref, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let stack_cursor = tail(&state);
+        assert!(
+            commit(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                stack_spell,
+                &ability,
+                &under_decl,
+                DepartureDemand::default(),
+            )
+            .is_err()
+        );
+        assert_eq!(state.object(small_ref).unwrap().zone, Zone::Battlefield);
+        assert!(events_after(&state, stack_cursor).is_empty());
+
+        // Eligible creature (power == 2) sacrifices to graveyard.
+        let good_decl = CostDeclaration {
+            casualty_paid: vec![CasualtyPayment {
+                instance_id: "front:casualty:line:1".into(),
+                creature: exact_ref,
+            }],
+            ..CostDeclaration::default()
+        };
+        let paid = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            stack_spell,
+            &ability,
+            &good_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert!(paid.is_empty());
+        assert!(state.object(exact_ref).is_err());
+        assert_eq!(state.card(exact_ref.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(state.object(small_ref).unwrap().zone, Zone::Battlefield);
+    }
+
+    #[test]
     fn remove_counter_single_and_distributed_payment_checks_atomicity() {
         let pin = "2".repeat(64);
         let card_id = "00000000-0000-0000-0000-000000000201";
@@ -2831,6 +3327,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: false,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,

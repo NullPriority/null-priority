@@ -2,7 +2,7 @@ use super::{CounterAmountUpdate, EventError, EventId, EventKind, emit, emit_caus
 use super::{life, modifiers, occurrences, replacement_order};
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{
-    CardType, Catalog, CounterKind, DamagePreventionScope, Keyword, ManaColor,
+    CardId, CardType, Catalog, CounterKind, DamagePreventionScope, Keyword, ManaColor,
     PreventionScopeContext, ResolvedScopeRefs, ScopeTargetKind,
 };
 use crate::game::combat::protection::{ProtectionSource, protected_from};
@@ -247,6 +247,7 @@ pub struct ModifierId(pub u64);
 pub enum DamageScope {
     Any,
     ControlledBy(SeatId),
+    ControllerAndCreatures(SeatId),
     Target(DamageTarget),
     Source(ObjectRef),
     Protection(ObjectRef),
@@ -289,6 +290,14 @@ pub enum PreventionAftermath {
         counter: CounterKind,
         per_damage: u32,
     },
+    CreateTokens {
+        controller: SeatId,
+        per_damage: u32,
+    },
+    ReflectToSourceCreatureOrController {
+        source: DamageSource,
+        per_damage: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -306,6 +315,10 @@ pub enum DamageModifierEffect {
     },
     Redirect {
         target: DamageTarget,
+    },
+    RedirectRemaining {
+        target: DamageTarget,
+        remaining: u32,
     },
     ReplaceWithCountersAndMill {
         source_object: ObjectRef,
@@ -339,6 +352,8 @@ pub struct NewDamageModifier {
     pub source: Option<ObjectRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_filter: Option<DynamicShieldFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aftermath_token: Option<CardId>,
 }
 
 impl NewDamageModifier {
@@ -373,6 +388,9 @@ impl NewDamageModifier {
             DamageModifierEffect::Multiply { factor: 0 } => {
                 Err(EventError::Invalid("damage multiplier must be positive"))
             }
+            DamageModifierEffect::RedirectRemaining { remaining: 0, .. } => {
+                Err(EventError::Invalid("redirection remaining amount must be positive"))
+            }
             DamageModifierEffect::Prevent {
                 amount:
                     PreventionAmount::Fixed { amount: 0 }
@@ -389,12 +407,38 @@ impl NewDamageModifier {
                     Some(
                         PreventionAftermath::MillRecipient { factor: 0 }
                         | PreventionAftermath::MillOpponents { factor: 0, .. }
-                        | PreventionAftermath::PutCountersOnRecipient { per_damage: 0, .. },
+                        | PreventionAftermath::PutCountersOnRecipient { per_damage: 0, .. }
+                        | PreventionAftermath::CreateTokens { per_damage: 0, .. }
+                        | PreventionAftermath::ReflectToSourceCreatureOrController {
+                            per_damage: 0,
+                            ..
+                        },
                     ),
                 ..
             } => Err(EventError::Invalid(
                 "prevention aftermath factor must be positive",
             )),
+            DamageModifierEffect::Prevent {
+                aftermath: Some(PreventionAftermath::CreateTokens { .. }),
+                ..
+            } if self.aftermath_token.as_deref().is_none_or(|id| id.trim().is_empty()) => {
+                Err(EventError::Invalid(
+                    "prevention token aftermath requires a non-empty aftermath_token",
+                ))
+            }
+            _ if self.aftermath_token.is_some()
+                && !matches!(
+                    self.effect,
+                    DamageModifierEffect::Prevent {
+                        aftermath: Some(PreventionAftermath::CreateTokens { .. }),
+                        ..
+                    }
+                ) =>
+            {
+                Err(EventError::Invalid(
+                    "aftermath_token is only valid with create_tokens prevention aftermath",
+                ))
+            }
             DamageModifierEffect::ReplaceWithCountersAndMill {
                 counter_per_damage: 0,
                 ..
@@ -674,6 +718,15 @@ impl DamageBasis {
                 counter_removal_specs: Vec::new(),
             });
         }
+        let has_reflect_to_source = modifiers.active.iter().any(|modifier| {
+            matches!(
+                modifier.spec.effect,
+                DamageModifierEffect::Prevent {
+                    aftermath: Some(PreventionAftermath::ReflectToSourceCreatureOrController { .. }),
+                    ..
+                }
+            )
+        });
         let mut references = BTreeSet::new();
         for target in proposals.iter().map(|proposal| proposal.target).chain(
             modifiers
@@ -681,6 +734,7 @@ impl DamageBasis {
                 .iter()
                 .filter_map(|modifier| match modifier.spec.effect {
                     DamageModifierEffect::Redirect { target }
+                    | DamageModifierEffect::RedirectRemaining { target, .. }
                     | DamageModifierEffect::Prevent {
                         aftermath: Some(PreventionAftermath::Reflect { target, .. }),
                         ..
@@ -690,6 +744,13 @@ impl DamageBasis {
         ) {
             if let DamageTarget::Object(object) = target {
                 references.insert(object);
+            }
+        }
+        if has_reflect_to_source {
+            for proposal in proposals {
+                if let Some(object) = proposal.source.object {
+                    references.insert(object);
+                }
             }
         }
         let mut objects = Vec::new();
@@ -704,6 +765,10 @@ impl DamageBasis {
         for provider in &catalog_modifiers {
             if let DamageModifierEffect::Redirect {
                 target: DamageTarget::Object(object),
+            }
+            | DamageModifierEffect::RedirectRemaining {
+                target: DamageTarget::Object(object),
+                ..
             } = provider.modifier.spec.effect
                 && references.insert(object)
             {
@@ -735,7 +800,8 @@ impl DamageBasis {
         } else {
             Vec::new()
         };
-        let source_creatures = if !prevention_prohibitions.is_empty()
+        let source_creatures = if has_reflect_to_source
+            || !prevention_prohibitions.is_empty()
             || scoped_prevention_prohibitions.iter().any(|rule| {
                 rule.scope == crate::game::artifacts::PreventionProhibitionScope::ControllerCreatures
             })
@@ -812,7 +878,8 @@ impl DamageBasis {
             }
             for modifier in &modifiers.active {
                 match modifier.spec.effect {
-                    DamageModifierEffect::Redirect { target } => {
+                    DamageModifierEffect::Redirect { target }
+                    | DamageModifierEffect::RedirectRemaining { target, .. } => {
                         if let DamageTarget::Object(object) = target {
                             scope_refs.insert(object);
                         }
@@ -825,6 +892,18 @@ impl DamageBasis {
                             scope_refs.insert(object);
                         }
                         if let DamageTarget::Object(object) = target {
+                            scope_refs.insert(object);
+                        }
+                    }
+                    DamageModifierEffect::Prevent {
+                        aftermath:
+                            Some(PreventionAftermath::ReflectToSourceCreatureOrController {
+                                source,
+                                ..
+                            }),
+                        ..
+                    } => {
+                        if let Some(object) = source.object {
                             scope_refs.insert(object);
                         }
                     }
@@ -1019,6 +1098,7 @@ impl DamageBasis {
                         application_group: None,
                         source: None,
                         scope_filter: None,
+                        aftermath_token: None,
                     },
                 }),
         );
@@ -1034,6 +1114,7 @@ impl DamageBasis {
                     application_group: None,
                     source: None,
                     scope_filter: None,
+                    aftermath_token: None,
                 },
             }));
         active
@@ -1297,6 +1378,12 @@ fn applicable(
     let in_scope = match modifier.spec.scope {
         DamageScope::Any => true,
         DamageScope::ControlledBy(controller) => actor == controller,
+        DamageScope::ControllerAndCreatures(controller) => match row.current {
+            DamageTarget::Player(seat) => seat == controller,
+            DamageTarget::Object(object) => basis.objects.iter().any(|facts| {
+                facts.object == object && facts.controller == controller && facts.is_creature
+            }),
+        },
         DamageScope::Target(target) => row.current == target,
         DamageScope::Source(object) => row.proposal.source.object == Some(object),
         DamageScope::Protection(object) => {
@@ -1451,7 +1538,8 @@ fn applicable(
 
 fn effect_applicable(basis: &DamageBasis, row: &DamageRow, modifier: &DamageModifier) -> bool {
     match modifier.spec.effect {
-        DamageModifierEffect::Redirect { target } => {
+        DamageModifierEffect::Redirect { target }
+        | DamageModifierEffect::RedirectRemaining { target, .. } => {
             target != row.current && basis.chooser(target).is_ok()
         }
         DamageModifierEffect::Prevent {
@@ -1583,14 +1671,18 @@ fn choice(
 }
 
 fn apply_selection(
-    rows: &mut [DamageRow],
+    results: &mut Vec<DamageRow>,
+    start: usize,
+    last_id: &mut u64,
     modifiers: &mut Vec<DamageModifier>,
     selection: ReplacementSelection,
 ) -> Result<(), EventError> {
-    let row = rows
-        .iter_mut()
-        .find(|row| row.id == selection.event)
+    let row_index = results[start..]
+        .iter()
+        .position(|row| row.id == selection.event)
+        .map(|offset| start + offset)
         .ok_or(EventError::Invalid("selected damage event is missing"))?;
+    let row = &mut results[row_index];
     let index = modifiers
         .iter()
         .position(|modifier| modifier.id == selection.modifier)
@@ -1625,6 +1717,65 @@ fn apply_selection(
         DamageModifierEffect::Redirect { target } => {
             application.new_target = *target;
             false
+        }
+        DamageModifierEffect::RedirectRemaining { target, remaining } => {
+            let redirected = row.amount.min(*remaining);
+            *remaining -= redirected;
+            let spent = *remaining == 0;
+            if redirected < row.amount {
+                let original_amount = row.amount;
+                let original_target = row.current;
+                let parent_id = row.id;
+                let remainder = original_amount - redirected;
+                let mut split_applied = row.applied.clone();
+                split_applied.push(Application {
+                    modifier: selection.modifier,
+                    previous_target: original_target,
+                    new_target: *target,
+                    previous_amount: redirected,
+                    new_amount: redirected,
+                    prevented: 0,
+                    aftermath: None,
+                    spends_shield_counter: false,
+                    removes_named_counter: false,
+                });
+                let split_row = DamageRow {
+                    id: EventId({
+                        *last_id = last_id
+                            .checked_add(1)
+                            .ok_or(EventError::Invalid("too many damage events"))?;
+                        *last_id
+                    }),
+                    parent: Some((parent_id, selection.modifier)),
+                    proposal: DamageProposal {
+                        amount: redirected,
+                        ..row.proposal
+                    },
+                    original_prevention_prohibited: row.original_prevention_prohibited,
+                    current: *target,
+                    amount: redirected,
+                    applied: split_applied,
+                };
+                row.amount = remainder;
+                row.applied.push(Application {
+                    modifier: selection.modifier,
+                    previous_target: original_target,
+                    new_target: original_target,
+                    previous_amount: original_amount,
+                    new_amount: remainder,
+                    prevented: 0,
+                    aftermath: None,
+                    spends_shield_counter: false,
+                    removes_named_counter: false,
+                });
+                results.push(split_row);
+                if spent {
+                    modifiers.remove(index);
+                }
+                return Ok(());
+            }
+            application.new_target = *target;
+            spent
         }
         DamageModifierEffect::ReplaceWithCountersAndMill { .. } => {
             application.new_amount = 0;
@@ -1703,6 +1854,7 @@ mod protection_tests {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         };
         let shield = modifier(
@@ -1976,6 +2128,7 @@ mod protection_tests {
                             application_group: None,
                             source: None,
                             scope_filter: None,
+                            aftermath_token: None,
                         },
                     },
                     DamageModifier {
@@ -1989,6 +2142,7 @@ mod protection_tests {
                             application_group: None,
                             source: None,
                             scope_filter: None,
+                            aftermath_token: None,
                         },
                     },
                 ],
@@ -2079,6 +2233,7 @@ mod protection_tests {
                         application_group: None,
                         source: None,
                         scope_filter: None,
+                        aftermath_token: None,
                     },
                 }],
                 last_modifier: 1,
@@ -2151,6 +2306,7 @@ mod protection_tests {
                         application_group: None,
                         source: None,
                         scope_filter: None,
+                        aftermath_token: None,
                     },
                 }],
                 last_modifier: 1,
@@ -2277,6 +2433,7 @@ mod protection_tests {
                     application_group: None,
                     source: None,
                     scope_filter: None,
+                    aftermath_token: None,
                 },
             },
             qualified_sources: vec![source],
@@ -2343,6 +2500,7 @@ mod protection_tests {
             application_group: None,
             source: None,
             scope_filter: None,
+            aftermath_token: None,
         };
         assert!(invalid.validate().is_err());
     }
@@ -2455,6 +2613,7 @@ mod protection_tests {
                             application_group: Some("dyn-group".into()),
                             source: Some(src_a),
                             scope_filter: None,
+                            aftermath_token: None,
                         },
                     },
                     DamageModifier {
@@ -2468,6 +2627,7 @@ mod protection_tests {
                             application_group: Some("dyn-group".into()),
                             source: Some(src_a),
                             scope_filter: None,
+                            aftermath_token: None,
                         },
                     },
                 ],
@@ -2555,6 +2715,7 @@ mod protection_tests {
                         application_group: None,
                         source: None,
                         scope_filter: None,
+                        aftermath_token: None,
                     },
                 }],
                 last_modifier: 1,
@@ -2616,6 +2777,7 @@ mod protection_tests {
                 application_group: Some("stack:1".into()),
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         };
         let second_shield = DamageModifier {
@@ -2632,6 +2794,7 @@ mod protection_tests {
                 application_group: Some("stack:1".into()),
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         };
         let basis = DamageBasis {
@@ -2731,6 +2894,7 @@ mod protection_tests {
                             application_group: None,
                             source: None,
                             scope_filter: None,
+                            aftermath_token: None,
                         },
                     },
                 ],
@@ -2805,6 +2969,7 @@ mod protection_tests {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         };
         let make_row = |id, prevented, prohibited| DamageRow {
@@ -3274,22 +3439,72 @@ mod protection_tests {
     }
 }
 
-fn reflected_proposals(rows: &[DamageRow]) -> Vec<((EventId, ModifierId), DamageProposal)> {
+fn damage_source_is_creature(proposal: &DamageProposal, basis: &DamageBasis) -> bool {
+    proposal.source.protection_creature.unwrap_or_else(|| {
+        proposal.source.object.is_some_and(|object| {
+            basis.source_creatures.contains(&object)
+                || basis
+                    .combat_sources
+                    .iter()
+                    .any(|(source, facts)| *source == object && facts.creature)
+                || basis
+                    .protection_sources
+                    .iter()
+                    .any(|(source, facts)| {
+                        *source == object && facts.card_types.contains(&CardType::Creature)
+                    })
+        })
+    })
+}
+
+fn reflected_proposals(
+    rows: &[DamageRow],
+    basis: &DamageBasis,
+) -> Vec<((EventId, ModifierId), DamageProposal)> {
     let mut reflected = Vec::new();
     for row in rows {
         for application in &row.applied {
-            if application.prevented > 0
-                && let Some(PreventionAftermath::Reflect { source, target }) = application.aftermath
-            {
-                reflected.push((
-                    (row.id, application.modifier),
-                    DamageProposal {
-                        source,
-                        target,
-                        amount: application.prevented,
-                        combat: false,
-                    },
-                ));
+            if application.prevented == 0 {
+                continue;
+            }
+            match application.aftermath {
+                Some(PreventionAftermath::Reflect { source, target }) => {
+                    reflected.push((
+                        (row.id, application.modifier),
+                        DamageProposal {
+                            source,
+                            target,
+                            amount: application.prevented,
+                            combat: false,
+                        },
+                    ));
+                }
+                Some(PreventionAftermath::ReflectToSourceCreatureOrController {
+                    source,
+                    per_damage,
+                }) => {
+                    if let Some(amount) = application.prevented.checked_mul(per_damage)
+                        && amount > 0
+                    {
+                        let target = if let Some(object) = row.proposal.source.object
+                            && damage_source_is_creature(&row.proposal, basis)
+                        {
+                            DamageTarget::Object(object)
+                        } else {
+                            DamageTarget::Player(row.proposal.source.controller)
+                        };
+                        reflected.push((
+                            (row.id, application.modifier),
+                            DamageProposal {
+                                source,
+                                target,
+                                amount,
+                                combat: false,
+                            },
+                        ));
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -3306,21 +3521,7 @@ fn seal_damage_row(
     if !basis.prevention_prohibitions.is_empty()
         || !basis.scoped_prevention_prohibitions.is_empty()
     {
-        let source_is_creature = proposal.source.protection_creature.unwrap_or_else(|| {
-            proposal.source.object.is_some_and(|object| {
-                basis.source_creatures.contains(&object)
-                    || basis
-                        .combat_sources
-                        .iter()
-                        .any(|(source, facts)| *source == object && facts.creature)
-                    || basis
-                        .protection_sources
-                        .iter()
-                        .any(|(source, facts)| {
-                            *source == object && facts.card_types.contains(&CardType::Creature)
-                        })
-            })
-        });
+        let source_is_creature = damage_source_is_creature(&proposal, basis);
         modifiers::apply_prevention_prohibitions(
             &mut proposal,
             source_is_creature,
@@ -3380,11 +3581,11 @@ fn run(
                     choice,
                 }));
             };
-            apply_selection(&mut results[start..], &mut modifiers, selection)?;
+            apply_selection(&mut results, start, &mut last_id, &mut modifiers, selection)?;
         }
         shields.charge(&mut results[start..], &mut modifiers)?;
         counter_removals.charge(&mut results[start..], &mut modifiers)?;
-        reflections.extend(reflected_proposals(&results[start..]));
+        reflections.extend(reflected_proposals(&results[start..], &basis));
         let next = std::iter::from_fn(|| reflections.pop_front())
             .find(|(_, proposal)| basis.chooser(proposal.target).is_ok());
         let Some((parent, proposal)) = next else {
@@ -3892,6 +4093,19 @@ fn commit_damage_transaction(
                 .map(|entry| (entry.id, entry.spec.effect)),
         )
         .collect();
+    let modifier_aftermath_tokens: BTreeMap<ModifierId, CardId> = draft
+        .basis
+        .modifiers
+        .active
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .spec
+                .aftermath_token
+                .as_ref()
+                .map(|token| (entry.id, token.clone()))
+        })
+        .collect();
     for row in draft.results {
         let equipment = if row.amount > 0
             && row.proposal.combat
@@ -3925,9 +4139,13 @@ fn commit_damage_transaction(
             equipment,
         };
         let root = if let Some(parent) = row.parent {
-            let cause = causes.get(&parent).copied().ok_or(EventError::Invalid(
-                "reflected damage lost its prevention receipt",
-            ))?;
+            let cause = causes
+                .get(&parent)
+                .or_else(|| damage_events.get(&parent.0))
+                .copied()
+                .ok_or(EventError::Invalid(
+                    "reflected damage lost its prevention receipt",
+                ))?;
             emit_caused(state, cause, kind)?
         } else if let Some(cause) = cause {
             emit_caused(state, cause, kind)?
@@ -4054,6 +4272,32 @@ fn commit_damage_transaction(
                             });
                         }
                     }
+                    Some(PreventionAftermath::CreateTokens {
+                        controller,
+                        per_damage,
+                    }) => {
+                        if state.player(controller)?.in_game {
+                            let count = usize::try_from(
+                                application
+                                    .prevented
+                                    .checked_mul(per_damage)
+                                    .ok_or(EventError::Invalid("prevention token count overflow"))?,
+                            )
+                            .map_err(|_| EventError::Invalid("prevention token count overflow"))?;
+                            let token = modifier_aftermath_tokens
+                                .get(&application.modifier)
+                                .cloned()
+                                .ok_or(EventError::Invalid(
+                                    "prevention token aftermath missing token definition",
+                                ))?;
+                            pending_aftermaths.push(PendingDamageAftermath::CreateTokens {
+                                controller,
+                                token,
+                                count,
+                                cause: receipt,
+                            });
+                        }
+                    }
                     _ => {}
                 }
                 receipt
@@ -4165,6 +4409,12 @@ enum PendingDamageAftermath {
         amount: u32,
         cause: EventId,
     },
+    CreateTokens {
+        controller: SeatId,
+        token: CardId,
+        count: usize,
+        cause: EventId,
+    },
 }
 
 fn mill_with_cause(
@@ -4249,7 +4499,129 @@ fn execute_pending_aftermaths(
                     )?;
                 }
             }
+            PendingDamageAftermath::CreateTokens {
+                controller,
+                token,
+                count,
+                cause: _,
+            } => {
+                if count > 0 && state.player(controller)?.in_game {
+                    if catalog.token(&token).is_none() {
+                        return Err(EventError::Invalid(
+                            "prevention token aftermath references unknown token",
+                        ));
+                    }
+                    let mut created = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        created.push(state.create_token(token.clone(), controller)?);
+                    }
+                    if catalog.schema_version() >= 5 {
+                        super::zone::publish_created_token_entries(
+                            state, catalog, controller, &created,
+                        )?;
+                    } else {
+                        super::zone::publish_token_entries(state, catalog, &created)?;
+                    }
+                }
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod aftermath_tests {
+    use super::*;
+
+    #[test]
+    fn create_tokens_aftermath_requires_matching_aftermath_token() {
+        let missing = NewDamageModifier {
+            scope: DamageScope::Target(DamageTarget::Player(SeatId(0))),
+            effect: DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: Some(PreventionAftermath::CreateTokens {
+                    controller: SeatId(0),
+                    per_damage: 1,
+                }),
+            },
+            label: "Inkshield".into(),
+            expires_after_turn: Some(1),
+            combat: Some(true),
+            application_group: None,
+            source: None,
+            scope_filter: None,
+            aftermath_token: None,
+        };
+        assert!(missing.validate().is_err());
+
+        let zero_factor = NewDamageModifier {
+            aftermath_token: Some("tok:inkling".into()),
+            effect: DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: Some(PreventionAftermath::CreateTokens {
+                    controller: SeatId(0),
+                    per_damage: 0,
+                }),
+            },
+            ..missing.clone()
+        };
+        assert!(zero_factor.validate().is_err());
+
+        let stray_token = NewDamageModifier {
+            effect: DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: None,
+            },
+            aftermath_token: Some("tok:inkling".into()),
+            ..missing.clone()
+        };
+        assert!(stray_token.validate().is_err());
+
+        let valid = NewDamageModifier {
+            aftermath_token: Some("tok:inkling".into()),
+            ..missing
+        };
+        assert!(valid.validate().is_ok());
+    }
+
+    #[test]
+    fn reflect_to_source_creature_or_controller_allows_prevent_all() {
+        let source = DamageSource {
+            object: None,
+            controller: SeatId(0),
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: Some(false),
+        };
+        let valid = NewDamageModifier {
+            scope: DamageScope::Any,
+            effect: DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: Some(PreventionAftermath::ReflectToSourceCreatureOrController {
+                    source,
+                    per_damage: 1,
+                }),
+            },
+            label: "Comeuppance".into(),
+            expires_after_turn: Some(1),
+            combat: None,
+            application_group: Some("$stack:1".into()),
+            source: None,
+            scope_filter: None,
+            aftermath_token: None,
+        };
+        assert!(valid.validate().is_ok());
+
+        let zero_factor = NewDamageModifier {
+            effect: DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: Some(PreventionAftermath::ReflectToSourceCreatureOrController {
+                    source,
+                    per_damage: 0,
+                }),
+            },
+            ..valid
+        };
+        assert!(zero_factor.validate().is_err());
+    }
 }

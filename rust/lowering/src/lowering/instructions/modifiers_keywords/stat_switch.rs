@@ -20,9 +20,9 @@ use crate::lowering::context::{
     exact_str, exact_str_list, exact_u16, is_version_one, keyword_from_name,
     require_v6_version_paren as require_v6,
 };
-use crate::lowering::predicates::lower_object_predicate;
+use crate::lowering::predicates::lower_object_predicate_ext;
 use _np_rules_native::game::artifacts::Keyword;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::state::Zone;
 
 #[allow(dead_code)]
@@ -345,12 +345,13 @@ fn parse_stat_switch_predicate(
     raw_pred: &Value,
     schema_version: u16,
 ) -> LoweringResult<ObjectPredicate> {
-    lower_object_predicate(
+    lower_object_predicate_ext(
         raw_pred,
-        &[Zone::Battlefield],
-        ControllerRelation::Any,
-        false,
+        Some(&[Zone::Battlefield]),
+        None,
+        Some(false),
         schema_version,
+        false,
         true,
         false,
     )

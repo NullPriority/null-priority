@@ -121,11 +121,6 @@ pub(crate) fn lower_destroy_targets(
         ],
         "destroy_targets",
     )?;
-    if map.get("announced_target_count").and_then(Value::as_bool) == Some(true) {
-        return Err(err(
-            "destroy_targets with `announced_target_count: true` has no native dynamic-count Operation",
-        ));
-    }
     let has_target_roles = map.contains_key("target_roles");
     if has_target_roles {
         if map.contains_key("announced_target_count") {
@@ -143,6 +138,68 @@ pub(crate) fn lower_destroy_targets(
         return Err(err("destroy_targets requires `cards: \"$targets\"`"));
     }
     let regeneration = parse_regeneration(map, "destroy_targets")?;
+    if map.get("announced_target_count").and_then(Value::as_bool) == Some(true) {
+        if ctx.schema_version < 6 {
+            return Err(err(
+                "destroy_targets with `announced_target_count: true` requires schema_version >= 6",
+            ));
+        }
+        if ctx.current_ability.is_none() {
+            return Err(err("destroy_targets requires an active ability context"));
+        }
+        let max_obj = map
+            .get("maximum_targets")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                err("destroy_targets with `announced_target_count: true` requires object `maximum_targets`")
+            })?;
+        match max_obj.get("kind").and_then(Value::as_str) {
+            Some("selected_target_count") => {
+                require_exact_keys(max_obj, &["kind", "schema_version"], "destroy_targets.maximum_targets")?;
+                if as_u16(&max_obj["schema_version"]) != Some(1) {
+                    return Err(err(
+                        "destroy_targets `selected_target_count` requires `schema_version: 1`",
+                    ));
+                }
+            }
+            Some("cast_x_effect_amount") => {
+                require_exact_keys(max_obj, &["kind", "schema_version", "coefficient"], "destroy_targets.maximum_targets")?;
+                if as_u16(&max_obj["schema_version"]) != Some(1) {
+                    return Err(err(
+                        "destroy_targets `cast_x_effect_amount` requires `schema_version: 1`",
+                    ));
+                }
+                let coeff = max_obj
+                    .get("coefficient")
+                    .and_then(Value::as_u64)
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| {
+                        err("destroy_targets `cast_x_effect_amount` requires positive integer `coefficient`")
+                    })?;
+                let _ = coeff;
+            }
+            Some(other) => {
+                return Err(err(format!(
+                    "destroy_targets with `announced_target_count: true` has unsupported `maximum_targets.kind` `{other}`"
+                )));
+            }
+            None => {
+                return Err(err(
+                    "destroy_targets with `announced_target_count: true` requires string `maximum_targets.kind`",
+                ));
+            }
+        }
+        if !targets.iter().all(is_battlefield_object_target) {
+            return Err(err(
+                "destroy_targets requires all declared targets to be battlefield permanents",
+            ));
+        }
+        return Ok(Operation::DestroyTargets {
+            targets: Vec::new(),
+            regeneration,
+            announced_target_count: true,
+        });
+    }
     let max_targets = map
         .get("maximum_targets")
         .and_then(Value::as_u64)
@@ -666,15 +723,49 @@ mod tests {
         .unwrap();
         assert!(matches!(op2, Operation::Sequence { body } if body.len() == 2));
 
-        // Adjacent reject: announced_target_count / dynamic X (Eliminate the Competition)
+        // Dynamic X with announced_target_count: true lowers to Operation::DestroyTargets
         let dyn_x = json!({
             "op": "destroy_targets",
             "cards": "$targets",
             "announced_target_count": true,
             "maximum_targets": {"coefficient": 1, "kind": "cast_x_effect_amount", "schema_version": 1}
         });
+        let op_x = lower_destroy_targets(&ctx, as_map(&dyn_x), &[battlefield_target()], &mut deriv)
+            .unwrap();
+        assert!(matches!(
+            op_x,
+            Operation::DestroyTargets {
+                ref targets,
+                regeneration: RegenerationPolicy::Allowed,
+                announced_target_count: true,
+            } if targets.is_empty()
+        ));
+
+        // selected_target_count (Dismantling Wave / Windgrace's Judgment shape)
+        let sel = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "announced_target_count": true,
+            "maximum_targets": {"kind": "selected_target_count", "schema_version": 1}
+        });
+        let op_sel = lower_destroy_targets(&ctx, as_map(&sel), &[], &mut deriv).unwrap();
+        assert!(matches!(
+            op_sel,
+            Operation::DestroyTargets {
+                ref targets,
+                regeneration: RegenerationPolicy::Allowed,
+                announced_target_count: true,
+            } if targets.is_empty()
+        ));
+
+        // Adjacent reject: dynamic object without announced_target_count
+        let missing_flag = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": {"coefficient": 1, "kind": "cast_x_effect_amount", "schema_version": 1}
+        });
         assert!(
-            lower_destroy_targets(&ctx, as_map(&dyn_x), &[battlefield_target()], &mut deriv)
+            lower_destroy_targets(&ctx, as_map(&missing_flag), &[battlefield_target()], &mut deriv)
                 .is_err()
         );
 

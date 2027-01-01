@@ -140,6 +140,7 @@ fn basic_land_def(id: &str, name: &str, subtype: &str, color: ManaColor) -> Card
                             colored: [0; 6],
                         },
                         tap_source: true,
+                        untap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
                         discard_source: false,

@@ -198,6 +198,21 @@ pub struct DiesObserverFilter {
     /// the turn-scoped `(source, recipient)` damage-pair ledger once wired.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_dealt_damage_this_turn: bool,
+    /// Excludes `observer.source` itself (e.g. `Wilhelt, the Rotcleaver`:
+    /// "Whenever another Zombie you control dies").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_self: bool,
+    /// Minimum effective mana value of the dying creature (e.g. `Caldaia Guardian`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value_min: Option<u32>,
+    /// Disjunctive maximum `(power, toughness)` bound (e.g. `Arnyn, Deathbloom Botanist`:
+    /// "power or toughness 1 or less").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_or_toughness_at_most: Option<(i32, i32)>,
+    /// Minimum number of distinct counter kinds present on the creature before death
+    /// (e.g. `Village Pillagers`: "with a counter on it").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_counter_kinds: Option<u32>,
 }
 
 impl DiesObserverFilter {
@@ -235,7 +250,11 @@ impl DiesObserverFilter {
             || !self.excluded_keywords_any.is_empty()
             || self.toughness.is_some()
             || self.required_counter.is_some()
-            || self.source_dealt_damage_this_turn;
+            || self.source_dealt_damage_this_turn
+            || self.exclude_self
+            || self.mana_value_min.is_some()
+            || self.power_or_toughness_at_most.is_some()
+            || self.min_counter_kinds.is_some();
         if !has_narrowing {
             return Err("DiesObserverFilter requires at least one narrowing predicate");
         }
@@ -266,6 +285,9 @@ impl DiesObserverFilter {
                 return Err("DiesObserverFilter required_counter has no canonical counter key");
             }
         }
+        if self.min_counter_kinds == Some(0) {
+            return Err("DiesObserverFilter min_counter_kinds must be at least 1");
+        }
         Ok(())
     }
 }
@@ -285,6 +307,10 @@ impl Default for DiesObserverFilter {
             toughness: None,
             required_counter: None,
             source_dealt_damage_this_turn: false,
+            exclude_self: false,
+            mana_value_min: None,
+            power_or_toughness_at_most: None,
+            min_counter_kinds: None,
         }
     }
 }
@@ -434,6 +460,9 @@ pub fn matches_dies_observer(
     }
 
     let is_self = receipt.before.object == observer.source;
+    if filter.exclude_self && is_self {
+        return false;
+    }
     match filter.subject {
         DiesSubjectFilter::Any => {}
         DiesSubjectFilter::AttachedToSource => {
@@ -498,8 +527,31 @@ pub fn matches_dies_observer(
             return false;
         }
     }
+    if let Some(min_mv) = filter.mana_value_min {
+        if !receipt
+            .effective()
+            .and_then(|facts| facts.mana_value)
+            .is_some_and(|mv| mv >= min_mv)
+        {
+            return false;
+        }
+    }
+    if let Some((max_p, max_t)) = filter.power_or_toughness_at_most {
+        if !receipt.effective().is_some_and(|facts| {
+            facts.power.is_some_and(|p| p <= max_p) || facts.toughness.is_some_and(|t| t <= max_t)
+        }) {
+            return false;
+        }
+    }
     if let Some(required) = filter.required_counter {
         if !has_required_counter(counters_before, required) {
+            return false;
+        }
+    }
+    if let Some(min_kinds) = filter.min_counter_kinds {
+        let count = counters_before
+            .map_or(0, |map| map.values().filter(|&&c| c > 0).count());
+        if count < min_kinds as usize {
             return false;
         }
     }
@@ -1505,5 +1557,174 @@ mod tests {
 
         let encoded = serde_json::to_value(&DiesObserverFilter::default()).expect("serialize");
         assert!(encoded.get("types_any").is_none());
+    }
+
+    #[test]
+    fn wave7_extended_dies_filter_predicates() {
+        let source = obj(1, 1);
+        let other = obj(2, 1);
+        let obs = observer(source, 0, 0);
+
+        // exclude_self
+        let self_receipt = make_receipt(
+            source,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(10),
+            &["creature"],
+            &["zombie"],
+            Some(2),
+            None,
+        );
+        let other_receipt = make_receipt(
+            other,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(11),
+            &["creature"],
+            &["zombie"],
+            Some(2),
+            None,
+        );
+        let excl_filter = DiesObserverFilter {
+            exclude_self: true,
+            controller: DiesControllerRelation::SourceController,
+            subtypes_any: vec!["zombie".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(excl_filter.validate(), Ok(()));
+        assert!(!matches_dies_observer(&self_receipt, obs, &excl_filter, None));
+        assert!(matches_dies_observer(&other_receipt, obs, &excl_filter, None));
+
+        // mana_value_min (Caldaia Guardian: SelfOrMatching + mv >= 4)
+        let mv_receipt = |mv: Option<u32>, subject: ObjectRef| -> DepartureReceipt {
+            let arrival = ObjectRef {
+                id: subject.id,
+                incarnation: subject.incarnation + 1,
+            };
+            serde_json::from_value(json!({
+                "before": {
+                    "object": subject,
+                    "origin": "battlefield",
+                    "definition": "test-card",
+                    "owner": 0,
+                    "controller": 0,
+                    "physical": 12,
+                    "commander": null
+                },
+                "event": 42,
+                "destination": "graveyard",
+                "arrival": arrival,
+                "cause": { "kind": "move" },
+                "facts": {
+                    "effective": {
+                        "reference": subject,
+                        "zone": "battlefield",
+                        "controller": 0,
+                        "name": "Test Creature",
+                        "types": ["creature"],
+                        "subtypes": [],
+                        "legendary": false,
+                        "colors": [],
+                        "mana_value": mv,
+                        "power": 3,
+                        "toughness": 3,
+                        "keywords": []
+                    },
+                    "attachments": null
+                }
+            }))
+            .expect("valid receipt")
+        };
+        let caldaia_filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::SelfOrMatching,
+            controller: DiesControllerRelation::SourceController,
+            mana_value_min: Some(4),
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(caldaia_filter.validate(), Ok(()));
+        assert!(matches_dies_observer(&mv_receipt(Some(4), other), obs, &caldaia_filter, None));
+        assert!(!matches_dies_observer(&mv_receipt(Some(3), other), obs, &caldaia_filter, None));
+        assert!(!matches_dies_observer(&mv_receipt(None, other), obs, &caldaia_filter, None));
+        // Self triggers even if mv < 4
+        assert!(matches_dies_observer(&mv_receipt(Some(3), source), obs, &caldaia_filter, None));
+
+        // power_or_toughness_at_most (Arnyn: power <= 1 OR toughness <= 1)
+        let small_t = make_receipt(
+            other,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(13),
+            &["creature"],
+            &[],
+            Some(1),
+            None,
+        );
+        let big = make_receipt(
+            other,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(14),
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+        let arnyn_filter = DiesObserverFilter {
+            controller: DiesControllerRelation::SourceController,
+            power_or_toughness_at_most: Some((1, 1)),
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(arnyn_filter.validate(), Ok(()));
+        assert!(matches_dies_observer(&small_t, obs, &arnyn_filter, None));
+        assert!(!matches_dies_observer(&big, obs, &arnyn_filter, None));
+
+        // min_counter_kinds (Village Pillagers: count_gte 1)
+        let opp_dead = make_receipt(
+            other,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(15),
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+        let mut counters = BTreeMap::new();
+        counters.insert("-1/-1".to_string(), 1);
+        let empty_counters: BTreeMap<String, u32> = BTreeMap::new();
+        let pillagers_filter = DiesObserverFilter {
+            controller: DiesControllerRelation::NotSourceController,
+            min_counter_kinds: Some(1),
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(pillagers_filter.validate(), Ok(()));
+        assert!(matches_dies_observer(&opp_dead, obs, &pillagers_filter, Some(&counters)));
+        assert!(!matches_dies_observer(&opp_dead, obs, &pillagers_filter, Some(&empty_counters)));
+        assert!(!matches_dies_observer(&opp_dead, obs, &pillagers_filter, None));
+
+        // min_counter_kinds == Some(0) rejected by validate()
+        let bad_filter = DiesObserverFilter {
+            min_counter_kinds: Some(0),
+            ..DiesObserverFilter::default()
+        };
+        assert!(bad_filter.validate().is_err());
+
+        // Default serialization omits all new fields.
+        let encoded = serde_json::to_value(&DiesObserverFilter::default()).expect("serialize");
+        assert!(encoded.get("exclude_self").is_none());
+        assert!(encoded.get("mana_value_min").is_none());
+        assert!(encoded.get("power_or_toughness_at_most").is_none());
+        assert!(encoded.get("min_counter_kinds").is_none());
     }
 }

@@ -323,16 +323,48 @@ fn check_closed_fixed_effect<'a>(
 }
 
 fn parse_printed_i32(value: &Value, label: &str) -> LoweringResult<i32> {
-    let raw = exact_str(value, label)?;
-    let parsed: i32 = raw
-        .parse()
-        .map_err(|_| LoweringError::native(format!("invalid printed token {label} {raw:?}")))?;
-    if parsed.to_string() != raw {
-        return Err(LoweringError::native(format!(
-            "non-canonical printed token {label} {raw:?}"
-        )));
+    match value {
+        Value::String(raw) => {
+            let parsed: i32 = raw.parse().map_err(|_| {
+                LoweringError::native(format!("invalid printed token {label} {raw:?}"))
+            })?;
+            if parsed.to_string() != *raw {
+                return Err(LoweringError::native(format!(
+                    "non-canonical printed token {label} {raw:?}"
+                )));
+            }
+            Ok(parsed)
+        }
+        Value::Number(num) => {
+            let raw = num.as_i64().ok_or_else(|| {
+                LoweringError::native(format!(
+                    "printed token {label} must be an exact integer, got {num}"
+                ))
+            })?;
+            i32::try_from(raw).map_err(|_| {
+                LoweringError::native(format!(
+                    "printed token {label} exceeds i32 range ({raw})"
+                ))
+            })
+        }
+        Value::Object(map) => {
+            let kind = map
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("<missing>");
+            let origin = map.get("origin").and_then(Value::as_str);
+            let detail = match origin {
+                Some(origin) => format!("{kind}/{origin}"),
+                None => kind.to_owned(),
+            };
+            Err(LoweringError::native(format!(
+                "dynamic token {label} ({detail}) must be lowered via Operation::CreateTokenDynamicPT"
+            )))
+        }
+        _ => Err(LoweringError::native(format!(
+            "{label} must be a canonical integer string or exact i32"
+        ))),
     }
-    Ok(parsed)
 }
 
 fn parse_unique_colors(value: &Value) -> LoweringResult<Vec<ManaColor>> {
@@ -418,6 +450,7 @@ fn zero_or_generic_cost(generic: u16, tap_source: bool) -> ActivationCost {
             colored: [0; 6],
         },
         tap_source,
+        untap_source: false,
         sacrifice_source: true,
         exile_source: false,
         discard_source: false,
@@ -876,6 +909,7 @@ fn lower_token_granted_mana_ability(
                 colored: [0; 6],
             },
             tap_source,
+            untap_source: false,
             sacrifice_source,
             exile_source: false,
             discard_source: false,
@@ -1258,6 +1292,7 @@ fn lower_fixed_creature_token(
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -3827,5 +3862,55 @@ mod tests {
         let mut unknown = wicked;
         unknown["name"] = json!("Bystander");
         assert!(parse_create_role_token_spec(&unknown, 6).is_err());
+    }
+
+    #[test]
+    fn parse_printed_i32_accepts_canonical_strings_and_exact_integers() {
+        assert_eq!(parse_printed_i32(&json!("0"), "power").unwrap(), 0);
+        assert_eq!(parse_printed_i32(&json!("3"), "power").unwrap(), 3);
+        assert_eq!(parse_printed_i32(&json!("-1"), "toughness").unwrap(), -1);
+        assert_eq!(parse_printed_i32(&json!(0), "power").unwrap(), 0);
+        assert_eq!(parse_printed_i32(&json!(4), "toughness").unwrap(), 4);
+        assert_eq!(parse_printed_i32(&json!(-2), "power").unwrap(), -2);
+    }
+
+    #[test]
+    fn parse_printed_i32_fails_closed_on_non_canonical_or_dynamic_pt() {
+        assert!(parse_printed_i32(&json!("01"), "power").is_err());
+        assert!(parse_printed_i32(&json!("+1"), "power").is_err());
+        assert!(parse_printed_i32(&json!(" 1"), "power").is_err());
+        assert!(parse_printed_i32(&json!("*"), "power").is_err());
+        assert!(parse_printed_i32(&json!(1.0), "power").is_err());
+        assert!(parse_printed_i32(&json!(1.5), "power").is_err());
+        assert!(parse_printed_i32(&json!(i64::from(i32::MAX) + 1), "power").is_err());
+        assert!(parse_printed_i32(&json!(null), "power").is_err());
+        assert!(parse_printed_i32(&json!(true), "power").is_err());
+
+        let cast_x_err = parse_printed_i32(
+            &json!({ "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 }),
+            "power",
+        )
+        .unwrap_err();
+        assert!(
+            format!("{cast_x_err:?}").contains("dynamic token power (cast_x_effect_amount)"),
+            "unexpected error: {cast_x_err:?}"
+        );
+
+        let paid_stat_err = parse_printed_i32(
+            &json!({
+                "kind": "scalar_effect_amount",
+                "origin": "paid_activation_creature_stat",
+                "characteristic": "toughness",
+                "coefficient": 1,
+                "schema_version": 13
+            }),
+            "power",
+        )
+        .unwrap_err();
+        assert!(
+            format!("{paid_stat_err:?}")
+                .contains("dynamic token power (scalar_effect_amount/paid_activation_creature_stat)"),
+            "unexpected error: {paid_stat_err:?}"
+        );
     }
 }

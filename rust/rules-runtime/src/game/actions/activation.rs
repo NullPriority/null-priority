@@ -104,6 +104,7 @@ pub(super) fn intrinsic_mana_spec(basic: BasicLandType) -> ActivationSpec {
                 colored: [0; 6],
             },
             tap_source: true,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: false,
             discard_source: false,
@@ -733,6 +734,7 @@ fn battlefield_available(
         || card.phased_out
         || card.face_down
         || (spec.cost.tap_source && card.tapped)
+        || (spec.cost.untap_source && !card.tapped)
     {
         return Ok(false);
     }
@@ -808,6 +810,14 @@ fn battlefield_available(
     {
         return Ok(false);
     }
+    if spec.requirements.skip_actor_untap
+        && (catalog.schema_version() < 6
+            || spec.cost.sacrifice_source
+            || spec.cost.exile_source
+            || !matches!(spec.result, ActivationResult::Mana(_)))
+    {
+        return Ok(false);
+    }
     if state.synthetic_token_form(card.reference()).is_some() {
         return Ok(false);
     }
@@ -846,7 +856,7 @@ fn battlefield_available(
             return Ok(false);
         }
     }
-    if spec.cost.tap_source && def.has_type(CardType::Creature) {
+    if (spec.cost.tap_source || spec.cost.untap_source) && def.has_type(CardType::Creature) {
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
             Error::new(ErrorCode::InvalidState, "Missing creature characteristics")
         })?;
@@ -892,11 +902,13 @@ pub(super) fn available(
         if spec.requirements.usage_cap().is_some() || has_exhaust_once_limit(spec) {
             return Ok(false);
         }
-        if spec.requirements.mana_self_damage.is_some() {
+        if spec.requirements.mana_self_damage.is_some()
+            || spec.requirements.skip_actor_untap
+        {
             return Ok(false);
         }
-        // Off-battlefield sources cannot be tapped or sacrificed as activation costs.
-        if spec.cost.tap_source || spec.cost.sacrifice_source {
+        // Off-battlefield sources cannot be tapped, untapped, or sacrificed as activation costs.
+        if spec.cost.tap_source || spec.cost.untap_source || spec.cost.sacrifice_source {
             return Ok(false);
         }
         // `exile_source` requires schema-v6, an owner zone that admits
@@ -2294,6 +2306,16 @@ fn activate_mana(
             "Mana self-damage requires schema version 6 and cannot accompany source sacrifice or exile",
         ));
     }
+    if spec.requirements.skip_actor_untap
+        && (catalog.schema_version() < 6
+            || spec.cost.sacrifice_source
+            || spec.cost.exile_source)
+    {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "Skip-actor-untap mana requires schema version 6 and cannot accompany source sacrifice or exile",
+        ));
+    }
     let event = produce(
         state,
         catalog,
@@ -2414,6 +2436,9 @@ fn commit_stack_source_costs(
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     if spec.cost.tap_source {
         state.set_tapped(source, true).map_err(Error::from)?;
+    }
+    if spec.cost.untap_source {
+        state.set_tapped(source, false).map_err(Error::from)?;
     }
     let payment = commit_payment_with_receipt(state, catalog, actor, plan)?;
     let spent = payment.amounts;
@@ -2602,7 +2627,7 @@ fn commit_source_departure(
                 "Discarding the source as a cost requires schema version 6",
             ));
         }
-        if cycling || exiling || sacrificing || spec.cost.tap_source {
+        if cycling || exiling || sacrificing || spec.cost.tap_source || spec.cost.untap_source {
             return Err(reject(
                 "Source discard cost cannot combine with cycling, exile, sacrifice, or tap",
             ));
@@ -3235,6 +3260,7 @@ mod tests {
             cost: ActivationCost {
                 mana: zero_mana(),
                 tap_source: false,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
@@ -3547,6 +3573,7 @@ mod tests {
                         cost: ActivationCost {
                             mana: zero_mana(),
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -4192,6 +4219,7 @@ mod tests {
                 cost: ActivationCost {
                     mana: zero_mana(),
                     tap_source: false,
+                    untap_source: false,
                     sacrifice_source: false,
                     exile_source: true,
                     discard_source: false,
@@ -4349,6 +4377,7 @@ mod tests {
             cost: ActivationCost {
                 mana: zero_mana(),
                 tap_source: false,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: true,
@@ -5471,6 +5500,7 @@ mod tests {
             cost: ActivationCost {
                 mana: zero_mana(),
                 tap_source,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
@@ -6114,5 +6144,151 @@ mod tests {
         assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 0, 0, 2]);
         assert!(state.objects_in(SeatId(0), Zone::Battlefield).is_empty());
         assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+    }
+
+    #[test]
+    fn untap_source_creature_cost_enforces_tapped_and_summoning_sickness() {
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::{
+            CardDefinition, CardProvenance, fixture_ability, fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let make_untap_creature = |id: &str, name: &str, ab_id: &str, keywords: Vec<Keyword>| {
+            let pin = "9".repeat(64);
+            let spec = ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: zero_mana(),
+                    tap_source: false,
+                    untap_source: true,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            };
+            let ability = fixture_ability(
+                ab_id.to_owned(),
+                AbilityKind::Activated { activation: spec },
+                Vec::new(),
+                vec![crate::game::artifacts::Operation::GainLife { amount: 1 }],
+            );
+            let spell = fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            );
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types: vec![CardType::Creature],
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: Some(2),
+                toughness: Some(2),
+                keywords,
+                colors: Vec::new(),
+                color_identity: Vec::new(),
+                mana_cost: None,
+                aura_enchant: None,
+                abilities: vec![spell, ability],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin,
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+
+        let plain_id = "93000000-0000-0000-0000-000000000140";
+        let plain_ab = "93000000-0000-0000-0000-000000000140:ab1";
+        let haste_id = "93000000-0000-0000-0000-000000000141";
+        let haste_ab = "93000000-0000-0000-0000-000000000141:ab1";
+        let catalog = fixture_catalog_v6(vec![
+            make_untap_creature(plain_id, "Knacksaw Clique", plain_ab, Vec::new()),
+            make_untap_creature(haste_id, "Hasty Untapper", haste_ab, vec![Keyword::Haste]),
+        ])
+        .expect("untap catalog");
+        let ctx = sel_mana_priority_ctx();
+        let empty = Selection { choices: Vec::new() };
+
+        let build_state = |game_id: &str, def_id: &str, tapped: bool| {
+            let state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: game_id.into(),
+                    seed: 140,
+                    first_player: SeatId(0),
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "P0".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "P1".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![FixtureCard {
+                        definition: def_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped,
+                        commander: false,
+                    }],
+                },
+            )
+            .expect("untap fixture state");
+            let obj = state
+                .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+                .expect("battlefield card")
+                .reference();
+            (state, obj)
+        };
+
+        // 1. Tapped creature without summoning sickness pays {Q} and untaps atomically.
+        let (mut state, obj) = build_state("untap-ok", plain_id, true);
+        state.begin_player_turn(SeatId(0)).expect("begin turn");
+        assert!(state.object(obj).expect("obj").tapped);
+        activate(&mut state, &catalog, SeatId(0), ctx, obj, plain_ab, &empty)
+            .expect("tapped creature without sickness pays {Q}");
+        assert!(!state.object(obj).expect("obj").tapped);
+
+        // 2. Untapped creature is rejected.
+        let (mut state, obj) = build_state("untap-already-untapped", plain_id, false);
+        state.begin_player_turn(SeatId(0)).expect("begin turn");
+        assert!(activate(&mut state, &catalog, SeatId(0), ctx, obj, plain_ab, &empty).is_err());
+
+        // 3. Summoning-sick tapped creature without haste is rejected.
+        let (mut state, obj) = build_state("untap-sick", plain_id, true);
+        assert!(activate(&mut state, &catalog, SeatId(0), ctx, obj, plain_ab, &empty).is_err());
+        assert!(state.object(obj).expect("obj").tapped);
+
+        // 4. Summoning-sick tapped creature with haste bypasses sickness and pays {Q}.
+        let (mut state, obj) = build_state("untap-haste", haste_id, true);
+        activate(&mut state, &catalog, SeatId(0), ctx, obj, haste_ab, &empty)
+            .expect("haste creature bypasses summoning sickness for {Q}");
+        assert!(!state.object(obj).expect("obj").tapped);
     }
 }

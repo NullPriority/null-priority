@@ -33,7 +33,7 @@ use self::catalog::{ActivationFlags, CATALOG, CREW, FIXED_COUNTER_KEYWORD, FIXED
 use self::equipment::{canonical_equip, equip_planeswalker_target_schema, equip_target_schema, granted_equip_activation, is_verified_equip_builtin_key, reconfigure_activation, reconfigure_target_schema, reconfigure_unattach_condition, verified_restricted_equip_target_schema};
 use self::granted::{is_catalogless_granted_battlefield_activation, lower_catalogless_granted_with_choices, lower_compact_granted_choices};
 use self::keywords::{crew_activation, level_up_activation, try_non_battlefield_access};
-use self::mana::{SELECTED_COST_V3, STORAGE_SPLIT, is_storage_split_mana_entry, lower_mana_result, lower_storage_split_mana, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
+use self::mana::{SELECTED_COST_V3, STORAGE_SPLIT, is_skip_actor_untap_fixed_result, is_storage_split_mana_entry, lower_mana_result, lower_storage_split_mana, parse_mana_spend_restriction, public_quantity_mana, skip_actor_untap_result, source_chosen_color};
 use self::mana_potential::{LAND_PLAY_OUTPUT, LAND_POTENTIAL, lower_land_play_mana, lower_land_potential_mana};
 use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_key, price_options};
 use self::requirements::{activation_limit_value, checked_boast_descriptor, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
@@ -338,6 +338,25 @@ pub fn lower_activation(
         expected.insert("exile_source".into(), json!(true));
     }
 
+    let untap_source = match raw.get("untap_source") {
+        None | Some(Value::Null) => false,
+        Some(value) => exact_bool(value, "untap_source")?,
+    };
+    if untap_source {
+        if ctx.schema_version < 6
+            || graveyard
+            || flags.tap_source
+            || flags.mana_ability
+            || raw.get("discard_source") == Some(&json!(true))
+            || exile_source
+        {
+            return Err(LoweringError::native(
+                "untap_source requires a schema-v6 battlefield stack ability without tap_source, exile_source, or discard_source",
+            ));
+        }
+        expected.insert("untap_source".into(), json!(true));
+    }
+
     let life_payment = checked_life_payment(ctx, ability, raw)?;
     if life_payment > 0 {
         expected.insert("life_payment".into(), json!(life_payment));
@@ -362,6 +381,7 @@ pub fn lower_activation(
                 || spec.tap_source != flags.tap_source
                 || spec.sacrifice_source != flags.sacrifice_source
                 || spec.exile_source != exile_source
+                || spec.untap_source != untap_source
                 || spec.life_payment != life_payment
             {
                 return Err(LoweringError::native(
@@ -577,7 +597,10 @@ pub fn lower_activation(
                     .and_then(Value::as_object)
                     .and_then(|body| body.get("result"));
                 if handler_result == Some(raw_result)
-                    && raw_result.get("kind").and_then(Value::as_str) == Some("damage_controller")
+                    && matches!(
+                        raw_result.get("kind").and_then(Value::as_str),
+                        Some("damage_controller" | "skip_actor_untap")
+                    )
                 {
                     expected.insert("fixed_mana_result".into(), raw_result.clone());
                 }
@@ -725,6 +748,7 @@ pub fn lower_activation(
     let cost = ActivationCost {
         mana,
         tap_source: flags.tap_source,
+        untap_source,
         sacrifice_source: flags.sacrifice_source,
         exile_source,
         discard_source: false,
@@ -1048,26 +1072,39 @@ pub fn lower_activation(
                 "the admitted mana source requires a closed tap price and no result rider",
             ));
         }
-        let (output, self_damage) = match chosen_output {
+        let (output, self_damage, skip_actor_untap) = match chosen_output {
             Some(output) => {
                 if flags.sacrifice_source {
                     return Err(LoweringError::native(
                         "dynamic mana output does not support sacrifice_source",
                     ));
                 }
-                (output, None)
+                (output, None, false)
             }
-            None => lower_mana_result(
-                ctx,
-                ability,
-                authorities[0],
-                raw,
-                &meta,
-                mana,
-                flags.tap_source,
-                flags.sacrifice_source,
-                life_payment,
-            )?,
+            None if is_skip_actor_untap_fixed_result(authorities[0]) => {
+                if !flags.tap_source || flags.sacrifice_source {
+                    return Err(LoweringError::native(
+                        "skip-actor-untap mana requires a tap-only non-sacrifice cost",
+                    ));
+                }
+                let output =
+                    skip_actor_untap_result(ctx, ability, authorities[0], raw, &meta, mana)?;
+                (output, None, true)
+            }
+            None => {
+                let (output, self_damage) = lower_mana_result(
+                    ctx,
+                    ability,
+                    authorities[0],
+                    raw,
+                    &meta,
+                    mana,
+                    flags.tap_source,
+                    flags.sacrifice_source,
+                    life_payment,
+                )?;
+                (output, self_damage, false)
+            }
         };
         let is_dynamic_quantity = ctx.schema_version >= 6 && output.is_dynamic();
         if mana_is_nonzero(mana) {
@@ -1101,6 +1138,11 @@ pub fn lower_activation(
                 "conditional mana activation cannot also deal mana self-damage",
             ));
         }
+        if skip_actor_untap && requirements.condition.is_some() {
+            return Err(LoweringError::native(
+                "conditional mana activation cannot also skip actor untap",
+            ));
+        }
         let mana_requirements = ActivationRequirements {
             condition: requirements.condition,
             source_counter: requirements.source_counter,
@@ -1108,6 +1150,7 @@ pub fn lower_activation(
             extra_limits: requirements.extra_limits,
             price_options: requirements.price_options,
             mana_self_damage: self_damage,
+            skip_actor_untap,
             class_level_equals: None,
             ..ActivationRequirements::default()
         };

@@ -11,7 +11,10 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::continuous::GrantedAbility;
-use _np_rules_native::game::artifacts::instruction::{Operation, SourceAttachmentRelation};
+use _np_rules_native::game::artifacts::instruction::{
+    MultipliedStat as RuntimeMultipliedStat, MultiplyStatsTarget, Operation,
+    SourceAttachmentRelation,
+};
 use _np_rules_native::game::artifacts::protection::ProtectionQuality;
 use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use _np_rules_native::game::artifacts::{
@@ -549,6 +552,7 @@ struct SourceCharacteristicOverride {
     remove_all_abilities: bool,
     retain_types: bool,
     retain_creature_subtypes: bool,
+    persistent: bool,
 }
 
 impl SourceCharacteristicOverride {
@@ -612,6 +616,7 @@ impl SourceCharacteristicOverride {
             retain_types: self.retain_types,
             retain_creature_subtypes: self.retain_creature_subtypes,
             remove_all_abilities: self.remove_all_abilities,
+            persistent: self.persistent,
         })
     }
 
@@ -1210,7 +1215,140 @@ fn parse_source_characteristic_override(
         remove_all_abilities,
         retain_types,
         retain_creature_subtypes,
+        persistent: false,
     })
+}
+
+/// Strictly parse the `schema_version: 17` indefinite source animation wrapper
+/// (`characteristics: { protection_color: null, settings: { schema_version: 2, ... } }`),
+/// e.g. *Opal Champion*, *Opal Avenger*, *Hidden Gibbons*, *Ride the Shoopuf*,
+/// *Stalking Stones*. Lowers to `Operation::ModifySourceCharacteristics` with
+/// `persistent: true` (backed by `TimedModifier` with `Duration::ZoneObject`).
+fn parse_source_characteristic_settings_v17(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    char_val: &Value,
+    targets: &[TargetRequirement],
+    card: &str,
+) -> LoweringResult<Option<SourceCharacteristicOverride>> {
+    if map.get("schema_version").and_then(Value::as_u64) != Some(17) {
+        return Ok(None);
+    }
+    let Some(char_obj) = char_val.as_object() else {
+        return Ok(None);
+    };
+    if !char_obj.contains_key("settings") {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "source modifier `characteristics.settings` requires schema_version >= 6",
+        ));
+    }
+    const ALLOWED_OP_KEYS: &[&str] = &["op", "card", "characteristics", "schema_version"];
+    for key in map.keys() {
+        if !ALLOWED_OP_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "indefinite source animation modifier has unexpected field `{key}`"
+            )));
+        }
+    }
+    if !matches!(card, "$source.zone_object" | "$source") {
+        return Err(err(format!(
+            "indefinite source animation requires `$source` or `$source.zone_object`, got `{card}`"
+        )));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "indefinite source animation cannot carry unsupported targets",
+        ));
+    }
+    const ALLOWED_WRAPPER_KEYS: &[&str] = &["protection_color", "settings"];
+    for key in char_obj.keys() {
+        if !ALLOWED_WRAPPER_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "source modifier `characteristics` has unexpected field `{key}`"
+            )));
+        }
+    }
+    if char_obj
+        .get("protection_color")
+        .is_some_and(|v| !v.is_null())
+    {
+        return Err(err(
+            "source modifier `characteristics.protection_color` requires a combined protection+characteristics modifier primitive",
+        ));
+    }
+    let settings = char_obj
+        .get("settings")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("source modifier `characteristics.settings` must be an object"))?;
+    const ALLOWED_SETTINGS_KEYS: &[&str] = &[
+        "base_power",
+        "base_toughness",
+        "card_types",
+        "colors",
+        "creature_subtypes",
+        "keywords",
+        "remove_all_abilities",
+        "retain_creature_subtypes",
+        "retain_types",
+        "schema_version",
+    ];
+    for key in settings.keys() {
+        if !ALLOWED_SETTINGS_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "source modifier `characteristics.settings` has unexpected field `{key}`"
+            )));
+        }
+    }
+    if settings.get("schema_version").and_then(Value::as_u64) != Some(2) {
+        return Err(err(
+            "source modifier `characteristics.settings` requires `schema_version: 2`",
+        ));
+    }
+    if settings.get("colors").is_some_and(|v| !v.is_null()) {
+        return Err(err(
+            "source modifier `characteristics.settings.colors` requires Layer 5 set_colors application support",
+        ));
+    }
+    let remove_all_abilities = parse_optional_bool_flag(settings, "remove_all_abilities")?;
+    if remove_all_abilities {
+        return Err(err(
+            "source modifier `characteristics.settings.remove_all_abilities` requires Layer 6 ability-removal support",
+        ));
+    }
+    let (base_power, base_toughness) =
+        parse_optional_base_pt(settings, "base_power", "base_toughness")?;
+    let card_types = parse_optional_card_types(settings, "card_types")?;
+    let subtypes = parse_optional_subtypes(settings, "creature_subtypes")?;
+    let keywords = match settings.get("keywords") {
+        Some(v) if !v.is_null() => lower_modifier_keywords(v, ctx.schema_version)?,
+        _ => {
+            return Err(err(
+                "source modifier `characteristics.settings` missing `keywords`",
+            ));
+        }
+    };
+    let retain_types = parse_optional_bool_flag(settings, "retain_types")?;
+    let retain_creature_subtypes = parse_optional_bool_flag(settings, "retain_creature_subtypes")?;
+    if card_types.is_none() && base_power.is_none() && subtypes.is_none() {
+        return Err(err(
+            "source modifier `characteristics.settings` requires at least one Layer 4/7b override",
+        ));
+    }
+    Ok(Some(SourceCharacteristicOverride {
+        base_power,
+        base_toughness,
+        card_types,
+        colors: None,
+        subtypes,
+        keywords,
+        remove_all_abilities: false,
+        retain_types,
+        retain_creature_subtypes,
+        persistent: true,
+    }))
 }
 
 /// Strictly parse the flat 10-key `base_power`/`base_toughness`/`set_*` form
@@ -1235,6 +1373,7 @@ fn parse_flat_source_characteristic_override(
         remove_all_abilities: false,
         retain_types: false,
         retain_creature_subtypes: false,
+        persistent: false,
     })
 }
 
@@ -1376,6 +1515,120 @@ fn lower_stat_switch_v12_w7(
                 "power/toughness switch (`schema_version: 12`) requires Operation::SwitchPowerToughness",
             ));
         }
+    };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
+}
+
+/// Lower `apply_source_characteristics_until_end_of_turn` schema v19
+/// (stat-multiplier; e.g. *Junk Jet*, *Reckless Amplimancer*, *Unleash Fury*,
+/// *Tifa's Limit Break*, *Nylea's Colossus*, *Legion Leadership*, *God-Eternal Rhonas*)
+/// into `Operation::MultiplyStats` (CR 107.1b, CR 611.2c, CR 613.4c).
+fn lower_stat_multiplier_v19_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::instructions::modifiers_keywords::stat_switch;
+
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "stat multiplier (`schema_version: 19`) requires schema version 6+",
+        ));
+    }
+    let spec = stat_switch::parse_stat_multiplier_v19(map, ctx.schema_version)?;
+    let stat = match spec.stat {
+        stat_switch::MultipliedStat::Power => RuntimeMultipliedStat::Power,
+        stat_switch::MultipliedStat::Toughness => RuntimeMultipliedStat::Toughness,
+        stat_switch::MultipliedStat::PowerAndToughness => RuntimeMultipliedStat::PowerAndToughness,
+    };
+    let target = match spec.target {
+        stat_switch::StatEffectTarget::SourceZoneObject => {
+            if !targets.is_empty() {
+                return Err(err(
+                    "source stat multiplier cannot carry unsupported targets",
+                ));
+            }
+            MultiplyStatsTarget::Source
+        }
+        stat_switch::StatEffectTarget::TargetSlot(slot) => {
+            let slot_u8 = u8::try_from(slot)
+                .map_err(|_| err("stat multiplier target slot exceeds u8 range"))?;
+            if targets.len() <= slot {
+                return Err(err(
+                    "target stat multiplier requires a matching declared target slot",
+                ));
+            }
+            MultiplyStatsTarget::Target { slot: slot_u8 }
+        }
+        stat_switch::StatEffectTarget::EventPermanentObject => {
+            if !targets.is_empty() {
+                return Err(err(
+                    "event_permanent stat multiplier cannot carry unsupported targets",
+                ));
+            }
+            MultiplyStatsTarget::EventPermanent
+        }
+        stat_switch::StatEffectTarget::SourceAttachment(att) => {
+            if !targets.is_empty() {
+                return Err(err(
+                    "source_attachment stat multiplier cannot carry unsupported targets",
+                ));
+            }
+            let relation = match att.relation.as_str() {
+                "equipped_object" => SourceAttachmentRelation::EquippedObject,
+                "enchanted_object" => SourceAttachmentRelation::EnchantedObject,
+                other => {
+                    return Err(err(format!(
+                        "unsupported source_attachment relation `{other}` on MultiplyStats"
+                    )));
+                }
+            };
+            let req_type = card_type_from_name(&att.required_card_type).ok_or_else(|| {
+                err(format!(
+                    "unsupported source_attachment required_card_type `{}` on MultiplyStats",
+                    att.required_card_type
+                ))
+            })?;
+            let required_color = match att.required_color.as_deref() {
+                Some(color_name) => Some(mana_color_from_symbol(color_name).ok_or_else(|| {
+                    err(format!(
+                        "unsupported source_attachment required_color `{color_name}` on MultiplyStats"
+                    ))
+                })?),
+                None => None,
+            };
+            MultiplyStatsTarget::SourceAttachment {
+                relation,
+                required_types: vec![req_type],
+                required_color,
+            }
+        }
+        stat_switch::StatEffectTarget::BattlefieldPredicate {
+            predicate,
+            exclude_source,
+        } => {
+            if !targets.is_empty() {
+                return Err(err(
+                    "predicate stat multiplier cannot carry unsupported targets",
+                ));
+            }
+            MultiplyStatsTarget::Predicate {
+                predicate,
+                exclude_source,
+            }
+        }
+        stat_switch::StatEffectTarget::AnnouncedTargets { .. } => {
+            return Err(err(
+                "stat multiplier (`schema_version: 19`) does not support announced multi-target sets",
+            ));
+        }
+    };
+    let op = Operation::MultiplyStats {
+        target,
+        stat,
+        factor: spec.factor,
+        keywords: spec.granted_keywords,
     };
     op.validate().map_err(|e| err(e.to_string()))?;
     Ok(op)
@@ -1614,10 +1867,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
             return lower_stat_switch_v12_w7(ctx, map, targets);
         }
         if node_sv == 19 && map.contains_key("factor") {
-            let _ = crate::lowering::instructions::modifiers_keywords::stat_switch::parse_stat_multiplier_v19(map, ctx.schema_version)?;
-            return Err(err(
-                "stat multiplier (`schema_version: 19`) requires a multiplicative stat-scaling primitive on Operation",
-            ));
+            return lower_stat_multiplier_v19_w7(ctx, map, targets);
         }
     }
 
@@ -1869,6 +2119,11 @@ pub(crate) fn lower_source_or_target_modifier_w7(
             ctx, map, char_val, targets, card,
         )? {
             return Ok(op);
+        }
+        if let Some(parsed) =
+            parse_source_characteristic_settings_v17(ctx, map, char_val, targets, card)?
+        {
+            return parsed.into_modify_source_characteristics();
         }
         let parsed = parse_source_characteristic_override(char_val, ctx.schema_version)?;
         if parsed.is_keywords_only() {
@@ -2589,6 +2844,7 @@ mod tests {
                 retain_types: false,
                 retain_creature_subtypes: false,
                 remove_all_abilities: false,
+                persistent: false,
             }
         );
 
@@ -2629,6 +2885,7 @@ mod tests {
                 retain_types: true,
                 retain_creature_subtypes: true,
                 remove_all_abilities: false,
+                persistent: false,
             }
         );
     }
@@ -3944,5 +4201,536 @@ mod tests {
         )
         .unwrap_err();
         assert!(bad_err.message.contains("plains, island, swamp, mountain, forest"));
+    }
+
+    #[test]
+    fn lower_stat_multiplier_v19_wires_all_corpus_shapes() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let mut derivatives = Vec::new();
+
+        // Junk Jet: source_attachment v2 equipped creature, double power.
+        let junk_jet = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "creature",
+                "schema_version": 2
+            },
+            "stat": "power",
+            "factor": 2
+        });
+        assert_eq!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                junk_jet.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::SourceAttachment {
+                    relation: SourceAttachmentRelation::EquippedObject,
+                    required_types: vec![CardType::Creature],
+                    required_color: None,
+                },
+                stat: RuntimeMultipliedStat::Power,
+                factor: 2,
+                keywords: Vec::new(),
+            }
+        );
+
+        // Reckless Amplimancer / Targ Nar: source, double P/T.
+        let self_both = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": "$source.zone_object",
+            "stat": "power and toughness",
+            "factor": 2
+        });
+        assert_eq!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                self_both.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::Source,
+                stat: RuntimeMultipliedStat::PowerAndToughness,
+                factor: 2,
+                keywords: Vec::new(),
+            }
+        );
+
+        // Tifa's Limit Break: target slot 0, triple P/T.
+        let triple = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": "$target.0",
+            "stat": "power and toughness",
+            "factor": 3
+        });
+        assert_eq!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                triple.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::Target { slot: 0 },
+                stat: RuntimeMultipliedStat::PowerAndToughness,
+                factor: 3,
+                keywords: Vec::new(),
+            }
+        );
+
+        // Legion Leadership: target slot 0, double power, grant_first_strike.
+        let legion = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": "$target.0",
+            "stat": "power",
+            "factor": 2,
+            "grant_first_strike": true
+        });
+        assert_eq!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                legion.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::Target { slot: 0 },
+                stat: RuntimeMultipliedStat::Power,
+                factor: 2,
+                keywords: vec![Keyword::FirstStrike],
+            }
+        );
+
+        // God-Eternal Rhonas: predicate, exclude_source, grant_vigilance.
+        let rhonas = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "exclude_source": true,
+            "grant_vigilance": true,
+            "stat": "power",
+            "factor": 2,
+            "predicate": {
+                "zones": ["battlefield"],
+                "controller": "$controller",
+                "types_all": ["creature"]
+            }
+        });
+        match lower_source_or_target_modifier_w7(
+            &ctx_v6,
+            rhonas.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap()
+        {
+            Operation::MultiplyStats {
+                target:
+                    MultiplyStatsTarget::Predicate {
+                        predicate,
+                        exclude_source: true,
+                    },
+                stat: RuntimeMultipliedStat::Power,
+                factor: 2,
+                keywords,
+            } => {
+                assert_eq!(predicate.types_all, vec![CardType::Creature]);
+                assert_eq!(predicate.zones, vec![Zone::Battlefield]);
+                assert_eq!(keywords, vec![Keyword::Vigilance]);
+            }
+            other => panic!("expected predicate MultiplyStats, got {other:?}"),
+        }
+
+        // Wolverine / Two-Handed Axe: event permanent, double power.
+        let event_perm = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": "$event.permanent_object",
+            "stat": "power",
+            "factor": 2
+        });
+        assert_eq!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                event_perm.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::EventPermanent,
+                stat: RuntimeMultipliedStat::Power,
+                factor: 2,
+                keywords: Vec::new(),
+            }
+        );
+
+        // Fail-closed guards: pre-v6, missing target slot, unexpected target slot, bad factor.
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v5,
+                self_both.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                triple.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                junk_jet.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        let bad_factor = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 19,
+            "card": "$source.zone_object",
+            "stat": "power",
+            "factor": 1
+        });
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                bad_factor.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lower_source_characteristic_settings_v17_accepts_sv17_and_fails_closed() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut derivatives = Vec::new();
+
+        // Opal Champion: replaces Enchantment with 3/3 Knight Creature with First Strike (indefinite).
+        let opal_champion = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "schema_version": 17,
+            "characteristics": {
+                "protection_color": null,
+                "settings": {
+                    "base_power": 3,
+                    "base_toughness": 3,
+                    "card_types": ["Creature"],
+                    "colors": null,
+                    "creature_subtypes": ["Knight"],
+                    "keywords": ["First Strike"],
+                    "remove_all_abilities": false,
+                    "retain_creature_subtypes": false,
+                    "retain_types": false,
+                    "schema_version": 2
+                }
+            }
+        });
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            opal_champion.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ModifySourceCharacteristics {
+                base_power: Some(3),
+                base_toughness: Some(3),
+                card_types: Some(vec![CardType::Creature]),
+                colors: None,
+                subtypes: Some(vec!["knight".to_string()]),
+                keywords: vec![Keyword::FirstStrike],
+                retain_types: false,
+                retain_creature_subtypes: false,
+                remove_all_abilities: false,
+                persistent: true,
+            }
+        );
+
+        // Opal Archangel: multiple keywords (Flying, Vigilance).
+        let opal_archangel = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "schema_version": 17,
+            "characteristics": {
+                "protection_color": null,
+                "settings": {
+                    "base_power": 5,
+                    "base_toughness": 5,
+                    "card_types": ["Creature"],
+                    "colors": null,
+                    "creature_subtypes": ["Angel"],
+                    "keywords": ["Flying", "Vigilance"],
+                    "remove_all_abilities": false,
+                    "retain_creature_subtypes": false,
+                    "retain_types": false,
+                    "schema_version": 2
+                }
+            }
+        });
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            opal_archangel.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ModifySourceCharacteristics {
+                base_power: Some(5),
+                base_toughness: Some(5),
+                card_types: Some(vec![CardType::Creature]),
+                colors: None,
+                subtypes: Some(vec!["angel".to_string()]),
+                keywords: vec![Keyword::Flying, Keyword::Vigilance],
+                retain_types: false,
+                retain_creature_subtypes: false,
+                remove_all_abilities: false,
+                persistent: true,
+            }
+        );
+
+        // Stalking Stones: retains Land and subtypes, adds Artifact + Creature + Elemental (indefinite).
+        let stalking_stones = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "schema_version": 17,
+            "characteristics": {
+                "protection_color": null,
+                "settings": {
+                    "base_power": 3,
+                    "base_toughness": 3,
+                    "card_types": ["Artifact", "Creature"],
+                    "colors": null,
+                    "creature_subtypes": ["Elemental"],
+                    "keywords": [],
+                    "remove_all_abilities": false,
+                    "retain_creature_subtypes": true,
+                    "retain_types": true,
+                    "schema_version": 2
+                }
+            }
+        });
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            stalking_stones.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ModifySourceCharacteristics {
+                base_power: Some(3),
+                base_toughness: Some(3),
+                card_types: Some(vec![CardType::Artifact, CardType::Creature]),
+                colors: None,
+                subtypes: Some(vec!["elemental".to_string()]),
+                keywords: Vec::new(),
+                retain_types: true,
+                retain_creature_subtypes: true,
+                remove_all_abilities: false,
+                persistent: true,
+            }
+        );
+
+        // Ride the Shoopuf: retains Enchantment and subtypes, adds 7/7 Beast Creature.
+        let shoopuf = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "schema_version": 17,
+            "characteristics": {
+                "protection_color": null,
+                "settings": {
+                    "base_power": 7,
+                    "base_toughness": 7,
+                    "card_types": ["Creature"],
+                    "colors": null,
+                    "creature_subtypes": ["Beast"],
+                    "keywords": [],
+                    "remove_all_abilities": false,
+                    "retain_creature_subtypes": true,
+                    "retain_types": true,
+                    "schema_version": 2
+                }
+            }
+        });
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            shoopuf.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ModifySourceCharacteristics {
+                base_power: Some(7),
+                base_toughness: Some(7),
+                card_types: Some(vec![CardType::Creature]),
+                colors: None,
+                subtypes: Some(vec!["beast".to_string()]),
+                keywords: Vec::new(),
+                retain_types: true,
+                retain_creature_subtypes: true,
+                remove_all_abilities: false,
+                persistent: true,
+            }
+        );
+
+        // Fail closed: Opal Guardian with non-null protection_color.
+        let mut guardian = opal_champion.clone();
+        guardian["characteristics"]["protection_color"] = json!("R");
+        let err = lower_source_or_target_modifier_w7(
+            &ctx,
+            guardian.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("protection_color"));
+
+        // Fail closed: non-null colors in settings.
+        let mut colored = opal_champion.clone();
+        colored["characteristics"]["settings"]["colors"] = json!(["G"]);
+        let err = lower_source_or_target_modifier_w7(
+            &ctx,
+            colored.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("colors"));
+
+        // Fail closed: remove_all_abilities: true.
+        let mut stripped = opal_champion.clone();
+        stripped["characteristics"]["settings"]["remove_all_abilities"] = json!(true);
+        let err = lower_source_or_target_modifier_w7(
+            &ctx,
+            stripped.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("remove_all_abilities"));
+
+        // Fail closed: schema_version != 17 with settings.
+        let mut sv21 = opal_champion.clone();
+        sv21["schema_version"] = json!(21);
+        let err = lower_source_or_target_modifier_w7(
+            &ctx,
+            sv21.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("characteristics.settings"));
+
+        // Fail closed: non-source card binding.
+        let mut targeted = opal_champion.clone();
+        targeted["card"] = json!("$target.0");
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                targeted.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Fail closed: explicit duration on SV17 indefinite animation.
+        let mut with_duration = opal_champion.clone();
+        with_duration["duration"] = json!("until_end_of_turn");
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                with_duration.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Fail closed: pre-V6 artifact schema version.
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v5,
+                opal_champion.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Fail closed: unexpected key in settings or characteristics.
+        let mut bad_setting = opal_champion.clone();
+        bad_setting["characteristics"]["settings"]["extra"] = json!(true);
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                bad_setting.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        let mut bad_wrapper = opal_champion.clone();
+        bad_wrapper["characteristics"]["extra"] = json!(true);
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                bad_wrapper.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Fail closed: non-empty targets.
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                opal_champion.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_err()
+        );
     }
 }

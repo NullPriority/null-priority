@@ -245,6 +245,7 @@ fn real_magma_jet_scries_after_prevention_but_not_after_losing_its_only_target()
             expires_after_turn: None,
             application_group: None,
             source: None,
+            aftermath_token: None,
         },
     )
     .unwrap();

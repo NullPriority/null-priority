@@ -170,6 +170,7 @@ pub(super) fn base_cost(mana: ManaCost, tap_source: bool, sacrifice_source: bool
     ActivationCost {
         mana,
         tap_source,
+        untap_source: false,
         sacrifice_source,
         exile_source: false,
         discard_source: false,
@@ -596,9 +597,6 @@ pub(super) fn extract_metadata(
 }
 
 pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Option<&'static str> {
-    if raw.get("untap_source") == Some(&json!(true)) {
-        return Some("untap_source (missing from ActivationCost)");
-    }
     // Note: `exile_source` is already represented on `ActivationCost` and handled
     // before `catalog_matches`; do not mask the real downstream blocker (e.g.
     // `energy_payment` on Gonti's Aether Heart or `announced_x_symbols`).
@@ -696,11 +694,8 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
     }
     if let Some(result) = raw.get("fixed_mana_result").and_then(Value::as_object) {
         let kind = result.get("kind").and_then(Value::as_str);
-        if kind != Some("damage_controller") {
+        if !matches!(kind, Some("damage_controller" | "skip_actor_untap")) {
             return Some(match kind {
-                Some("skip_actor_untap") => {
-                    "fixed_mana_result.skip_actor_untap (missing from ActivationResult)"
-                }
                 Some("gain_controller_life") => {
                     "fixed_mana_result.gain_controller_life (missing from ActivationResult)"
                 }

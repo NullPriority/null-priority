@@ -283,6 +283,7 @@ impl LoweredZoneGraveyardObserver {
                 keywords_any: self.filter.keywords_any.clone(),
                 excluded_keywords_any: self.filter.excluded_keywords_any.clone(),
                 source_dealt_damage_this_turn: false,
+                ..DiesObserverFilter::default()
             },
         })
     }
@@ -550,6 +551,285 @@ pub(crate) fn lower_dies_observer_condition(
     }
 
     Ok(Some(filter))
+}
+
+
+/// Wave 7 extended `creature.dies` lowering into [`DiesObserverFilter`].
+///
+/// Covers 5 additional corpus shapes losslessly without changing legacy
+/// [`lower_dies_observer`] behavior:
+/// - **Arnyn, Deathbloom Botanist**: `any(power <= P, toughness <= T)`
+/// - **Village Pillagers**: `counter_names count_gte N` (N >= 1)
+/// - **Caldaia Guardian**: `SelfOrMatching` with `mana_value >= N`
+/// - **Wilhelt, the Rotcleaver**: `card != $source.ref` + `previous_controller` +
+///   `fixed_public_state_condition{kind: "death_keyword_absence"}`
+/// - **Hawkeye, Avenging Archer**: `departing_creature_controller_is_source_opponent` +
+///   `source_dealt_damage_to_dead_incarnation_this_turn`
+pub(crate) fn lower_dies_observer_extended(
+    ability: &AbilityIR,
+) -> LoweringResult<Option<LoweredDiesObserver>> {
+    if ability.event != "creature.dies" {
+        return Ok(None);
+    }
+    if ability.active_zone != "battlefield" {
+        return Ok(None);
+    }
+    if !has_supported_envelope(ability) {
+        return Ok(None);
+    }
+    let Some(condition) = non_null_opt(&ability.event_condition) else {
+        return Ok(None);
+    };
+
+    // Caldaia Guardian: `any(card == $source.ref, all(types, controller, card != self, mana_value gte N))`
+    if let Some(map) = condition.as_object()
+        && map.len() == 1
+        && let Some(Value::Array(branches)) = map.get("any")
+        && branches.len() == 2
+    {
+        let other = if is_card_eq_self(&branches[0]) {
+            Some(&branches[1])
+        } else if is_card_eq_self(&branches[1]) {
+            Some(&branches[0])
+        } else {
+            None
+        };
+        if let Some(other_branch) = other {
+            let mut other_clauses = Vec::new();
+            if flatten_all(other_branch, MAX_AST_DEPTH, &mut other_clauses)
+                && !other_clauses.is_empty()
+            {
+                let mut filter = DiesObserverFilter {
+                    subject: DiesSubjectFilter::SelfOrMatching,
+                    require_creature: true,
+                    ..DiesObserverFilter::default()
+                };
+                let mut saw_ne = false;
+                let mut saw_creature = false;
+                let mut saw_ctrl = false;
+                let mut saw_mv = false;
+                let mut ok = true;
+                for clause in other_clauses {
+                    let Some((field, op, value)) = as_atom(clause) else {
+                        ok = false;
+                        break;
+                    };
+                    match (field, op) {
+                        ("card", "ne") if !saw_ne && value.as_str() == Some("$source.ref") => {
+                            saw_ne = true;
+                        }
+                        ("types", "contains_any")
+                            if !saw_creature && is_single_string_array(value, "creature") =>
+                        {
+                            saw_creature = true;
+                        }
+                        ("controller", "eq")
+                            if !saw_ctrl && value.as_str() == Some("$source.controller") =>
+                        {
+                            saw_ctrl = true;
+                            filter.controller = DiesControllerRelation::SourceController;
+                        }
+                        ("controller", "ne")
+                            if !saw_ctrl && value.as_str() == Some("$source.controller") =>
+                        {
+                            saw_ctrl = true;
+                            filter.controller = DiesControllerRelation::NotSourceController;
+                        }
+                        ("mana_value", "gte") if !saw_mv => {
+                            let Some(n) = value.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                                ok = false;
+                                break;
+                            };
+                            saw_mv = true;
+                            filter.mana_value_min = Some(n);
+                        }
+                        ("mana_value", "gt") if !saw_mv => {
+                            let Some(n) = value
+                                .as_u64()
+                                .and_then(|v| v.checked_add(1))
+                                .and_then(|v| u32::try_from(v).ok())
+                            else {
+                                ok = false;
+                                break;
+                            };
+                            saw_mv = true;
+                            filter.mana_value_min = Some(n);
+                        }
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok && saw_ne && saw_mv {
+                    return Ok(Some(LoweredDiesObserver {
+                        source: SourceRoster::Battlefield,
+                        filter,
+                    }));
+                }
+            }
+        }
+        return Ok(None);
+    }
+
+    let mut clauses = Vec::new();
+    if !flatten_all(condition, MAX_AST_DEPTH, &mut clauses) || clauses.is_empty() {
+        return Ok(None);
+    }
+
+    // Fail-closed on unsupported external fields (allowing only Wilhelt's death_keyword_absence).
+    if find_fail_closed_field(condition, MAX_AST_DEPTH, true).is_some() {
+        return Ok(None);
+    }
+
+    let mut filter = DiesObserverFilter {
+        require_creature: true,
+        ..DiesObserverFilter::default()
+    };
+    let mut saw_creature = false;
+    let mut saw_ctrl = false;
+    let mut saw_ne_self = false;
+    let mut saw_subtypes = false;
+    let mut saw_excl_kw = false;
+    let mut saw_pt = false;
+    let mut saw_counter_min = false;
+    let mut saw_dmg_history = false;
+    let mut keyword_absence_subtype: Option<String> = None;
+
+    for clause in clauses {
+        if let Some(map) = clause.as_object() {
+            // Arnyn: `any(power lte P, toughness lte T)`
+            if map.len() == 1
+                && let Some(Value::Array(children)) = map.get("any")
+                && children.len() == 2
+            {
+                if saw_pt {
+                    return Ok(None);
+                }
+                let Some(bound) = parse_power_or_toughness_any(&children[0], &children[1]) else {
+                    return Ok(None);
+                };
+                match (bound.power, bound.toughness) {
+                    (IntBound::AtMost(p), IntBound::AtMost(t)) => {
+                        filter.power_or_toughness_at_most = Some((p, t));
+                        saw_pt = true;
+                        continue;
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            // Wilhelt: `fixed_public_state_condition{kind: "death_keyword_absence"}`
+            if map.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition") {
+                if saw_excl_kw || !is_death_keyword_absence_shape(map) {
+                    return Ok(None);
+                }
+                let Some(cond) = map.get("condition").and_then(Value::as_object) else {
+                    return Ok(None);
+                };
+                let Some(kw) = cond.get("keyword").and_then(parse_single_lowercase_token) else {
+                    return Ok(None);
+                };
+                if let Some(st_val) = cond.get("subtype").filter(|v| !v.is_null()) {
+                    let Some(st) = parse_single_lowercase_token(st_val) else {
+                        return Ok(None);
+                    };
+                    keyword_absence_subtype = Some(st);
+                }
+                filter.excluded_keywords_any = vec![kw];
+                saw_excl_kw = true;
+                continue;
+            }
+        }
+
+        let Some((field, op, value)) = as_atom(clause) else {
+            return Ok(None);
+        };
+        match (field, op) {
+            ("types", "contains_any") => {
+                if saw_creature || !is_single_string_array(value, "creature") {
+                    return Ok(None);
+                }
+                saw_creature = true;
+            }
+            ("controller" | "previous_controller", "eq") => {
+                if saw_ctrl || value.as_str() != Some("$source.controller") {
+                    return Ok(None);
+                }
+                saw_ctrl = true;
+                filter.controller = DiesControllerRelation::SourceController;
+            }
+            ("controller" | "previous_controller", "ne") => {
+                if saw_ctrl || value.as_str() != Some("$source.controller") {
+                    return Ok(None);
+                }
+                saw_ctrl = true;
+                filter.controller = DiesControllerRelation::NotSourceController;
+            }
+            ("departing_creature_controller_is_source_opponent", "eq") => {
+                if saw_ctrl || value.as_bool() != Some(true) {
+                    return Ok(None);
+                }
+                saw_ctrl = true;
+                filter.controller = DiesControllerRelation::NotSourceController;
+            }
+            ("card", "ne") => {
+                if saw_ne_self || value.as_str() != Some("$source.ref") {
+                    return Ok(None);
+                }
+                saw_ne_self = true;
+                filter.exclude_self = true;
+            }
+            ("subtypes", "contains_any") => {
+                if saw_subtypes {
+                    return Ok(None);
+                }
+                let Some(subtypes) = parse_nonempty_string_list(value) else {
+                    return Ok(None);
+                };
+                saw_subtypes = true;
+                filter.subtypes_any = subtypes;
+            }
+            ("counter_names", "count_gte") => {
+                if saw_counter_min {
+                    return Ok(None);
+                }
+                let Some(n) = value.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                    return Ok(None);
+                };
+                if n == 0 {
+                    return Ok(None);
+                }
+                saw_counter_min = true;
+                filter.min_counter_kinds = Some(n);
+            }
+            ("source_dealt_damage_to_dead_incarnation_this_turn", "eq") => {
+                if saw_dmg_history || value.as_bool() != Some(true) {
+                    return Ok(None);
+                }
+                saw_dmg_history = true;
+                filter.source_dealt_damage_this_turn = true;
+            }
+            _ => return Ok(None),
+        }
+    }
+
+    if let Some(st) = keyword_absence_subtype
+        && !filter.subtypes_any.iter().any(|s| s == &st)
+    {
+        return Ok(None);
+    }
+
+    let is_extended = saw_pt || saw_counter_min || saw_excl_kw || saw_dmg_history;
+    if !is_extended {
+        return Ok(None);
+    }
+    if filter.validate().is_err() {
+        return Ok(None);
+    }
+    Ok(Some(LoweredDiesObserver {
+        source: SourceRoster::Battlefield,
+        filter,
+    }))
 }
 
 /// Lower either a `creature.dies` or `permanent.graveyard` [`AbilityIR`] into a
@@ -2752,5 +3032,161 @@ mod tests {
             json!({"field": "keywords", "op": "eq", "value": ["flying"]}),
         );
         assert_eq!(lower_dies_observer(&wrong_op).unwrap(), None);
+    }
+
+    #[test]
+    fn wave7_lower_dies_observer_extended_covers_five_shapes() {
+        // 1. Arnyn, Deathbloom Botanist
+        let arnyn = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"any": [
+                        {"field": "power", "op": "lte", "value": 1},
+                        {"field": "toughness", "op": "lte", "value": 1}
+                    ]}
+                ]
+            }),
+        );
+        assert_eq!(
+            lower_dies_observer_extended(&arnyn).unwrap().unwrap().filter,
+            DiesObserverFilter {
+                controller: DiesControllerRelation::SourceController,
+                power_or_toughness_at_most: Some((1, 1)),
+                ..DiesObserverFilter::default()
+            }
+        );
+
+        // 2. Village Pillagers
+        let pillagers = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "controller", "op": "ne", "value": "$source.controller"}
+                    ]},
+                    {"field": "counter_names", "op": "count_gte", "value": 1}
+                ]
+            }),
+        );
+        assert_eq!(
+            lower_dies_observer_extended(&pillagers).unwrap().unwrap().filter,
+            DiesObserverFilter {
+                controller: DiesControllerRelation::NotSourceController,
+                min_counter_kinds: Some(1),
+                ..DiesObserverFilter::default()
+            }
+        );
+
+        // 3. Caldaia Guardian
+        let caldaia = dies_ability(
+            "battlefield",
+            json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "card", "op": "ne", "value": "$source.ref"},
+                        {"field": "mana_value", "op": "gte", "value": 4}
+                    ]}
+                ]
+            }),
+        );
+        assert_eq!(
+            lower_dies_observer_extended(&caldaia).unwrap().unwrap().filter,
+            DiesObserverFilter {
+                subject: DiesSubjectFilter::SelfOrMatching,
+                controller: DiesControllerRelation::SourceController,
+                mana_value_min: Some(4),
+                ..DiesObserverFilter::default()
+            }
+        );
+
+        // 4. Wilhelt, the Rotcleaver
+        let wilhelt = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"all": [
+                        {"field": "subtypes", "op": "contains_any", "value": ["zombie"]},
+                        {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "card", "op": "ne", "value": "$source.ref"}
+                    ]},
+                    {
+                        "condition": {
+                            "keyword": "decayed",
+                            "kind": "death_keyword_absence",
+                            "schema_version": 1,
+                            "subtype": "zombie"
+                        },
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true
+                    }
+                ]
+            }),
+        );
+        assert_eq!(
+            lower_dies_observer_extended(&wilhelt).unwrap().unwrap().filter,
+            DiesObserverFilter {
+                exclude_self: true,
+                controller: DiesControllerRelation::SourceController,
+                subtypes_any: vec!["zombie".to_string()],
+                excluded_keywords_any: vec!["decayed".to_string()],
+                ..DiesObserverFilter::default()
+            }
+        );
+
+        // 5. Hawkeye, Avenging Archer
+        let hawkeye = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"field": "departing_creature_controller_is_source_opponent", "op": "eq", "value": true},
+                    {"field": "source_dealt_damage_to_dead_incarnation_this_turn", "op": "eq", "value": true}
+                ]
+            }),
+        );
+        assert_eq!(
+            lower_dies_observer_extended(&hawkeye).unwrap().unwrap().filter,
+            DiesObserverFilter {
+                controller: DiesControllerRelation::NotSourceController,
+                source_dealt_damage_this_turn: true,
+                ..DiesObserverFilter::default()
+            }
+        );
+
+        // Adjacent fail-closed reject: conflicting Wilhelt subtype
+        let bad_wilhelt = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["human"]},
+                    {
+                        "condition": {
+                            "keyword": "decayed",
+                            "kind": "death_keyword_absence",
+                            "schema_version": 1,
+                            "subtype": "zombie"
+                        },
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true
+                    }
+                ]
+            }),
+        );
+        assert_eq!(lower_dies_observer_extended(&bad_wilhelt).unwrap(), None);
+
+        // Adjacent fail-closed reject: count_gte 0
+        let zero_counters = dies_ability(
+            "battlefield",
+            json!({"field": "counter_names", "op": "count_gte", "value": 0}),
+        );
+        assert_eq!(lower_dies_observer_extended(&zero_counters).unwrap(), None);
     }
 }

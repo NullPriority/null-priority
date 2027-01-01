@@ -1727,6 +1727,7 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
                 | modal_targets::MODE_SLOT
         ) || declaration::is_conspire_slot(&slot.id)
             || declaration::is_bargain_slot(&slot.id)
+            || declaration::is_casualty_slot(&slot.id)
             || object_payment::is_slot(&slot.id)
             || object_payment::is_modifier_slot(&slot.id)
             || activation::is_crew_slot(&slot.id)
@@ -2166,6 +2167,7 @@ mod intrinsic_mana_offer_tests {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

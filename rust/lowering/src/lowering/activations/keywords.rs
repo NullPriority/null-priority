@@ -906,13 +906,23 @@ pub(super) fn crew_activation(
     mana: ManaCost,
     descriptor: &Value,
 ) -> LoweringResult<(u32, ActivationRequirements)> {
+    let granted_only = ability
+        .provenance
+        .get("granted_only")
+        .and_then(Value::as_bool)
+        == Some(true);
+    let is_artifact_vehicle = ctx.face.is_some_and(|face| {
+        let lower = face.type_line.to_ascii_lowercase();
+        lower.contains("artifact") && lower.contains("vehicle")
+    });
     if ctx.schema_version < 6
         || ability.event != "activate"
         || ability.active_zone != "battlefield"
         || !ability.has_capability(CREW_CAPABILITY)
+        || (granted_only && !is_artifact_vehicle)
     {
         return Err(LoweringError::native(
-            "Crew activation requires schema-v6 battlefield authority",
+            "Crew activation requires schema-v6 battlefield authority on an artifact vehicle source",
         ));
     }
     let spec = parse_handler_envelope(descriptor, CREW, 1, None, "Crew activation")?;
@@ -1247,6 +1257,7 @@ fn lower_hand_exile_mana(
         cost: ActivationCost {
             mana,
             tap_source: false,
+            untap_source: false,
             sacrifice_source: false,
             exile_source: true,
             discard_source: false,

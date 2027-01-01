@@ -836,7 +836,7 @@ impl<'a> Binding<'a> {
     ) -> Result<Vec<SeatId>, Error> {
         if matches!(recipient, RecipientRef::DeclaredAttack) {
             return Ok(
-                bindings::declared_attack_defending_player(self.state, self.entry)?
+                bindings::defending_player_for_trigger(self.state, self.entry)?
                     .into_iter()
                     .collect(),
             );

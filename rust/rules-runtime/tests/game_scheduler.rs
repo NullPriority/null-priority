@@ -581,6 +581,7 @@ fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -4097,6 +4098,7 @@ mod v6_scheduler_witnesses {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,

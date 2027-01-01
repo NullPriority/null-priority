@@ -12,7 +12,7 @@ pub(crate) mod player_attacked;
 pub(crate) mod renown;
 pub(crate) mod unblocked;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, ObjectStatePredicate};
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
 use _np_rules_native::game::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
 use _np_rules_native::game::events::{AttackSubject, BlockSubject, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, Timing};
@@ -81,8 +81,19 @@ pub(super) fn lower_v6_attack_subscription(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     let aggregate = ability.has_coverage(COVERAGE_BATCH);
-    if ability.event != "creature.attacks" || non_null_opt(&ability.trigger_limit).is_some() {
+    if ability.event != "creature.attacks" {
         return Ok(None);
+    }
+    let raw_limit = non_null_opt(&ability.trigger_limit);
+    if raw_limit.is_some() {
+        return if parse_live_limit(raw_limit).is_some_and(|limit| limit.is_some()) {
+            crate::lowering::triggers::combat::attack::lower_w8_attack_trigger_or_error(
+                schema_version,
+                ability,
+            )
+        } else {
+            Ok(None)
+        };
     }
     let Some(condition) = condition_opt(ability) else {
         if schema_version >= 6 && aggregate {
@@ -295,6 +306,59 @@ pub(super) fn lower_v6_attack_subscription(
             SourceRoster::Battlefield,
             Timing::Attack {
                 subject: AttackSubject::SourceAttackingMostLife,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let goaded_attacker_clause = json!({
+        "field": "declared_attacker_is_goaded",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 1
+        && json_exact_eq(rest[0], &goaded_attacker_clause)
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::QualifiedBatch {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        state_predicate: Some(ObjectStatePredicate {
+                            goaded: Some(true),
+                            ..ObjectStatePredicate::default()
+                        }),
+                        ..ObjectPredicate::default()
+                    },
+                    controller_only: false,
+                },
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let creature_coattacker_clause = json!({
+        "field": "declared_source_creature_coattacker",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && has_src
+        && rest.iter().any(|c| json_exact_eq(c, &creature_coattacker_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SelfWithMinAttackers { minimum: 2 },
             },
             false,
             None,
@@ -766,6 +830,7 @@ fn classify_controlled_combat_damage_to_player(ability: &AbilityIR) -> Option<Ti
     if all_exact(&terms, &expected_full) || all_exact(&terms, &expected_no_zone) {
         return Some(Timing::ControlledCombatDamageToPlayer {
             excluded_subtype: None,
+            required_subtype: None,
         });
     }
 
@@ -805,6 +870,7 @@ fn classify_controlled_combat_damage_to_player(ability: &AbilityIR) -> Option<Ti
     }
     Some(Timing::ControlledCombatDamageToPlayer {
         excluded_subtype: Some(subtype.to_string()),
+        required_subtype: None,
     })
 }
 
@@ -1599,7 +1665,29 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert_eq!(lower_v6_attack_subscription(6, &equal_pt).unwrap(), None);
+        assert_eq!(
+            lower_v6_attack_subscription(6, &equal_pt).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::QualifiedControlled {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: ControllerRelation::ContextController,
+                                types_all: vec![CardType::Creature],
+                                equal_power_toughness: true,
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        );
+        assert_eq!(lower_v6_attack_subscription(5, &equal_pt).unwrap(), None);
 
         let saddled = make_combat_ability(
             "creature.attacks",
@@ -1895,5 +1983,113 @@ mod tests {
         let mut limited = batch;
         limited.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
         assert_eq!(lower_v6_attack_subscription(6, &limited).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_goaded_attacker_and_source_coattacker_and_akki_once_per_turn() {
+        // Vengeful Ancestor (n3): declared_attacker_is_goaded == true
+        let goaded = make_combat_ability(
+            "creature.attacks",
+            Some(json!({"field": "declared_attacker_is_goaded", "op": "eq", "value": true})),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            lower_v6_attack_subscription(6, &goaded).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::QualifiedBatch {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                state_predicate: Some(ObjectStatePredicate {
+                                    goaded: Some(true),
+                                    ..ObjectStatePredicate::default()
+                                }),
+                                ..ObjectPredicate::default()
+                            },
+                            controller_only: false,
+                        },
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        );
+        assert_eq!(lower_v6_attack_subscription(5, &goaded).unwrap(), None);
+
+        // Sokka, Lateral Strategist: source + creature coattacker
+        let sokka = make_combat_ability(
+            "creature.attacks",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "declared_source_creature_coattacker", "op": "eq", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            lower_v6_attack_subscription(6, &sokka).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::SelfWithMinAttackers { minimum: 2 },
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        );
+        assert_eq!(lower_v6_attack_subscription(5, &sokka).unwrap(), None);
+
+        // Akki Battle Squad: QualifiedBatch + modified + once_per_turn
+        let mut akki = make_combat_ability(
+            "creature.attacks",
+            Some(json!({
+                "all": [
+                    controller_clause(),
+                    {
+                        "field": "qualified_attack_match_count",
+                        "op": "gte",
+                        "value": 1,
+                        "attack_batch": {
+                            "schema_version": 1,
+                            "grouping": "declaration",
+                            "minimum": 1,
+                            "exclude_source": false,
+                            "query": {
+                                "zones": ["battlefield"],
+                                "types_all": ["creature"],
+                                "state_predicate": {
+                                    "entered_this_turn": false,
+                                    "modified": true
+                                }
+                            }
+                        }
+                    }
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        akki.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        let lowered = lower_v6_attack_subscription(6, &akki)
+            .expect("akki should lower")
+            .expect("akki should match");
+        match lowered {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert_eq!(sub.cardinality, Cardinality::OneOrMore);
+                assert_eq!(
+                    sub.limit,
+                    Some(_np_rules_native::game::events::UsageLimit::OncePerTurnLiveIncarnation)
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
     }
 }

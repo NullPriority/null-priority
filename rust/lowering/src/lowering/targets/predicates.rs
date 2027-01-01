@@ -73,7 +73,7 @@ use crate::lowering::predicates::parse_card_type;
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::action_targets::{StackAbilityKind, TargetRequirement};
 use _np_rules_native::game::artifacts::object_predicate::{
-    ControllerRelation, ControllerSeatBinding, ObjectPredicate,
+    ControllerRelation, ControllerSeatBinding, ManaValueFilter, ObjectPredicate,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -1092,7 +1092,7 @@ impl W8TargetPredicateSpec {
                 spec.predicate, spec.controller_relation, spec.subtypes_none, spec.exclude_self
             ),
             Self::SourcePowerComparison(spec) => format!(
-                "w8_target_predicates: missing AST variant for source-stat compare {:?} (zone={:?}, controller={:?}, controller_seat={:?}, owner={:?}, cardinality={:?}); gap: object_predicate::ManaValueFilter lacks AtMostSourcePower/LessThanSourcePower, PowerBound lacks GreaterThanSource/LessThanSource, PredicateMatchContext lacks defending_player",
+                "w8_target_predicates: missing AST variant for source-stat compare {:?} (zone={:?}, controller={:?}, controller_seat={:?}, owner={:?}, cardinality={:?}); gap: PowerBound lacks GreaterThanSource/LessThanSource, PredicateMatchContext lacks defending_player (ManaValueFilter::AtMostSourcePower/LessThanSourcePower implemented for Exact(1) graveyard targets)",
                 spec.kind, spec.zone, spec.controller_relation, spec.controller_seat, spec.owner_relation, spec.cardinality
             ),
             Self::PermanentOrSuspended(spec) => format!(
@@ -1690,6 +1690,48 @@ pub(crate) fn try_lower_target_predicate_native(
             req.validate().map_err(err)?;
             return Ok(Some(req));
         }
+        W8TargetPredicateSpec::SourcePowerComparison(src_spec) => {
+            let mana_value = match src_spec.kind {
+                SourcePowerComparisonKind::ManaValueAtMostSourcePower => {
+                    ManaValueFilter::AtMostSourcePower
+                }
+                SourcePowerComparisonKind::ManaValueLessThanSourcePower => {
+                    ManaValueFilter::LessThanSourcePower
+                }
+                SourcePowerComparisonKind::PowerGreaterThanSource
+                | SourcePowerComparisonKind::PowerLessThanSource => return Ok(None),
+            };
+            if src_spec.cardinality != TargetCardinalitySpec::Exact(1) {
+                return Ok(None);
+            }
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: src_spec.types_any.clone(),
+                types_none: src_spec.types_none.clone(),
+                subtypes_none: src_spec.subtypes_none.clone(),
+                mana_value: Some(mana_value),
+                exclude_source: src_spec.exclude_self || src_spec.another,
+                ..ObjectPredicate::default()
+            };
+            predicate
+                .validate()
+                .map_err(|_| err("invalid mana_value_*_source_power predicate"))?;
+            let req = match src_spec.owner_relation {
+                ControllerRelation::ContextController => TargetRequirement::OwnGraveyard {
+                    predicate,
+                    maximum_mana_value: None,
+                },
+                ControllerRelation::Any => TargetRequirement::AnyGraveyard {
+                    predicate,
+                    maximum_mana_value: None,
+                },
+                ControllerRelation::Opponent => {
+                    return Ok(None);
+                }
+            };
+            req.validate().map_err(err)?;
+            return Ok(Some(req));
+        }
         W8TargetPredicateSpec::StackPredicate(_) => {}
         _ => return Ok(None),
     }
@@ -2138,7 +2180,18 @@ mod tests {
                 cardinality: TargetCardinalitySpec::Exact(1),
             })
         );
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        let lowered = try_lower_target_predicate_native(&spec)
+            .expect("ok")
+            .expect("Alesha lowers natively to OwnGraveyard + AtMostSourcePower");
+        assert!(matches!(
+            lowered,
+            TargetRequirement::OwnGraveyard {
+                ref predicate,
+                maximum_mana_value: None,
+            } if predicate.mana_value == Some(ManaValueFilter::AtMostSourcePower)
+                && predicate.zones == vec![Zone::Graveyard]
+                && predicate.types_any == vec![CardType::Creature]
+        ));
 
         let carmen = as_map(json!({
             "categories": ["card"],
@@ -2221,7 +2274,18 @@ mod tests {
                 ..
             })
         ));
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        let lowered_narset = try_lower_target_predicate_native(&spec)
+            .expect("ok")
+            .expect("Narset lowers natively to AnyGraveyard + LessThanSourcePower");
+        assert!(matches!(
+            lowered_narset,
+            TargetRequirement::AnyGraveyard {
+                ref predicate,
+                maximum_mana_value: None,
+            } if predicate.mana_value == Some(ManaValueFilter::LessThanSourcePower)
+                && predicate.zones == vec![Zone::Graveyard]
+                && predicate.types_none == vec![CardType::Creature, CardType::Land]
+        ));
 
         let eowyn = as_map(json!({
             "categories": ["permanent"],

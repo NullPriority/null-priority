@@ -496,6 +496,8 @@ pub(super) fn publish_action(
         report_stack_added(state, stacked, cause, public_activation)?;
         place_storm_copies(catalog, state, stacked.0)?;
         place_conspire_copies(catalog, state, stacked.0)?;
+        place_replicate_copies(catalog, state, stacked.0)?;
+        place_casualty_copies(catalog, state, stacked.0)?;
     }
     Ok(())
 }
@@ -551,6 +553,120 @@ fn place_conspire_copies(
             }
         }
         (entry.object.controller, paid.declaration.conspire_paid.len())
+    };
+    for _ in 0..copy_count {
+        let _ = copy_stack_item(catalog, state, original_id, controller, None)?;
+    }
+    Ok(())
+}
+
+/// CR 702.56: Place K real `ObjectKind::Copy` stack spell copies where K is the
+/// committed repetition count for the authored Replicate `RepeatableAddon` slot.
+/// Copies carry `paid_cost: None`, `action_announcement: None`, and `is_copy: true`,
+/// so Replicate can never re-trigger recursively on its own copies.
+fn place_replicate_copies(
+    catalog: &Catalog,
+    state: &mut State,
+    original_id: StackId,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let (controller, copy_count) = {
+        let Some(entry) = stack(state).last().filter(|entry| entry.id == original_id) else {
+            return Ok(());
+        };
+        if entry.object.kind != StackKind::Spell || entry.is_copy {
+            return Ok(());
+        }
+        let Some(paid) = entry.paid_cost.as_ref() else {
+            return Ok(());
+        };
+        let Some(ability_id) = entry.object.program.ability.as_deref() else {
+            return Ok(());
+        };
+        let Some(cost) = catalog
+            .card(&entry.object.program.card)
+            .and_then(|card| card.abilities.iter().find(|ab| ab.id == ability_id))
+            .and_then(|ability| ability.costs.as_ref())
+        else {
+            return Ok(());
+        };
+        let Some(replicate) = cost.replicate.as_ref() else {
+            return Ok(());
+        };
+        if !cost
+            .addons
+            .iter()
+            .any(|addon| addon.slot == replicate.slot)
+        {
+            return Err(invalid_state(
+                "Replicate cost slot does not reference an authored RepeatableAddon",
+            ));
+        }
+        let count = paid.declaration.repetitions(replicate.slot).unwrap_or(0);
+        if count == 0 {
+            return Ok(());
+        }
+        (entry.object.controller, count)
+    };
+    for _ in 0..copy_count {
+        let _ = copy_stack_item(catalog, state, original_id, controller, None)?;
+    }
+    Ok(())
+}
+
+/// CR 702.153: Place one real `ObjectKind::Copy` stack spell copy per paid
+/// Casualty instance on the original cast. Copies carry `paid_cost: None`,
+/// `action_announcement: None`, and `is_copy: true`, so Casualty can never
+/// re-trigger recursively on its own copy.
+fn place_casualty_copies(
+    catalog: &Catalog,
+    state: &mut State,
+    original_id: StackId,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let (controller, copy_count) = {
+        let Some(entry) = stack(state).last().filter(|entry| entry.id == original_id) else {
+            return Ok(());
+        };
+        if entry.object.kind != StackKind::Spell || entry.is_copy {
+            return Ok(());
+        }
+        let Some(paid) = entry.paid_cost.as_ref() else {
+            return Ok(());
+        };
+        if paid.declaration.casualty_paid.is_empty() {
+            return Ok(());
+        }
+        let ability_id = entry
+            .object
+            .program
+            .ability
+            .as_deref()
+            .ok_or_else(|| invalid_state("Casualty spell has no executable ability"))?;
+        let ability = catalog
+            .card(&entry.object.program.card)
+            .and_then(|card| card.abilities.iter().find(|ab| ab.id == ability_id))
+            .ok_or_else(|| invalid_state("Casualty spell lost its artifact ability"))?;
+        let cost = ability
+            .costs
+            .as_ref()
+            .ok_or_else(|| invalid_state("Casualty payment lacks an authored CostSpec"))?;
+        for payment in &paid.declaration.casualty_paid {
+            if !cost
+                .casualty
+                .iter()
+                .any(|spec| spec.instance_id == payment.instance_id)
+            {
+                return Err(invalid_state(
+                    "Casualty payment names an unauthored instance_id",
+                ));
+            }
+        }
+        (entry.object.controller, paid.declaration.casualty_paid.len())
     };
     for _ in 0..copy_count {
         let _ = copy_stack_item(catalog, state, original_id, controller, None)?;
@@ -1465,6 +1581,7 @@ mod tests {
                                     colored: [0; 6],
                                 },
                                 tap_source: true,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -1834,6 +1951,356 @@ mod tests {
         // Calling place_conspire_copies on the copy itself creates zero additional copies.
         let copy_id = copy.id;
         place_conspire_copies(&catalog, &mut state, copy_id).unwrap();
+        assert_eq!(stack(&state).len(), 3);
+    }
+
+    #[test]
+    fn place_replicate_copies_handles_zero_one_two_and_prevents_recursion() {
+        use crate::game::artifacts::cost::{
+            CostSlotId, CostSpec, DeclaredAddon, RepeatableAddon, ReplicateCostSpec,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef};
+
+        let spell_id = "00000000-0000-0000-0000-000000000402";
+        let replicate_spec = CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+            }],
+            replicate: Some(ReplicateCostSpec {
+                instance_id: "front:replicate:line:1".into(),
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        let spell_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: spell_id.into(),
+            name: "Replicate Copy Fixture".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![crate::game::artifacts::ManaColor::Blue],
+            color_identity: vec![crate::game::artifacts::ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{spell_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: Some(replicate_spec),
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }],
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "4".repeat(64),
+                rulings_source_hash: "4".repeat(64),
+                card_program_fingerprint: "4".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "replicate-copy-test".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: spell_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let hand_card = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let stack_card = state
+            .move_object(hand_card, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let make_receipt = |repetitions: u32| PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: ObjectRef {
+                id: stack_card.id,
+                incarnation: stack_card.incarnation - 1,
+            },
+            ability: format!("{spell_id}:spell"),
+            declaration: CostDeclaration {
+                addons: vec![DeclaredAddon {
+                    slot: CostSlotId(0),
+                    repetitions,
+                }],
+                ..CostDeclaration::default()
+            },
+            mana_spent: [0, 2 + repetitions, 0, 0, 0, 0],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        let push_spell = |state: &mut State, repetitions: u32| {
+            let (id, _) = insert_stack(
+                state,
+                StackObject {
+                    controller: SeatId(0),
+                    kind: StackKind::Spell,
+                    source: Some(stack_card),
+                    program: ProgramRef {
+                        card: spell_id.into(),
+                        ability: Some(format!("{spell_id}:spell")),
+                    },
+                    targets: Vec::new(),
+                },
+                TriggerContext::None,
+                None,
+                None,
+                Some(make_receipt(repetitions)),
+            )
+            .unwrap();
+            id
+        };
+
+        // K = 0: zero copies placed.
+        let id_0 = push_spell(&mut state, 0);
+        place_replicate_copies(&catalog, &mut state, id_0).unwrap();
+        assert_eq!(stack(&state).len(), 1);
+
+        // K = 1: one real copy placed with `is_copy: true` and `paid_cost: None`.
+        let id_1 = push_spell(&mut state, 1);
+        place_replicate_copies(&catalog, &mut state, id_1).unwrap();
+        assert_eq!(stack(&state).len(), 3);
+        let copy_1 = stack(&state).last().unwrap();
+        assert!(copy_1.is_copy);
+        assert!(copy_1.paid_cost.is_none());
+        assert!(copy_1.action_announcement.is_none());
+
+        // K = 2: two real copies placed; copies themselves never recurse.
+        let id_2 = push_spell(&mut state, 2);
+        place_replicate_copies(&catalog, &mut state, id_2).unwrap();
+        assert_eq!(stack(&state).len(), 6);
+        let copy_2a_id = stack(&state)[4].id;
+        let copy_2b = &stack(&state)[5];
+        assert!(stack(&state)[4].is_copy && stack(&state)[4].paid_cost.is_none());
+        assert!(copy_2b.is_copy && copy_2b.paid_cost.is_none());
+        place_replicate_copies(&catalog, &mut state, copy_2a_id).unwrap();
+        assert_eq!(stack(&state).len(), 6);
+    }
+
+    #[test]
+    fn place_casualty_copies_creates_one_non_recursive_copy_per_paid_instance() {
+        use crate::game::artifacts::cost::{CasualtyCostSpec, CasualtyPayment, CostSpec};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef};
+
+        let spell_id = "00000000-0000-0000-0000-000000000402";
+        let casualty_spec = CostSpec {
+            casualty: vec![CasualtyCostSpec {
+                instance_id: "front:casualty:line:1".into(),
+                minimum_power: 1,
+            }],
+            ..CostSpec::default()
+        };
+        let spell_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: spell_id.into(),
+            name: "Casualty Copy Fixture".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![crate::game::artifacts::ManaColor::Blue],
+            color_identity: vec![crate::game::artifacts::ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{spell_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: Some(casualty_spec),
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }],
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "4".repeat(64),
+                rulings_source_hash: "4".repeat(64),
+                card_program_fingerprint: "4".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "casualty-copy-test".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: spell_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let hand_card = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let stack_card = state
+            .move_object(hand_card, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let fake_cre = ObjectRef {
+            id: crate::game::state::ObjectId(20),
+            incarnation: 1,
+        };
+        let make_receipt = |paid: Vec<CasualtyPayment>| PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: ObjectRef {
+                id: stack_card.id,
+                incarnation: stack_card.incarnation - 1,
+            },
+            ability: format!("{spell_id}:spell"),
+            declaration: CostDeclaration {
+                casualty_paid: paid,
+                ..CostDeclaration::default()
+            },
+            mana_spent: [1, 1, 0, 0, 0, 0],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+
+        // Declined casualty produces zero copies.
+        let (unpaid_id, _) = insert_stack(
+            &mut state,
+            StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_card),
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            TriggerContext::None,
+            None,
+            None,
+            Some(make_receipt(Vec::new())),
+        )
+        .unwrap();
+        place_casualty_copies(&catalog, &mut state, unpaid_id).unwrap();
+        assert_eq!(stack(&state).len(), 1);
+
+        // Paid casualty produces exactly one copy with `is_copy: true` and `paid_cost: None`.
+        let (paid_id, _) = insert_stack(
+            &mut state,
+            StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_card),
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            TriggerContext::None,
+            None,
+            None,
+            Some(make_receipt(vec![CasualtyPayment {
+                instance_id: "front:casualty:line:1".into(),
+                creature: fake_cre,
+            }])),
+        )
+        .unwrap();
+        place_casualty_copies(&catalog, &mut state, paid_id).unwrap();
+        assert_eq!(stack(&state).len(), 3);
+        let copy = stack(&state).last().unwrap();
+        assert!(copy.is_copy);
+        assert!(copy.paid_cost.is_none());
+        assert!(copy.action_announcement.is_none());
+
+        // Calling place_casualty_copies on the copy itself creates zero additional copies.
+        let copy_id = copy.id;
+        place_casualty_copies(&catalog, &mut state, copy_id).unwrap();
         assert_eq!(stack(&state).len(), 3);
     }
 }

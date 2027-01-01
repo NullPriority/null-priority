@@ -26,7 +26,8 @@ use super::{
 };
 use crate::game::actions;
 use crate::game::artifacts::{
-    Catalog, CounterKind, UntapPublicCondition, UntapStepRule, UntapStepRuleKind, UntapSubject,
+    Catalog, CounterKind, TurnStepSkipTarget, UntapPublicCondition, UntapStepRule,
+    UntapStepRuleKind, UntapSubject,
 };
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
@@ -609,6 +610,36 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
             "A queued beginning phase must finish before the next turn",
         ));
     }
+    if catalog.schema_version() >= 6
+        && let Some(next_extra) = state
+            .scheduler
+            .turn_agenda
+            .as_ref()
+            .and_then(|agenda| agenda.peek_next_extra())
+            .cloned()
+        && live(state, next_extra.player)
+        && let Some(source) = static_turn_step_skip_source(
+            catalog,
+            state,
+            next_extra.player,
+            TurnStepSkipTarget::ExtraTurn,
+        )
+    {
+        let popped = state
+            .scheduler
+            .turn_agenda
+            .as_mut()
+            .and_then(|agenda| agenda.pop_extra_skipped_by_static());
+        debug_assert_eq!(popped.as_ref(), Some(&next_extra));
+        record_turn_entry(
+            state,
+            SchedulerEvent::ExtraTurnSkippedByStatic {
+                entry: next_extra,
+                source,
+            },
+        )?;
+        return Ok(Work::BeginTurn { fixture: false });
+    }
     let boundary = drive_boundary(state)?;
     let entry = match boundary {
         Some(TurnBoundary::Begun(entry)) => Some(entry),
@@ -667,7 +698,10 @@ fn advance_step(state: &mut State) -> Result<Work, Error> {
         combat::end_combat(state)?;
         layers::expire_end_of_combat(state);
     }
-    let next = match super::phase_insertion::advance_inserted_beginning(state, step)? {
+    let next = match match super::phase_insertion::advance_inserted_extra_combat(state, step)? {
+        Some(next) => Some(next),
+        None => super::phase_insertion::advance_inserted_beginning(state, step)?,
+    } {
         Some(next) => next,
         None => match step {
             Step::DeclareAttackers if !combat::has_attackers(state) => Step::EndCombat,
@@ -699,6 +733,25 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
         && !super::in_inserted_beginning(state)
     {
         return Ok(Work::Enter(Step::PrecombatMain));
+    }
+    if catalog.schema_version() >= 6 {
+        let skip_target = match step {
+            Step::Untap => Some(TurnStepSkipTarget::Untap),
+            Step::Upkeep => Some(TurnStepSkipTarget::Upkeep),
+            Step::Draw => Some(TurnStepSkipTarget::Draw),
+            _ => None,
+        };
+        if let Some(target) = skip_target
+            && live(state, active)
+            && static_turn_step_skip_source(catalog, state, active, target).is_some()
+        {
+            let next = match super::phase_insertion::advance_inserted_beginning(state, step)? {
+                Some(next) => next,
+                None => successor_step(step)
+                    .ok_or_else(|| invalid_state("No successor for skipped turn step"))?,
+            };
+            return Ok(Work::Enter(next));
+        }
     }
     state.scheduler.turn.step = step;
     policies::note_step(state)?;
@@ -737,6 +790,9 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             Ok(check_priority(active))
         }
         Step::BeginningCombat => {
+            if super::phase_insertion::should_untap_turn_attackers_at_beginning_combat(state) {
+                crate::game::effects::untap_turn_attackers(state, catalog)?;
+            }
             if catalog.schema_version() >= 5 {
                 combat::begin_combat_with_receipt_and_taxes(catalog, state, step_event)?;
             } else {
@@ -1205,6 +1261,42 @@ fn untap_condition_holds(
     }
 }
 
+fn static_turn_step_skip_source(
+    catalog: &Catalog,
+    state: &State,
+    subject: SeatId,
+    target: TurnStepSkipTarget,
+) -> Option<ObjectRef> {
+    let subject_hand_empty = state
+        .player(subject)
+        .is_ok_and(|_| state.objects_in(subject, Zone::Hand).is_empty());
+    for card in state.battlefield() {
+        if card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
+            continue;
+        }
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        let subject_is_opponent = subject != card.controller;
+        for rule in definition.turn_step_skip_rules() {
+            if rule.step == target
+                && rule.applies_to(
+                    subject,
+                    card.controller,
+                    subject_is_opponent,
+                    subject_hand_empty,
+                )
+            {
+                return Some(card.reference());
+            }
+        }
+    }
+    None
+}
+
 fn apply_untap_step_rules(
     catalog: &Catalog,
     state: &State,
@@ -1349,6 +1441,12 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
         if state.consume_next_untap_skip(object)? {
             continue;
         }
+        // CR 611.2a: a permanent locked "for as long as [source] remains
+        // tapped" does not untap while its source remains on the battlefield,
+        // phased in, and continuously tapped.
+        if state.retain_and_check_untap_source_locks(object)? {
+            continue;
+        }
         eligible.push(object);
     }
     if catalog.schema_version() >= 6 {
@@ -1404,6 +1502,8 @@ fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     let turn_seq = state.turn_sequence();
     events::expire_death_exile_marks(&mut state.death_exile_marks, turn_seq);
     state.expire_damage_pairs();
+    super::phase_insertion::clear_extra_combats_at_cleanup(state)?;
+    state.expire_ability_resolutions();
     state.clear_mana_at_boundary(ManaClearBoundary::Cleanup)?;
     Ok(Work::Check(AfterChecks::Cleanup {
         force_priority: false,
@@ -1496,6 +1596,15 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             .targets_checked = true;
         entry.targets_checked = true;
         effects::spell_names::begin_resolution(state, catalog, &entry)?;
+        if matches!(
+            entry.object.kind,
+            StackKind::ActivatedAbility | StackKind::TriggeredAbility
+        ) && let (Some(source), Some(ability_id)) = (
+            entry.object.source,
+            entry.object.program.ability.as_deref(),
+        ) {
+            state.record_ability_resolution(source, ability_id);
+        }
     }
     let progress = effects::resolve_next_instruction(state, catalog, &entry)?;
     finish_instruction(catalog, state, &entry, progress)
@@ -2398,6 +2507,218 @@ mod tests {
         untap_battlefield(&catalog, &mut state, a).unwrap();
         assert!(state.object(locked_ref).unwrap().tapped);
         assert!(!state.object(muse_ref).unwrap().tapped);
+    }
+
+    #[test]
+    fn untap_lock_blocks_untap_while_source_remains_tapped() {
+        let prison_id = "20000000-0000-0000-0000-000000000010";
+        let target_id = "20000000-0000-0000-0000-000000000011";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            creature_def(prison_id),
+            creature_def(target_id),
+        ])
+        .unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "untap-lock-hold".into(),
+                seed: 10,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: prison_id.into(),
+                        owner: a,
+                        controller: a,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: target_id.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let prison_ref = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let target_ref = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        let snap = state.start_source_continuity(prison_ref).unwrap().snapshot();
+        assert!(
+            state
+                .lock_untap_while_source_tapped(target_ref, prison_ref, snap)
+                .unwrap()
+        );
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(state.object(target_ref).unwrap().tapped);
+        assert_eq!(
+            state
+                .object(target_ref)
+                .unwrap()
+                .untap_locks_while_source_tapped
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn untap_lock_releases_permanently_when_source_untaps_even_if_retapped() {
+        let prison_id = "20000000-0000-0000-0000-000000000012";
+        let target_id = "20000000-0000-0000-0000-000000000013";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            creature_def(prison_id),
+            creature_def(target_id),
+        ])
+        .unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "untap-lock-release-untap".into(),
+                seed: 11,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: prison_id.into(),
+                        owner: a,
+                        controller: a,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: target_id.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let prison_ref = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let target_ref = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        let snap = state.start_source_continuity(prison_ref).unwrap().snapshot();
+        state
+            .lock_untap_while_source_tapped(target_ref, prison_ref, snap)
+            .unwrap();
+        // Source untaps and then re-taps before B's untap step.
+        state.set_tapped(prison_ref, false).unwrap();
+        state.set_tapped(prison_ref, true).unwrap();
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(!state.object(target_ref).unwrap().tapped);
+        assert!(
+            state
+                .object(target_ref)
+                .unwrap()
+                .untap_locks_while_source_tapped
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn untap_lock_releases_when_source_leaves_battlefield_or_phases_out() {
+        let prison_id = "20000000-0000-0000-0000-000000000014";
+        let target_id = "20000000-0000-0000-0000-000000000015";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            creature_def(prison_id),
+            creature_def(target_id),
+        ])
+        .unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let make_state = |game_id: &str| {
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: game_id.into(),
+                    seed: 12,
+                    first_player: a,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "A".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "B".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![
+                        FixtureCard {
+                            definition: prison_id.into(),
+                            owner: a,
+                            controller: a,
+                            zone: Zone::Battlefield,
+                            tapped: true,
+                            commander: false,
+                        },
+                        FixtureCard {
+                            definition: target_id.into(),
+                            owner: b,
+                            controller: b,
+                            zone: Zone::Battlefield,
+                            tapped: true,
+                            commander: false,
+                        },
+                    ],
+                },
+            )
+            .unwrap();
+            let prison_ref = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+            let target_ref = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+            let snap = state.start_source_continuity(prison_ref).unwrap().snapshot();
+            state
+                .lock_untap_while_source_tapped(target_ref, prison_ref, snap)
+                .unwrap();
+            (state, prison_ref, target_ref)
+        };
+
+        // Source leaves battlefield (new incarnation).
+        let (mut state_leave, prison_leave, target_leave) = make_state("untap-lock-leave");
+        state_leave
+            .move_object(prison_leave, Zone::Graveyard, None)
+            .unwrap();
+        untap_battlefield(&catalog, &mut state_leave, b).unwrap();
+        assert!(!state_leave.object(target_leave).unwrap().tapped);
+
+        // Source phases out.
+        let (mut state_phase, prison_phase, target_phase) = make_state("untap-lock-phase");
+        state_phase.object_mut(prison_phase).unwrap().phased_out = true;
+        untap_battlefield(&catalog, &mut state_phase, b).unwrap();
+        assert!(!state_phase.object(target_phase).unwrap().tapped);
     }
 
     #[test]

@@ -4,17 +4,18 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::ControllerRelation;
+use _np_rules_native::game::artifacts::{CardType, ControllerRelation};
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
-    Operation, OptionalPaymentCost, RecipientRef,
+    ChooseGraveyardReturnSpec as NativeChooseGraveyardReturnSpec, GraveyardReturnActor,
+    GraveyardReturnDestination, Operation, OptionalPaymentCost, RecipientRef,
 };
 use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::predicates::lower_object_predicate;
-use crate::lowering::instructions::zone_moves::graveyard_return_graveyard_hand_ext::{ChooseOwnGraveyardReturnSpec, ReturnGraveyardCardRef, ReturnGraveyardFollowup};
+use crate::lowering::instructions::zone_moves::graveyard_return_graveyard_hand_ext::{ChooseGraveyardModifier, ChooseOwnGraveyardReturnSpec, OpponentHandReturnKind, ReturnGraveyardCardRef, ReturnGraveyardFollowup};
 
 const FACT_GY_INSTANT_AND_SORCERY: &str = "controller_graveyard_has_instant_and_sorcery";
 
@@ -94,32 +95,258 @@ pub(crate) fn is_graveyard_target(target: &TargetRequirement) -> bool {
 
 
 pub(crate) fn lower_choose_own_graveyard_return(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let spec = crate::lowering::instructions::zone_moves::graveyard_return_graveyard_hand_ext::parse_choose_own_graveyard_return(map)?;
-    let detail = match spec {
-        ChooseOwnGraveyardReturnSpec::OwnSelection(sel) => format!(
-            "own_selection (sv={}, types_any={:?}, modifier={:?})",
-            sel.schema_version, sel.types_any, sel.modifier
-        ),
-        ChooseOwnGraveyardReturnSpec::OpponentHandReturn { kind, .. } => {
-            format!("opponent_hand_return (kind={kind:?})")
-        }
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "`choose_own_graveyard_return` requires schema version 6+",
+        ));
+    }
+    let parsed = crate::lowering::instructions::zone_moves::graveyard_return_graveyard_hand_ext::parse_choose_own_graveyard_return(map)?;
+    let spec = match parsed {
+        ChooseOwnGraveyardReturnSpec::OpponentHandReturn { kind, .. } => match kind {
+            OpponentHandReturnKind::TargetCreatureCard => {
+                if !matches!(
+                    targets.first(),
+                    Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                ) {
+                    return Err(err(
+                        "`choose_own_graveyard_return` (`opponent_hand_return=\"target_creature_card\"`) requires a player target at slot 0",
+                    ));
+                }
+                NativeChooseGraveyardReturnSpec {
+                    actor: GraveyardReturnActor::BoundTarget { slot: 0 },
+                    destination: GraveyardReturnDestination::Hand,
+                    types_any: vec![CardType::Creature],
+                    types_all: Vec::new(),
+                    alternate_subtype: None,
+                    excluded_creature_subtype: None,
+                    mana_value_max: None,
+                    total_mana_value_max: None,
+                    max_count: Some(1),
+                    tapped: false,
+                    optional: false,
+                    greatest_power_only: false,
+                    different_names: false,
+                    draw_if_none_returned: false,
+                }
+            }
+            OpponentHandReturnKind::Opponent => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::ChosenOpponent,
+                destination: GraveyardReturnDestination::Hand,
+                types_any: Vec::new(),
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: false,
+                optional: false,
+                greatest_power_only: false,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+        },
         ChooseOwnGraveyardReturnSpec::DefenderScopedSelection {
             defender_chosen,
             selection,
             ..
-        } => format!(
-            "defender_scoped (defender_chosen={defender_chosen}, sv={}, types_any={:?}, modifier={:?})",
-            selection.schema_version, selection.types_any, selection.modifier
-        ),
+        } => {
+            return Err(err(format!(
+                "`choose_own_graveyard_return` (defender_scoped, defender_chosen={defender_chosen}, sv={}) is outside the supported graveyard-return slice",
+                selection.schema_version
+            )));
+        }
+        ChooseOwnGraveyardReturnSpec::OwnSelection(sel) => match (sel.schema_version, sel.modifier) {
+            (1 | 5, ChooseGraveyardModifier::None) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Hand,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: false,
+                optional: false,
+                greatest_power_only: false,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+            (2, ChooseGraveyardModifier::None) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Hand,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: false,
+                optional: false,
+                greatest_power_only: true,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+            (3, ChooseGraveyardModifier::ExcludedCreatureSubtype(excluded)) => {
+                NativeChooseGraveyardReturnSpec {
+                    actor: GraveyardReturnActor::Controller,
+                    destination: GraveyardReturnDestination::Hand,
+                    types_any: sel.types_any,
+                    types_all: Vec::new(),
+                    alternate_subtype: None,
+                    excluded_creature_subtype: Some(excluded),
+                    mana_value_max: None,
+                    total_mana_value_max: None,
+                    max_count: Some(1),
+                    tapped: false,
+                    optional: false,
+                    greatest_power_only: false,
+                    different_names: false,
+                    draw_if_none_returned: false,
+                }
+            }
+            (4, ChooseGraveyardModifier::ManaValueMax(max_mv)) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Battlefield,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: Some(max_mv),
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: false,
+                optional: true,
+                greatest_power_only: false,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+            (6, ChooseGraveyardModifier::None) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Battlefield,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: true,
+                optional: true,
+                greatest_power_only: false,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+            (7, ChooseGraveyardModifier::None) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Battlefield,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: None,
+                tapped: false,
+                optional: true,
+                greatest_power_only: false,
+                different_names: true,
+                draw_if_none_returned: false,
+            },
+            (8, ChooseGraveyardModifier::TotalManaValueMax(budget)) => {
+                NativeChooseGraveyardReturnSpec {
+                    actor: GraveyardReturnActor::Controller,
+                    destination: GraveyardReturnDestination::Battlefield,
+                    types_any: sel.types_any,
+                    types_all: Vec::new(),
+                    alternate_subtype: None,
+                    excluded_creature_subtype: None,
+                    mana_value_max: None,
+                    total_mana_value_max: Some(budget),
+                    max_count: Some(2),
+                    tapped: false,
+                    optional: true,
+                    greatest_power_only: false,
+                    different_names: false,
+                    draw_if_none_returned: false,
+                }
+            }
+            (11, ChooseGraveyardModifier::None) => NativeChooseGraveyardReturnSpec {
+                actor: GraveyardReturnActor::Controller,
+                destination: GraveyardReturnDestination::Battlefield,
+                types_any: sel.types_any,
+                types_all: Vec::new(),
+                alternate_subtype: None,
+                excluded_creature_subtype: None,
+                mana_value_max: None,
+                total_mana_value_max: None,
+                max_count: Some(1),
+                tapped: false,
+                optional: false,
+                greatest_power_only: false,
+                different_names: false,
+                draw_if_none_returned: false,
+            },
+            (12, ChooseGraveyardModifier::AlternateSubtype(alt)) => {
+                NativeChooseGraveyardReturnSpec {
+                    actor: GraveyardReturnActor::Controller,
+                    destination: GraveyardReturnDestination::Hand,
+                    types_any: sel.types_any,
+                    types_all: Vec::new(),
+                    alternate_subtype: Some(alt),
+                    excluded_creature_subtype: None,
+                    mana_value_max: None,
+                    total_mana_value_max: None,
+                    max_count: Some(1),
+                    tapped: false,
+                    optional: false,
+                    greatest_power_only: false,
+                    different_names: false,
+                    draw_if_none_returned: true,
+                }
+            }
+            (13, ChooseGraveyardModifier::TotalManaValueMax(budget)) => {
+                if !sel.types_any.is_empty() {
+                    return Err(err(
+                        "`choose_own_graveyard_return` sv=13 expects empty `types_any` for artifact creature selection",
+                    ));
+                }
+                NativeChooseGraveyardReturnSpec {
+                    actor: GraveyardReturnActor::Controller,
+                    destination: GraveyardReturnDestination::Battlefield,
+                    types_any: Vec::new(),
+                    types_all: vec![CardType::Artifact, CardType::Creature],
+                    alternate_subtype: None,
+                    excluded_creature_subtype: None,
+                    mana_value_max: None,
+                    total_mana_value_max: Some(budget),
+                    max_count: None,
+                    tapped: false,
+                    optional: true,
+                    greatest_power_only: false,
+                    different_names: false,
+                    draw_if_none_returned: false,
+                }
+            }
+            (sv, modifier) => {
+                return Err(err(format!(
+                    "`choose_own_graveyard_return` (sv={sv}, modifier={modifier:?}) is outside the supported graveyard-return slice"
+                )));
+            }
+        },
     };
-    Err(err(format!(
-        "`choose_own_graveyard_return` ({detail}) requires missing native artifact variant `Operation::ChooseGraveyardCardToZone` (untargeted resolution-time graveyard choice)"
-    )))
+    spec.validate()
+        .map_err(|e| err(format!("invalid choose_own_graveyard_return spec: {}", e.detail)))?;
+    Ok(Operation::ChooseGraveyardCardToZone {
+        spec: Box::new(spec),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -545,14 +772,139 @@ mod tests {
                 .unwrap_err();
         assert!(err.message.contains("RecycleGraveyardsIntoLibraries"));
 
+        // sv=11 (Tomb Fortress): mandatory single creature to battlefield.
         let choose_own = json!({
             "op": "choose_own_graveyard_return",
             "player": "$controller",
             "selection": { "schema_version": 11, "types_any": ["creature"] }
         });
-        let err = lower_choose_own_graveyard_return(&gy_ctx, as_map(&choose_own), &[], &mut derivs)
-            .unwrap_err();
-        assert!(err.message.contains("ChooseGraveyardCardToZone"));
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&choose_own), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.destination == GraveyardReturnDestination::Battlefield
+                    && spec.types_any == vec![CardType::Creature]
+                    && spec.max_count == Some(1)
+                    && !spec.optional
+        ));
+
+        // sv=8 (Lively Dirge): up to two creatures, total MV <= 4, to battlefield.
+        let lively = json!({
+            "op": "choose_own_graveyard_return",
+            "player": "$controller",
+            "selection": { "schema_version": 8, "total_mana_value_max": 4, "types_any": ["creature"] }
+        });
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&lively), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.destination == GraveyardReturnDestination::Battlefield
+                    && spec.total_mana_value_max == Some(4)
+                    && spec.max_count == Some(2)
+                    && spec.optional
+        ));
+
+        // sv=13 (Technomancer): any number of artifact creatures, total MV <= 6.
+        let tech = json!({
+            "op": "choose_own_graveyard_return",
+            "player": "$controller",
+            "selection": { "schema_version": 13, "total_mana_value_max": 6, "types_any": [] }
+        });
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&tech), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.destination == GraveyardReturnDestination::Battlefield
+                    && spec.types_all == vec![CardType::Artifact, CardType::Creature]
+                    && spec.total_mana_value_max == Some(6)
+                    && spec.max_count.is_none()
+        ));
+
+        // sv=6 (Deeproot Wayfinder): optional land tapped to battlefield.
+        let wayfinder = json!({
+            "op": "choose_own_graveyard_return",
+            "player": "$controller",
+            "selection": { "schema_version": 6, "types_any": ["land"] }
+        });
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&wayfinder), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.destination == GraveyardReturnDestination::Battlefield
+                    && spec.tapped
+                    && spec.optional
+        ));
+
+        // sv=12 (Roots of Wisdom): land or Elf to hand, else draw.
+        let roots = json!({
+            "op": "choose_own_graveyard_return",
+            "player": "$controller",
+            "selection": { "alternate_subtype": "elf", "schema_version": 12, "types_any": ["land"] }
+        });
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&roots), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.destination == GraveyardReturnDestination::Hand
+                    && spec.alternate_subtype.as_deref() == Some("elf")
+                    && spec.draw_if_none_returned
+        ));
+
+        // Obscura Confluence: bound target player returns a creature card to hand.
+        let obscura = json!({
+            "op": "choose_own_graveyard_return",
+            "opponent_hand_return": "target_creature_card",
+            "player": "$target.0"
+        });
+        let op = lower_choose_own_graveyard_return(
+            &gy_ctx,
+            as_map(&obscura),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.actor == GraveyardReturnActor::BoundTarget { slot: 0 }
+                    && spec.destination == GraveyardReturnDestination::Hand
+                    && spec.types_any == vec![CardType::Creature]
+        ));
+
+        // Skullwinder: chosen opponent returns any card to hand.
+        let skull = json!({
+            "op": "choose_own_graveyard_return",
+            "opponent_hand_return": "opponent",
+            "player": "$controller"
+        });
+        let op = lower_choose_own_graveyard_return(&gy_ctx, as_map(&skull), &[], &mut derivs)
+            .unwrap();
+        assert!(matches!(
+            op,
+            Operation::ChooseGraveyardCardToZone { ref spec }
+                if spec.actor == GraveyardReturnActor::ChosenOpponent
+                    && spec.destination == GraveyardReturnDestination::Hand
+                    && spec.types_any.is_empty()
+        ));
+
+        // Unsupported defender-scoped shape still fails closed.
+        let defender = json!({
+            "op": "choose_own_graveyard_return",
+            "player": "$controller",
+            "defender": "$context.defending_player",
+            "defender_chosen": false,
+            "graveyard_owner": "$controller",
+            "selection": { "schema_version": 6, "types_any": [] }
+        });
+        assert!(
+            lower_choose_own_graveyard_return(&gy_ctx, as_map(&defender), &[], &mut derivs)
+                .is_err()
+        );
 
         let cast_gy = json!({
             "op": "cast_targeted_graveyard_spell",
@@ -563,7 +915,7 @@ mod tests {
         });
         let err = lower_cast_targeted_graveyard_spell(&gy_ctx, as_map(&cast_gy), &[], &mut derivs)
             .unwrap_err();
-        assert!(err.message.contains("CastTargetedGraveyardSpell"));
+        assert!(err.message.contains("requires exactly 1 target"));
 
         let rand_ret = json!({
             "op": "return_random_graveyard_cards",

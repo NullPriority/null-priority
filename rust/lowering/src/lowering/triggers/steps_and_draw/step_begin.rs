@@ -19,7 +19,7 @@ use std::fmt;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_i32, exact_nonempty_str,
-    exact_str, exact_str_list, exact_u32,
+    exact_str, exact_str_list, exact_u32, keyword_from_name,
 };
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::{parse_card_type, parse_zone};
@@ -107,6 +107,51 @@ const FPSC_SIMPLE_KEYS: &[&str] = &["kind", "amount", "counter_name", "schema_ve
 const FPSC_UPKEEP_HAND_KEYS: &[&str] = &["comparison", "kind", "schema_version", "threshold"];
 const FPSC_COMPOUND_KEYS: &[&str] = &["kind", "amount", "counter_name", "schema_version", "terms"];
 const FPSC_TOTAL_TOUGHNESS_KEYS: &[&str] = &["kind", "minimum", "schema_version"];
+const FPSC_SOURCE_DAMAGE_OPP_KEYS: &[&str] = &["kind", "require_combat", "schema_version"];
+const FPSC_CREATURE_KEYWORD_ABSENCE_KEYS: &[&str] = &["keyword", "kind", "schema_version"];
+const HISTORY_QUERY_KEYS_WITH_SOURCE_ONLY: &[&str] = &[
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "source_only",
+    "types_all",
+    "types_any",
+];
+const HISTORY_QUERY_KEYS_WITH_CREATURE_SUBTYPE_DIED: &[&str] = &[
+    "creature_subtype",
+    "event",
+    "exclude_source",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "token",
+    "types_all",
+    "types_any",
+];
+const HISTORY_QUERY_KEYS_WITH_CREATURE_SUBTYPE_ENTERED: &[&str] = &[
+    "creature_subtype",
+    "event",
+    "exclude_source",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
+const HISTORY_QUERY_KEYS_WITH_ARTIFACT_SUBTYPE: &[&str] = &[
+    "artifact_subtype",
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
 const OP_AND_KEYS: &[&str] = &["conditions", "op"];
 
 const SOURCE_ATTACHMENT_CONTROLLER_KEYS: &[&str] = &["field", "op", "required_type", "value"];
@@ -181,7 +226,7 @@ impl StepBeginPlayerSpec {
             Self::AttachedPermanentController { required_type } => {
                 Some(StepPlayer::AttachedPermanentController { required_type })
             }
-            Self::AttachedPlayer => None,
+            Self::AttachedPlayer => Some(StepPlayer::AttachedPlayer),
         }
     }
 }
@@ -778,6 +823,31 @@ fn parse_step_begin_spec(
                     PublicCondition::ControllerIsMonarch,
                 ));
             }
+            "opposing_active_monarch" => {
+                if intervening.is_some() {
+                    return Err(LoweringError::native(
+                        "step.begin carries multiple intervening condition clauses",
+                    ));
+                }
+                if !map_has_exact_keys(map, &["field", "op", "value"]) {
+                    return Err(LoweringError::native(
+                        "opposing_active_monarch clause has unexpected keys",
+                    ));
+                }
+                if exact_str(&map["op"], "opposing_active_monarch.op")? != "eq" {
+                    return Err(LoweringError::native(
+                        "opposing_active_monarch must use op `eq`",
+                    ));
+                }
+                if !exact_bool(&map["value"], "opposing_active_monarch.value")? {
+                    return Err(LoweringError::native(
+                        "opposing_active_monarch.value must be literal `true`",
+                    ));
+                }
+                intervening = Some(StepBeginInterveningSpec::NativePublic(
+                    PublicCondition::OpponentIsMonarch,
+                ));
+            }
             "later_than_second_main_phase" => {
                 if only_first_postcombat_main {
                     return Err(LoweringError::native(
@@ -1151,6 +1221,66 @@ fn parse_condition_payload(
                 },
             ))
         }
+        "source_entered_before_this_turn" => {
+            if !map_has_exact_keys(map, FPSC_SIMPLE_KEYS)
+                || cond_sv != 1
+                || !map["amount"].is_null()
+                || !map["counter_name"].is_null()
+            {
+                return Err(LoweringError::native(format!(
+                    "malformed `source_entered_before_this_turn` envelope (sv={cond_sv})"
+                )));
+            }
+            Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::SourceEnteredBeforeThisTurn,
+            ))
+        }
+        "source_dealt_damage_to_opponent_this_turn" => {
+            if !map_has_exact_keys(map, FPSC_SOURCE_DAMAGE_OPP_KEYS) || cond_sv != 1 {
+                return Err(LoweringError::native(format!(
+                    "malformed `source_dealt_damage_to_opponent_this_turn` envelope (sv={cond_sv})"
+                )));
+            }
+            let require_combat = exact_bool(
+                &map["require_combat"],
+                "source_dealt_damage_to_opponent_this_turn.require_combat",
+            )?;
+            Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::SourceDealtDamageToOpponentThisTurn { require_combat },
+            ))
+        }
+        "controller_creature_keyword_absence" => {
+            if !map_has_exact_keys(map, FPSC_CREATURE_KEYWORD_ABSENCE_KEYS) || cond_sv != 1 {
+                return Err(LoweringError::native(format!(
+                    "malformed `controller_creature_keyword_absence` envelope (sv={cond_sv})"
+                )));
+            }
+            let kw_name = exact_nonempty_str(
+                &map["keyword"],
+                "controller_creature_keyword_absence.keyword",
+            )?;
+            let keyword = keyword_from_name(kw_name).ok_or_else(|| {
+                LoweringError::native(format!(
+                    "unsupported controller_creature_keyword_absence keyword `{kw_name}`"
+                ))
+            })?;
+            Ok(StepBeginInterveningSpec::NativeIntervening(
+                InterveningCondition::BattlefieldCountAtMost {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Battlefield,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            keywords_all: vec![keyword],
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::Count,
+                    },
+                    maximum: 0,
+                },
+            ))
+        }
         "query_count_at_least" => parse_graveyard_query_count(schema_version, map, cond_sv),
         "controller_noncreature_spell_cast_count_at_least" | "controller_is_monarch" => {
             if !map_has_exact_keys(map, FPSC_SIMPLE_KEYS) || cond_sv != 1 {
@@ -1382,11 +1512,24 @@ fn parse_history_count_spec(
         .ok_or_else(|| LoweringError::native("history_query must be a JSON object"))?;
     let has_origin = hq.contains_key("origin");
     let has_excluded_origin = hq.contains_key("excluded_origin");
+    let is_source_only_shape = map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_SOURCE_ONLY);
+    let is_creature_subtype_died_shape =
+        map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_CREATURE_SUBTYPE_DIED);
+    let is_creature_subtype_entered_shape =
+        map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_CREATURE_SUBTYPE_ENTERED);
+    let is_artifact_subtype_shape =
+        map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_ARTIFACT_SUBTYPE);
+    let has_non_null_origin = has_origin && !hq["origin"].is_null();
     let keys_ok = map_has_exact_keys(hq, HISTORY_QUERY_KEYS)
-        || (map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_ORIGIN) && hq["origin"].is_null())
+        || (map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_ORIGIN)
+            && (hq["origin"].is_null() || hq["origin"].is_string()))
         || (map_has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_EXCLUDED_ORIGIN)
             && (hq["excluded_origin"].is_null()
-                || hq["excluded_origin"].as_str() == Some("battlefield")));
+                || hq["excluded_origin"].as_str() == Some("battlefield")))
+        || is_source_only_shape
+        || is_creature_subtype_died_shape
+        || is_creature_subtype_entered_shape
+        || is_artifact_subtype_shape;
     if !keys_ok {
         return Err(LoweringError::native(
             "history_query does not match expected schema keys",
@@ -1426,6 +1569,120 @@ fn parse_history_count_spec(
     if exclude_battlefield_origin && event != "card_arrived_graveyard" {
         return Err(LoweringError::native(
             "history_query.excluded_origin=`battlefield` is only supported on `card_arrived_graveyard`",
+        ));
+    }
+    if has_non_null_origin {
+        if event != "spell_cast"
+            || reduction != "count"
+            || !types_all.is_empty()
+            || !types_any.is_empty()
+            || !excluded_types.is_empty()
+        {
+            return Err(LoweringError::native(
+                "history_query with non-null `origin` is only supported on unfiltered `spell_cast` count",
+            ));
+        }
+        let origin_zone = parse_zone(exact_str(&hq["origin"], "history_query.origin")?)?;
+        return Ok(StepBeginInterveningSpec::NativePublic(
+            native_turn_history_condition(
+                TurnMetric::SpellsCastFromOrigin {
+                    scope,
+                    origin: origin_zone,
+                },
+                comparison,
+                threshold,
+            ),
+        ));
+    }
+    if is_source_only_shape {
+        let source_only = exact_bool(&hq["source_only"], "history_query.source_only")?;
+        if source_only
+            && comparison == StepBeginComparison::AtLeast
+            && threshold == 1
+            && event == "permanent_counter_received"
+            && reduction == "count"
+            && scope == ZoneScope::AllPlayers
+            && types_all.is_empty()
+            && types_any.is_empty()
+            && excluded_types.is_empty()
+        {
+            return Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::SourceReceivedCounterThisTurn,
+            ));
+        }
+        return Err(LoweringError::native(
+            "unsupported history_query `source_only` envelope on step.begin",
+        ));
+    }
+    if is_creature_subtype_died_shape {
+        let exclude_source = exact_bool(&hq["exclude_source"], "history_query.exclude_source")?;
+        let subtype = exact_nonempty_str(&hq["creature_subtype"], "history_query.creature_subtype")?;
+        if exclude_source
+            && hq["token"].is_null()
+            && comparison == StepBeginComparison::AtLeast
+            && threshold == 1
+            && event == "permanent_died"
+            && reduction == "count"
+            && scope == ZoneScope::Controller
+            && types_all.is_empty()
+            && types_any.is_empty()
+            && excluded_types.is_empty()
+            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+        {
+            return Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::OtherPermanentSubtypeDiedThisTurn {
+                    subtype: subtype.to_string(),
+                },
+            ));
+        }
+        return Err(LoweringError::native(
+            "unsupported history_query `creature_subtype` death envelope on step.begin",
+        ));
+    }
+    if is_creature_subtype_entered_shape {
+        let exclude_source = exact_bool(&hq["exclude_source"], "history_query.exclude_source")?;
+        let subtype = exact_nonempty_str(&hq["creature_subtype"], "history_query.creature_subtype")?;
+        if exclude_source
+            && comparison == StepBeginComparison::AtLeast
+            && threshold == 1
+            && event == "permanent_entered"
+            && reduction == "count"
+            && scope == ZoneScope::Controller
+            && types_all.is_empty()
+            && types_any.is_empty()
+            && excluded_types.is_empty()
+            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+        {
+            return Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::OtherPermanentSubtypeEnteredThisTurn {
+                    subtype: subtype.to_string(),
+                },
+            ));
+        }
+        return Err(LoweringError::native(
+            "unsupported history_query `creature_subtype` entry envelope on step.begin",
+        ));
+    }
+    if is_artifact_subtype_shape {
+        let subtype = exact_nonempty_str(&hq["artifact_subtype"], "history_query.artifact_subtype")?;
+        if comparison == StepBeginComparison::AtLeast
+            && threshold == 1
+            && event == "artifact_subtype_sacrificed"
+            && reduction == "count"
+            && scope == ZoneScope::Controller
+            && types_all.is_empty()
+            && types_any.is_empty()
+            && excluded_types.is_empty()
+            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+        {
+            return Ok(StepBeginInterveningSpec::NativePublic(
+                PublicCondition::ArtifactSubtypeSacrificedThisTurn {
+                    subtype: subtype.to_string(),
+                },
+            ));
+        }
+        return Err(LoweringError::native(
+            "unsupported history_query `artifact_subtype` sacrifice envelope on step.begin",
         ));
     }
 
@@ -1512,6 +1769,10 @@ fn parse_history_count_spec(
                 scope,
                 card_type: Some(*card_type),
             })
+        }
+        ("card_arrived_exile", "count", [], [], []) => Some(TurnMetric::CardsArrivedExile { scope }),
+        ("permanent_arrived_hand", "count", [], [], []) => {
+            Some(TurnMetric::PermanentsArrivedHand { scope })
         }
         _ => None,
     };
@@ -1698,6 +1959,37 @@ fn parse_public_fact_spec(
                 },
                 minimum: amount,
             }),
+            "controller_graveyard_distinct_mana_values" => {
+                Some(PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Graveyard {
+                            scope: ZoneScope::Controller,
+                        },
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::DistinctManaValues,
+                    },
+                    minimum: amount,
+                })
+            }
+            "controller_life_above_starting" => {
+                Some(PublicCondition::ControllerLifeAboveStartingAtLeast { minimum: amount })
+            }
+            "opponent_creature_count_maximum" => {
+                Some(PublicCondition::AnyOpponentCreatureCountAtLeast { minimum: amount })
+            }
+            "controller_other_creatures_entered_this_turn" => {
+                Some(PublicCondition::OtherCreatureEnteredThisTurnAtLeast { minimum: amount })
+            }
+            "controls_a_greatest_mana_value_artifact" if amount == 1 => {
+                Some(PublicCondition::ControlsGreatestManaValueArtifact)
+            }
+            "controls_each_greatest_power_creature" if amount == 1 => {
+                Some(PublicCondition::ControlsEachGreatestPowerCreature)
+            }
             _ => None,
         };
         if let Some(cond) = native {
@@ -1880,12 +2172,10 @@ fn collect_spec_gaps(spec: &StepBeginSpec, gaps: &mut Vec<StepBeginGap>) {
         }
     }
     match spec.player {
-        StepBeginPlayerSpec::AttachedPlayer => {
-            gaps.push(StepBeginGap::MissingStepPlayerAttachedPlayer);
-        }
         StepBeginPlayerSpec::Controller(_)
         | StepBeginPlayerSpec::Owner
-        | StepBeginPlayerSpec::AttachedPermanentController { .. } => {}
+        | StepBeginPlayerSpec::AttachedPermanentController { .. }
+        | StepBeginPlayerSpec::AttachedPlayer => {}
     }
     if let Some(intervening) = &spec.intervening {
         collect_intervening_gaps(intervening, gaps);
@@ -2175,11 +2465,57 @@ mod tests {
                 ),
             );
             match classify_step_begin_w8(ctx, &ab) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.intervening,
+                        Some(InterveningCondition::Public {
+                            condition: PublicCondition::QuantityAtLeast {
+                                subject: ConditionSubject::Source,
+                                quantity: QueryQuantity {
+                                    domain: QueryDomain::TurnHistory(TurnMetric::CardsDiscarded {
+                                        scope: ZoneScope::Opponent,
+                                    }),
+                                    predicate: ObjectPredicate::default(),
+                                    reduction: QueryReduction::Count,
+                                },
+                                minimum: 1,
+                            },
+                        })
+                    );
+                }
+                other => panic!("unexpected classification: {other:?}"),
+            }
+
+            let pending = make_ability(
+                "battlefield",
+                fpsc_wrap(
+                    "end_step",
+                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                    json!({
+                        "kind": "history_count_at_least",
+                        "amount": 1,
+                        "counter_name": null,
+                        "schema_version": 8,
+                        "history_query": {
+                            "event": "permanent_died",
+                            "excluded_types": [],
+                            "reduction": "count",
+                            "relation": "opponents",
+                            "schema_version": 1,
+                            "types_all": [],
+                            "types_any": []
+                        }
+                    }),
+                ),
+            );
+            match classify_step_begin_w8(ctx, &pending) {
                 StepBeginClassification::PendingNativeExtension { gaps, .. } => {
                     assert!(matches!(
                         gaps.as_slice(),
                         [StepBeginGap::MissingTurnMetric {
-                            metric: ProposedTurnMetric::CardDiscarded {
+                            metric: ProposedTurnMetric::PermanentDied {
                                 scope: ZoneScope::Opponent
                             }
                         }]
@@ -3167,6 +3503,14 @@ mod tests {
                         scope: ZoneScope::AllPlayers,
                     },
                 ),
+                (
+                    "card_discarded",
+                    "any_player",
+                    vec![],
+                    TurnMetric::CardsDiscarded {
+                        scope: ZoneScope::AllPlayers,
+                    },
+                ),
             ];
             for (event, relation, types_all, expected_metric) in cases {
                 let ab = make_ability("battlefield", make_hq(event, relation, types_all));
@@ -3193,8 +3537,8 @@ mod tests {
                 }
             }
 
-            // `card_discarded` remains Pending until promoted.
-            for event in ["card_discarded"] {
+            // `permanent_died` (without creature_subtype/exclude_source) remains Pending until promoted.
+            for event in ["permanent_died"] {
                 let ab = make_ability("battlefield", make_hq(event, "any_player", vec![]));
                 assert!(
                     matches!(
@@ -3650,6 +3994,431 @@ mod tests {
                 }
                 other => panic!("expected Lowered Delirium condition, got {other:?}"),
             }
+        });
+    }
+
+    #[test]
+    fn lowers_w7_002_step_begin_slices_and_keeps_deferred_fail_closed() {
+        with_ctx(6, |ctx| {
+            // 1. Wrangler / Canyon Crab / Jem Lightfoote: spell_cast origin="hand"
+            let no_hand_spell = make_ability(
+                "battlefield",
+                fpsc_wrap(
+                    "end_step",
+                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                    json!({
+                        "kind": "history_count_at_most",
+                        "amount": 0,
+                        "counter_name": null,
+                        "schema_version": 8,
+                        "history_query": {
+                            "event": "spell_cast",
+                            "excluded_types": [],
+                            "origin": "hand",
+                            "reduction": "count",
+                            "relation": "controller",
+                            "schema_version": 2,
+                            "types_all": [],
+                            "types_any": []
+                        }
+                    }),
+                ),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &no_hand_spell),
+                StepBeginClassification::Lowered(_)
+            ));
+
+            // 2. Shadow of the Second Sun / Curse of the Bloody Tome: source_attached_player
+            let curse = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        { "field": "step", "op": "eq", "value": "upkeep" },
+                        { "field": "source_attached_player", "op": "eq", "value": "$context.player" }
+                    ]
+                }),
+            );
+            match classify_step_begin_w8(ctx, &curse) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.timing,
+                        Timing::Step {
+                            step: Step::Upkeep,
+                            player: StepPlayer::AttachedPlayer,
+                            only_first_postcombat_main: false,
+                        }
+                    );
+                }
+                other => panic!("expected Lowered AttachedPlayer, got {other:?}"),
+            }
+
+            // 3. Whirling Dervish / Dunerider Outlaw
+            let dervish = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        { "field": "step", "op": "eq", "value": "end_step" },
+                        {
+                            "field": "fixed_public_state_condition",
+                            "op": "truthy",
+                            "value": true,
+                            "condition": {
+                                "kind": "source_dealt_damage_to_opponent_this_turn",
+                                "require_combat": false,
+                                "schema_version": 1
+                            }
+                        }
+                    ]
+                }),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &dervish),
+                StepBeginClassification::Lowered(_)
+            ));
+
+            // 4. Cactuar, Jadar, Queen Marchesa, Sanguine Spy, Padeem, Might Makes Right, Doctor Strange, Wary Farmer, Defense of the Heart
+            for ab in [
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({"kind": "source_entered_before_this_turn", "amount": null, "counter_name": null, "schema_version": 1}),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({"kind": "controller_creature_keyword_absence", "keyword": "decayed", "schema_version": 1}),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    json!({
+                        "all": [
+                            { "field": "player", "op": "eq", "value": "$source.controller" },
+                            { "field": "step", "op": "eq", "value": "upkeep" },
+                            { "field": "opposing_active_monarch", "op": "eq", "value": true }
+                        ]
+                    }),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "public_fact_at_least",
+                            "amount": 5,
+                            "counter_name": null,
+                            "fact": "controller_graveyard_distinct_mana_values",
+                            "fact_parameter": null,
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "upkeep",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "public_fact_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "fact": "controls_a_greatest_mana_value_artifact",
+                            "fact_parameter": null,
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "beginning_combat",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "public_fact_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "fact": "controls_each_greatest_power_creature",
+                            "fact_parameter": null,
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    json!({
+                        "all": [
+                            { "field": "step", "op": "eq", "value": "beginning_combat" },
+                            {
+                                "field": "fixed_public_state_condition",
+                                "op": "truthy",
+                                "value": true,
+                                "condition": {
+                                    "kind": "public_fact_at_least",
+                                    "amount": 10,
+                                    "counter_name": null,
+                                    "fact": "controller_life_above_starting",
+                                    "fact_parameter": null,
+                                    "predicate": null,
+                                    "quantity": null,
+                                    "schema_version": 4
+                                }
+                            }
+                        ]
+                    }),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "public_fact_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "fact": "controller_other_creatures_entered_this_turn",
+                            "fact_parameter": null,
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "upkeep",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "public_fact_at_least",
+                            "amount": 3,
+                            "counter_name": null,
+                            "fact": "opponent_creature_count_maximum",
+                            "fact_parameter": null,
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "event": "card_arrived_exile",
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "any_player",
+                                "schema_version": 1,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "event": "permanent_arrived_hand",
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "controller",
+                                "schema_version": 1,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "event": "permanent_counter_received",
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "any_player",
+                                "schema_version": 8,
+                                "source_only": true,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "creature_subtype": "human",
+                                "event": "permanent_died",
+                                "exclude_source": true,
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "controller",
+                                "schema_version": 4,
+                                "token": null,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "beginning_combat",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "creature_subtype": "human",
+                                "event": "permanent_entered",
+                                "exclude_source": true,
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "controller",
+                                "schema_version": 13,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+                make_ability(
+                    "battlefield",
+                    fpsc_wrap(
+                        "end_step",
+                        json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                        json!({
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "schema_version": 8,
+                            "history_query": {
+                                "artifact_subtype": "food",
+                                "event": "artifact_subtype_sacrificed",
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "controller",
+                                "schema_version": 4,
+                                "types_all": [],
+                                "types_any": []
+                            }
+                        }),
+                    ),
+                ),
+            ] {
+                assert!(
+                    matches!(classify_step_begin_w8(ctx, &ab), StepBeginClassification::Lowered(_)),
+                    "expected Lowered for {:?}",
+                    ab.event_condition
+                );
+            }
+
+            // Deferred fail-closed checks:
+            // a) actor-less `creature_counters_placed` stays PendingNativeExtension (Lord Jyscal Guado / Lasting Tarfire)
+            let counters_placed = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        { "field": "step", "op": "eq", "value": "end_step" },
+                        {
+                            "field": "fixed_public_state_condition",
+                            "op": "truthy",
+                            "value": true,
+                            "condition": {
+                                "kind": "history_count_at_least",
+                                "amount": 1,
+                                "counter_name": null,
+                                "schema_version": 8,
+                                "history_query": {
+                                    "event": "creature_counters_placed",
+                                    "excluded_types": [],
+                                    "reduction": "count",
+                                    "relation": "controller",
+                                    "schema_version": 10,
+                                    "types_all": ["creature"],
+                                    "types_any": []
+                                }
+                            }
+                        }
+                    ]
+                }),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &counters_placed),
+                StepBeginClassification::PendingNativeExtension { .. }
+            ));
+
+            // b) `controller_has_the_initiative` stays PendingNativeExtension (Imoen / Safana; pending w7_011)
+            let initiative = make_ability(
+                "battlefield",
+                fpsc_wrap(
+                    "end_step",
+                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                    json!({
+                        "kind": "public_fact_at_least",
+                        "amount": 1,
+                        "counter_name": null,
+                        "fact": "controller_has_the_initiative",
+                        "fact_parameter": null,
+                        "predicate": null,
+                        "quantity": null,
+                        "schema_version": 4
+                    }),
+                ),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &initiative),
+                StepBeginClassification::PendingNativeExtension { .. }
+            ));
         });
     }
 }

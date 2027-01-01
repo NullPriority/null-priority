@@ -24,11 +24,15 @@ pub enum TriggerEvent {
         recipient: PlayerRelation,
         combat: Option<bool>,
     },
-    /// Closed v6 filtered `damage.dealt` trigger descriptor (D1–D4).
+    /// Closed v6 filtered `damage.dealt` trigger descriptor (D1–D4, plus Wave 7 bounds/limits/intervening).
     DamageDealtFiltered {
         filter: super::DamageDealtFilter,
         #[serde(default, skip_serializing_if = "is_false")]
         batch: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<crate::game::events::UsageLimit>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intervening: Option<crate::game::events::InterveningCondition>,
     },
     /// Closed v6 filtered `creature.dies` observer trigger descriptor (K1/K3/K4/K5).
     DiesObserverFiltered {
@@ -327,6 +331,7 @@ impl TriggerEvent {
                             Timing::BecomesBlocked { .. } => (3, 1),
                             Timing::TurnedFaceUp { .. } => (4, 0),
                             Timing::SelfCombatDamage { .. } => (5, 0),
+                            Timing::ControlledCombatDamageToPlayer { .. } => (5, 1),
                             Timing::Sacrificed { .. } => (6, 0),
                             Timing::RoomFullyUnlocked { .. } => (7, 0),
                             Timing::BecameTarget { .. } => (8, 0),
@@ -340,7 +345,15 @@ impl TriggerEvent {
                             Timing::LandPlayed { .. } => (15, 0),
                             _ => return false,
                         };
-                        subscription.cardinality == Cardinality::EachMember
+                        let cardinality_ok = if matches!(
+                            subscription.timing,
+                            Timing::ControlledCombatDamageToPlayer { .. }
+                        ) {
+                            subscription.cardinality == Cardinality::OneOrMore
+                        } else {
+                            subscription.cardinality == Cardinality::EachMember
+                        };
+                        cardinality_ok
                             && subscription.validate().is_ok()
                             && seen.insert(stage)
                     })
@@ -369,7 +382,18 @@ impl TriggerEvent {
             Self::SagaChapter { chapter } => *chapter > 0,
             Self::SelfMutated => true,
             Self::SelfClassLevelChanged { level } => matches!(level, 2 | 3),
-            Self::DamageDealtFiltered { filter, .. } => filter.validate().is_ok(),
+            Self::DamageDealtFiltered {
+                filter,
+                limit,
+                intervening,
+                ..
+            } => {
+                filter.validate().is_ok()
+                    && (*limit).is_none_or(|l| {
+                        l == crate::game::events::UsageLimit::OncePerTurnLiveIncarnation
+                    })
+                    && intervening.as_ref().is_none_or(|c| c.validate().is_ok())
+            }
             Self::DiesObserverFiltered { source, filter } => {
                 use crate::game::events::death_observers::DiesSubjectFilter;
                 use crate::game::events::SourceRoster;
@@ -622,8 +646,11 @@ mod tests {
                 source_relation: DamageSourceRelation::ControlledBySourceController,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             },
             batch: false,
+            limit: None,
+            intervening: None,
         };
         assert!(valid.requires_v6());
         assert!(valid.is_closed());
@@ -637,8 +664,11 @@ mod tests {
                 source_relation: DamageSourceRelation::ControlledBySourceController,
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Player,
+                            ..DamageDealtFilter::default()
             },
             batch: true,
+            limit: None,
+            intervening: None,
         };
         assert!(valid_batch.requires_v6());
         assert!(valid_batch.is_closed());
@@ -657,6 +687,8 @@ mod tests {
                 ..DamageDealtFilter::default()
             },
             batch: false,
+            limit: None,
+            intervening: None,
         };
         assert!(invalid.requires_v6());
         assert!(!invalid.is_closed());

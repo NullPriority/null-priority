@@ -247,6 +247,7 @@ pub(super) fn lower_catalogless_granted_with_choices(
     let cost = ActivationCost {
         mana,
         tap_source,
+        untap_source: false,
         sacrifice_source,
         exile_source,
         discard_source: false,

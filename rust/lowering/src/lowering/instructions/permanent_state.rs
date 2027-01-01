@@ -105,7 +105,23 @@ fn lower_tap_base(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(map, &["op", "card"])?;
+    let while_source_remains_tapped = if map.contains_key("while_source_remains_tapped") {
+        if ctx.schema_version < 6 {
+            return Err(err(
+                "tap with `while_source_remains_tapped` requires schema version 6+",
+            ));
+        }
+        require_exact_keys(map, &["op", "card", "while_source_remains_tapped"])?;
+        if map.get("while_source_remains_tapped").and_then(Value::as_bool) != Some(true) {
+            return Err(err(
+                "tap `while_source_remains_tapped` must be `true` when present",
+            ));
+        }
+        true
+    } else {
+        require_exact_keys(map, &["op", "card"])?;
+        false
+    };
     if ctx.schema_version >= 6 && targets.is_empty() {
         let source = match str_field(map, "card") {
             Some("$event.damaged_permanent") => Some(EventObjectRef::DamagedPermanent),
@@ -127,6 +143,9 @@ fn lower_tap_base(
         require_resolving_source(ctx, true, true)?;
         if !is_permanent_target_list(targets) {
             return Err(err("tap requires a battlefield permanent target"));
+        }
+        if while_source_remains_tapped {
+            return Ok(Operation::TapTargetWhileSourceRemainsTapped { target: 0 });
         }
         return Ok(Operation::TapTarget { target: 0 });
     }
@@ -233,6 +252,36 @@ pub(super) fn lower_regenerate(
     ))
 }
 
+fn declaration_restriction_cap_ok(
+    ctx: &LoweringContext<'_>,
+    raw_restriction: &Value,
+    restriction: &_np_rules_native::game::combat::declaration_rules::DeclarationRestriction,
+) -> bool {
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    if raw_restriction.is_string() {
+        ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+    } else {
+        let kind = raw_restriction.get("kind").and_then(Value::as_str);
+        match (kind, restriction) {
+            (
+                Some("all_able_blockers"),
+                DeclarationRestriction::MustBeBlockedByAllIfAble,
+            ) => {
+                ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+                    && ctx.has_capability("combat.requirement.resolved_all_blockers")
+            }
+            (
+                Some("attack_each_combat_this_turn"),
+                DeclarationRestriction::AttackEachCombatIfAble,
+            ) => {
+                ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+                    && ctx.has_capability("combat.requirement.resolved_attack_this_turn")
+            }
+            _ => ctx.has_capability("combat.declaration.temporary_blocker_predicate"),
+        }
+    }
+}
+
 pub(super) fn lower_declaration_restriction(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -284,6 +333,52 @@ pub(super) fn lower_declaration_restriction(
         op.validate().map_err(|e| err(e.to_string()))?;
         return Ok(op);
     }
+    if exact_keys(map, &["op", "cards", "restriction"]) {
+        if ctx.schema_version < 6 {
+            return Err(err(
+                "plural declaration restriction grant requires schema version 6+",
+            ));
+        }
+        if str_field(map, "cards") != Some("$targets") {
+            return Err(err(
+                "declaration restriction grant requires `cards: \"$targets\"`",
+            ));
+        }
+        if targets.is_empty() || targets.len() > usize::from(u8::MAX) {
+            return Err(err(format!(
+                "declaration restriction target count {} is outside 1..={}",
+                targets.len(),
+                u8::MAX
+            )));
+        }
+        if !targets.iter().all(TargetRequirement::is_battlefield_object) {
+            return Err(err(
+                "declaration restriction `cards: \"$targets\"` requires battlefield permanent targets only",
+            ));
+        }
+        let restriction = combat_restrictions::lower_declaration_restriction(
+            &map["restriction"],
+            ctx.schema_version,
+        )?;
+        if !declaration_restriction_cap_ok(ctx, &map["restriction"], &restriction) {
+            return Err(err(
+                "declaration restriction grant lacks its required capability",
+            ));
+        }
+        if targets.len() == 1 {
+            return Ok(Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction,
+            });
+        }
+        let body = (0..targets.len() as u8)
+            .map(|slot| Operation::GrantDeclarationRestriction {
+                target: slot,
+                restriction: restriction.clone(),
+            })
+            .collect();
+        return Ok(Operation::Sequence { body });
+    }
     require_exact_keys(map, &["op", "card", "restriction"])?;
     let card = req_str(map, "card")?;
     let restriction = combat_restrictions::lower_declaration_restriction(
@@ -297,30 +392,7 @@ pub(super) fn lower_declaration_restriction(
         return Ok(Operation::GrantSelfDeclarationRestriction { restriction });
     }
     if card == "$target.0" && is_permanent_target_list(targets) {
-        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-        let cap_ok = if map["restriction"].is_string() {
-            ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
-        } else {
-            let kind = map["restriction"].get("kind").and_then(Value::as_str);
-            match (kind, &restriction) {
-                (
-                    Some("all_able_blockers"),
-                    DeclarationRestriction::MustBeBlockedByAllIfAble,
-                ) => {
-                    ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
-                        && ctx.has_capability("combat.requirement.resolved_all_blockers")
-                }
-                (
-                    Some("attack_each_combat_this_turn"),
-                    DeclarationRestriction::AttackEachCombatIfAble,
-                ) => {
-                    ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
-                        && ctx.has_capability("combat.requirement.resolved_attack_this_turn")
-                }
-                _ => ctx.has_capability("combat.declaration.temporary_blocker_predicate"),
-            }
-        };
-        if !cap_ok {
+        if !declaration_restriction_cap_ok(ctx, &map["restriction"], &restriction) {
             return Err(err(
                 "declaration restriction grant lacks its required capability",
             ));
@@ -935,5 +1007,138 @@ mod tests {
                 .message
                 .contains("lacks its required capability")
         );
+    }
+
+    #[test]
+    fn lower_declaration_restriction_supports_plural_cards_targets() {
+        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+
+        let (record, program) = make_record_and_program();
+        let mut derivs = Vec::new();
+        let ab: AbilityIR = serde_json::from_value(json!({
+            "ability_id": "spell:front",
+            "key": "test:spell:front",
+            "event": "resolve",
+            "active_zone": "stack",
+            "coverage": [],
+            "capability_dependencies": [
+                "combat.declaration.typed_components",
+                "continuous.resolution.declaration_rules_until_end_of_turn",
+                "target.revalidate_resolution"
+            ],
+            "effects": []
+        }))
+        .expect("AbilityIR");
+
+        let plural_cant_block = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "cards": "$targets",
+            "restriction": "cant_block"
+        }));
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+
+        // Single target collapses to direct GrantDeclarationRestriction.
+        let one_target = [TargetRequirement::Creature];
+        assert_eq!(
+            lower_declaration_restriction(&ctx, &plural_cant_block, &one_target, &mut derivs)
+                .unwrap(),
+            Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: DeclarationRestriction::CantBlock,
+            }
+        );
+
+        // Two targets (Markov Warlord / Unearthly Blizzard / Abandon the Post shape).
+        let two_targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+        assert_eq!(
+            lower_declaration_restriction(&ctx, &plural_cant_block, &two_targets, &mut derivs)
+                .unwrap(),
+            Operation::Sequence {
+                body: vec![
+                    Operation::GrantDeclarationRestriction {
+                        target: 0,
+                        restriction: DeclarationRestriction::CantBlock,
+                    },
+                    Operation::GrantDeclarationRestriction {
+                        target: 1,
+                        restriction: DeclarationRestriction::CantBlock,
+                    },
+                ],
+            }
+        );
+
+        // Rejects schema v5, empty targets, non-battlefield targets, malformed cards, extra keys.
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(
+            lower_declaration_restriction(&ctx_v5, &plural_cant_block, &two_targets, &mut derivs)
+                .is_err()
+        );
+        assert!(lower_declaration_restriction(&ctx, &plural_cant_block, &[], &mut derivs).is_err());
+        assert!(
+            lower_declaration_restriction(
+                &ctx,
+                &plural_cant_block,
+                &[TargetRequirement::Creature, TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+        let bad_cards = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "cards": "$target.0",
+            "restriction": "cant_block"
+        }));
+        assert!(
+            lower_declaration_restriction(&ctx, &bad_cards, &two_targets, &mut derivs).is_err()
+        );
+        let extra_key = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "cards": "$targets",
+            "restriction": "cant_block",
+            "extra": true
+        }));
+        assert!(
+            lower_declaration_restriction(&ctx, &extra_key, &two_targets, &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn lower_tap_while_source_remains_tapped_lowers_and_fails_closed() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("activate", "battlefield");
+        let mut ctx_v6 = LoweringContext::new(&record, &program, 6);
+        ctx_v6.current_ability = Some(&ab);
+        let targets = vec![TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+        let valid = parse_obj(json!({
+            "op": "tap",
+            "card": "$target.0",
+            "while_source_remains_tapped": true
+        }));
+        assert_eq!(
+            lower_tap_base(&ctx_v6, &valid, &targets, &mut derivs).unwrap(),
+            Operation::TapTargetWhileSourceRemainsTapped { target: 0 }
+        );
+
+        let false_flag = parse_obj(json!({
+            "op": "tap",
+            "card": "$target.0",
+            "while_source_remains_tapped": false
+        }));
+        assert!(lower_tap_base(&ctx_v6, &false_flag, &targets, &mut derivs).is_err());
+
+        let extra_key = parse_obj(json!({
+            "op": "tap",
+            "card": "$target.0",
+            "while_source_remains_tapped": true,
+            "extra": 1
+        }));
+        assert!(lower_tap_base(&ctx_v6, &extra_key, &targets, &mut derivs).is_err());
+
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(lower_tap_base(&ctx_v5, &valid, &targets, &mut derivs).is_err());
     }
 }

@@ -142,19 +142,19 @@ pub(crate) fn schedule_turn_skip(
     path: &InstructionPath,
 ) -> Result<bool, Error> {
     let source = resolving_turn_source(state, entry, path)?;
-    let Some(player) = effects::turn_skip_beneficiary(state, catalog, entry, path)? else {
+    let Some((player, count)) = effects::turn_skip_plan(state, catalog, entry, path)? else {
         return Ok(false);
     };
     if !live(state, player) {
         return Ok(false);
     }
-    let grant = active_agenda(state)?.schedule_skip(player, 1, |seat| seat == player)?;
+    let grant = active_agenda(state)?.schedule_skip(player, count, |seat| seat == player)?;
     super::record(
         state,
         SchedulerEvent::TurnSkipScheduled {
             player,
             grant: grant.id,
-            count: 1,
+            count,
             source,
         },
     )?;
@@ -339,6 +339,7 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                 SchedulerEvent::ExtraTurnScheduled { .. }
                     | SchedulerEvent::TurnEntryBegan { .. }
                     | SchedulerEvent::TurnSkipped { .. }
+                    | SchedulerEvent::ExtraTurnSkippedByStatic { .. }
                     | SchedulerEvent::ExtraTurnDeparted { .. }
                     | SchedulerEvent::TurnDepartureReconciled { .. }
                     | SchedulerEvent::DepartedTurnVisited { .. }
@@ -425,6 +426,15 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                 }
                 if matches!(entry.id, TurnEntryId::Normal(_)) {
                     agenda.bind_normal_boundary(entry, row.id)?;
+                }
+            }
+            SchedulerEvent::ExtraTurnSkippedByStatic { entry, .. } => {
+                if begun.is_some()
+                    || agenda.pop_extra_skipped_by_static().as_ref() != Some(entry)
+                {
+                    return Err(invalid_state(
+                        "Saved agenda statically skipped a different extra turn",
+                    ));
                 }
             }
             SchedulerEvent::ExtraTurnDeparted { entry } => {

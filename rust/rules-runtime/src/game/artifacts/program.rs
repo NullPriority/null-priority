@@ -756,6 +756,23 @@ pub enum AttachedActivationScope {
     Loyalty,
 }
 
+/// Source attachment subtype for `ability.static.attached-goad.v1` (CR 701.38).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachedGoadSubtype {
+    Aura,
+    Equipment,
+}
+
+/// Static targeting protection granted to a permanent's controller
+/// (`ability.static.controller-player-target-protection.v1`, CR 702.11c / 702.18a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerTargetProtection {
+    Hexproof,
+    Shroud,
+}
+
 /// Typed static rule for `ability.static.legend-rule-exemption.v1`
 /// (*Mirror Box*, *Sakashima of a Thousand Faces*, *The Master, Multiplied*, *Mirror Gallery*).
 #[allow(dead_code)]
@@ -887,6 +904,9 @@ pub enum AbilityKind {
     UntapStepRule {
         rule: super::UntapStepRule,
     },
+    TurnStepSkipRule {
+        rule: super::TurnStepSkipRule,
+    },
     StaticActionPermission {
         permission: crate::game::effects::static_permissions::StaticActionPermission,
     },
@@ -905,13 +925,24 @@ pub enum AbilityKind {
     ToughnessAssignment {
         rule: ToughnessAssignmentRule,
     },
+    /// CR 510.1c: Static rule allowing this creature to assign its combat damage
+    /// as though it weren't blocked without changing its blocked status.
+    AssignCombatDamageAsUnblocked,
     /// CR 602.2 / 605: Static rule prohibiting activation of abilities on the attached permanent.
     AttachedActivationRule {
         scope: AttachedActivationScope,
     },
+    /// CR 701.38: Static rule continuously goading the creature this Aura/Equipment is attached to.
+    AttachedGoad {
+        source_subtype: AttachedGoadSubtype,
+    },
     /// CR 601.2c / 702.11 / 702.18: Static rule prohibiting targeting matching objects.
     TargetProhibition {
         rule: super::TargetProhibitionRule,
+    },
+    /// CR 702.11c / 702.18a: Static rule granting hexproof or shroud to this permanent's controller.
+    ControllerPlayerTargetProtection {
+        protection: PlayerTargetProtection,
     },
     /// CR 702.47: Static splice cost ability functioning from its owner's hand.
     Splice {
@@ -928,6 +959,14 @@ pub enum AbilityKind {
     /// Static Wave 6C `action.permission` rule (graveyard Forest play, haste activation, loyalty cap/timing, conditional library-top land play).
     ActionPermissionRule {
         rule: crate::game::effects::action_permission_rules::ActionPermissionRule,
+    },
+    /// CR 103.6b: Static opening-hand reveal permission (`permission.action.opening-hand-reveal.v1`).
+    OpeningHandReveal {
+        timing: crate::game::effects::opening_hand_reveal::OpeningRevealTiming,
+    },
+    /// CR 113.6b / CR 109.5: Continuous modifier active only while its source card is in a graveyard.
+    GraveyardContinuous {
+        modifier: QualifiedContinuousModifier,
     },
 }
 
@@ -966,17 +1005,23 @@ impl AbilityKind {
             Self::BlockerRestriction { .. } => "blocker_restriction",
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
+            Self::TurnStepSkipRule { .. } => "turn_step_skip_rule",
             Self::StaticActionPermission { .. } => "static_action_permission",
             Self::CastStaticRule { .. } => "cast_static_rule",
             Self::LegendRuleExemption { .. } => "legend_rule_exemption",
             Self::CounterProhibition { .. } => "counter_prohibition",
             Self::ToughnessAssignment { .. } => "toughness_assignment",
+            Self::AssignCombatDamageAsUnblocked => "assign_combat_damage_as_unblocked",
             Self::AttachedActivationRule { .. } => "attached_activation_rule",
+            Self::AttachedGoad { .. } => "attached_goad",
             Self::TargetProhibition { .. } => "target_prohibition",
+            Self::ControllerPlayerTargetProtection { .. } => "controller_player_target_protection",
             Self::Splice { .. } => "splice",
             Self::TokenCreationReplacement { .. } => "token_creation_replacement",
             Self::LifeReplacement { .. } => "life_replacement",
             Self::ActionPermissionRule { .. } => "action_permission_rule",
+            Self::OpeningHandReveal { .. } => "opening_hand_reveal",
+            Self::GraveyardContinuous { .. } => "graveyard_continuous",
         }
     }
 
@@ -995,6 +1040,7 @@ impl AbilityKind {
                 | Self::Nightbound
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
+                | Self::TurnStepSkipRule { .. }
                 | Self::StaticActionPermission { .. }
                 | Self::CastStaticRule { .. }
                 | Self::HandSizeAdjustment { .. }
@@ -1004,13 +1050,18 @@ impl AbilityKind {
                 | Self::LegendRuleExemption { .. }
                 | Self::CounterProhibition { .. }
                 | Self::ToughnessAssignment { .. }
+                | Self::AssignCombatDamageAsUnblocked
                 | Self::AttachedActivationRule { .. }
+                | Self::AttachedGoad { .. }
                 | Self::TargetProhibition { .. }
+                | Self::ControllerPlayerTargetProtection { .. }
                 | Self::Splice { .. }
                 | Self::TokenCreationReplacement { .. }
                 | Self::LifeReplacement { .. }
                 | Self::ActionPermissionRule { .. }
+                | Self::OpeningHandReveal { .. }
                 | Self::ActivationCost { .. }
+                | Self::GraveyardContinuous { .. }
         )
     }
 
@@ -1024,6 +1075,7 @@ impl AbilityKind {
             Self::Continuous { .. }
                 | Self::QualifiedContinuous { .. }
                 | Self::QualifiedContinuousGroup { .. }
+                | Self::GraveyardContinuous { .. }
         )
     }
 
@@ -1033,6 +1085,7 @@ impl AbilityKind {
             Self::BandsWithOther { .. }
                 | Self::BlockerRestriction { .. }
                 | Self::AttackTax { .. }
+                | Self::AssignCombatDamageAsUnblocked
         )
     }
 }

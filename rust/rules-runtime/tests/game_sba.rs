@@ -1032,6 +1032,7 @@ mod v6_sba_witnesses {
                                     colored: [0; 6],
                                 },
                                 tap_source: false,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,

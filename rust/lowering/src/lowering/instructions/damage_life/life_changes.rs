@@ -107,6 +107,42 @@ fn require_committed_cast_mana_value(ctx: &LoweringContext<'_>, label: &str) -> 
     }
 }
 
+fn require_event_object_characteristic(
+    ctx: &LoweringContext<'_>,
+    label: &str,
+) -> LoweringResult<()> {
+    if ctx.schema_version < 6 {
+        return Err(err(format!(
+            "{label} event_object_characteristic requires schema version 6+"
+        )));
+    }
+    let Some(ability) = ctx.current_ability else {
+        return Err(err(format!(
+            "{label} event_object_characteristic requires a triggered ability context"
+        )));
+    };
+    if ability.active_zone == "battlefield"
+        && matches!(
+            ability.event.as_str(),
+            "creature.dies"
+                | "creature.enter"
+                | "permanent.enter"
+                | "permanent.leaves"
+                | "creature.leaves"
+                | "creature.attacks"
+                | "permanent.taps"
+                | "spell.cast"
+        )
+    {
+        Ok(())
+    } else {
+        Err(err(format!(
+            "{label} event_object_characteristic requires an admitted V6 battlefield event-object trigger (got event={:?}, active_zone={:?})",
+            ability.event, ability.active_zone
+        )))
+    }
+}
+
 fn require_target_characteristic(
     ctx: &LoweringContext<'_>,
     targets: &[TargetRequirement],
@@ -149,6 +185,9 @@ fn validate_dynamic_amount(
         }
         AmountExpr::Captured(BoundAmountRef::TargetCharacteristic { slot, .. }) => {
             require_target_characteristic(ctx, targets, *slot, label)
+        }
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic { .. }) => {
+            require_event_object_characteristic(ctx, label)
         }
         AmountExpr::Captured(BoundAmountRef::PaidObject { .. }) => {
             validate_activation_paid_object_amount(ctx, amount, label)
@@ -210,8 +249,7 @@ pub(crate) fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> Lowe
                     )));
                 }
                 "scalar_effect_amount" => match obj.get("origin").and_then(Value::as_str) {
-                    Some("event_object_characteristic")
-                    | Some("public_characteristic_aggregate")
+                    Some("public_characteristic_aggregate")
                     | Some("cast_mana_color_count") => {
                         return Err(err(format!(
                             "{label} scalar origin `{}` is not yet representable in AmountExpr",
@@ -239,8 +277,9 @@ pub(crate) fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> Lowe
 /// - `player: "$target.0"` without schema version 6+ and a single `Player | OpponentPlayer` target
 /// - `player` object refs (`target_controller_information` belongs to the
 ///   exact 2-instruction Swords exile path in `instructions::lower_life`)
-/// - unrepresented `delta` origins (`event_object_characteristic`,
-///   `public_characteristic_aggregate`). `committed_event_amount` is admitted on
+/// - unrepresented `delta` origins (`public_characteristic_aggregate`).
+///   `event_object_characteristic` is admitted on V6+ battlefield event-object
+///   triggers; `committed_event_amount` is admitted on
 ///   V6+ battlefield damage/life triggers matching `effects/admission.rs`, and
 ///   `committed_cast_spell_mana_value` is admitted on V6+ battlefield
 ///   `spell.cast` triggers.
@@ -1542,6 +1581,139 @@ mod tests {
                 &mut derivs,
             )
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn event_object_characteristic_lowers_and_gates() {
+        use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+        use crate::lowering::input::AbilityIR;
+
+        let rec = test_record(Some("{2}{W}"));
+        let prog = test_program();
+        let mut derivs = Vec::new();
+        let make_ability = |event: &str, active_zone: &str| AbilityIR {
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            ..AbilityIR::default()
+        };
+        let event_char = |ch: &str, binding: Option<&str>| {
+            json!({
+                "kind": "scalar_effect_amount",
+                "origin": "event_object_characteristic",
+                "schema_version": 1,
+                "characteristic": ch,
+                "coefficient": 1,
+                "binding_id": binding,
+                "history_fact": null
+            })
+        };
+
+        for event in ["creature.dies", "creature.enter", "permanent.enter"] {
+            let ab = make_ability(event, "battlefield");
+            let ctx = LoweringContext {
+                current_ability: Some(&ab),
+                ..LoweringContext::new(&rec, &prog, 6)
+            };
+            let life_op = lower_life_w9(
+                &ctx,
+                &obj(json!({"op": "life", "player": "$controller", "delta": event_char("toughness", None)})),
+                &[],
+                &mut derivs,
+            )
+            .unwrap();
+            assert_eq!(
+                life_op,
+                Operation::GainLifeAmount {
+                    amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                        characteristic: PaidObjectCharacteristic::Toughness,
+                        read: ObjectRead::CurrentOrDeparture,
+                    }),
+                    recipient: RecipientRef::Controller,
+                }
+            );
+        }
+
+        // Dying Wish (lose_life target player) & Fruit of the First Tree (draw)
+        let dies_ab = make_ability("creature.dies", "battlefield");
+        let dies_ctx = LoweringContext {
+            current_ability: Some(&dies_ab),
+            ..LoweringContext::new(&rec, &prog, 6)
+        };
+        let lose_op = lower_lose_life_w9(
+            &dies_ctx,
+            &obj(json!({
+                "op": "lose_life",
+                "player": "$target.0",
+                "amount": event_char("power", Some("front:front:n2:scalar:x:b88da0500fec08ad954f9b19"))
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            lose_op,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                        characteristic: PaidObjectCharacteristic::Power,
+                        read: ObjectRead::CurrentOrDeparture,
+                    }),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        let draw_op = lower_draw_w9(
+            &dies_ctx,
+            &obj(json!({
+                "op": "draw",
+                "player": "$controller",
+                "count": event_char("toughness", Some("front:front:n2:scalar:x:a0c6737de0b6368d037ac420")),
+                "private": true
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            draw_op,
+            Operation::DrawAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                    characteristic: PaidObjectCharacteristic::Toughness,
+                    read: ObjectRead::CurrentOrDeparture,
+                }),
+            }
+        );
+
+        // Reject: schema v5 and non-event-object trigger
+        let v5_ctx = LoweringContext {
+            current_ability: Some(&dies_ab),
+            ..LoweringContext::new(&rec, &prog, 5)
+        };
+        assert!(
+            lower_life_w9(
+                &v5_ctx,
+                &obj(json!({"op": "life", "player": "$controller", "delta": event_char("toughness", None)})),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+        let life_ab = make_ability("life.gained", "battlefield");
+        let life_ctx = LoweringContext {
+            current_ability: Some(&life_ab),
+            ..LoweringContext::new(&rec, &prog, 6)
+        };
+        assert!(
+            lower_life_w9(
+                &life_ctx,
+                &obj(json!({"op": "life", "player": "$controller", "delta": event_char("toughness", None)})),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
         );
     }
 }

@@ -101,6 +101,7 @@ pub(crate) fn lower_attached_permanent_graveyard_observer(
             toughness,
             required_counter,
             source_dealt_damage_this_turn: false,
+            ..DiesObserverFilter::default()
         },
     };
     if !event.is_closed() {

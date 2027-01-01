@@ -1511,6 +1511,7 @@ mod v6_interaction_witnesses {
                                 colored: [0; 6],
                             },
                             tap_source: true,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -1579,6 +1580,7 @@ mod v6_interaction_witnesses {
                                     colored: [0; 6],
                                 },
                                 tap_source: false,
+                                untap_source: false,
                                 sacrifice_source: false,
                                 exile_source: false,
                                 discard_source: false,
@@ -2215,6 +2217,7 @@ mod v6_interaction_witnesses {
                                 colored: [0; 6],
                             },
                             tap_source: false,
+                            untap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
                             discard_source: false,
@@ -2329,6 +2332,7 @@ mod v6_interaction_witnesses {
                 application_group: None,
                 source: None,
                 scope_filter: None,
+                aftermath_token: None,
             },
         )
         .unwrap();
@@ -2584,6 +2588,7 @@ mod v6_interaction_witnesses {
             destination: LinkedReturnDestination::BattlefieldController,
             tapped: true,
             delayed_next_end_step: false,
+            entry_counters: Vec::new(),
         };
         assert!(ret_ok.validate().is_ok());
         assert!(
@@ -2592,6 +2597,7 @@ mod v6_interaction_witnesses {
                 destination: LinkedReturnDestination::Hand,
                 tapped: true,
                 delayed_next_end_step: false,
+                entry_counters: Vec::new(),
             }
             .validate()
             .is_err()

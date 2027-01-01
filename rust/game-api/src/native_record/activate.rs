@@ -62,6 +62,9 @@ pub(super) fn validate_activation_cost_envelope(activation: &ActivationSpec) -> 
     if activation.requirements.mana_self_damage.is_some() {
         return Err(unsupported("legacy activation with mana_self_damage"));
     }
+    if activation.requirements.skip_actor_untap {
+        return Err(unsupported("legacy activation with skip_actor_untap"));
+    }
     if activation.requirements.limit.is_some()
         || !activation.requirements.extra_limits.is_empty()
     {
@@ -326,6 +329,7 @@ mod tests {
                     colored: [0; 6],
                 },
                 tap_source: true,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,

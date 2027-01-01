@@ -83,10 +83,9 @@ fn validate_manifest_dread_carrier(
 /// [`Operation::ManifestTop`].
 ///
 /// Admits schema v6+, `mode == "top"`, `player == "$controller"`, and no
-/// targets. Validates `dread` strictly via [`lower_manifest_dread`] before
-/// failing closed until native `Operation::ManifestDread`, private
-/// `PendingInstruction`, and atomic face-down entry land. Keeps
-/// `death_counter_count` and attachment/aura/counter riders failing closed.
+/// targets. Routes `mode == "dread"` through [`lower_manifest_dread`] into
+/// [`Operation::ManifestDread`]. Keeps `death_counter_count` and
+/// attachment/aura/counter riders failing closed.
 pub(crate) fn lower_manifest(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -124,11 +123,10 @@ pub(crate) fn lower_manifest(
     Ok(Operation::ManifestTop)
 }
 
-/// `manifest_dread` (CR 701.58) — validates the closed controller carrier
+/// Lower `manifest_dread` (CR 701.58 / CR 701.40b) into
+/// [`Operation::ManifestDread`] after validating the closed controller carrier
 /// shape (schema v6+, exact keys, `player == "$controller"`, 0 targets, no
-/// riders) and fails closed until native `Operation::ManifestDread`,
-/// `PendingInstruction::ManifestDread` (private top-2 domain), and atomic
-/// face-down entry commit exist in `rules-runtime`.
+/// riders).
 pub(crate) fn lower_manifest_dread(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -136,9 +134,7 @@ pub(crate) fn lower_manifest_dread(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     validate_manifest_dread_carrier(ctx, map, targets)?;
-    Err(err(
-        "manifest_dread (`manifest_card` mode=\"dread\") is outside the closed Operation::ManifestTop contract and requires native Operation::ManifestDread with PendingInstruction private top-2 choice and atomic face-down entry (CR 701.58)",
-    ))
+    Ok(Operation::ManifestDread)
 }
 
 /// `cloak` (CR 701.59) — fails closed until a native `Operation::Cloak`
@@ -271,31 +267,21 @@ mod tests {
     }
 
     #[test]
-    fn manifest_dread_validates_v6_and_closed_carrier_before_fail_closed() {
-        // Valid v6 controller dread carrier must NOT downgrade to Operation::ManifestTop;
-        // it must fail closed citing Operation::ManifestDread and PendingInstruction.
+    fn manifest_dread_validates_v6_and_lowers_closed_controller_carrier() {
+        // Valid v6 controller dread carrier lowers to Operation::ManifestDread
+        // (never downgraded to Operation::ManifestTop).
         for effect in [
             json!({ "op": "manifest_card", "mode": "dread", "player": "$controller" }),
             json!({ "op": "manifest", "mode": "dread", "player": "$controller" }),
         ] {
-            let err_from_manifest =
+            let from_manifest =
                 run_handler(lower_manifest, 6, "creature.dies.self", "battlefield", effect.clone(), &[])
-                    .unwrap_err();
-            let err_from_dread =
+                    .unwrap();
+            let from_dread =
                 run_handler(lower_manifest_dread, 6, "creature.dies.self", "battlefield", effect, &[])
-                    .unwrap_err();
-            for err in [err_from_manifest, err_from_dread] {
-                assert!(
-                    err.message.contains("Operation::ManifestDread"),
-                    "expected Operation::ManifestDread refusal, got: {}",
-                    err.message
-                );
-                assert!(
-                    err.message.contains("PendingInstruction"),
-                    "expected PendingInstruction privacy requirement, got: {}",
-                    err.message
-                );
-            }
+                    .unwrap();
+            assert_eq!(from_manifest, Operation::ManifestDread);
+            assert_eq!(from_dread, Operation::ManifestDread);
         }
 
         // Schema v5 gate fires BEFORE the missing-variant error.

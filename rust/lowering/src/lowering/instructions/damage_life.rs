@@ -651,7 +651,11 @@ fn lower_allocated_damage_base(
     {
         return Err(err("multikicker damage requires an {X} printed mana cost"));
     }
-    let slot = resolve_addon_slot(ability, instance_id)?;
+    let slot = crate::lowering::costs::multikicker::resolve_multikicker_addon_slot(
+        ctx,
+        ability,
+        instance_id,
+    )?;
     Ok(Operation::AllocatedDamage {
         allocation: AllocatedDamage::MultiKickerEach {
             group: TargetGroupId(0),

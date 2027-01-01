@@ -5,7 +5,9 @@ use crate::game::artifacts::cast_permissions::CastMethod;
 use crate::game::artifacts::instruction_path::{
     EffectCondition, InstructionBranch, InstructionPath, MAX_CHILD_DEPTH,
 };
-use crate::game::artifacts::quantity::{CastOriginFilter, PublicCondition};
+use crate::game::artifacts::quantity::{
+    CastOriginFilter, PaidObjectCharacteristic, PublicCondition,
+};
 use crate::game::artifacts::{CardType, Catalog, Operation};
 use crate::game::events::{self, DepartureCause, EventKind, EventTimePhase, PaidDepartureKind};
 use crate::game::scheduler::{StackEntry, StackKind};
@@ -172,7 +174,56 @@ fn eval_public_condition(
         PublicCondition::UniquePlayerMaximum { .. } => Err(unsupported(
             "unique player maximum condition requires runtime evaluation",
         )),
+        PublicCondition::SourceDealtDamageToOpponentThisTurn { .. }
+        | PublicCondition::SourceEnteredBeforeThisTurn
+        | PublicCondition::ControllerLifeAboveStartingAtLeast { .. }
+        | PublicCondition::OpponentIsMonarch
+        | PublicCondition::AnyOpponentCreatureCountAtLeast { .. }
+        | PublicCondition::SourceReceivedCounterThisTurn
+        | PublicCondition::OtherCreatureEnteredThisTurnAtLeast { .. }
+        | PublicCondition::ControlsGreatestManaValueArtifact
+        | PublicCondition::ControlsEachGreatestPowerCreature
+        | PublicCondition::OtherPermanentSubtypeEnteredThisTurn { .. }
+        | PublicCondition::OtherPermanentSubtypeDiedThisTurn { .. }
+        | PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. } => Err(unsupported(
+            "step intervening condition requires runtime evaluation",
+        )),
         PublicCondition::IsNight => Ok(state.is_night()),
+        PublicCondition::AbilityResolutionOrdinal { ordinal } => {
+            let (Some(source), Some(ability_id)) = (
+                entry.object.source,
+                entry.object.program.ability.as_deref(),
+            ) else {
+                return Ok(false);
+            };
+            Ok(state.ability_resolution_count(source, ability_id) == *ordinal)
+        }
+        PublicCondition::TargetCharacteristicAtMost {
+            slot,
+            characteristic,
+            maximum,
+        } => target_characteristic_at_most(
+            state,
+            catalog,
+            entry,
+            usize::from(*slot),
+            *characteristic,
+            *maximum,
+        ),
+        PublicCondition::OriginalTargetControllerEqualsResolver { slot, optional } => {
+            let target = match entry.object.targets.get(usize::from(*slot)) {
+                Some(target) => *target,
+                None if *optional => return Ok(false),
+                None => return Err(invalid_state("missing announced instruction target")),
+            };
+            let crate::game::wire::Target::Object { object } = target else {
+                return Ok(false);
+            };
+            Ok(
+                super::bindings::bound_object_controller(state, entry, object)?
+                    == Some(entry.object.controller),
+            )
+        }
         PublicCondition::TargetEnteredThisTurn { slot } => {
             let Some(crate::game::wire::Target::Object { object }) =
                 super::bindings::current_bound_target(state, entry, usize::from(*slot))?
@@ -227,6 +278,82 @@ fn eval_public_condition(
             None,
         ),
     }
+}
+
+fn target_characteristic_at_most(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+    characteristic: PaidObjectCharacteristic,
+    maximum: i32,
+) -> Result<bool, Error> {
+    let target = *entry
+        .object
+        .targets
+        .get(slot)
+        .ok_or_else(|| invalid_state("missing announced instruction target"))?;
+    let crate::game::wire::Target::Object { object } = target else {
+        return Ok(false);
+    };
+    let read_stat = |facts: &crate::game::layers::CharacteristicFacts| -> Option<i64> {
+        match characteristic {
+            PaidObjectCharacteristic::Power => facts.power.map(i64::from),
+            PaidObjectCharacteristic::Toughness => facts.toughness.map(i64::from),
+            PaidObjectCharacteristic::ManaValue => facts.mana_value.map(i64::from),
+        }
+    };
+    if let Ok(card) = state.object(object)
+        && card.zone == Zone::Battlefield
+        && !card.phased_out
+    {
+        let value = match crate::game::layers::current_characteristics(state, catalog, object)? {
+            Some(facts) => match read_stat(&facts) {
+                Some(v) => Some(v),
+                None if characteristic == PaidObjectCharacteristic::ManaValue => {
+                    crate::game::layers::predicates::mana_value_of(state, catalog, object)?
+                        .map(i64::from)
+                }
+                None => None,
+            },
+            None if characteristic == PaidObjectCharacteristic::ManaValue => {
+                crate::game::layers::predicates::mana_value_of(state, catalog, object)?
+                    .map(i64::from)
+            }
+            None => None,
+        };
+        let Some(value) = value else {
+            return Err(unsupported(
+                "target characteristic value is unavailable on battlefield",
+            ));
+        };
+        return Ok(value <= i64::from(maximum));
+    }
+    // CR 608.2h: target already departed during an earlier instruction in this resolution.
+    let Some(receipt) = events::departure(state, object) else {
+        return Err(unsupported(
+            "target characteristic last known information is unavailable",
+        ));
+    };
+    let value = match receipt.effective().and_then(read_stat) {
+        Some(v) => Some(v),
+        None if characteristic == PaidObjectCharacteristic::ManaValue => catalog
+            .card(&receipt.before.definition)
+            .map(|def| i64::from(crate::game::layers::printed_mana_value(def)))
+            .or(crate::game::layers::predicates::mana_value_of(
+                state,
+                catalog,
+                receipt.arrival,
+            )?
+            .map(i64::from)),
+        None => None,
+    };
+    let Some(value) = value else {
+        return Err(unsupported(
+            "target characteristic last known information is unavailable",
+        ));
+    };
+    Ok(value <= i64::from(maximum))
 }
 
 fn spell_cast_announcement<'a>(
@@ -776,5 +903,258 @@ mod tests {
 
         let err = select_branch(&state, &catalog, &entry, &op, &root).unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn ability_resolution_ordinal_matches_exact_turn_count() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let (mut state, source) = test_state(&catalog, owner);
+        let entry = test_entry(owner, Some(source));
+        let ability_id = entry.object.program.ability.as_deref().unwrap();
+
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 1 },
+        )
+        .unwrap());
+
+        state.record_ability_resolution(source, ability_id);
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 1 },
+        )
+        .unwrap());
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 2 },
+        )
+        .unwrap());
+
+        state.record_ability_resolution(source, ability_id);
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 1 },
+        )
+        .unwrap());
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 2 },
+        )
+        .unwrap());
+
+        state.expire_ability_resolutions();
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::AbilityResolutionOrdinal { ordinal: 2 },
+        )
+        .unwrap());
+    }
+
+    #[test]
+    fn target_characteristic_at_most_evaluates_live_and_departed_mana_value() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let (mut state, target) = test_state(&catalog, owner);
+        let mut entry = test_entry(owner, Some(target));
+        entry.object.targets = vec![crate::game::wire::Target::Object { object: target }];
+
+        // SOURCE_ID costs {1}{G} (mana value 2) and is a 1/1 creature.
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: 2,
+            },
+        )
+        .unwrap());
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: 1,
+            },
+        )
+        .unwrap());
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::Power,
+                maximum: 1,
+            },
+        )
+        .unwrap());
+
+        // Move target to graveyard through committed zone change (CR 608.2h LKI).
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &mut state,
+            &catalog,
+            vec![events::ZoneProposal {
+                object: target,
+                origin: Zone::Battlefield,
+                owner,
+                destination: Zone::Graveyard,
+                controller: None,
+                discard_actor: None,
+            }],
+            events::ZoneOptions::default(),
+        )
+        .unwrap() else {
+            panic!("expected complete zone draft");
+        };
+        events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            std::collections::BTreeMap::from([(
+                target,
+                events::DepartureDemand {
+                    effective: true,
+                    ..Default::default()
+                },
+            )]),
+        )
+        .unwrap();
+
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: 2,
+            },
+        )
+        .unwrap());
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::TargetCharacteristicAtMost {
+                slot: 0,
+                characteristic: PaidObjectCharacteristic::ManaValue,
+                maximum: 1,
+            },
+        )
+        .unwrap());
+    }
+
+    #[test]
+    fn original_target_controller_equals_resolver_handles_live_optional_and_departed() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let (mut state, target) = test_state(&catalog, owner);
+        let mut entry = test_entry(owner, Some(target));
+
+        // Optional absent target returns Ok(false); mandatory absent target fails closed.
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: true,
+            },
+        )
+        .unwrap());
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: false,
+            },
+        )
+        .is_err());
+
+        entry.object.targets = vec![crate::game::wire::Target::Object { object: target }];
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: false,
+            },
+        )
+        .unwrap());
+
+        entry.object.controller = opponent;
+        assert!(!eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: false,
+            },
+        )
+        .unwrap());
+
+        // After target departs the battlefield, LKI retains its original controller.
+        entry.object.controller = owner;
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &mut state,
+            &catalog,
+            vec![events::ZoneProposal {
+                object: target,
+                origin: Zone::Battlefield,
+                owner,
+                destination: Zone::Graveyard,
+                controller: None,
+                discard_actor: None,
+            }],
+            events::ZoneOptions::default(),
+        )
+        .unwrap() else {
+            panic!("expected complete zone draft");
+        };
+        events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            std::collections::BTreeMap::from([(
+                target,
+                events::DepartureDemand {
+                    effective: true,
+                    ..Default::default()
+                },
+            )]),
+        )
+        .unwrap();
+        assert!(eval_public_condition(
+            &state,
+            &catalog,
+            &entry,
+            &PublicCondition::OriginalTargetControllerEqualsResolver {
+                slot: 0,
+                optional: false,
+            },
+        )
+        .unwrap());
     }
 }

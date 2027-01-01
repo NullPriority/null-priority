@@ -64,6 +64,9 @@ enum LibraryForm<'a> {
     MillFollowup {
         cards: &'a ChoiceSlot,
     },
+    RevealUntilBottom {
+        bottom: &'a ChoiceSlot,
+    },
 }
 
 impl<'a> LibraryForm<'a> {
@@ -110,12 +113,16 @@ impl<'a> LibraryForm<'a> {
             | LibraryInstruction::MillAmountAndFollowup { .. } => Ok(Self::MillFollowup {
                 cards: slot("mill_followup_cards")?,
             }),
+            LibraryInstruction::RevealUntil { .. } => Ok(Self::RevealUntilBottom {
+                bottom: slot("reveal_until_bottom")?,
+            }),
             LibraryInstruction::Selection { .. }
             | LibraryInstruction::VariableSelection { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::SearchTargetControllerBasic { .. }
             | LibraryInstruction::RevealLandOrHand
             | LibraryInstruction::ExileTopAndPermit { .. }
+            | LibraryInstruction::ExileTop { .. }
             | LibraryInstruction::Mill { .. }
             | LibraryInstruction::MillAmount { .. } => Err(unscoped_candidate()),
         }
@@ -133,6 +140,7 @@ pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[Choice
         LibraryForm::Search { cards, .. }
         | LibraryForm::Selection { cards, .. }
         | LibraryForm::MillFollowup { cards } => &cards.options,
+        LibraryForm::RevealUntilBottom { bottom } => &bottom.options,
     })
 }
 
@@ -187,7 +195,9 @@ impl<'a> LibraryChoice<'a> {
             | LibraryForm::Surveil { .. }
             | LibraryForm::Explore { .. } => "semantic.choice",
             LibraryForm::Search { .. } => "semantic.search",
-            LibraryForm::Selection { .. } | LibraryForm::MillFollowup { .. } => "semantic.choice",
+            LibraryForm::Selection { .. }
+            | LibraryForm::MillFollowup { .. }
+            | LibraryForm::RevealUntilBottom { .. } => "semantic.choice",
         }
     }
 
@@ -203,6 +213,7 @@ impl<'a> LibraryChoice<'a> {
             LibraryForm::Search { cards, .. }
             | LibraryForm::Selection { cards, .. }
             | LibraryForm::MillFollowup { cards } => (*cards, None),
+            LibraryForm::RevealUntilBottom { bottom } => (*bottom, None),
         };
         if slot.options.len() != self.previews.len()
             || !slot
@@ -292,6 +303,24 @@ impl<'a> LibraryChoice<'a> {
                     "presentation": {"title": "Choose milled cards to put into your hand"},
                 }),
                 "Confirm selection",
+            ),
+            LibraryForm::RevealUntilBottom { bottom } => (
+                json!({
+                    "name": "reveal_until_bottom",
+                    "control": "refs",
+                    "label": "Order cards for the bottom of your library",
+                    "required": true,
+                    "minimum": bottom.min,
+                    "maximum": bottom.max,
+                    "ordered": true,
+                    "options": options,
+                }),
+                json!({
+                    "operation": "reveal_until_bottom",
+                    "preview_cards": previews,
+                    "presentation": {"title": "Order cards for the bottom of your library"},
+                }),
+                "Confirm order",
             ),
             LibraryForm::Selection {
                 cards,
@@ -581,6 +610,9 @@ impl<'a> LibraryChoice<'a> {
             }
             LibraryForm::Selection { cards, .. } => {
                 vec![self.lane(cards, raw.get("selection_cards"))?]
+            }
+            LibraryForm::RevealUntilBottom { bottom } => {
+                vec![self.lane(bottom, raw.get("reveal_until_bottom"))?]
             }
         };
         Ok(Selection { choices })

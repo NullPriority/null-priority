@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::cost::{ExtendedManaCost, SpecialManaSymbol};
+use super::cost::{ExtendedManaCost, ObjectCost, SpecialManaSymbol};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{CardType, Keyword, ManaColor, ManaCost};
@@ -312,6 +312,107 @@ fn is_valid_disturb_instance_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-'))
 }
 
+/// Nonmana additional cost carried by `CastPermission::Buyback` (CR 702.27).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum BuybackAdditionalCost {
+    /// Selected object cost (sacrifice permanents, discard cards, etc.).
+    Selected { term: SelectedCost },
+    /// Fixed positive amount of life.
+    LifePayment { amount: u32 },
+    /// Discard a fixed positive number of cards at random from the payer's hand.
+    RandomDiscard { count: u16 },
+}
+
+impl BuybackAdditionalCost {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Selected { term } => term
+                .validate()
+                .map_err(|_| "Buyback selected additional cost is invalid"),
+            Self::LifePayment { amount: 0 } => {
+                Err("Buyback life payment must be at least 1")
+            }
+            Self::LifePayment { .. } => Ok(()),
+            Self::RandomDiscard { count: 0 } => {
+                Err("Buyback random discard count must be at least 1")
+            }
+            Self::RandomDiscard { .. } => Ok(()),
+        }
+    }
+
+    /// Lower to the shared `ObjectCost` representation when one exists.
+    /// `RandomDiscard` has no `ObjectCost` variant yet and is handled directly.
+    pub fn to_object_cost(&self) -> Option<ObjectCost> {
+        match self {
+            Self::Selected { term } => Some(ObjectCost::Selected { term: term.clone() }),
+            Self::LifePayment { amount } => Some(ObjectCost::LifePayment { amount: *amount }),
+            Self::RandomDiscard { .. } => None,
+        }
+    }
+}
+
+/// Nonmana additional cost carried by `CastPermission::Morph` (CR 702.37).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum MorphAdditionalCost {
+    /// Selected object cost (discard cards from hand, return controlled permanents to owner's hand, etc.).
+    Selected { term: SelectedCost },
+    /// Fixed positive amount of life.
+    LifePayment { amount: u32 },
+    /// Reveal a fixed positive number of cards from the payer's hand matching an optional predicate.
+    RevealFromHand {
+        count: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+}
+
+impl MorphAdditionalCost {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Selected { term } => term
+                .validate()
+                .map_err(|_| "Morph selected additional cost is invalid"),
+            Self::LifePayment { amount: 0 } => {
+                Err("Morph life payment must be at least 1")
+            }
+            Self::LifePayment { .. } => Ok(()),
+            Self::RevealFromHand { count: 0, .. } => {
+                Err("Morph reveal count must be at least 1")
+            }
+            Self::RevealFromHand {
+                predicate: Some(predicate),
+                ..
+            } => {
+                predicate
+                    .validate()
+                    .map_err(|_| "Morph reveal predicate is invalid")?;
+                if predicate.zones != [Zone::Hand]
+                    || predicate.controller != ControllerRelation::Any
+                    || predicate.exclude_source
+                {
+                    return Err("Morph reveal predicate must scope to Zone::Hand without controller or source exclusion");
+                }
+                Ok(())
+            }
+            Self::RevealFromHand {
+                predicate: None, ..
+            } => Ok(()),
+        }
+    }
+
+    /// Lower to the shared `ObjectCost` representation when one exists.
+    /// `RevealFromHand` has no `ObjectCost` variant yet and is handled directly.
+    pub fn to_object_cost(&self) -> Option<ObjectCost> {
+        match self {
+            Self::Selected { term } => Some(ObjectCost::Selected { term: term.clone() }),
+            Self::LifePayment { amount } => Some(ObjectCost::LifePayment { amount: *amount }),
+            Self::RevealFromHand { .. } => None,
+        }
+    }
+}
+
 /// Registered as a typed sibling of the normal authored spell body.
 ///
 /// Note: `CastPermission` intentionally omits `Ord`/`PartialOrd` because
@@ -323,6 +424,17 @@ pub enum CastPermission {
     FlashWithCondition {
         condition: FlashCondition,
     },
+    ClassicFlashCleanup,
+    ManaSurchargeFlash {
+        mana: ManaCost,
+    },
+    TapPermanentsFlash {
+        count: u16,
+        permanent_types: Vec<CardType>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords_all: Vec<Keyword>,
+    },
+    CommanderTargetFlash,
     CannotBeCountered,
     Flashback {
         mana: ManaCost,
@@ -365,6 +477,8 @@ pub enum CastPermission {
     },
     Buyback {
         mana: ManaCost,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        additional_costs: Vec<BuybackAdditionalCost>,
     },
     Dash {
         mana: ManaCost,
@@ -394,6 +508,8 @@ pub enum CastPermission {
     },
     Morph {
         mana: ManaCost,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        additional_costs: Vec<MorphAdditionalCost>,
     },
     Megamorph {
         mana: ManaCost,
@@ -557,7 +673,7 @@ impl CastPermission {
             | Self::Dash { mana }
             | Self::Blitz { mana }
             | Self::Emerge { mana, .. }
-            | Self::Morph { mana }
+            | Self::Morph { mana, .. }
             | Self::Megamorph { mana }
             | Self::Disguise { mana, .. }
             | Self::Cloak { mana }
@@ -583,6 +699,10 @@ impl CastPermission {
             Self::Mayhem { mana } | Self::CastFromExile { mana, .. } => *mana,
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::ManaSurchargeFlash { .. }
+            | Self::TapPermanentsFlash { .. }
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Buyback { .. }
             | Self::Retrace
@@ -614,9 +734,49 @@ impl CastPermission {
     /// Return the optional additional mana cost carried by this permission (e.g. Buyback).
     pub fn additional_mana_cost(&self) -> Option<ManaCost> {
         match self {
-            Self::Buyback { mana } => Some(*mana),
+            Self::Buyback { mana, .. } | Self::ManaSurchargeFlash { mana } => Some(*mana),
             _ => None,
         }
+    }
+
+    /// Return the optional nonmana additional costs carried by `Buyback`.
+    pub fn buyback_additional_costs(&self) -> &[BuybackAdditionalCost] {
+        match self {
+            Self::Buyback {
+                additional_costs, ..
+            } => additional_costs.as_slice(),
+            _ => &[],
+        }
+    }
+
+    /// True when this `Buyback` permission carries any nonmana additional cost.
+    pub fn has_nonmana_buyback_cost(&self) -> bool {
+        !self.buyback_additional_costs().is_empty()
+    }
+
+    /// Resolve a `Buyback` spell's stack-exit destination (CR 702.27a):
+    /// returns `Zone::Hand` if buyback was paid, otherwise `Zone::Graveyard`.
+    pub const fn buyback_stack_exit_destination(paid_buyback: bool) -> Zone {
+        if paid_buyback {
+            Zone::Hand
+        } else {
+            Zone::Graveyard
+        }
+    }
+
+    /// Return the optional nonmana additional costs carried by `Morph`.
+    pub fn morph_additional_costs(&self) -> &[MorphAdditionalCost] {
+        match self {
+            Self::Morph {
+                additional_costs, ..
+            } => additional_costs.as_slice(),
+            _ => &[],
+        }
+    }
+
+    /// True when this `Morph` permission carries any nonmana additional cost.
+    pub fn has_nonmana_morph_cost(&self) -> bool {
+        !self.morph_additional_costs().is_empty()
     }
 
     /// Return the matching `CastMethod` for an alternate-cost permission.
@@ -637,6 +797,10 @@ impl CastPermission {
             Self::AlternativeFixedMana { .. } => Some(CastMethod::AlternativeFixedMana),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::ManaSurchargeFlash { .. }
+            | Self::TapPermanentsFlash { .. }
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Suspend { .. }
             | Self::Buyback { .. }
@@ -886,6 +1050,10 @@ impl CastPermission {
             Self::Impending { .. } => Some("impending"),
             Self::EvokeHandExile { .. } => Some("evoke"),
             Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::ManaSurchargeFlash { .. }
+            | Self::TapPermanentsFlash { .. }
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::SourceOnceOwnTurn { .. }
             | Self::BattlefieldAltCostGrant { .. }
@@ -933,6 +1101,10 @@ impl CastPermission {
             Self::Rebound => matches!(zone, Zone::Hand | Zone::Exile),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::ManaSurchargeFlash { .. }
+            | Self::TapPermanentsFlash { .. }
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Evoke { .. }
             | Self::EvokeHandExile { .. }
@@ -971,6 +1143,10 @@ impl CastPermission {
             | Self::PrintedPublicZones { .. } => false,
             Self::Flashback { life_payment, .. } => *life_payment > 0,
             Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::ManaSurchargeFlash { .. }
+            | Self::TapPermanentsFlash { .. }
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Evoke { .. }
             | Self::Sneak { .. }
@@ -1255,8 +1431,44 @@ impl CastPermission {
                     .map_err(|_| "BattlefieldAltCostGrant predicate is invalid")
             }
             Self::PlayFromTopOfLibrary { filter } => filter.validate(),
+            Self::ManaSurchargeFlash { mana } => {
+                if mana.generic == 0 && mana.colored == [0; 6] {
+                    Err("ManaSurchargeFlash requires a nonzero mana surcharge")
+                } else {
+                    Ok(())
+                }
+            }
+            Self::TapPermanentsFlash {
+                count,
+                permanent_types,
+                ..
+            } => {
+                if *count == 0 || permanent_types.is_empty() {
+                    Err("TapPermanentsFlash requires count >= 1 and non-empty permanent_types")
+                } else {
+                    Ok(())
+                }
+            }
+            Self::Buyback {
+                additional_costs, ..
+            } => {
+                for cost in additional_costs {
+                    cost.validate()?;
+                }
+                Ok(())
+            }
+            Self::Morph {
+                additional_costs, ..
+            } => {
+                for cost in additional_costs {
+                    cost.validate()?;
+                }
+                Ok(())
+            }
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
+            | Self::ClassicFlashCleanup
+            | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Flashback { .. }
             | Self::Sneak { .. }
@@ -1268,7 +1480,6 @@ impl CastPermission {
             | Self::Warp { .. }
             | Self::Suspend { .. }
             | Self::Impending { .. }
-            | Self::Buyback { .. }
             | Self::Dash { .. }
             | Self::Blitz { .. }
             | Self::Retrace
@@ -1282,7 +1493,6 @@ impl CastPermission {
             | Self::Delve
             | Self::Improvise
             | Self::Assist
-            | Self::Morph { .. }
             | Self::Megamorph { .. }
             | Self::Cloak { .. }
             | Self::CastFromExile { .. }
@@ -1410,7 +1620,10 @@ mod tests {
                 mana: mana(0, [1, 0, 0, 0, 0, 0]),
                 time_counters: 4,
             },
-            CastPermission::Morph { mana: mana(2, [0; 6]) },
+            CastPermission::Morph {
+                mana: mana(2, [0; 6]),
+                additional_costs: Vec::new(),
+            },
             CastPermission::Disguise {
                 mana: mana(1, [0, 1, 0, 0, 0, 0]),
                 extended_mana: None,
@@ -1426,7 +1639,10 @@ mod tests {
                 timing: ExileCastTiming::UntilEndOfTurn,
                 mana: None,
             },
-            CastPermission::Buyback { mana: mana(3, [0; 6]) },
+            CastPermission::Buyback {
+                mana: mana(3, [0; 6]),
+                additional_costs: Vec::new(),
+            },
             CastPermission::Dash { mana: mana(1, [0, 0, 0, 1, 0, 0]) },
             CastPermission::Blitz { mana: mana(2, [0, 0, 0, 1, 0, 0]) },
             CastPermission::Retrace,
@@ -1485,7 +1701,10 @@ mod tests {
         assert!(affinity_ok.validate().is_ok());
         assert!(affinity_ok.is_payment_keyword());
 
-        let buyback = CastPermission::Buyback { mana: mana(3, [0; 6]) };
+        let buyback = CastPermission::Buyback {
+            mana: mana(3, [0; 6]),
+            additional_costs: Vec::new(),
+        };
         assert_eq!(buyback.additional_mana_cost(), Some(mana(3, [0; 6])));
         assert_eq!(buyback.alternate_mana_cost(), None);
 
@@ -1543,7 +1762,13 @@ mod tests {
         );
         assert!(buyback.is_additional_cost_modifier());
         assert!(!buyback.has_colored_mana_floor());
-        assert!(CastPermission::Buyback { mana: mana(1, [0, 1, 0, 0, 0, 0]) }.has_colored_mana_floor());
+        assert!(
+            CastPermission::Buyback {
+                mana: mana(1, [0, 1, 0, 0, 0, 0]),
+                additional_costs: Vec::new(),
+            }
+            .has_colored_mana_floor()
+        );
         assert_eq!(CastPermission::JumpStart.keyword_name(), Some("jump-start"));
         assert_eq!(CastPermission::Megamorph { mana: mana(3, [0; 6]) }.keyword_name(), Some("megamorph"));
     }
@@ -1559,7 +1784,10 @@ mod tests {
                 mana: mana(0, [0, 0, 0, 1, 0, 0]),
                 time_counters: 3,
             },
-            CastPermission::Morph { mana: mana(1, [0, 0, 0, 0, 1, 0]) },
+            CastPermission::Morph {
+                mana: mana(1, [0, 0, 0, 0, 1, 0]),
+                additional_costs: Vec::new(),
+            },
             CastPermission::Disguise {
                 mana: mana(2, [1, 0, 0, 0, 0, 0]),
                 extended_mana: None,
@@ -2555,5 +2783,303 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn flash_envelope_variants_validate_and_roundtrip() {
+        let variants = [
+            CastPermission::ClassicFlashCleanup,
+            CastPermission::ManaSurchargeFlash {
+                mana: mana(2, [0; 6]),
+            },
+            CastPermission::TapPermanentsFlash {
+                count: 3,
+                permanent_types: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Flying],
+            },
+            CastPermission::CommanderTargetFlash,
+        ];
+        for variant in variants {
+            assert!(variant.requires_v6());
+            assert!(variant.validate().is_ok());
+            assert_eq!(variant.keyword_name(), None);
+            assert_eq!(variant.alternate_mana_cost(), None);
+            assert_eq!(variant.cast_method(), None);
+            assert!(variant.can_cast_from_zone(Zone::Hand));
+            assert!(!variant.can_cast_from_zone(Zone::Graveyard));
+            let encoded = serde_json::to_string(&variant).expect("serialize flash variant");
+            assert_eq!(
+                serde_json::from_str::<CastPermission>(&encoded)
+                    .expect("deserialize flash variant"),
+                variant
+            );
+        }
+        assert_eq!(
+            CastPermission::ManaSurchargeFlash {
+                mana: mana(2, [0; 6]),
+            }
+            .additional_mana_cost(),
+            Some(mana(2, [0; 6]))
+        );
+        assert!(
+            CastPermission::ManaSurchargeFlash {
+                mana: mana(0, [0; 6]),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CastPermission::TapPermanentsFlash {
+                count: 0,
+                permanent_types: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Flying],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CastPermission::TapPermanentsFlash {
+                count: 3,
+                permanent_types: vec![],
+                keywords_all: vec![Keyword::Flying],
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn buyback_additional_cost_serde_and_object_cost_conversion() {
+        let sac_three_islands = BuybackAdditionalCost::Selected {
+            term: SelectedCost {
+                operation: SelectedOperation::Sacrifice,
+                access: PayerAccess::ControlledBattlefield,
+                source_relation: SourceRelation::Eligible,
+                count: 3,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Land],
+                    subtypes_all: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }),
+            },
+        };
+        let discard_two = BuybackAdditionalCost::Selected {
+            term: SelectedCost::discard_multiple(2, SourceRelation::Another, None),
+        };
+        let pay_three_life = BuybackAdditionalCost::LifePayment { amount: 3 };
+        let random_discard_one = BuybackAdditionalCost::RandomDiscard { count: 1 };
+
+        let walk = CastPermission::Buyback {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![sac_three_islands.clone()],
+        };
+        assert!(walk.validate().is_ok());
+        assert!(walk.has_nonmana_buyback_cost());
+        assert_eq!(walk.buyback_additional_costs().len(), 1);
+        assert!(matches!(
+            sac_three_islands.to_object_cost(),
+            Some(ObjectCost::Selected { .. })
+        ));
+
+        let flood = CastPermission::Buyback {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![pay_three_life.clone(), random_discard_one.clone()],
+        };
+        assert!(flood.validate().is_ok());
+        assert_eq!(
+            pay_three_life.to_object_cost(),
+            Some(ObjectCost::LifePayment { amount: 3 })
+        );
+        assert_eq!(random_discard_one.to_object_cost(), None);
+
+        let encoded = serde_json::to_string(&flood).expect("serialize nonmana buyback");
+        let decoded: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize nonmana buyback");
+        assert_eq!(decoded, flood);
+
+        let forbid = CastPermission::Buyback {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![discard_two],
+        };
+        assert!(forbid.validate().is_ok());
+
+        let mana_only = CastPermission::Buyback {
+            mana: mana(3, [0; 6]),
+            additional_costs: Vec::new(),
+        };
+        assert!(!mana_only.has_nonmana_buyback_cost());
+        let mana_only_json = serde_json::to_string(&mana_only).expect("serialize mana buyback");
+        assert!(!mana_only_json.contains("additional_costs"));
+    }
+
+    #[test]
+    fn buyback_additional_cost_rejects_invalid_and_zero_terms() {
+        for bad in [
+            BuybackAdditionalCost::LifePayment { amount: 0 },
+            BuybackAdditionalCost::RandomDiscard { count: 0 },
+            BuybackAdditionalCost::Selected {
+                term: SelectedCost::sacrifice(0, SourceRelation::Eligible, None),
+            },
+        ] {
+            assert!(bad.validate().is_err());
+            assert!(
+                CastPermission::Buyback {
+                    mana: mana(0, [0; 6]),
+                    additional_costs: vec![bad],
+                }
+                .validate()
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn buyback_stack_exit_destination_tracks_paid_flag() {
+        assert_eq!(
+            CastPermission::buyback_stack_exit_destination(true),
+            Zone::Hand
+        );
+        assert_eq!(
+            CastPermission::buyback_stack_exit_destination(false),
+            Zone::Graveyard
+        );
+    }
+
+    #[test]
+    fn morph_additional_cost_serde_and_object_cost_conversion() {
+        let discard_zombie = MorphAdditionalCost::Selected {
+            term: SelectedCost {
+                operation: SelectedOperation::Discard,
+                access: PayerAccess::OwnHand,
+                source_relation: SourceRelation::Eligible,
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    subtypes_all: vec!["zombie".into()],
+                    ..ObjectPredicate::default()
+                }),
+            },
+        };
+        let return_two_islands = MorphAdditionalCost::Selected {
+            term: SelectedCost {
+                operation: SelectedOperation::ReturnToOwnerHand,
+                access: PayerAccess::ControlledBattlefield,
+                source_relation: SourceRelation::Eligible,
+                count: 2,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }),
+            },
+        };
+        let reveal_white = MorphAdditionalCost::RevealFromHand {
+            count: 1,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Hand],
+                colors_any: vec![ManaColor::White],
+                ..ObjectPredicate::default()
+            }),
+        };
+        let pay_five_life = MorphAdditionalCost::LifePayment { amount: 5 };
+
+        let putrid_raptor = CastPermission::Morph {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![discard_zombie.clone()],
+        };
+        assert!(putrid_raptor.validate().is_ok());
+        assert!(putrid_raptor.has_nonmana_morph_cost());
+        assert_eq!(putrid_raptor.morph_additional_costs().len(), 1);
+        assert!(matches!(
+            discard_zombie.to_object_cost(),
+            Some(ObjectCost::Selected { .. })
+        ));
+
+        let fathom_seer = CastPermission::Morph {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![return_two_islands.clone()],
+        };
+        assert!(fathom_seer.validate().is_ok());
+        assert!(matches!(
+            return_two_islands.to_object_cost(),
+            Some(ObjectCost::Selected { .. })
+        ));
+
+        let watcher = CastPermission::Morph {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![reveal_white.clone()],
+        };
+        assert!(watcher.validate().is_ok());
+        assert_eq!(reveal_white.to_object_cost(), None);
+        let encoded = serde_json::to_string(&watcher).expect("serialize reveal morph");
+        let decoded: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize reveal morph");
+        assert_eq!(decoded, watcher);
+
+        let cutthroat = CastPermission::Morph {
+            mana: mana(0, [0; 6]),
+            additional_costs: vec![pay_five_life.clone()],
+        };
+        assert!(cutthroat.validate().is_ok());
+        assert_eq!(
+            pay_five_life.to_object_cost(),
+            Some(ObjectCost::LifePayment { amount: 5 })
+        );
+
+        let mana_only = CastPermission::Morph {
+            mana: mana(2, [0; 6]),
+            additional_costs: Vec::new(),
+        };
+        assert!(!mana_only.has_nonmana_morph_cost());
+        let mana_only_json = serde_json::to_string(&mana_only).expect("serialize mana morph");
+        assert!(!mana_only_json.contains("additional_costs"));
+    }
+
+    #[test]
+    fn morph_additional_cost_rejects_invalid_and_zero_terms() {
+        for bad in [
+            MorphAdditionalCost::LifePayment { amount: 0 },
+            MorphAdditionalCost::RevealFromHand {
+                count: 0,
+                predicate: None,
+            },
+            MorphAdditionalCost::RevealFromHand {
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                }),
+            },
+            MorphAdditionalCost::RevealFromHand {
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                }),
+            },
+            MorphAdditionalCost::RevealFromHand {
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                }),
+            },
+            MorphAdditionalCost::Selected {
+                term: SelectedCost::discard_multiple(0, SourceRelation::Eligible, None),
+            },
+        ] {
+            assert!(bad.validate().is_err());
+            assert!(
+                CastPermission::Morph {
+                    mana: mana(0, [0; 6]),
+                    additional_costs: vec![bad],
+                }
+                .validate()
+                .is_err()
+            );
+        }
     }
 }

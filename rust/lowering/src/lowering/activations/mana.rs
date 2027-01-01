@@ -546,6 +546,101 @@ fn mana_self_damage_result(
     Ok((output, amount))
 }
 
+pub(super) fn is_skip_actor_untap_fixed_result(descriptor: &Value) -> bool {
+    descriptor
+        .get("handler_id")
+        .and_then(Value::as_str)
+        == Some(FIXED_RESULT)
+        && descriptor
+            .get("ability")
+            .and_then(Value::as_object)
+            .and_then(|body| body.get("result"))
+            .and_then(Value::as_object)
+            .and_then(|result| result.get("kind"))
+            .and_then(Value::as_str)
+            == Some("skip_actor_untap")
+}
+
+pub(super) fn skip_actor_untap_result(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<ManaOutput> {
+    if ctx.schema_version < 6
+        || !ability.has_capability(FIXED_MANA_RESULT_CAPABILITY)
+        || !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY)
+    {
+        return Err(LoweringError::native(
+            "skip-actor-untap mana requires schema-v6 fixed-result v2 authority",
+        ));
+    }
+    let spec = parse_handler_envelope(descriptor, FIXED_RESULT, 2, None, "mana skip-actor-untap")?;
+    let result = spec
+        .get("result")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native(
+                "fixed mana result is outside the admitted skip_actor_untap shape",
+            )
+        })?;
+    if !is_version_one(result.get("schema_version").unwrap_or(&Value::Null))
+        || result.get("kind").and_then(Value::as_str) != Some("skip_actor_untap")
+        || exact_u32(
+            result.get("amount").unwrap_or(&Value::Null),
+            "skip-actor-untap amount",
+        )? != 0
+    {
+        return Err(LoweringError::native(
+            "fixed mana result is outside the admitted skip_actor_untap shape",
+        ));
+    }
+    let spec_mana = spec
+        .get("mana_cost")
+        .ok_or_else(|| LoweringError::native("skip-actor-untap descriptor missing mana_cost"))?;
+    let spec_mana_cost = checked_mana_vector(spec_mana, true, "skip-actor-untap mana_cost")?;
+    let empty_array = json!([]);
+    if spec.get("tap_source") != Some(&json!(true))
+        || spec.get("sacrifice_source") != Some(&json!(false))
+        || spec.get("life_payment") != Some(&json!(0))
+        || spec.get("spend_restriction").unwrap_or(&Value::Null) != &Value::Null
+        || spec.get("choices").unwrap_or(&empty_array) != &empty_array
+        || spec.get("activation_conditions").unwrap_or(&empty_array) != &empty_array
+        || spec.get("activation_limit").unwrap_or(&Value::Null) != &Value::Null
+        || spec
+            .get("source_counter_removal_cost")
+            .unwrap_or(&Value::Null)
+            != &Value::Null
+        || spec.get("mana_cost_options").unwrap_or(&empty_array) != &empty_array
+        || mana_is_nonzero(spec_mana_cost)
+        || mana_is_nonzero(mana)
+        || spec_mana_cost != mana
+        || raw
+            .get("fixed_mana_result")
+            .is_some_and(|value| Some(value) != spec.get("result"))
+        || raw.get("life_payment") != Some(&json!(0))
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || raw.get("dynamic_mana_output") != Some(&Value::Null)
+        || raw.get("mana_spend_restriction") != Some(&Value::Null)
+        || spec.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || spec.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || spec.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || spec.get("cost_text").and_then(Value::as_str) != Some(meta.cost_text.as_str())
+        || spec.get("effect_text").and_then(Value::as_str) != Some(meta.effect_text.as_str())
+        || raw.get("fixed_mana_outputs") != spec.get("modes")
+    {
+        return Err(LoweringError::native(
+            "skip-actor-untap descriptor and activation catalog disagree",
+        ));
+    }
+    lower_fixed_modes(
+        raw.get("fixed_mana_outputs")
+            .ok_or_else(|| LoweringError::native("fixed mana provider has no output modes"))?,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lower_mana_result(
     ctx: &LoweringContext<'_>,

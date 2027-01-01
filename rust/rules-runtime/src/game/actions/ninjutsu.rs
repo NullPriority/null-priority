@@ -554,6 +554,7 @@ mod tests {
                     colored: [0, 1, 0, 0, 0, 0],
                 },
                 tap_source: false,
+                untap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
                 discard_source: false,
