@@ -11,9 +11,10 @@ crate-type = ["cdylib"]
 
 [features]
 default = []
-native-game = ["np-rules-native/native-game", "dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["np-rules-native/native-game", "dep:np-ai", "dep:ring", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+np-ai = { workspace = true, optional = true }
 np-rules-native.workspace = true
 pyo3 = { workspace = true, features = ["extension-module"] }
 ring = { workspace = true, optional = true }

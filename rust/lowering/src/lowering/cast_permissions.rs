@@ -300,13 +300,8 @@ const ZERO_MANA: ManaCost = ManaCost {
 // ---------------------------------------------------------------------------
 
 pub(crate) use super::context::exact_keys as has_exact_keys;
+pub(crate) use np_lowering_input::context::is_valid_instance_id;
 
-pub(crate) fn is_valid_instance_id(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-'))
-}
 
 fn has_capability(ability: &AbilityIR, cap: &str) -> bool {
     ability.has_capability(cap)

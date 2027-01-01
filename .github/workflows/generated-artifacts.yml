@@ -1057,14 +1057,19 @@ jobs:
       - name: Verify native build input and cache contracts
         run: python -m unittest rust.migration.test_build_native
       - name: Run shared value and mana solver tests
-        run: cargo test --locked -p np-game-types -p np-mana
+        run: cargo test --locked -p np-game-types -p np-mana -p np-rule-kernel
       - name: Run card program validation and admission tests
-        run: cargo test --locked -p np-card-program
+        run: >-
+          cargo test --locked -p np-card-program
+          -p np-program-queries -p np-program-costs -p np-program-combat
+          -p np-program-events -p np-program-targets -p np-program-permissions
       - name: Run rules-runtime native-game tests
         run: >-
           cargo test -p np-rules-native
           --locked --no-default-features --features native-game
-          --no-fail-fast --lib --bin np_native --tests
+          --no-fail-fast --lib --tests
+      - name: Run actor policy and standalone runner tests
+        run: cargo test --locked -p np-ai -p np-native-cli
       - name: Run game-api native-game tests
         run: >-
           cargo test -p null-priority-game-api
@@ -1074,6 +1079,8 @@ jobs:
         run: >-
           cargo test -p np-rules-native
           --locked --no-default-features --features native-game --doc
+      - name: Run compiler grammar tests
+        run: cargo test --locked -p np-lowering-input -p np-lower-queries -p np-lower-targets -p np-lower-costs
       - name: Run lowering native-game tests
         run: >-
           cargo test -p np-lowering

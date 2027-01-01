@@ -2,13 +2,13 @@
 
 use _np_rules_native::game::artifacts::{ArtifactError, CapabilityProfile};
 use _np_rules_native::game::authority::Capabilities;
-use _np_rules_native::game::policy::{ExpectedPolicy, PilotError, Policy, PolicyCheckpoint, PolicyVersion};
 use _np_rules_native::game::scheduler::{self, PriorityEdit};
 use _np_rules_native::game::state::{DeckSetup, RegisteredMatchSetup, SeatId, Snapshot};
 use _np_rules_native::game::view::motion_projection::{self, VisibleBoundary};
 use _np_rules_native::game::view::{Observation, browser};
 use _np_rules_native::game::wire::{Command, Error, ErrorCode, Viewer};
 use _np_rules_native::game::{Catalog, Game, Transition};
+use np_ai::policy::{ExpectedPolicy, PilotError, Policy, PolicyCheckpoint, PolicyVersion};
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 
 use ring::digest::{SHA256, digest};
@@ -567,8 +567,9 @@ impl NativeGame {
     ) -> PyResult<()> {
         py.detach(|| {
             let seat = SeatId(seat);
-            let version = PolicyVersion::from_id(version)
-                .ok_or_else(|| py_error(NativeAdapterError::UnknownPolicyVersion(version.to_owned())))?;
+            let version = PolicyVersion::from_id(version).ok_or_else(|| {
+                py_error(NativeAdapterError::UnknownPolicyVersion(version.to_owned()))
+            })?;
             let mut pilots = self.pilots.lock().map_err(py_error)?;
             if let Some(configured) = pilots.get(&seat) {
                 if configured.config_epoch != config_epoch || configured.preset != version {
@@ -827,11 +828,9 @@ impl NativeGame {
             match input {
                 RecordedInput::Command { command, pilot } => {
                     if pilots.contains_key(&command.pilot) != pilot.is_some() {
-                        return Err(py_error(
-                            NativeAdapterError::ReplayPilotAuthorityMismatch {
-                                seat: command.pilot,
-                            },
-                        ));
+                        return Err(py_error(NativeAdapterError::ReplayPilotAuthorityMismatch {
+                            seat: command.pilot,
+                        }));
                     }
                     if let Some(pilot) = &pilot {
                         let configured = pilots.get(&command.pilot).ok_or_else(|| {
@@ -1178,10 +1177,7 @@ mod tests {
             json!({"ok": true, "revision": 4})
         );
         assert_eq!(
-            encode_browser_result_value(Err(Error::new(
-                ErrorCode::StaleRevision,
-                "stale view"
-            ))),
+            encode_browser_result_value(Err(Error::new(ErrorCode::StaleRevision, "stale view"))),
             json!({"ok": false, "code": "stale_revision"})
         );
     }

@@ -9,7 +9,7 @@ use crate::game::layers::predicates::matches_with_state;
 use std::collections::BTreeMap;
 
 #[derive(Default, Clone, Debug)]
-pub(crate) struct Initiative {
+pub struct Initiative {
     pub accelerant: bool,
     pub immediate_mana: u32,
     pub payoff_ready: bool,

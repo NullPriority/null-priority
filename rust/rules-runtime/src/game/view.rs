@@ -80,7 +80,9 @@ use super::state::{
 use super::wire::{
     Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, OfferId, Target, Viewer,
 };
-pub(crate) use library::PrivateSelectionAdvice;
+pub use library::PrivateSelectionAdvice;
+pub use opening::OpeningPlan;
+pub use initiative::Initiative;
 pub use library::{LibraryAdvice, LibraryCandidateView};
 
 #[derive(Clone, Debug)]
@@ -271,7 +273,55 @@ pub struct StackView {
     pub targets: Vec<Target>,
 }
 
+impl CardView {
+    pub fn phased_out(&self) -> bool {
+        self.phased_out
+    }
+}
+
 impl Observation {
+    // Advice is built by the engine for this observation's authorized actor.
+    // Borrowed access does not expose the live state or permit projection mutation.
+    pub fn attack_bands(&self) -> &[super::combat::AttackBand] {
+        &self.attack_bands
+    }
+
+    pub fn opening_plan(&self) -> Option<&OpeningPlan> {
+        self.opening_plan.as_ref()
+    }
+
+    pub fn damage_plan(&self) -> bool {
+        self.damage_plan
+    }
+
+    pub fn initiative(&self) -> &BTreeMap<OfferId, Initiative> {
+        &self.initiative
+    }
+
+    pub fn high_mana_demand(&self) -> Option<u32> {
+        self.high_mana_demand
+    }
+
+    pub fn funding_lands(&self) -> &[OfferId] {
+        &self.funding_lands
+    }
+
+    pub fn missing_opening_color(&self) -> bool {
+        self.missing_opening_color
+    }
+
+    pub fn commander_remaining(&self) -> &BTreeMap<(ObjectRef, SeatId), u32> {
+        &self.commander_remaining
+    }
+
+    pub fn attack_estimates(&self) -> &BTreeMap<ObjectRef, (i64, i64)> {
+        &self.attack_estimates
+    }
+
+    pub fn damage_estimates(&self) -> &BTreeMap<OfferId, u32> {
+        &self.damage_estimates
+    }
+
     pub fn stack_target_advice(&self) -> &[StackTargetAdvice] {
         &self.stack_target_advice
     }
@@ -295,7 +345,7 @@ impl Observation {
         self.equivalent_trigger_order.as_deref()
     }
 
-    pub(crate) fn offer_advice(&self, offer: OfferId) -> Option<&ActionAdvice> {
+    pub fn offer_advice(&self, offer: OfferId) -> Option<&ActionAdvice> {
         self.offer_advice.get(&offer)
     }
 
@@ -312,7 +362,7 @@ impl Observation {
         self.entry_advice.as_ref()
     }
 
-    pub(crate) fn private_selection_advice(&self) -> Option<&PrivateSelectionAdvice> {
+    pub fn private_selection_advice(&self) -> Option<&PrivateSelectionAdvice> {
         self.private_selection_advice.as_ref()
     }
 

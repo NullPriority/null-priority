@@ -1107,7 +1107,7 @@ pub(super) fn finalize_card_definition_with_secondary(
         let allowed_noncreature = if schema_version >= 6 {
             printed_keywords.iter().copied().all(|kw| {
                 is_v6_non_creature_keyword_allowed(&header.card_types, &header.subtypes, kw)
-                    || kw.allows_dormant_combat(&header.card_types, &abilities)
+                    || np_card_program::artifacts::allows_dormant_combat(kw, &header.card_types, &abilities)
             })
         } else {
             schema_version >= 4

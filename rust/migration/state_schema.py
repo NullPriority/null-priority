@@ -190,12 +190,13 @@ NATIVE_PATH = {
 # Rows here describe the native representation; v3 admission is maintained
 # independently in state_compatibility.py. Evidence must come from the tested
 # source candidate and exact passing selectors, not declarations alone.
+# Anchors name project-relative canonical owners, including shared leaf crates.
 M2_PROOFS = {
     "equipment": {
         "anchors": [
-            ("game/state/links.rs", "attach_to_object"),
-            ("game/state/objects.rs", "validate_object_links"),
-            ("game/effects/modifiers.rs", "attach_to_object"),
+            ("rust/rules-runtime/src/game/state/links.rs", "attach_to_object"),
+            ("rust/rules-runtime/src/game/state/objects.rs", "validate_object_links"),
+            ("rust/rules-runtime/src/game/effects/modifiers.rs", "attach_to_object"),
         ],
         "tests": [
             "game::state::tests::reattachment_and_departure_keep_exact_reciprocal_edges",
@@ -203,7 +204,8 @@ M2_PROOFS = {
         ],
     },
     "layer_keyword": {
-        "anchors": [("game/layers/modifiers.rs", "TimedModifier"), ("game/state.rs", "continuous_effects")],
+        "anchors": [("rust/rules-runtime/src/game/layers/modifiers.rs", "TimedModifier"),
+                    ("rust/rules-runtime/src/game/state.rs", "continuous_effects")],
         "tests": [
             "game::layers::tests::temporary_keywords_and_invalid_journal_shapes_are_checked",
             "game::layers::tests::native_real_skill_protects_an_artifact_creature_from_a_prior_bolt",
@@ -211,9 +213,9 @@ M2_PROOFS = {
     },
     "stack_context": {
         "anchors": [
-            ("game/scheduler/types.rs", "trigger_context"),
-            ("game/scheduler/continuation.rs", "validate_stack_entry"),
-            ("game/events/occurrences.rs", "TriggerReceiptId"),
+            ("rust/rules-runtime/src/game/scheduler/types.rs", "trigger_context"),
+            ("rust/rules-runtime/src/game/scheduler/continuation.rs", "validate_stack_entry"),
+            ("rust/rules-runtime/src/game/events/occurrences.rs", "TriggerReceiptId"),
         ],
         "tests": [
             "real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell",
@@ -223,20 +225,21 @@ M2_PROOFS = {
     },
     "opening_clock": {
         "anchors": [
-            ("game/scheduler/types.rs", "TurnState"),
-            ("game/scheduler/execution.rs", "begin_turn"),
-            ("game/view/browser.rs", "step_name"),
+            ("rust/rules-runtime/src/game/scheduler/types.rs", "TurnState"),
+            ("rust/rules-runtime/src/game/scheduler/execution.rs", "begin_turn"),
+            ("rust/rules-runtime/src/game/view/browser.rs", "step_name"),
         ],
         "tests": ["initial_commander_turn_draw_uses_starting_roster"],
     },
     "decision_stamp": {
-        "anchors": [("game/scheduler/types.rs", "issued_revision"), ("game/scheduler.rs", "validate_pending_header")],
+        "anchors": [("rust/rules-runtime/src/game/scheduler/types.rs", "issued_revision"),
+                    ("rust/rules-runtime/src/game/scheduler.rs", "validate_pending_header")],
         "tests": ["final_pass_on_a_spell_resumes_once_after_declining_commander_move"],
     },
     "history": {
         "anchors": [
-            ("game/events.rs", "attack_departures"),
-            ("game/events/occurrences.rs", "validate_attack_history"),
+            ("rust/rules-runtime/src/game/events.rs", "departures: DepartureHistory"),
+            ("rust/rules-runtime/src/game/events/departures.rs", "pub(super) fn validate("),
         ],
         "tests": [
             "equivalent_raid_order_is_a_private_suggestion_and_keeps_six_stack_items",
@@ -245,9 +248,9 @@ M2_PROOFS = {
     },
     "combat": {
         "anchors": [
-            ("game/combat.rs", "ordinary_second_damage"),
-            ("game/combat/declarations.rs", "had_attackers"),
-            ("game/combat/damage.rs", "ordinary_second_damage"),
+            ("rust/rules-runtime/src/game/combat.rs", "ordinary_second_damage"),
+            ("rust/rules-runtime/src/game/combat/declarations.rs", "had_attackers"),
+            ("rust/rules-runtime/src/game/combat/damage.rs", "ordinary_second_damage"),
         ],
         "tests": [
             "first_strike_commander_choice_resumes_then_ordinary_damage_replays_once",
@@ -257,27 +260,30 @@ M2_PROOFS = {
     },
     "delayed": {
         "anchors": [
-            ("game/events/triggers.rs", "struct DelayedTrigger"),
-            ("game/events/triggers.rs", "enum DelayClock"),
+            ("rust/rules-runtime/src/game/effects/delayed.rs", "pub(crate) struct DelayedTrigger {"),
+            ("rust/rules-runtime/src/game/effects/delayed.rs", "pub enum DelayClock {"),
         ],
         "tests": ["delayed_work_places_apnap_and_keeps_a_started_batch_closed"],
     },
     "terminal": {
-        "anchors": [("game/state.rs", "pub enum GameResult"), ("game/scheduler/types.rs", "PlayerEliminated")],
+        "anchors": [("rust/rules-runtime/src/game/state.rs", "pub enum GameResult"),
+                    ("rust/rules-runtime/src/game/scheduler/types.rs", "PlayerEliminated")],
         "tests": [
             "unblocked_lethal_damage_closes_the_duel_through_normal_priority",
             "four_player_commander_damage_eliminates_by_physical_designation",
         ],
     },
     "object_discriminants": {
-        "anchors": [("game/state.rs", "pub enum ObjectKind"), ("game/state.rs", "pub commander:")],
+        "anchors": [("rust/game-types/src/object.rs", "pub enum ObjectKind {"),
+                    ("rust/rules-runtime/src/game/state.rs", "pub commander:")],
         "tests": [
             "game::state::tests::cessation_removes_token_membership_without_movement_or_rng",
             "game::state::tests::commander_choices_are_incarnation_local_and_control_is_not_a_zone_change",
         ],
     },
     "event_tail": {
-        "anchors": [("game/events.rs", "fn last_event"), ("game/events.rs", "pub fn tail")],
+        "anchors": [("rust/rules-runtime/src/game/events.rs", "fn last_event"),
+                    ("rust/rules-runtime/src/game/events.rs", "pub fn tail")],
         "tests": ["native_v2_held_cast_entry_token_and_live_damage_interaction"],
     },
 }
@@ -302,7 +308,7 @@ M2_DELTA = {
         "Typed cast, entry, attack, damage and life trigger context and causal source receipts; legacy open payloads are not admitted by this row.",
     ),
     ("GameState", "turn_history"): (
-        "native_subset", "state.events.{journal,attack_departures}", "history", "M2",
+        "native_subset", "state.events.{journal,departures}", "history", "M2",
         "Native frozen occurrence facts and bounded exact attack departure history; full historical turn ledger is not mapped.",
     ),
     ("GameState", "current_turn"): (
@@ -502,8 +508,7 @@ def m2_storage_report(
         if missing:
             raise ValueError(f"missing passing {name} fixtures: {sorted(missing)}")
         anchors = []
-        for file, symbol in proof["anchors"]:
-            path = "rust/rules-runtime/src/" + file
+        for path, symbol in proof["anchors"]:
             if path not in path_blobs:
                 path_blobs[path] = git_blob(repo, tree, path)
             blob = path_blobs[path]

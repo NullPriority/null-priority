@@ -33,12 +33,7 @@ fn validate_normalized_subtype(subtype: &str, detail: &'static str) -> Result<()
     Ok(())
 }
 
-fn validate_actual_color(color: ManaColor, detail: &'static str) -> Result<(), Error> {
-    if color == ManaColor::Colorless {
-        return Err(invalid(detail));
-    }
-    Ok(())
-}
+use np_program_combat::protection::validate_actual_color;
 
 fn validate_unique<T: PartialEq>(items: &[T], detail: &'static str) -> Result<(), Error> {
     for (index, item) in items.iter().enumerate() {
@@ -392,33 +387,7 @@ impl ControlChange {
     }
 }
 
-/// Qualified hexproof target class (CR 702.11d).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum HexproofQuality {
-    Color { color: ManaColor },
-    CardType { card_type: CardType },
-    Multicolored,
-    Monocolored,
-    Colorless,
-}
-
-impl HexproofQuality {
-    pub fn validate(self) -> Result<(), Error> {
-        match self {
-            Self::Color { color } => {
-                validate_actual_color(color, "color-qualified hexproof requires an actual color")
-            }
-            Self::CardType { .. } | Self::Multicolored | Self::Monocolored | Self::Colorless => {
-                Ok(())
-            }
-        }
-    }
-
-    pub fn matches(self, subject: super::protection::ProtectionSubject<'_>) -> bool {
-        super::protection::matches_hexproof_quality(self, subject)
-    }
-}
+pub use np_program_combat::protection::HexproofQuality;
 
 /// Non-protection ability granted by a continuous modifier (CR 613.1f).
 /// Mana abilities granted to the exact lands chosen when a spell resolves.

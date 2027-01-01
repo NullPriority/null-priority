@@ -22,6 +22,7 @@ pub(crate) use retarget_groups::latest as latest_retarget_groups;
 pub(crate) mod copied_choices;
 mod policies;
 pub(crate) mod replies;
+pub use replies::is_library_remainder_order;
 mod rule_modes;
 mod stabilization;
 mod stack_exile;

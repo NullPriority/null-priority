@@ -24,7 +24,7 @@
         "temporary_protected_attack_payment_reports_missing_variant"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/combat_restrictions/attack_payments.rs",
         "admission": null,
         "execution": null
@@ -57,7 +57,7 @@
         "audit_earlier_stage_creature_predicate_v6"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/attachment/type_changes.rs",
         "admission": null,
         "execution": null
@@ -87,7 +87,7 @@
         "chishiro_query"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/placement_counters.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -118,7 +118,7 @@
         "make_ctx"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/costs/sacrifice.rs",
         "admission": null,
         "execution": null
@@ -150,7 +150,7 @@
         "is_stack_target"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/apnap_draw_hand.rs",
         "admission": null,
         "execution": null
@@ -184,7 +184,7 @@
         "u64_field"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/impulse_exile_phase.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -221,7 +221,7 @@
         "make_ability"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/attachments/source.rs",
         "admission": null,
         "execution": null
@@ -253,7 +253,7 @@
         "validate_source_granted_escape_gap"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/graveyard.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -281,7 +281,7 @@
         "lower_offer_optional_payment"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/batch_ops.rs",
         "admission": null,
         "execution": null
@@ -313,7 +313,7 @@
         "any_color_outputs_json"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/activations/mana/conditions.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -344,7 +344,7 @@
         "fail_closed_reports_known_missing_opcodes"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/cipher.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -377,7 +377,7 @@
         "lower_choose_cards_apnap_w7"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/apnap.rs",
         "admission": null,
         "execution": null
@@ -406,7 +406,7 @@
         "lower_prohibit_casting_until_end_of_turn"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/restrictions.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -436,7 +436,7 @@
         "as_map"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/zone_moves/destruction_removal_sac.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -469,7 +469,7 @@
         "lower_copy_stack_item_plain"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/copy_tokens_transform.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -498,7 +498,7 @@
         "BATTLE_TOTAL"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/battles_vehicles/siege.rs",
         "admission": null,
         "execution": null
@@ -527,7 +527,7 @@
         "CAST_X_EFFECT_AMOUNT_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/zone_moves/bounce_bounce_multi.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -559,7 +559,7 @@
         "CONSPIRE_HANDLER_ID"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/costs/additional.rs",
         "admission": null,
         "execution": null
@@ -588,7 +588,7 @@
         "CounterPlacementSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/event_binding.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -621,7 +621,7 @@
         "ProtectionAbilityFragmentSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/grants/protection.rs",
         "admission": null,
         "execution": null
@@ -650,7 +650,7 @@
         "FIXED_SELF_COUNTER_KEYWORD_ACTION_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/placement.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -679,7 +679,7 @@
         "DynamicCounterOpPlan"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/quantities/counter_amount.rs",
         "admission": null,
         "execution": null
@@ -708,7 +708,7 @@
         "EnergyPaymentDisposition"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/costs/energy.rs",
         "admission": null,
         "execution": null
@@ -739,7 +739,7 @@
         "AnnouncedManaValueLimitSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/costs/announced_x.rs",
         "admission": null,
         "execution": null
@@ -770,7 +770,7 @@
         "GRANT_TURN_PLAY_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/graveyard_graveyard_hand_ext.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -800,7 +800,7 @@
         "HandInspectionPlayerRef"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/inspection_hand_inspection.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -829,7 +829,7 @@
         "COPY_EVENT_EXCEPTION_SCHEMA_VERSIONS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/tokens/copy_event.rs",
         "admission": null,
         "execution": null
@@ -861,7 +861,7 @@
         "DamageRedirectionSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/damage_source.rs",
         "admission": null,
         "execution": null
@@ -891,7 +891,7 @@
         "RegenerateMode"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/permanent_state/regeneration.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -922,7 +922,7 @@
         "CCT_DESTRUCTION_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/designations.rs",
         "admission": null,
         "execution": null
@@ -953,7 +953,7 @@
         "as_map"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/damage_life/life_changes_mill_draw_life.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -983,7 +983,7 @@
         "BASE_MULTI_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modify_multi.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1013,7 +1013,7 @@
         "EXPECTED_PREDICATE_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/mana_payment_sacrifice_opt.rs",
         "admission": null,
         "execution": null
@@ -1042,7 +1042,7 @@
         "EventDamageSourceSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_scoped_damage.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1072,7 +1072,7 @@
         "PUBLIC_QUERY_V1_V3_V4_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_stat_switch.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1102,7 +1102,7 @@
         "CopyBatchKind"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch_tokens_ext.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1131,7 +1131,7 @@
         "KINDRED_LOWERED_CORPUS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/layouts_extra/type_lines.rs",
         "admission": null,
         "execution": null
@@ -1162,7 +1162,7 @@
         "EXILE_TOPS_VARIANTS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/impulse.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1191,7 +1191,7 @@
         "FIXED_MANA_RESULT_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/activations/mana/conditions_mana_conditions.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1220,7 +1220,7 @@
         "MANA_BUNDLE_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/activations/mana/non_tap_mana_tap_free.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1249,7 +1249,7 @@
         "BaseStatOverrideSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/attachment/base_stats.rs",
         "admission": null,
         "execution": null
@@ -1279,7 +1279,7 @@
         "CREATURE_POWER_CONTROLLER_SET_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/damage_life/creature_power_power_damage_ext.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1308,7 +1308,7 @@
         "ControllerCreatureNumericExistsSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/predicates/public_state.rs",
         "admission": null,
         "execution": null
@@ -1339,7 +1339,7 @@
         "ContextEntryCounter"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/zone_moves/context_return_reanimate_ext.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1369,7 +1369,7 @@
         "ManaPaymentRequirements"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/choose_option/payments_reflexive_opt.rs",
         "admission": null,
         "execution": null
@@ -1402,7 +1402,7 @@
         "DECAYED_VALUE_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/printed_keywords/decayed.rs",
         "admission": null,
         "execution": null
@@ -1436,7 +1436,7 @@
         "as_map"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/activations/selected_costs/saddle.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1468,7 +1468,7 @@
         "parse_combined_chapter_spec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/saga/chapters.rs",
         "admission": null,
         "execution": null
@@ -1497,7 +1497,7 @@
         "is_w8_scalar_amount"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/quantities/scalar.rs",
         "admission": null,
         "execution": null
@@ -1526,7 +1526,7 @@
         "PublicSearchOpponentSplitSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_ext.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1555,7 +1555,7 @@
         "ENTRY_ATTACHMENT_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/attachments/source_source_attachment.rs",
         "admission": null,
         "execution": null
@@ -1588,7 +1588,7 @@
         "HANDLER_ATTACHED_ACTIVATION_RULE_V1"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/attachment/activation.rs",
         "admission": null,
         "execution": null
@@ -1620,7 +1620,7 @@
         "CAP_WARD_MANA_AND_LIFE"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/static_effects/characteristic_definition.rs",
         "admission": null,
         "execution": null
@@ -1649,7 +1649,7 @@
         "GREATEST_POWER_ALLOWED_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/targets/predicates.rs",
         "admission": null,
         "execution": null
@@ -1678,7 +1678,7 @@
         "AttackBatchGrouping"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/combat/attack.rs",
         "admission": null,
         "execution": null
@@ -1708,7 +1708,7 @@
         "MissingTriggerSpec"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/combat/damage_dies_combat.rs",
         "admission": null,
         "execution": null
@@ -1737,7 +1737,7 @@
         "FPSC_QUERY_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/steps_and_draw/step_begin.rs",
         "admission": null,
         "execution": null
@@ -1767,7 +1767,7 @@
         "StackKindFilter"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/targeting.rs",
         "admission": null,
         "execution": null
@@ -1797,7 +1797,7 @@
         "binds_granted_catalog_entry_only_on_exact_ab_n_and_key"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/activations/catalog/granted_binding.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1830,7 +1830,7 @@
         "as_map"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/zone_moves/destruction.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1859,7 +1859,7 @@
         "PLAYER_RESTRICTION_V1_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/cast_permissions/static_rules.rs",
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
@@ -1897,7 +1897,7 @@
         "make_ctx_data"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/combat_steps.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -1930,7 +1930,7 @@
         "lower_unattach"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/attachments/operations.rs",
         "admission": null,
         "execution": null
@@ -1959,7 +1959,7 @@
         "SUPPORTED_COPY_SPEC_SCHEMA_VERSIONS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/tokens/copy_overrides_copy_spec_mishra.rs",
         "admission": null,
         "execution": null
@@ -1990,7 +1990,7 @@
         "lower_adapt"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/adapt.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2019,7 +2019,7 @@
         "MAX_ALL_FLATTEN_DEPTH"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/combat/damage.rs",
         "admission": null,
         "execution": null
@@ -2051,7 +2051,7 @@
         "is_admitted_targeted_damage_source_w9"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2080,7 +2080,7 @@
         "LoweredDiesObserver"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/triggers/entry_and_zone/death.rs",
         "admission": null,
         "execution": null
@@ -2112,7 +2112,7 @@
         "copy_stack_item_validates_closed_shapes_and_fails_closed"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/copy.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2140,7 +2140,7 @@
         "lower_recycle_graveyards_into_libraries"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/recycle_gy_exact_ops.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2170,7 +2170,7 @@
         "INNER_EXILE_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/linked_exile/hand.rs",
         "admission": null,
         "execution": null
@@ -2200,7 +2200,7 @@
         "filter_uses_announced_x"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/land_filter.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2231,7 +2231,7 @@
         "is_single_player_target"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/damage_life/life_changes.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2265,7 +2265,7 @@
         "make_ctx_data"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/extra_turn.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2295,7 +2295,7 @@
         "lower_exile_graveyard"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/zone_moves/exile_reanimate_gy.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2326,7 +2326,7 @@
         "lower_look_at_top"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/top_order.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2355,7 +2355,7 @@
         "MAX_LIBRARY_FILTER_DEPTH"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_emit.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2384,7 +2384,7 @@
         "QUERY_MODIFIER_V1_KEYS"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/tokens/ability_fragments.rs",
         "admission": null,
         "execution": null
@@ -2419,7 +2419,7 @@
         "closed_validators_fail_closed_with_exact_gap_diagnostics"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch.rs",
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
@@ -2448,7 +2448,7 @@
         "HANDLER_CHOOSE_TYPE"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": "rust/lowering/src/lowering/continuous/static_effects/untap.rs",
         "admission": null,
         "execution": null
@@ -2505,7 +2505,7 @@
         "untap_attached"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/attached_permanent.rs"
@@ -2533,7 +2533,7 @@
         "DefenseCounterTransition"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/siege_defeat.rs"
@@ -2561,7 +2561,7 @@
         "CastRuleWorld"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/cast_permissions.rs"
@@ -2589,7 +2589,7 @@
         "MISHRA_WARFORM_SUBTYPE"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/copy_transform.rs"
@@ -2614,7 +2614,7 @@
         "execute_place_player_counters"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/counter_placement.rs"
@@ -2642,7 +2642,7 @@
         "ToughnessBound"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/events/death_observers.rs"
@@ -2672,7 +2672,7 @@
         "execute_connive_one"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/connive.rs"
@@ -2700,7 +2700,7 @@
         "CREATURE_CARD"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/private_selection/hand_inspection.rs"
@@ -2728,7 +2728,7 @@
         "HANDLER_HAND_VISIBILITY_V1"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "schema": "rust/rule-kernel/src/generated_wire.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/static_permissions.rs"
@@ -2756,7 +2756,7 @@
         "GroupRecipientContext"
       ],
       "ownership": {
-        "schema": "rust/rules-runtime/src/generated_layer_schema.rs",
+        "schema": "rust/rule-kernel/src/generated_layer_schema.rs",
         "lowering": null,
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": "rust/rules-runtime/src/game/layers/conditional_groups.rs"

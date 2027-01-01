@@ -29,7 +29,7 @@ pub struct LibraryAdvice {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct PrivateSelectionAdvice {
+pub struct PrivateSelectionAdvice {
     pub offer: OfferId,
     pub operand: PrivateOperand,
     pub ordered: bool,

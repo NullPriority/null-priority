@@ -15,7 +15,7 @@ import re
 import tarfile
 
 
-PACKAGE = "np-rules-native"
+PACKAGE = "np-native-cli"
 TARGET = "x86_64-unknown-linux-musl"
 FEATURES = ["native-game"]
 BINARY = "np_native"
@@ -84,10 +84,10 @@ def build_target(path: Path) -> dict:
     ]
     declared_target = executable["target"]
     if (
-        not executable["package_id"].startswith("path+file:///source/rust/rules-runtime#")
+        not executable["package_id"].startswith("path+file:///source/rust/native-cli#")
         or executable["features"] != FEATURES
         or declared_target.get("required-features") != FEATURES
-        or declared_target["src_path"] != "/source/rust/rules-runtime/src/bin/np_native.rs"
+        or declared_target["src_path"] != "/source/rust/native-cli/src/main.rs"
         or executable["executable"] != f"/out/target/{TARGET}/release/{BINARY}"
         or executable["profile"]["test"]
     ):
@@ -138,7 +138,7 @@ def build_evidence(stage: Path, build: Path):
         "package": PACKAGE,
         "target": BINARY,
         "binary_sha256": binary_sha256,
-        "manifest_sha256": files["rust/rules-runtime/Cargo.toml"],
+        "manifest_sha256": files["rust/native-cli/Cargo.toml"],
         "lock_sha256": files["Cargo.lock"],
         "selected_graph": graph_evidence(build / "cargo-tree.txt"),
         "build_target": build_target(build / "cargo-build.jsonl"),

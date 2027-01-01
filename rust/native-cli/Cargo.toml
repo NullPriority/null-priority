@@ -1,0 +1,26 @@
+[package]
+name = "np-native-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "np_native"
+path = "src/main.rs"
+required-features = ["native-game"]
+
+[features]
+default = ["native-game"]
+native-game = ["np-rules-native/native-game"]
+native-profile = ["native-game", "np-rules-native/native-profile", "np-ai/native-profile"]
+
+[dependencies]
+np-rules-native.workspace = true
+np-ai.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

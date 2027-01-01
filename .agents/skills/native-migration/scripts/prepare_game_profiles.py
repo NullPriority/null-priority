@@ -25,6 +25,8 @@ STARTER_INPUTS = (
 )
 REGISTRATION_INPUTS = (Path("quorune/deck.py"), Path("quorune/carddb.py"))
 RULES = Path("rust/rules-runtime")
+RUNNER = Path("rust/native-cli")
+POLICY = Path("rust/ai")
 RECORD = Path("rust/game-api")
 ADAPTER = Path("rust/python")
 RECEIPT_KIND = "null-priority-game-profiles"
@@ -165,7 +167,7 @@ def producer_sources(repo: Path, plans: list) -> list[Path]:
 def cargo_sources(repo: Path) -> list[Path]:
     source_paths = runpy.run_path(str(repo / "rust/migration/build_native.py"))["source_paths"]
     inputs = set()
-    for crate in (repo / RULES, repo / RECORD):
+    for crate in (repo / RULES, repo / RECORD, repo / RUNNER, repo / POLICY):
         inputs.update(source_paths(repo, crate, include_tests=True))
     return sorted(inputs)
 
@@ -591,7 +593,7 @@ def test(args: argparse.Namespace) -> int:
         common.append("--offline")
     sources = [seal(path) for path in cargo_sources(repo)]
     result = {}
-    commands = (("strict", RULES, "strict-suite", ["--no-fail-fast"]),
+    commands = (("strict", RULES, "strict-suite", ["-p", "np-rules-native", "-p", "np-native-cli", "-p", "np-ai", "-p", "np-rule-kernel", "--no-fail-fast"]),
                 ("record", RECORD, "native-record", ["--test", "native_record"]))
     for name, crate, label, options in commands:
         if args.suite not in ("both", name):

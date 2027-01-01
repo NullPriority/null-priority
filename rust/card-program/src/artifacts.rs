@@ -1,19 +1,19 @@
 //! Immutable, source-pinned gameplay input emitted by the offline CardProgram exporter.
 
-pub mod action_targets;
+pub use np_program_targets::action_targets;
 pub mod awaken;
-pub mod static_payment;
-pub mod activation;
+pub use np_program_costs::static_payment;
+pub use np_program_costs::activation;
 pub mod temporary_activation;
-pub mod activation_requirements;
-pub mod allocated_damage;
+pub use np_program_costs::activation_requirements;
+pub use np_program_targets::allocated_damage;
 pub mod attachment;
 pub mod cast_permissions;
 pub mod cast_watch;
 pub mod continuous;
-pub mod cost;
-pub mod damage_filter;
-pub mod damage_rules;
+pub use np_program_costs::cost;
+pub use np_program_queries::damage_filter;
+pub use np_program_combat::damage_rules;
 pub mod deck_construction;
 mod derivative_address;
 mod dungeon;
@@ -26,33 +26,33 @@ pub mod entry;
 pub mod instruction;
 pub mod token_die;
 pub mod instruction_path;
-pub mod land_type_override;
+pub use np_program_queries::land_type_override;
 mod legacy;
 pub mod library;
-pub mod mana_combination;
-pub mod mana_rider;
-pub mod object_predicate;
-pub mod private_selection;
+pub use np_program_costs::mana_combination;
+pub use np_program_costs::mana_rider;
+pub use np_program_queries::object_predicate;
+pub use np_program_targets::private_selection;
 mod program;
-pub mod prevention_scope;
+pub use np_program_combat::prevention_scope;
 pub mod projection;
-pub mod protection;
-pub mod quantity;
+pub use np_program_combat::protection;
+pub use np_program_queries::quantity;
 pub mod recipient;
 mod registration;
-pub mod selected_cost;
+pub use np_program_costs::selected_cost;
 pub(crate) mod source_slots;
 pub mod sticker_sheet;
-pub mod target_prohibition;
+pub use np_program_combat::target_prohibition;
 pub mod target_plan;
 pub use target_plan::{
     optional_destroy_player_mill_body, optional_destroy_player_mill_groups,
     optional_exile_power_life_body, optional_exile_power_life_groups,
 };
 pub mod token;
-pub mod trigger;
-pub mod turn_step_skip_rule;
-pub mod untap_rule;
+pub use np_program_events::trigger;
+pub use np_program_events::turn_step_skip_rule;
+pub use np_program_events::untap_rule;
 pub(crate) mod validation;
 
 use np_game_types::error::{Error, ErrorCode};
@@ -215,188 +215,27 @@ impl CapabilityProfile {
 
 pub use np_game_types::card::{CardLayout, CardType, ManaColor, ManaCost};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Keyword {
-    Flying,
-    Reach,
-    Vigilance,
-    Haste,
-    Defender,
-    FirstStrike,
-    DoubleStrike,
-    Trample,
-    Deathtouch,
-    Lifelink,
-    Menace,
-    Hexproof,
-    Shroud,
-    Indestructible,
-    Phasing,
-    Banding,
-    Annihilator,
-    BattleCry,
-    Cascade,
-    Changeling,
-    Convoke,
-    Decayed,
-    Delve,
-    Dethrone,
-    Devoid,
-    Exalted,
-    Extort,
-    Fear,
-    Flanking,
-    Flash,
-    Forestwalk,
-    Horsemanship,
-    Infect,
-    Intimidate,
-    Islandwalk,
-    ArtifactLandwalk,
-    LegendaryLandwalk,
-    NonbasicLandwalk,
-    SnowLandwalk,
-    SnowForestwalk,
-    SnowSwampwalk,
-    Desertwalk,
-    Melee,
-    Modular,
-    Mountainwalk,
-    Myriad,
-    Persist,
-    Plainswalk,
-    Protection,
-    Prowess,
-    Rebound,
-    Riot,
-    Shadow,
-    Skulk,
-    SplitSecond,
-    Storm,
-    Sunburst,
-    Swampwalk,
-    Toxic,
-    Training,
-    Undying,
-    Ward,
-    Wither,
-}
+pub use np_program_queries::Keyword;
 
-impl Keyword {
-    /// A printed combat keyword can remain on a permanent while it is
-    /// not a creature. Combat still checks type and attack eligibility.
-    pub fn allows_dormant_combat(self, types: &[CardType], abilities: &[AbilityDefinition]) -> bool {
-        match self {
-            Self::Vigilance => types == [CardType::Land],
-            Self::Flying if types == [CardType::Artifact] => abilities.iter().any(|ability| {
-                matches!(&ability.kind, AbilityKind::Activated { activation }
-                    if activation.result == ActivationResult::Stack)
-                    && matches!(ability.instructions.as_slice(), [
-                        Operation::ModifySourceCharacteristics {
-                            card_types:Some(types), base_power:Some(_), base_toughness:Some(_),
-                            remove_all_abilities:false, ..
-                        }
-                    ] if types.contains(&CardType::Creature) && types.contains(&CardType::Artifact))
-            }),
-            _ => false,
-        }
-    }
-
-    pub const fn requires_v6(self) -> bool {
-        // Pre-v6 evergreen/legacy keywords; Phasing, Banding, and all S01 keywords require schema-v6.
-        !matches!(
-            self,
-            Self::Flying
-                | Self::Reach
-                | Self::Vigilance
-                | Self::Haste
-                | Self::Defender
-                | Self::FirstStrike
-                | Self::DoubleStrike
-                | Self::Trample
-                | Self::Deathtouch
-                | Self::Lifelink
-                | Self::Menace
-                | Self::Hexproof
-                | Self::Shroud
-                | Self::Indestructible
-        )
-    }
-
-    pub const fn is_qualified_landwalk(self) -> bool {
-        matches!(self, Self::ArtifactLandwalk | Self::LegendaryLandwalk | Self::NonbasicLandwalk | Self::SnowLandwalk
-            | Self::SnowForestwalk | Self::SnowSwampwalk | Self::Desertwalk)
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Flying => "Flying",
-            Self::Reach => "Reach",
-            Self::Vigilance => "Vigilance",
-            Self::Haste => "Haste",
-            Self::Defender => "Defender",
-            Self::FirstStrike => "First strike",
-            Self::DoubleStrike => "Double strike",
-            Self::Trample => "Trample",
-            Self::Deathtouch => "Deathtouch",
-            Self::Lifelink => "Lifelink",
-            Self::Menace => "Menace",
-            Self::Hexproof => "Hexproof",
-            Self::Shroud => "Shroud",
-            Self::Indestructible => "Indestructible",
-            Self::Phasing => "Phasing",
-            Self::Banding => "Banding",
-            Self::Annihilator => "Annihilator",
-            Self::BattleCry => "Battle cry",
-            Self::Cascade => "Cascade",
-            Self::Changeling => "Changeling",
-            Self::Convoke => "Convoke",
-            Self::Decayed => "Decayed",
-            Self::Delve => "Delve",
-            Self::Dethrone => "Dethrone",
-            Self::Devoid => "Devoid",
-            Self::Exalted => "Exalted",
-            Self::Extort => "Extort",
-            Self::Fear => "Fear",
-            Self::Flanking => "Flanking",
-            Self::Flash => "Flash",
-            Self::Forestwalk => "Forestwalk",
-            Self::Horsemanship => "Horsemanship",
-            Self::Infect => "Infect",
-            Self::Intimidate => "Intimidate",
-            Self::Islandwalk => "Islandwalk",
-            Self::ArtifactLandwalk => "Artifact landwalk",
-            Self::LegendaryLandwalk => "Legendary landwalk",
-            Self::NonbasicLandwalk => "Nonbasic landwalk",
-            Self::SnowLandwalk => "Snow landwalk",
-            Self::SnowForestwalk => "Snow forestwalk",
-            Self::SnowSwampwalk => "Snow swampwalk",
-            Self::Desertwalk => "Desertwalk",
-            Self::Melee => "Melee",
-            Self::Modular => "Modular",
-            Self::Mountainwalk => "Mountainwalk",
-            Self::Myriad => "Myriad",
-            Self::Persist => "Persist",
-            Self::Plainswalk => "Plainswalk",
-            Self::Protection => "Protection",
-            Self::Prowess => "Prowess",
-            Self::Rebound => "Rebound",
-            Self::Riot => "Riot",
-            Self::Shadow => "Shadow",
-            Self::Skulk => "Skulk",
-            Self::SplitSecond => "Split second",
-            Self::Storm => "Storm",
-            Self::Sunburst => "Sunburst",
-            Self::Swampwalk => "Swampwalk",
-            Self::Toxic => "Toxic",
-            Self::Training => "Training",
-            Self::Undying => "Undying",
-            Self::Ward => "Ward",
-            Self::Wither => "Wither",
-        }
+/// A printed combat keyword can remain on a permanent while it is
+/// not a creature. Combat still checks type and attack eligibility.
+pub fn allows_dormant_combat(keyword: Keyword, types: &[CardType], abilities: &[AbilityDefinition]) -> bool {
+    match keyword {
+        Keyword::Vigilance => types == [CardType::Land],
+        Keyword::Flying if types == [CardType::Artifact] => abilities.iter().any(|ability| {
+            matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Stack)
+                && matches!(ability.instructions.as_slice(), [
+                    Operation::ModifySourceCharacteristics {
+                        card_types:Some(types), base_power:Some(_), base_toughness:Some(_),
+                        remove_all_abilities:false, ..
+                    }
+                ] if types.contains(&CardType::Creature) && types.contains(&CardType::Artifact))
+        }),
+        _ => false,
     }
 }
+
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1377,13 +1216,7 @@ fn profile_mismatch(expected: CapabilityProfile, actual: CapabilityProfile) -> A
     ))
 }
 
-pub(super) fn unique<T: Ord>(values: &[T]) -> bool {
-    values
-        .iter()
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-        == values.len()
-}
+pub(super) use np_program_queries::unique;
 
 fn fingerprint(value: &impl Serialize, omitted_field: &str) -> Result<String, ArtifactError> {
     let mut payload = serde_json::to_value(value).map_err(|error| {

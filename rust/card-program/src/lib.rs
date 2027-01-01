@@ -10,10 +10,10 @@
 
 pub mod artifacts;
 pub mod admission;
-pub mod event_spec;
+pub use np_program_events::event_spec;
 pub mod layer_spec;
 pub mod combat_spec;
-pub mod permission_spec;
+pub use np_program_permissions::permission_spec;
 pub mod vocabulary;
 
 // Shared test fixtures use the same canonical crate path in both owners.

@@ -209,7 +209,7 @@ pub(crate) fn lower_optional_wicked_role(
     let invalid = || err("optional Wicked Role requires exact discard, draw and optional host");
     let parent = ctx.current_ability.filter(|parent| has_optional_wicked_role(parent)).ok_or_else(invalid)?;
     let [payment, role] = parent.effects.as_slice() else { return Err(invalid()) };
-    let leading = TargetGroup::optional_wicked_role_leading_effect(groups).ok_or_else(invalid)?;
+    let leading = np_card_program::artifacts::target_plan::optional_wicked_role_leading_effect(groups).ok_or_else(invalid)?;
     if ctx.current_mode.is_some() || ctx.has_instruction_children() {
         return Err(invalid());
     }
@@ -235,7 +235,7 @@ pub(crate) fn lower_grouped_wicked_role(
     let parent = ctx.current_ability.filter(|parent| has_grouped_wicked_role(parent)).ok_or_else(invalid)?;
     let first = parent.effects.first().ok_or_else(invalid)?;
     let role = role_creation(parent, None, 1).ok_or_else(invalid)?;
-    let leading = TargetGroup::wicked_role_leading_effect(groups).ok_or_else(invalid)?;
+    let leading = np_card_program::artifacts::target_plan::wicked_role_leading_effect(groups).ok_or_else(invalid)?;
     let leading_ok = match &leading {
         Operation::GainControlAnnouncedCreatures => has_control_then_wicked_role(parent),
         Operation::Destroy { target: 0 } => parent.has_capability("permanent.destroy.effect")

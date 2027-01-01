@@ -1796,7 +1796,7 @@ pub(super) fn validate_result_operands(
                 && *target == 0 && targets.len() == 1 && target_groups.is_empty();
             let grouped = *target == 1 && source && targets.is_empty() && !ability.has_mode_shape()
                 && matches!(instructions, [first, role] if role == operation
-                    && crate::artifacts::action_targets::TargetGroup::wicked_role_leading_effect(target_groups)
+                    && crate::artifacts::target_plan::wicked_role_leading_effect(target_groups)
                         .as_ref() == Some(first));
             let optional = *target == 0 && ability.has_optional_wicked_role_host()
                 && ability.instructions.get(1) == Some(operation);
@@ -2487,7 +2487,7 @@ pub(super) fn validate_result_operands(
         }
         Operation::ExtraTurn { recipient:RecipientRef::AnnouncedPlayerSet { group:0 } } =>
             catalog.schema_version() >= 6 && source && targets.is_empty() && !ability.has_mode_shape()
-            && crate::artifacts::action_targets::TargetGroup::ordered_extra_turn_and_return_body(
+            && crate::artifacts::target_plan::ordered_extra_turn_and_return_body(
                 target_groups, instructions,
             ),
         Operation::ExtraTurn { .. } => false,
@@ -3019,7 +3019,7 @@ pub(super) fn validate_result_operands(
                 _ => false,
             };
             let role = source && ability.costs.is_none()
-                && TargetGroup::wicked_role_leading_effect(target_groups).as_ref() == Some(operation)
+                && crate::artifacts::target_plan::wicked_role_leading_effect(target_groups).as_ref() == Some(operation)
                 && matches!(instructions, [first, Operation::CreateAttachedRoleToken { target: 1, .. }]
                     if first == operation);
             catalog.schema_version() == 6 && !ability.has_mode_shape() && targets.is_empty() && (body_ok || role)
@@ -4919,7 +4919,7 @@ pub(super) fn validate_result_operands(
                     && stack_activation(&ability.kind)
                     && targets.is_empty()
                     && !ability.has_mode_shape()
-                    && crate::artifacts::action_targets::TargetGroup::opposing_return_body(target_groups)
+                    && crate::artifacts::target_plan::opposing_return_body(target_groups)
                         .is_some_and(|body| instructions == body.as_slice() && operation == &body[1]))
         }
         Operation::Reanimate {

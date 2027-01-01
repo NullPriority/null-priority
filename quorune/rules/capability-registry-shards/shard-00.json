@@ -42951,7 +42951,7 @@
         "quorune.semantic_runtime.kicker.PairedManaKickerHandler",
         "quorune.compiled_kicker.validate_kicker_commit",
         "quorune.rules.spell_cast_events.SpellCastEvent",
-        "rust/rules-runtime/src/paired_kicker.rs"
+        "rust/rule-kernel/src/paired_kicker.rs"
       ],
       "implementation_mutation_rationale": "Omitting the combined native option fails the independently authored option witness.",
       "implementation_mutation_status": "killed",

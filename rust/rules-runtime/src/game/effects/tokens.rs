@@ -2563,7 +2563,7 @@ mod tests {
         host.id = TargetGroupId(0);
         optional_ability.target_groups = vec![host];
         let optional_create = Operation::CreateAttachedRoleToken { token: id, target: 0 };
-        let pay_and_draw = TargetGroup::optional_wicked_role_leading_effect(&optional_ability.target_groups).unwrap();
+        let pay_and_draw = crate::game::artifacts::target_plan::optional_wicked_role_leading_effect(&optional_ability.target_groups).unwrap();
         optional_ability.instructions = vec![pay_and_draw, optional_create.clone()];
         let optional_catalog = fixture_catalog_v6_with_tokens(
             vec![optional_spell, dummy_card(host_id)], vec![role.clone()],

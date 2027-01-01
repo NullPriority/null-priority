@@ -1328,7 +1328,7 @@ impl AbilityDefinition {
             && self.targets.is_empty() && !self.has_mode_shape()
             && matches!(self.instructions.as_slice(),
                 [first, Operation::CreateAttachedRoleToken { target: 0, .. }]
-                if super::action_targets::TargetGroup::optional_wicked_role_leading_effect(
+                if crate::artifacts::target_plan::optional_wicked_role_leading_effect(
                     &self.target_groups,
                 ).as_ref() == Some(first))
     }

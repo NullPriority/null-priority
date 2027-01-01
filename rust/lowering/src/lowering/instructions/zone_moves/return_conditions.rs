@@ -61,9 +61,9 @@ pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_re
     let ability = require_ability(ctx)?;
     let destroy = is_destroy_then_optional_graveyard_return(&ability.effects);
     let body = if destroy {
-        TargetGroup::creature_destroy_then_optional_return(groups)
+        np_card_program::artifacts::target_plan::creature_destroy_then_optional_return(groups)
     } else {
-        TargetGroup::battlefield_then_own_graveyard_return(groups)
+        np_card_program::artifacts::target_plan::battlefield_then_own_graveyard_return(groups)
     }.ok_or_else(fail)?;
     let named = ability
         .target_schema

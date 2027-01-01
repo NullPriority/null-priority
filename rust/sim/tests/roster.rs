@@ -7,6 +7,7 @@ use _np_rules_native::game::{
     state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone},
     wire::{Action, ChoiceInput, ChoiceValue, Selection, Target},
 };
+use np_ai::policy::{Policy, PolicyVersion};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -612,10 +613,7 @@ fn elvish_visionary_draws_only_for_its_controller_after_the_trigger_resolves() {
 #[test]
 #[ignore = "requires reviewed development V2 pack"]
 fn strategy_uses_visible_keyword_opportunities_and_holds_irrelevant_tricks() {
-    use _np_rules_native::game::{
-        artifacts::Keyword,
-        policy::{Policy, PolicyVersion},
-    };
+    use _np_rules_native::game::artifacts::Keyword;
     let pack = std::fs::read(std::env::var_os("NP_SIM_ROSTER_PACK").unwrap()).unwrap();
     let catalog =
         Arc::new(Catalog::from_json_for(&pack, CapabilityProfile::CommanderReview).unwrap());
@@ -865,7 +863,7 @@ fn pressure_fixture(life: [i32; 4], selected: &[(&str, SeatId, Zone, bool)]) -> 
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn pressure_recognizes_only_the_controllers_visible_addition() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (controller, preset) in [
         (A, PolicyVersion::V9),
         (B, PolicyVersion::V9),
@@ -933,7 +931,7 @@ fn pressure_recognizes_only_the_controllers_visible_addition() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn pressure_removes_uncovered_flying_damage_before_a_larger_ground_body() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     let mut game = pressure_fixture(
         [3, 25, 40, 40],
         &[
@@ -968,7 +966,7 @@ fn pressure_removes_uncovered_flying_damage_before_a_larger_ground_body() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn pressure_saves_a_relevant_flying_guard_without_forfeiting_lethal() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (life, enemy, hold) in [(8, 40, true), (40, 40, false), (8, 4, false)] {
         let mut game = pressure_fixture(
             [life, enemy, 40, 40],
@@ -1018,7 +1016,7 @@ fn pressure_saves_a_relevant_flying_guard_without_forfeiting_lethal() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn initiative_accelerates_and_sequences_a_cast_trigger() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (payoff, reason) in [
         ("Sol Ring", "early_acceleration"),
         ("Sram, Senior Edificer", "establish_cast_or_attack_payoff"),
@@ -1072,7 +1070,7 @@ fn initiative_accelerates_and_sequences_a_cast_trigger() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn tempo_uses_immediate_payoffs_and_does_not_overvalue_delayed_mana() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (name, context, reason) in [
         ("Sol Ring", "Plains", "early_acceleration"),
         ("Hedron Archive", "Plains", "cast_card_value"),
@@ -1137,7 +1135,7 @@ fn tempo_uses_immediate_payoffs_and_does_not_overvalue_delayed_mana() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn color_pilot_preserves_a_shared_cast_while_opening_double_black() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     let mut game = pressure_fixture(
         [40; 4],
         &[
@@ -1176,7 +1174,7 @@ fn color_pilot_preserves_a_shared_cast_while_opening_double_black() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn color_pilot_counts_only_currently_available_mana_creatures() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for tapped in [true, false] {
         let mut game = pressure_fixture(
             [40; 4],
@@ -1226,7 +1224,7 @@ fn color_pilot_counts_only_currently_available_mana_creatures() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn color_pilot_unlocks_an_actual_cast_and_ignores_opponent_hands() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (first, second, spell) in [
         ("Swamp", "Forest", "Fyndhorn Elves"),
         ("Island", "Plains", "Segovian Angel"),
@@ -1296,7 +1294,7 @@ fn color_pilot_unlocks_an_actual_cast_and_ignores_opponent_hands() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn equipment_can_make_commander_damage_lethal_without_confusing_an_ordinary_creature() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     let raw = std::fs::read(std::env::var_os("NP_SIM_ROSTER_PACK").unwrap()).unwrap();
     let catalog =
         Arc::new(Catalog::from_json_for(&raw, CapabilityProfile::CommanderReview).unwrap());
@@ -1404,7 +1402,7 @@ fn equipment_can_make_commander_damage_lethal_without_confusing_an_ordinary_crea
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn resource_pilot_prices_a_mana_source_using_only_its_own_visible_hand() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (owner, version, expected) in [
         (A, PolicyVersion::V15, "activate_draw_low_hand"),
         (A, PolicyVersion::V17, "pass"),
@@ -1455,7 +1453,7 @@ fn resource_pilot_prices_a_mana_source_using_only_its_own_visible_hand() {
 #[test]
 #[ignore = "requires the reviewed V2 roster pack"]
 fn initiative_counts_trigger_and_combat_bonus_separately() {
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (life, control, lethal) in [(6, A, true), (7, A, false), (6, B, false)] {
         let mut game = pressure_fixture(
             [40, life, 40, 40],
@@ -1525,7 +1523,7 @@ fn initiative_counts_trigger_and_combat_bonus_separately() {
 #[ignore = "requires the reviewed V2 roster pack"]
 fn adaptive_distinguishes_amplified_split_damage_at_blocks() {
     use _np_rules_native::game::combat::declaration_slot_id;
-    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    use np_ai::policy::{Policy, PolicyVersion};
     for (preset, life, blocks) in [
         (PolicyVersion::V12, 40, 2),
         (PolicyVersion::V13, 40, 0),
@@ -1576,7 +1574,9 @@ fn adaptive_distinguishes_amplified_split_damage_at_blocks() {
         assert_eq!(game.decision_owner(), Some(B));
         let before = game.snapshot();
         let pilot = Policy::with_version(B, 17, PolicyVersion::V8);
-        let (forecast, _, _) = game.preview_ranker(B, &pilot, preset).unwrap().unwrap();
+        let (forecast, _, _) = np_ai::policy::preview_ranker(&game, B, &pilot, preset)
+            .unwrap()
+            .unwrap();
         assert_eq!(game.snapshot(), before);
         let mut actual = pilot.fork_for_comparison(preset).unwrap();
         let (cmd, _, d) = game.submit_pilot_recorded(B, &mut actual).unwrap().unwrap();

@@ -9,24 +9,6 @@ use super::*;
 use crate::vocabulary::dungeon::{ALL_DUNGEONS, DungeonId, DungeonRoomRef, ORDINARY_DUNGEONS};
 use np_game_types::object::Zone;
 
-impl DungeonId {
-    pub const fn ordinary_oracle_id(self) -> Option<&'static str> {
-        match self {
-            Self::Undercity => None,
-            _ => Some(self.oracle_id()),
-        }
-    }
-
-    pub const fn oracle_id(self) -> &'static str {
-        match self {
-            Self::LostMine => "5c446a7f-0301-4343-b0df-146cf2db605b",
-            Self::MadMage => "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
-            Self::Tomb => "d2ea2605-0ca0-4782-851d-e706bd0114e4",
-            Self::Undercity => "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
-        }
-    }
-}
-
 fn provenance(dungeon: DungeonId) -> Result<CardProvenance, ArtifactError> {
     let (oracle, rulings, program) = match dungeon {
         DungeonId::LostMine => (

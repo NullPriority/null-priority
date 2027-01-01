@@ -3,8 +3,20 @@ resolver = "3"
 members = [
     "rust/game-types",
     "rust/mana",
+    "rust/rule-kernel",
+    "rust/program-queries",
+    "rust/program-costs",
+    "rust/program-combat",
+    "rust/program-events",
+    "rust/program-targets",
+    "rust/program-permissions",
     "rust/card-program",
     "rust/rules-runtime",
+    "rust/native-cli",
+    "rust/lowering-input",
+    "rust/lower-queries",
+    "rust/lower-targets",
+    "rust/lower-costs",
     "rust/lowering",
     "rust/engine-conformance",
     "rust/ai",
@@ -16,7 +28,7 @@ members = [
     "rust/game-api/bench-pyo3",
     "xtask",
 ]
-default-members = ["rust/rules-runtime"]
+default-members = ["rust/rules-runtime", "rust/native-cli"]
 
 [workspace.package]
 edition = "2024"
@@ -26,7 +38,19 @@ publish = false
 [workspace.dependencies]
 np-game-types = { path = "rust/game-types" }
 np-mana = { path = "rust/mana" }
+np-rule-kernel = { path = "rust/rule-kernel" }
+np-program-queries = { path = "rust/program-queries" }
+np-program-costs = { path = "rust/program-costs" }
+np-program-combat = { path = "rust/program-combat" }
+np-program-events = { path = "rust/program-events" }
+np-program-targets = { path = "rust/program-targets" }
+np-program-permissions = { path = "rust/program-permissions" }
+np-ai = { path = "rust/ai" }
 np-card-program = { path = "rust/card-program" }
+np-lowering-input = { path = "rust/lowering-input" }
+np-lower-queries = { path = "rust/lower-queries" }
+np-lower-targets = { path = "rust/lower-targets" }
+np-lower-costs = { path = "rust/lower-costs" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
 null-priority-game-api = { path = "rust/game-api", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }

@@ -23139,7 +23139,7 @@
     {
       "id": "fixed-damage-independent-life-composition",
       "patterns": [
-        "rust/rules-runtime/src/fixed_damage_life_sequences.rs",
+        "rust/rule-kernel/src/fixed_damage_life_sequences.rs",
         "quorune/compiler/activated_mana_nodes.py",
         "quorune/compiler/fixed_damage_life_sequences.py",
         "quorune/compiler/fixed_effect_clause_sequences.py",
@@ -39227,7 +39227,7 @@
         "quorune/rules/resolution_condition_shapes.py",
         "quorune/semantic_choices/engine_coordination.py",
         "quorune/semantic_choices/resolution_condition.py",
-        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "rust/rule-kernel/src/cast_locked_quantity.rs",
         "tests/fixtures/announced-x-token-threshold-cards.json",
         "tests/test_announced_x_token_threshold.py"
       ],
@@ -39523,7 +39523,7 @@
         "quorune/compiler/declared_effect_amounts.py",
         "quorune/rad_counter_model.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "rust/rule-kernel/src/cast_locked_quantity.rs",
         "tests/fixtures/nuclear-fallout-cards.json",
         "tests/test_nuclear_fallout.py"
       ],
@@ -40323,7 +40323,7 @@
         "quorune/mana_spend_rules.py",
         "quorune/rules/casting/mana_spend_triggers.py",
         "quorune/rules/mana_pool_payment.py",
-        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "rust/rule-kernel/src/cast_locked_quantity.rs",
         "tests/fixtures/dragon-cast-mana-life-cards.json",
         "tests/test_dragon_cast_mana_life.py"
       ],
@@ -41448,7 +41448,7 @@
         "quorune/rules/library_search_capability_shapes.py",
         "quorune/rules/snow_mana_search_life.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "rust/rule-kernel/src/cast_locked_quantity.rs",
         "tests/fixtures/snow-mana-search-life-cards.json",
         "tests/test_snow_mana_search_life.py"
       ],
@@ -43047,7 +43047,7 @@
         "rust/mana/**",
         "rust/game-types/**",
         "rust/rules-runtime/src/game/**",
-        "rust/rules-runtime/src/bin/np_native.rs",
+        "rust/native-cli/src/main.rs",
         "rust/rules-runtime/src/python_game.rs",
         "rust/rules-runtime/tests/artifact_admission.rs",
         "rust/rules-runtime/tests/game_*.rs",
@@ -43233,7 +43233,7 @@
         "rust/game-api/src/native_record/**",
         "rust/game-api/src/record_state.rs",
         "rust/rules-runtime/src/game/**",
-        "rust/rules-runtime/src/bin/np_native.rs",
+        "rust/native-cli/src/main.rs",
         "rust/rules-runtime/src/python_game.rs",
         "scripts/native_game_pack.py",
         "scripts/native_pack/**",

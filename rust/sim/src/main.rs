@@ -19,9 +19,9 @@ mod targets;
 use _np_rules_native::game::{
     Catalog,
     artifacts::{CapabilityProfile, DeckDefinition},
-    policy::{Policy, PolicyVersion},
     state::{DeckSetup, GameConfig, PlayerSetup, SeatId},
 };
+use np_ai::policy::{Policy, PolicyVersion};
 
 use serde_json::{Value, json};
 use std::{

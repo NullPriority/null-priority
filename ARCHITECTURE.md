@@ -42,6 +42,15 @@ below that range. Larger existing owners remain measured architecture debt;
 recursive schema types need an explicit dependency-based justification for an
 exception. Keep the graph wide and shallow: stable values at the bottom,
 sibling mechanic owners above them, and thin composition packages at the top.
+The architecture check enforces the production ceiling on new packages and
+reports existing oversized owners as explicit legacy debt. Its
+`all_crates_within_budget` result remains false until that debt is removed;
+a passing dependency check does not mean every existing crate meets the ceiling.
+Each debt entry has a measured production-line ceiling that prevents growth.
+Ratchet that ceiling down after an extraction and remove the entry once its
+owner meets the workspace limit.
+The inventory retains full physical totals and separates tests, generated
+sources and examples using a conservative lexical estimate.
 Split at ownership and change boundaries, preserving one implementation for
 each rule and the existing serialization, event-order and admission contracts.
 
@@ -49,11 +58,16 @@ each rule and the existing serialization, event-order and admission contracts.
 | --- | --- |
 | `np-game-types` | Shared identities, card/object/turn vocabulary, target addresses and pure errors. It depends on serde, with no mutable state or execution machinery. Runtime reexports preserve caller paths. |
 | `np-mana` | Pure mana search, payment solving and ordered production. It has no external dependencies or game state. The runtime reexports its existing module paths. |
-| `np-card-program` | Immutable card and ability definitions, descriptor validation, supported-composition admission, source receipts and indexed program queries. It depends on shared values and serialization, without live game state, execution or the compiler. |
+| `np-rule-kernel` | Stateless rule algorithms, priority helpers, projection patches and generated wire contracts. It depends on the mana solver and has no live game state. Runtime paths reexport the canonical implementations. |
+| `np-program-queries`, `np-program-costs`, `np-program-combat`, `np-program-events`, `np-program-targets`, `np-program-permissions` | Immutable mechanic descriptors and local validation. Sibling owners use query vocabulary and stable game types; permissions also use cost contracts. They never depend on the runtime, compiler or parent program assembly. |
+| `np-card-program` | Immutable card and ability definitions, descriptor validation, supported-composition admission, source receipts and indexed program queries. It composes descriptor packages and shared values without live game state, execution or the compiler. |
 | `np-rules-native` | Authoritative native game, rule execution, transactions, observations and the standalone runner. It consumes admitted program packs and pure mana algorithms. Its catalog wrapper accepts a sealed `VerifiedPack`; live-object bindings and payment receipts remain here. |
+| `np-lowering-input` | Captured inputs, borrowed lowering context, provenance and strict diagnostics. It owns no grammar dispatch. |
+| `np-lower-queries`, `np-lower-targets`, `np-lower-costs` | Predicate/quantity grammar, target declarations and primitive price grammar. Context-dependent spell and ability composition remains in the parent compiler. |
 | `np-lowering` | Offline captured CardProgram lowering and strict projection. It consumes `np-card-program` and shared values directly. Its normal, build and test dependencies exclude the runtime. Header validation, keyword evidence and printed headings have separate private module owners. |
 | `np-engine-conformance` | Composed compiler-to-game tests using public compiler and runtime APIs. It owns tests that lower captured inputs and then execute games; this keeps runtime dependencies out of compiler unit tests. |
-| `np-ai` | Actor-visible encoding, evaluator contracts and coach diagnostics. The current heuristic `game::policy` implementation still belongs to the runtime. |
+| `np-ai` | Actor-visible encoding, evaluator contracts, heuristic policy and coach diagnostics. Policy consumes issued observations and read-only advice; legality and mutation remain in the engine. |
+| `np-native-cli` | The `np_native` executable composes runtime and heuristic policy. Its arguments and output contracts remain stable; standalone builds select this package. |
 | `np-sim` | Headless simulation, benchmark schedules and verified recording, using the same game and actor contracts. |
 | `null-priority-game-api` | Command intake, authorized browser views, persistence and historical-record adaptation. HTTP and SQLite remain in this host-facing package. |
 | `np-python`, `null-priority-python-host`, `null-priority-pyo3-poc` | Python extension and host/benchmark adapters. Bindings depend toward the engine or game API. |
@@ -77,7 +91,9 @@ rules; runtime event, layer, combat and action owners apply them. The shared
 
 ```mermaid
 flowchart TD
-    SIM["np-sim"] --> AI["np-ai"]
+    CLI["np-native-cli"] --> AI["np-ai"]
+    CLI --> RUN["np-rules-native"]
+    SIM["np-sim"] --> AI
     SIM --> RUN["np-rules-native"]
     AI --> RUN
     CONF["np-engine-conformance"] --> LOWER["np-lowering"]

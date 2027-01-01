@@ -4,11 +4,9 @@
 //! A slow/disconnected consumer invalidates certification, never gameplay.
 use super::{Trial, emit, review};
 use _np_rules_native::game::{
-    Catalog, Command, Game, Transition, Viewer,
-    policy::{DecisionTrace, Policy},
-    state::DeckSetup,
-    wire::Decision,
+    Catalog, Command, Game, Transition, Viewer, state::DeckSetup, wire::Decision,
 };
+use np_ai::policy::{DecisionTrace, Policy};
 use np_ai::{COACH_VERSION, encode, explain};
 use serde_json::json;
 use std::{

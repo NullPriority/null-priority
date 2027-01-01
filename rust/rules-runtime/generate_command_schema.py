@@ -9,7 +9,7 @@ from pathlib import Path
 RUNTIME = Path(__file__).resolve().parent
 SOURCE = RUNTIME.parents[1] / "schemas/command-envelope.schema.json"
 SERVER = RUNTIME.parents[1] / "server/game_routes.py"
-OUTPUT = RUNTIME / "src/command_schema.rs"
+OUTPUT = RUNTIME.parent / "rule-kernel/src/command_schema.rs"
 
 STRING_FIELDS = ("command_id", "game_id", "decision_id", "action_id", "capability")
 COMMAND_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"

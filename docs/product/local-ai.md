@@ -436,7 +436,7 @@ explains how to run it and how to read the results.
 
 - [Choosing one move](../../quorune/local_ai.py) and [giving it points](../../quorune/local_ai_scoring.py)
 - [Reading a deck](../../quorune/local_ai_profile.py) and [adjusting the plan](../../quorune/local_ai_strategy.py)
-- [Ordering projected offers in Rust](../../rust/rules-runtime/src/navigator_search.rs) and [checking the results](../../quorune/local_ai_preview.py)
+- [Ordering projected offers in Rust](../../rust/rule-kernel/src/navigator_search.rs) and [checking the results](../../quorune/local_ai_preview.py)
 - [Comparing sequences](../../quorune/local_ai_lines.py) and [anticipating a return attack](../../quorune/local_ai_race.py)
 - [Paying for a plan](../../quorune/local_ai_budget.py) and [checking the next turn](../../quorune/local_ai_horizon.py)
 - [Choosing attacks and blocks](../../quorune/local_ai_next_combat.py) and [checking rival attacks](../../quorune/local_ai_replies.py)

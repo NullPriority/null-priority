@@ -11,21 +11,16 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::lowering::context::{
     LoweringError, LoweringResult, exact_bool, exact_nonempty_str, exact_str, exact_u32, exact_u64,
-    exact_keys as has_exact_keys,
 };
 
 // ---------------------------------------------------------------------------
 // Constants & shared strict validation helpers
 // ---------------------------------------------------------------------------
-
-pub(crate) const MIN_W8_SCHEMA_VERSION: u16 = 6;
 
 pub(crate) const REF_SOURCE: &str = "$source";
 pub(crate) const REF_TARGET_0: &str = "$target.0";
@@ -89,37 +84,9 @@ const AMOUNT_SCALAR_AGGREGATE_KEYS: &[&str] = &[
     "schema_version",
 ];
 
-pub(crate) fn require_schema_v6(schema_version: u16, feature: &str) -> LoweringResult<()> {
-    if schema_version < MIN_W8_SCHEMA_VERSION {
-        return Err(LoweringError::native(format!(
-            "{feature} requires schema version {MIN_W8_SCHEMA_VERSION}+ (got {schema_version})"
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn require_exact_keys_err(
-    map: &Map<String, Value>,
-    expected: &[&str],
-    label: &str,
-) -> LoweringResult<()> {
-    if has_exact_keys(map, expected) {
-        return Ok(());
-    }
-    let got: BTreeSet<&str> = map.keys().map(String::as_str).collect();
-    Err(LoweringError::native(format!(
-        "{label} has unexpected instruction fields: got {got:?}, expected {expected:?}"
-    )))
-}
-
-pub(crate) fn req_field<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a Value> {
-    map.get(key)
-        .ok_or_else(|| LoweringError::native(format!("{label} missing required field `{key}`")))
-}
-
-pub(crate) fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a str> {
-    exact_str(req_field(map, key, label)?, &format!("{label}.{key}"))
-}
+pub(crate) use np_lowering_input::diagnostics::{
+    MIN_W8_SCHEMA_VERSION, req_field, req_str, require_exact_keys_err, require_schema_v6,
+};
 
 // ---------------------------------------------------------------------------
 // Bucket 1: creature_power_damage (63 cards, 60 commander-legal, 71 nodes)

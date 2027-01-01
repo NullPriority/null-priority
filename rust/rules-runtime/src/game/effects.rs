@@ -146,7 +146,9 @@ mod target_reveal;
 pub(crate) mod dungeon;
 pub(crate) mod venture_limits;
 pub(crate) mod tempt;
-pub(crate) use private_selection::{AuthorizedPrivatePrompt, PrivateOperand};
+pub(crate) use private_selection::AuthorizedPrivatePrompt;
+pub use private_selection::PrivateOperand;
+pub use search_partition::Presentation as SearchPartitionPresentation;
 pub use target_reveal::EffectResultReceipt;
 pub(crate) use target_reveal::validate_previous_result;
 pub(crate) mod tokens;
@@ -3697,7 +3699,7 @@ fn movement_proposals(
         // An absent second group is a legal empty result, never a missing flat slot.
         if targets.as_slice()==[1]
             && let Some(ability)=resolution_ability(catalog,entry)?
-            && crate::game::artifacts::action_targets::TargetGroup::ordered_extra_turn_and_return_body(
+            && crate::game::artifacts::target_plan::ordered_extra_turn_and_return_body(
                 &ability.target_groups,
                 &ability.instructions,
             )
@@ -6382,9 +6384,9 @@ fn execute_instruction(
     }
     if let Operation::ReturnToHand { target } | Operation::Destroy { target } = operation
         && let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
-        && let Some(body) = crate::game::artifacts::action_targets::TargetGroup::battlefield_then_own_graveyard_return(
+        && let Some(body) = crate::game::artifacts::target_plan::battlefield_then_own_graveyard_return(
             &ability.target_groups,
-        ).or_else(|| crate::game::artifacts::action_targets::TargetGroup::creature_destroy_then_optional_return(
+        ).or_else(|| crate::game::artifacts::target_plan::creature_destroy_then_optional_return(
             &ability.target_groups,
         ))
         && ability.instructions.as_slice() == body.as_slice()
@@ -6396,7 +6398,7 @@ fn execute_instruction(
     if entry.instruction == 1
         && matches!(operation, Operation::Destroy { .. } | Operation::Reanimate { .. } | Operation::AddCounters { .. })
         && let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
-        && let Some(body) = crate::game::artifacts::action_targets::TargetGroup::opposing_return_body(
+        && let Some(body) = crate::game::artifacts::target_plan::opposing_return_body(
             &ability.target_groups,
         )
         && ability.instructions.as_slice() == body.as_slice()
@@ -8368,7 +8370,7 @@ fn execute_instruction(
             if let Some(ability) = resolution_ability(catalog, entry)?
                 && matches!(ability.instructions.as_slice(),
                     [first, Operation::CreateAttachedRoleToken { target: 1, .. }] if first == operation)
-                && crate::game::artifacts::action_targets::TargetGroup::wicked_role_leading_effect(&ability.target_groups)
+                && crate::game::artifacts::target_plan::wicked_role_leading_effect(&ability.target_groups)
                     .as_ref() == Some(operation)
             {
                 let [target @ Target::Player { .. }] = bindings::bound_target_group(entry, 0)? else {
@@ -16254,7 +16256,7 @@ mod p1_f_effect_tests {
                 predicate:ObjectPredicate{zones:vec![Zone::Battlefield],types_none:vec![CardType::Land],..Default::default()},
             },TargetCount::Range{minimum:0,maximum:1}),
         ];
-        let mut body = TargetGroup::extra_turn_and_nonland_return(&groups).unwrap().to_vec();
+        let mut body = crate::game::artifacts::target_plan::extra_turn_and_nonland_return(&groups).unwrap().to_vec();
         body.push(Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None });
         let mut spell=card_def(SPELL_ID,"Grouped Turn Fixture",CardType::Sorcery,vec![],body);
         spell.abilities[0].target_groups=groups;

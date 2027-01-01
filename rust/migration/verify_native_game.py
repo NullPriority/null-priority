@@ -20,9 +20,9 @@ import time
 
 
 SCHEMA_VERSION = 1
-MANIFEST = "rust/rules-runtime/Cargo.toml"
+MANIFEST = "rust/native-cli/Cargo.toml"
 LOCKFILE = "Cargo.lock"
-PACKAGE = "np-rules-native"
+PACKAGE = "np-native-cli"
 EXTENSION_MANIFEST = "rust/python/Cargo.toml"
 EXTENSION_PACKAGE = "np-python"
 LOWERING_MANIFEST = "rust/lowering/Cargo.toml"

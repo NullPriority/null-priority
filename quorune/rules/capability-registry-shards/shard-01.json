@@ -29885,7 +29885,7 @@
         "quorune.rules.allocated_damage_riders.apply_allocated_damage_riders",
         "quorune.public_tap_state_sets.commit_public_tap_state_snapshot",
         "quorune.rules.temporary_cast_restrictions.apply_temporary_cast_restriction",
-        "rust/rules-runtime/src/committed_damage_riders.rs"
+        "rust/rule-kernel/src/committed_damage_riders.rs"
       ],
       "implementation_mutation_rationale": "Omitting actual recipient selection removes the creature tap and fails the original allocated damage test.",
       "implementation_mutation_status": "killed",
@@ -32309,7 +32309,7 @@
       "implementation_components": [
         "quorune.damage.commit_prepared_damage_batch",
         "quorune.excess_damage.committed_recipient_excess",
-        "rust/rules-runtime/src/committed_damage_riders.rs"
+        "rust/rule-kernel/src/committed_damage_riders.rs"
       ],
       "implementation_mutation_rationale": "Ignoring marked damage fails the simultaneous final-amounts single-threshold mutation guard.",
       "implementation_mutation_status": "killed",
@@ -40479,7 +40479,7 @@
         "quorune.rules.excess_damage_treasure.require_excess_creature",
         "quorune.excess_damage.committed_recipient_excess",
         "quorune.excess_damage.excess_for_incarnation",
-        "rust/rules-runtime/src/committed_damage_riders.rs"
+        "rust/rule-kernel/src/committed_damage_riders.rs"
       ],
       "implementation_mutation_rationale": "Removing the full compound compiler grammar leaves the original card residual.",
       "implementation_mutation_status": "killed",
@@ -74700,7 +74700,7 @@
         "quorune.rules.fight_excess_damage.settle_fight_excess_red",
         "quorune.excess_damage.committed_recipient_excess",
         "quorune.excess_damage.excess_for_incarnation",
-        "rust/rules-runtime/src/committed_damage_riders.rs"
+        "rust/rule-kernel/src/committed_damage_riders.rs"
       ],
       "implementation_mutation_rationale": "Removing either capability or changing the role prevents strict binding.",
       "implementation_mutation_status": "killed",

@@ -20,10 +20,12 @@ PACKAGE_NAME = "np-rules-native"
 EXTENSION_PACKAGE_NAME = "np-python"
 EXTENSION_CRATE_REL = "rust/python"
 RUNTIME_CRATE_REL = "rust/rules-runtime"
+CLI_PACKAGE_NAME = "np-native-cli"
+CLI_CRATE_REL = "rust/native-cli"
 LOWERING_PACKAGE_NAME = "np-lowering"
 LOWERING_CRATE_REL = "rust/lowering"
 BINARY_SPECS = {
-    "np_native": (PACKAGE_NAME, RUNTIME_CRATE_REL),
+    "np_native": (CLI_PACKAGE_NAME, CLI_CRATE_REL),
     "np_project": (LOWERING_PACKAGE_NAME, LOWERING_CRATE_REL),
 }
 STANDALONE_FEATURE = "native-game"

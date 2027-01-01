@@ -434,7 +434,7 @@ fn is_v6_non_creature_keyword_allowed(card: &CardDefinition, keyword: super::Key
     // Keyword additions default to rejected on non-creatures.
     let instant_or_sorcery = card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery);
     let vehicle = card.has_type(CardType::Artifact) && has_subtype(card, "vehicle");
-    if keyword.allows_dormant_combat(&card.card_types, &card.abilities) {
+    if super::allows_dormant_combat(keyword, &card.card_types, &card.abilities) {
         return true;
     }
     match keyword {

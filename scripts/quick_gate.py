@@ -71,17 +71,22 @@ _RUST_TRIGGER_PATHS = frozenset({
 })
 _NATIVE_GAME_TRIGGER_PREFIXES = (
     ".agents/skills/native-migration/assets/",
-    "rust/mana/",
+    "rust/mana/", "rust/rule-kernel/", "rust/native-cli/", "rust/ai/",
     "rust/game-types/",
     "rust/card-program/",
+    "rust/program-queries/", "rust/program-costs/", "rust/program-combat/",
+    "rust/program-events/", "rust/program-targets/", "rust/program-permissions/",
     "rust/rules-runtime/src/game/",
     "rust/rules-runtime/tests/game_",
     "scripts/native_pack/",
 )
 _LOWERING_TRIGGER_PREFIXES = (
-    "rust/lowering/",
+    "rust/lowering/", "rust/lowering-input/", "rust/lower-queries/",
+    "rust/lower-targets/", "rust/lower-costs/",
     "rust/game-types/",
     "rust/card-program/",
+    "rust/program-queries/", "rust/program-costs/", "rust/program-combat/",
+    "rust/program-events/", "rust/program-targets/", "rust/program-permissions/",
 )
 _LOWERING_TRIGGER_PATHS = frozenset({
     "Cargo.toml",
@@ -96,7 +101,7 @@ _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     "Cargo.lock",
     "rust-toolchain.toml",
     "rust/rules-runtime/Cargo.toml",
-    "rust/rules-runtime/src/bin/np_native.rs",
+    "rust/native-cli/src/main.rs",
     "rust/rules-runtime/src/lib.rs",
     "rust/rules-runtime/src/python_game.rs",
     "rust/rules-runtime/tests/artifact_admission.rs",
@@ -125,7 +130,7 @@ _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
 })
 _NATIVE_PROFILE_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/profile_native.py",
-    "rust/rules-runtime/src/bin/np_native.rs",
+    "rust/native-cli/src/main.rs",
     "rust/rules-runtime/src/game/profile.rs",
 })
 
@@ -277,8 +282,12 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     cargo_paths = tuple(path for path in paths if path.endswith((".rs", "/Cargo.toml"))
                         or path in _RUST_TRIGGER_PATHS or path.startswith("xtask/"))
     shared_types_changed = any(path.startswith("rust/game-types/") for path in cargo_paths)
-    card_program_changed = any(path.startswith("rust/card-program/") for path in cargo_paths)
+    card_program_changed = any(path.startswith(("rust/card-program/", "rust/program-")) for path in cargo_paths)
     broad_consumers = workspace_changed or shared_types_changed or card_program_changed
+    native_game_changed = any(
+        path.startswith(_NATIVE_GAME_TRIGGER_PREFIXES) or path in _NATIVE_GAME_TRIGGER_PATHS
+        for path in paths
+    )
     if any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS
            for path in cargo_paths):
         steps.extend((
@@ -286,6 +295,7 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
             QuickStep("rust-architecture", ("cargo", "run", "--locked", "-p", "xtask", "--", "arch")),
             QuickStep("rust-mana", ("cargo", "test", "--locked", "-p", "np-mana")),
+            QuickStep("rust-rule-kernel", ("cargo", "test", "--locked", "-p", "np-rule-kernel")),
             QuickStep("rust-game-types", ("cargo", "test", "--locked", "-p", "np-game-types")),
             QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
@@ -293,9 +303,12 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     if broad_consumers:
         steps.append(QuickStep("rust-card-program", (
             "cargo", "test", "--locked", "-p", "np-card-program",
+            "-p", "np-program-queries", "-p", "np-program-costs", "-p", "np-program-combat",
+            "-p", "np-program-events", "-p", "np-program-targets", "-p", "np-program-permissions",
         )))
     if broad_consumers or any(path.startswith((
-        "rust/lowering/", "rust/rules-runtime/", "rust/engine-conformance/",
+        "rust/lowering/", "rust/lowering-input/", "rust/lower-queries/",
+        "rust/lower-targets/", "rust/lower-costs/", "rust/rules-runtime/", "rust/engine-conformance/",
     )) for path in paths):
         steps.append(QuickStep("rust-engine-conformance", (
             "cargo", "test", "--locked", "-p", "np-engine-conformance",
@@ -305,6 +318,10 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-lowering-lib", (
                 "cargo", "test", "--locked", "-p", "np-lowering",
                 "--no-default-features", "--features", "native-game", "--lib",
+            )),
+            QuickStep("rust-lowering-grammar", (
+                "cargo", "test", "--locked", "-p", "np-lowering-input", "-p", "np-lower-queries",
+                "-p", "np-lower-targets", "-p", "np-lower-costs",
             )),
             QuickStep("rust-lowering-bins", (
                 "cargo", "test", "--locked", "-p", "np-lowering",
@@ -319,15 +336,18 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
                 "--no-default-features", "--features", "native-game", "--doc",
             )),
         ))
-    if any(path.startswith(_NATIVE_GAME_TRIGGER_PREFIXES) or path in _NATIVE_GAME_TRIGGER_PATHS for path in paths):
+    if native_game_changed:
         steps.extend((
             QuickStep("rust-native-game", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
-                "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
+                "--no-default-features", "--features", "native-game", "--lib", "game::",
             )),
             QuickStep("rust-rules-artifact-admission", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
                 "--no-default-features", "--features", "native-game", "--test", "artifact_admission",
+            )),
+            QuickStep("rust-native-cli", (
+                "cargo", "test", "--locked", "-p", "np-native-cli", "--all-targets",
             )),
             QuickStep("rust-rules-layers-and-combat", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
@@ -352,7 +372,7 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
         )))
     if any(path in _NATIVE_PROFILE_TRIGGER_PATHS for path in paths):
         steps.append(QuickStep("rust-native-profile", (
-            "cargo", "check", "--locked", "-p", "np-rules-native",
+            "cargo", "check", "--locked", "-p", "np-native-cli",
             "--no-default-features", "--features", "native-profile", "--bin", "np_native",
         )))
     if any(path in {
@@ -382,7 +402,9 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
         ("xtask/", "rust-tooling", ("cargo", "test", "--locked", "-p", "xtask")),
     )
     for prefix, name, command in consumer_checks:
-        if broad_consumers or any(path.startswith(prefix) for path in cargo_paths):
+        if broad_consumers or (name == "rust-ai" and native_game_changed) or any(
+            path.startswith(prefix) for path in cargo_paths
+        ):
             steps.append(QuickStep(name, command))
     if broad_consumers or any(path.startswith((
         "rust/game-api/src/", "rust/game-api/tests/", "rust/game-api/examples/",

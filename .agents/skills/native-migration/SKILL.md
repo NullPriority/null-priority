@@ -45,7 +45,7 @@ $s = ".agents/skills/native-migration"
 $out = "local/native-evidence/" + [Guid]::NewGuid().ToString("N")
 New-Item -ItemType Directory -Path $out | Out-Null
 $env:CARGO_TARGET_DIR = "$PWD/local/migration-target"
-$manifest = "rust/rules-runtime/Cargo.toml"
+$manifest = "rust/native-cli/Cargo.toml"
 $stock = & $py -B -c "from quorune.native_rules import native; print(native.__file__)"
 if ($LASTEXITCODE) { throw "Stock extension unavailable" }
 $head = git rev-parse HEAD

@@ -19,3 +19,38 @@ recursive-include rust/game-api/bench-pyo3/src *.rs
 recursive-include rust/game-api/python-host/src *.rs
 recursive-include xtask/src *.rs
 include xtask/architecture.json
+include rust/rule-kernel/Cargo.toml
+recursive-include rust/rule-kernel/src *.rs *.json *.jsonl
+recursive-include rust/rule-kernel/tests *.rs *.json *.jsonl
+include rust/program-queries/Cargo.toml
+recursive-include rust/program-queries/src *.rs *.json *.jsonl
+recursive-include rust/program-queries/tests *.rs *.json *.jsonl
+include rust/program-costs/Cargo.toml
+recursive-include rust/program-costs/src *.rs *.json *.jsonl
+recursive-include rust/program-costs/tests *.rs *.json *.jsonl
+include rust/program-combat/Cargo.toml
+recursive-include rust/program-combat/src *.rs *.json *.jsonl
+recursive-include rust/program-combat/tests *.rs *.json *.jsonl
+include rust/program-events/Cargo.toml
+recursive-include rust/program-events/src *.rs *.json *.jsonl
+recursive-include rust/program-events/tests *.rs *.json *.jsonl
+include rust/program-targets/Cargo.toml
+recursive-include rust/program-targets/src *.rs *.json *.jsonl
+recursive-include rust/program-targets/tests *.rs *.json *.jsonl
+include rust/lowering-input/Cargo.toml
+recursive-include rust/lowering-input/src *.rs *.json *.jsonl
+recursive-include rust/lowering-input/tests *.rs *.json *.jsonl
+include rust/lower-queries/Cargo.toml
+recursive-include rust/lower-queries/src *.rs *.json *.jsonl
+recursive-include rust/lower-queries/tests *.rs *.json *.jsonl
+include rust/lower-targets/Cargo.toml
+recursive-include rust/lower-targets/src *.rs *.json *.jsonl
+recursive-include rust/lower-targets/tests *.rs *.json *.jsonl
+include rust/native-cli/Cargo.toml
+recursive-include rust/native-cli/src *.rs *.json *.jsonl
+recursive-include rust/native-cli/tests *.rs *.json *.jsonl
+include rust/lower-costs/Cargo.toml
+recursive-include rust/lower-costs/src *.rs *.json *.jsonl
+include rust/program-permissions/Cargo.toml
+recursive-include rust/program-permissions/src *.rs *.json *.jsonl
+recursive-include rust/ai/tests *.rs *.json *.jsonl

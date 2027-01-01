@@ -19191,7 +19191,7 @@
         "quorune.rules.ward_experience.ward_price_on_resolution",
         "quorune.semantic_runtime.ward_experience_fragment.WardExperienceAbilityFragmentHandler",
         "quorune.semantic_choices.payments.WardPaymentChoiceHandler",
-        "rust/rules-runtime/src/experience_wards.rs"
+        "rust/rule-kernel/src/experience_wards.rs"
       ],
       "implementation_mutation_rationale": "An incorrect zero native quote fails the positive experience payment witness.",
       "implementation_mutation_status": "killed",

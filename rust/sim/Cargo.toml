@@ -10,7 +10,7 @@ name = "np-sim"
 path = "src/main.rs"
 
 [features]
-native-profile = ["np-rules-native/native-profile"]
+native-profile = ["np-rules-native/native-profile", "np-ai/native-profile"]
 
 [dependencies]
 np-ai = { path = "../ai" }

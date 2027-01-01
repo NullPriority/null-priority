@@ -15,7 +15,19 @@
     "np-python": 3,
     "null-priority-python-host": 4,
     "null-priority-pyo3-poc": 4,
-    "xtask": 0
+    "xtask": 0,
+    "np-rule-kernel": 1,
+    "np-program-queries": 1,
+    "np-program-costs": 1,
+    "np-program-combat": 1,
+    "np-program-events": 1,
+    "np-program-targets": 1,
+    "np-lowering-input": 2,
+    "np-lower-queries": 2,
+    "np-lower-targets": 2,
+    "np-native-cli": 4,
+    "np-lower-costs": 2,
+    "np-program-permissions": 1
   },
   "allowed_edges": {
     "np-game-types": [],
@@ -23,7 +35,8 @@
     "np-rules-native": [
       "np-card-program",
       "np-game-types",
-      "np-mana"
+      "np-mana",
+      "np-rule-kernel"
     ],
     "xtask": [],
     "np-ai": [
@@ -35,17 +48,22 @@
     ],
     "np-lowering": [
       "np-card-program",
-      "np-game-types"
+      "np-game-types",
+      "np-lowering-input",
+      "np-lower-queries",
+      "np-lower-targets",
+      "np-lower-costs"
     ],
     "null-priority-game-api": [
       "np-rules-native"
     ],
     "np-browser-rules": [
-      "np-rules-native"
+      "np-rule-kernel"
     ],
     "np-python": [
       "np-rules-native",
-      "np-lowering"
+      "np-lowering",
+      "np-ai"
     ],
     "null-priority-python-host": [
       "null-priority-game-api"
@@ -54,13 +72,71 @@
       "null-priority-game-api"
     ],
     "np-card-program": [
-      "np-game-types"
+      "np-game-types",
+      "np-program-queries",
+      "np-program-costs",
+      "np-program-combat",
+      "np-program-events",
+      "np-program-targets",
+      "np-program-permissions"
     ],
     "np-engine-conformance": [
       "np-lowering",
       "np-rules-native",
       "np-card-program",
       "np-game-types"
+    ],
+    "np-rule-kernel": [
+      "np-mana"
+    ],
+    "np-program-queries": [
+      "np-game-types"
+    ],
+    "np-program-costs": [
+      "np-game-types",
+      "np-program-queries"
+    ],
+    "np-program-combat": [
+      "np-game-types",
+      "np-program-queries"
+    ],
+    "np-program-events": [
+      "np-game-types",
+      "np-program-queries"
+    ],
+    "np-program-targets": [
+      "np-game-types",
+      "np-program-queries"
+    ],
+    "np-lowering-input": [
+      "np-card-program",
+      "np-game-types"
+    ],
+    "np-lower-queries": [
+      "np-card-program",
+      "np-game-types",
+      "np-lowering-input"
+    ],
+    "np-lower-targets": [
+      "np-card-program",
+      "np-game-types",
+      "np-lowering-input",
+      "np-lower-queries"
+    ],
+    "np-native-cli": [
+      "np-rules-native",
+      "np-ai"
+    ],
+    "np-lower-costs": [
+      "np-lowering-input",
+      "np-lower-queries",
+      "np-card-program",
+      "np-game-types"
+    ],
+    "np-program-permissions": [
+      "np-game-types",
+      "np-program-queries",
+      "np-program-costs"
     ]
   },
   "adapter_cdylib_crates": [
@@ -156,7 +232,35 @@
       "from": "np-card-program",
       "to": "pyo3",
       "reason": "Authored program contracts must remain independent of Python bindings."
+    },
+    {
+      "from": "np-rules-native",
+      "to": "np-ai",
+      "reason": "Actor strategy and evaluation depend on issued engine observations; engine execution must remain independent of policy implementations."
     }
   ],
-  "require_workspace_lints": true
+  "require_workspace_lints": true,
+  "production_line_limit": 15000,
+  "legacy_source_debt": {
+    "np-rules-native": {
+      "reason": "Existing state, events and execution cycles remain to be separated into bounded mechanic owners.",
+      "max_production_lines": 248034
+    },
+    "np-lowering": {
+      "reason": "Existing cross-family grammar and composition cycles remain after input, query, target and price extraction.",
+      "max_production_lines": 261341
+    },
+    "np-card-program": {
+      "reason": "Recursive ability/instruction descriptors and admission/catalog coupling remain after leaf extraction.",
+      "max_production_lines": 54933
+    },
+    "np-python": {
+      "reason": "Existing Python host binding and migration owners remain oversized.",
+      "max_production_lines": 105384
+    },
+    "null-priority-game-api": {
+      "reason": "Existing host command, persistence and historical record adapters remain oversized.",
+      "max_production_lines": 52139
+    }
+  }
 }

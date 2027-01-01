@@ -979,3 +979,258 @@ mod tests {
         assert!(!target_slots_within_limit(&targets(7), &seven, 6, 4));
     }
 }
+
+
+// Program composition belongs above the immutable target descriptors.
+use super::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+use super::ObjectPredicate;
+use np_game_types::object::Zone;
+
+/// Wholly independent player and optional nonland target roles.
+pub fn extra_turn_and_nonland_return(groups: &[TargetGroup]) -> Option<[super::Operation; 2]> {
+    use super::{CardType, Operation, RecipientRef};
+    let [player, permanent] = groups else { return None; };
+    if !matches!(player.count, TargetCount::Fixed(1) | TargetCount::Range { minimum:1,maximum:1 })
+        || !matches!(permanent.count, TargetCount::UpTo(1) | TargetCount::Range { minimum:0,maximum:1 })
+        || *player != TargetGroup::new(TargetGroupId(0), TargetRequirement::Player, player.count)
+        || *permanent != TargetGroup::new(TargetGroupId(1), TargetRequirement::Object {
+            predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_none:vec![CardType::Land], ..ObjectPredicate::default()
+            },
+        }, permanent.count)
+    { return None; }
+    Some([
+        Operation::ExtraTurn { recipient:RecipientRef::AnnouncedPlayerSet { group:0 } },
+        Operation::ReturnToHandTargets { targets:vec![1] },
+    ])
+}
+
+pub fn ordered_extra_turn_and_return_body(groups: &[TargetGroup], body: &[super::Operation]) -> bool {
+    use super::Operation;
+    use np_game_types::object::Zone;
+    let Some(expected) = extra_turn_and_nonland_return(groups) else { return false };
+    match body {
+        [turn, bounce] => [turn, bounce] == [&expected[0], &expected[1]],
+        [turn, bounce, Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }] =>
+            [turn, bounce] == [&expected[0], &expected[1]],
+        _ => false,
+    }
+}
+
+pub fn battlefield_then_own_graveyard_return(groups: &[TargetGroup]) -> Option<[super::Operation; 2]> {
+    use super::{CardType, Operation};
+    let [battlefield, graveyard] = groups else { return None };
+    if !matches!(battlefield.count, TargetCount::Fixed(1) | TargetCount::Range { minimum: 1, maximum: 1 })
+        || !matches!(graveyard.count, TargetCount::Fixed(1) | TargetCount::Range { minimum: 1, maximum: 1 })
+    {
+        return None;
+    }
+    let expected_battlefield = TargetGroup::new(
+        TargetGroupId(0),
+        TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], ..ObjectPredicate::default()
+        }},
+        battlefield.count,
+    );
+    let expected_graveyard = TargetGroup::new(
+        TargetGroupId(1),
+        TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Land, CardType::Creature, CardType::Artifact,
+                    CardType::Enchantment, CardType::Planeswalker, CardType::Battle],
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: None,
+        },
+        graveyard.count,
+    );
+    // Target lowering sorts its union by CardType. Earlier artifacts may
+    // retain the authored order for this same set of permanent types.
+    let mut canonical_graveyard = graveyard.clone();
+    if let TargetRequirement::OwnGraveyard { predicate, .. } = &mut canonical_graveyard.requirement {
+        predicate.types_any.sort_unstable();
+    }
+    (battlefield == &expected_battlefield && canonical_graveyard == expected_graveyard)
+        .then_some([Operation::ReturnToHand { target: 0 }, Operation::ReturnToHand { target: 1 }])
+}
+
+/// The announced optional graveyard object keeps its own second role.
+pub fn creature_destroy_then_optional_return(groups: &[TargetGroup]) -> Option<[super::Operation; 2]> {
+    use super::{CardType, Operation};
+    let [battlefield, graveyard] = groups else { return None; };
+    let creatures = |zone| ObjectPredicate { zones: vec![zone],
+        types_any: vec![CardType::Creature], ..Default::default() };
+    let battlefield_creature = battlefield.requirement == TargetRequirement::Creature
+        || battlefield.requirement == (TargetRequirement::Object { predicate: creatures(Zone::Battlefield) });
+    if !battlefield_creature
+        || !matches!(battlefield.count, TargetCount::Fixed(1) | TargetCount::Range { minimum:1, maximum:1 })
+        || battlefield != &TargetGroup::new(TargetGroupId(0), battlefield.requirement.clone(), battlefield.count)
+        || !matches!(graveyard.count, TargetCount::UpTo(1) | TargetCount::Range { minimum:0, maximum:1 })
+        || graveyard != &TargetGroup::new(TargetGroupId(1),TargetRequirement::OwnGraveyard {
+            predicate: creatures(Zone::Graveyard), maximum_mana_value:None,
+        }, graveyard.count)
+    {
+        return None;
+    }
+    Some([Operation::Destroy { target:0 }, Operation::ReturnToHand { target:1 }])
+}
+
+/// Discard one card for two draws, with a separate optional Wicked Role host.
+pub fn optional_wicked_role_leading_effect(groups: &[TargetGroup]) -> Option<super::Operation> {
+    use super::{CardType, ControllerRelation, Operation, RecipientRef};
+    use super::instruction::OptionalPaymentCost;
+    use super::object_predicate::SeatRelation;
+
+    let [host] = groups else { return None };
+    let count = host.count;
+    if (count != TargetCount::UpTo(1) && count != TargetCount::up_to(1))
+        || *host != TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Creature], ..Default::default()
+            },
+        }, count)
+    {
+        return None;
+    }
+    Some(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller,
+        cost: OptionalPaymentCost::Discard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand], owner: Some(SeatRelation::ContextController),
+                known_to_actor: Some(true), ..Default::default()
+            },
+            amount: 1,
+        },
+        mandatory: false,
+        then_body: vec![Operation::Draw { amount: 2 }],
+        else_body: vec![],
+    })
+}
+
+/// Mandatory destruction or private discard, followed by an independent optional Wicked Role host.
+pub fn wicked_role_leading_effect(groups: &[TargetGroup]) -> Option<super::Operation> {
+    use super::{ApnapAction, ApnapSelection, ApnapZone, CardType, ControllerRelation, Operation, RecipientRef};
+    let [required, optional] = groups else { return None };
+    let required_count = (required.count == TargetCount::Fixed(1)
+        || required.count == (TargetCount::Range { minimum: 1, maximum: 1 }))
+        .then_some(required.count)?;
+    let optional_count = (optional.count == TargetCount::UpTo(1)
+        || optional.count == (TargetCount::Range { minimum: 0, maximum: 1 }))
+        .then_some(optional.count)?;
+    let role_host = TargetRequirement::Object { predicate: ObjectPredicate {
+        zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+        types_any: vec![CardType::Creature], ..Default::default()
+    }};
+    if *required != TargetGroup::new(TargetGroupId(0), required.requirement.clone(), required_count) {
+        return None;
+    }
+    let unrestricted = |requirement: &TargetRequirement| {
+        *requirement == TargetRequirement::Creature
+            || *requirement == (TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                ..Default::default()
+            }})
+    };
+    if unrestricted(&required.requirement) && unrestricted(&optional.requirement)
+        && *optional == TargetGroup::new(TargetGroupId(1), optional.requirement.clone(), optional_count)
+    {
+        return Some(Operation::GainControlAnnouncedCreatures);
+    }
+    if *optional != TargetGroup::new(TargetGroupId(1), role_host, optional_count) {
+        return None;
+    }
+    let destruction = TargetRequirement::Object { predicate: ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature, CardType::Enchantment],
+        ..Default::default()
+    }};
+    if required.requirement == destruction {
+        return Some(Operation::Destroy { target: 0 });
+    }
+    if required.requirement != TargetRequirement::OpponentPlayer {
+        return None;
+    }
+    Some(Operation::ChooseCardsApnap { selection: ApnapSelection {
+        players: RecipientRef::AnnouncedTarget { slot: 0 }, zone: ApnapZone::Hand,
+        predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+        count: 2, count_expr: None, minimum: None, alternative_discard: None, hidden: true,
+        action: ApnapAction::Discard,
+    }})
+}
+
+/// Fixed same-owner return group followed by one independently targeted result.
+pub fn opposing_return_body(groups: &[TargetGroup]) -> Option<[super::Operation; 2]> {
+    use super::{CardType, Operation};
+    use super::object_predicate::{CombatStateFilter, SeatRelation};
+    let [returned, result] = groups else { return None };
+    let TargetCount::Fixed(n @ (1..=3)) = returned.count else { return None };
+    let first = TargetGroup {
+        same_owner: true,
+        ..TargetGroup::new(TargetGroupId(0), TargetRequirement::AnyGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard], owner:Some(SeatRelation::Opponent),
+                ..Default::default()
+            },
+            maximum_mana_value: None,
+        }, TargetCount::Fixed(n))
+    };
+    if *returned != first || *result != TargetGroup::new(
+        TargetGroupId(1), result.requirement.clone(), TargetCount::Fixed(1),
+    ) { return None }
+    let target = u8::try_from(n).ok()?;
+    let followup = match (&result.requirement, n) {
+        (TargetRequirement::Creature, 1) =>
+            Operation::AddCounters { target, kind: super::CounterKind::PlusOnePlusOne, count: 1 },
+        (TargetRequirement::Object { predicate }, 1)
+            if *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Creature], ..Default::default() }) =>
+            Operation::AddCounters { target, kind: super::CounterKind::PlusOnePlusOne, count: 1 },
+        (TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }, 3)
+            if *predicate == (ObjectPredicate { zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature], ..Default::default() }) =>
+            Operation::Reanimate { target, entry_counter: None },
+        (TargetRequirement::Object { predicate }, 2) => {
+            let mut types = vec![CardType::Artifact, CardType::Enchantment];
+            types.sort();
+            let either = ObjectPredicate { zones:vec![Zone::Battlefield], types_any:types,
+                ..Default::default() };
+            let attacker = ObjectPredicate { zones:vec![Zone::Battlefield],
+                types_any:vec![CardType::Creature], combat_state:Some(CombatStateFilter::Attacking),
+                ..Default::default() };
+            if *predicate != either && *predicate != attacker { return None }
+            Operation::Destroy { target }
+        }
+        _ => return None,
+    };
+    Some([Operation::ReturnToHandTargets { targets:(0..target).collect() }, followup])
+}
+
+#[cfg(test)]
+mod target_composition_tests {
+    use super::*;
+    #[test]
+    fn ordered_permanent_returns_accept_both_exact_type_orders() {
+        use crate::artifacts::{CardType, Operation};
+        let battlefield = TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+        }, TargetCount::Fixed(1));
+        let mut graveyard = TargetGroup::new(TargetGroupId(1), TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Artifact, CardType::Battle, CardType::Creature,
+                    CardType::Enchantment, CardType::Land, CardType::Planeswalker],
+                ..Default::default()
+            },
+            maximum_mana_value: None,
+        }, TargetCount::Fixed(1));
+        let body = Some([Operation::ReturnToHand { target: 0 }, Operation::ReturnToHand { target: 1 }]);
+        assert_eq!(super::battlefield_then_own_graveyard_return(&[battlefield.clone(), graveyard.clone()]), body);
+        let TargetRequirement::OwnGraveyard { predicate, .. } = &mut graveyard.requirement else { unreachable!() };
+        predicate.types_any.sort_unstable();
+        assert_eq!(super::battlefield_then_own_graveyard_return(&[battlefield.clone(), graveyard.clone()]), body);
+        let TargetRequirement::OwnGraveyard { predicate, .. } = &mut graveyard.requirement else { unreachable!() };
+        predicate.types_any[0] = CardType::Sorcery;
+        assert!(super::battlefield_then_own_graveyard_return(&[battlefield, graveyard]).is_none());
+    }
+}

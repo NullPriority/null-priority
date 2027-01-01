@@ -3,7 +3,7 @@
 //! - **Owns**: Browser-side `wasm-bindgen` bindings for generated rules helpers, priority,
 //!   reference selection, and optional `projection` checks.
 //! - **Consumers**: `web/` frontend bundle built for `wasm32-unknown-unknown`.
-//! - **Permitted dependencies**: `wasm-bindgen`, plus optional `js-sys` and `np-rules-native`
+//! - **Permitted dependencies**: `wasm-bindgen`, plus optional `js-sys` and `np-rule-kernel`
 //!   behind the `projection` feature (no PyO3, server, or filesystem dependencies).
 //! - **Public entry points**: `wasm-bindgen` exports from `generated`, `priority`,
 //!   `reference_selection`, and `projection` (`projection` feature).

@@ -1,0 +1,16 @@
+[package]
+name = "np-rule-kernel"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+native-game = ["dep:serde"]
+
+[dependencies]
+np-mana.workspace = true
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true

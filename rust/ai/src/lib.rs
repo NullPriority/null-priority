@@ -7,6 +7,8 @@
 //! Run `cargo test -p np-ai --locked --offline` for the contract tests.
 #![forbid(unsafe_code)]
 
+pub mod policy;
+
 use _np_rules_native::game::{
     Observation,
     artifacts::{CardType, Keyword},

@@ -1,6 +1,6 @@
 //! Pure, shared vocabulary and mechanic shape predicates.
 
-pub mod subtypes;
+pub use np_program_queries::subtypes;
 pub mod keywords;
 
 pub use keywords::keywords_unique;

@@ -2583,7 +2583,7 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ActionAdvice {
+pub struct ActionAdvice {
     pub is_mana: bool,
     pub tap_source: bool,
     pub sacrifice_source: bool,

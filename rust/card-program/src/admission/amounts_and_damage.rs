@@ -5,6 +5,7 @@ use crate::artifacts::{
     RecipientRef, TargetRequirement, TriggerEvent,
 };
 use crate::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use crate::artifacts::action_targets::TargetGroup;
 use np_game_types::object::Zone;
 use np_game_types::error::Error;
 use crate::artifacts::instruction::{ControlTarget, ExchangePermanentRef};
@@ -875,8 +876,8 @@ pub(super) fn validate_target_reference(
     }
     if let Operation::ReturnToHand { target } | Operation::Destroy { target } = operation
         && usize::from(*target) < 2
-        && let Some(body) = crate::artifacts::action_targets::TargetGroup::battlefield_then_own_graveyard_return(target_groups)
-            .or_else(|| crate::artifacts::action_targets::TargetGroup::creature_destroy_then_optional_return(target_groups))
+        && let Some(body) = crate::artifacts::target_plan::battlefield_then_own_graveyard_return(target_groups)
+            .or_else(|| crate::artifacts::target_plan::creature_destroy_then_optional_return(target_groups))
     {
         if catalog.schema_version() < 6 || !is_spell || !targets.is_empty()
             || ability.has_mode_shape() || ability.instructions.as_slice() != body.as_slice()
@@ -890,7 +891,7 @@ pub(super) fn validate_target_reference(
         && matches!(ability.instructions.as_slice(),
             [first, role @ Operation::CreateAttachedRoleToken { target: 1, .. }]
             if (operation == first || operation == role)
-                && crate::artifacts::action_targets::TargetGroup::wicked_role_leading_effect(target_groups)
+                && crate::artifacts::target_plan::wicked_role_leading_effect(target_groups)
                     .as_ref() == Some(first))
     {
         return Ok(());
@@ -901,7 +902,7 @@ pub(super) fn validate_target_reference(
         return Ok(());
     }
     if catalog.schema_version() >= 6 && is_spell && targets.is_empty() && !ability.has_mode_shape()
-        && crate::artifacts::action_targets::TargetGroup::ordered_extra_turn_and_return_body(
+        && crate::artifacts::target_plan::ordered_extra_turn_and_return_body(
             target_groups, &ability.instructions,
         )
         && ability.instructions[..2].contains(operation)
@@ -909,7 +910,7 @@ pub(super) fn validate_target_reference(
         return Ok(());
     }
     if matches!(operation, Operation::AddCounters { target: 1, .. }) && target_groups.len() > 1
-        && let Some(body) = crate::artifacts::action_targets::TargetGroup::opposing_return_body(target_groups)
+        && let Some(body) = crate::artifacts::target_plan::opposing_return_body(target_groups)
         && operation == &body[1]
     {
         if catalog.schema_version() < 6 || !stack_activation(&ability.kind) || !targets.is_empty()
@@ -920,8 +921,7 @@ pub(super) fn validate_target_reference(
         return Ok(());
     }
     if matches!(operation, Operation::ReturnToHandTargets { .. }) && target_groups.len() > 1 {
-        use crate::artifacts::action_targets::TargetGroup;
-        let body = TargetGroup::opposing_return_body(target_groups)
+        let body = crate::artifacts::target_plan::opposing_return_body(target_groups)
             .ok_or_else(|| invalid_artifact("missing same-owner return group or independent result"))?;
         if catalog.schema_version() < 6 || !stack_activation(&ability.kind) || !targets.is_empty()
             || ability.has_mode_shape() || ability.instructions.as_slice() != body.as_slice()
@@ -934,7 +934,6 @@ pub(super) fn validate_target_reference(
     if let Operation::ExileTargets { targets: slots } = operation
         && !target_groups.is_empty()
     {
-        use crate::artifacts::action_targets::TargetGroup;
         use crate::artifacts::activation::ActivationAccess;
         let activated = matches!(&ability.kind, AbilityKind::Activated { activation }
             if activation.access == ActivationAccess::BattlefieldController
@@ -983,7 +982,6 @@ pub(super) fn validate_target_reference(
     if let Operation::ReanimateTargets { targets: slots, tapped, entry_counter } = operation
         && !target_groups.is_empty()
     {
-        use crate::artifacts::action_targets::TargetGroup;
         if catalog.schema_version() < 6 || !is_spell || !targets.is_empty()
             || *tapped || entry_counter.is_some() || slots.as_slice() != [0, 1, 2, 3]
             || target_groups != [TargetGroup::own_recent_graveyard_creatures()]

@@ -218,7 +218,7 @@ for compatibility during a migration. [Py2many](https://github.com/py2many/py2ma
 ## Standalone `np_native` acceptance (CPython-free)
 
 Build `np_native` without CPython using `--no-default-features --features native-game`
-(see `rust/rules-runtime/Cargo.toml`). The acceptance CLI subcommands are:
+(see `rust/native-cli/Cargo.toml`). The acceptance CLI subcommands are:
 
 - `check-pack`: `--artifact PATH --review-profile commander_review|commander_duel|traditional`
 - `admit-deck`: `--artifact PATH [--review-profile NAME] [--format commander|duel|pod|constructed|traditional] [--deck NAME ... | --registration ID ... | --decklist PATH ...]`

@@ -34,9 +34,9 @@ const USAGE: &str = "\
 Usage: xtask <command> [options]
 
 Commands:
-  arch         Verify workspace tiers, allowed edges, cycles, cdylibs, and lints inheritance
+  arch         Verify workspace dependencies, adapters, lint inheritance, and source budgets
   project      Compare baseline/candidate projection JSONL files against drift and regressions
-  inventory    Scan a Rust source tree for line, test, derive, visibility, and legacy-file metrics
+  inventory    Report per-crate production, test, generated, example, and full source line counts
   bench-build  Run a subprocess and record wall time, exit code, and honest peak memory status
   parity       Verify a parity receipt manifest JSON for missing files, duplicates, and mismatches
 ";

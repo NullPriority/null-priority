@@ -72,7 +72,7 @@ and [card owner map](../../docs/extension/card-implementation.md#rust-owner-map)
 The standalone runner consumes the core and prebuilt card artifacts.
 
 ```powershell
-cargo build --release --locked --no-default-features --features native-game --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
+cargo build --release --locked --no-default-features --features native-game --bin np_native --manifest-path rust/native-cli/Cargo.toml
 ```
 
 Use the [profile preparation helper](../../.agents/skills/native-migration/scripts/prepare_game_profiles.py)
@@ -108,7 +108,7 @@ its measurements and build identity with the profile. Use the ordinary
 `native-game` build for clean performance comparisons.
 
 ```powershell
-cargo build --release --locked --no-default-features --features native-profile --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
+cargo build --release --locked --no-default-features --features native-profile --bin np_native --manifest-path rust/native-cli/Cargo.toml
 ```
 
 ## Measure builds and profile the runtime
@@ -139,9 +139,11 @@ the workspace's `target/release-incremental` when no target override is set.
 
 ```powershell
 cargo check --locked -p np-rules-native --lib
-cargo test --locked -p np-mana -p np-game-types
-cargo test --locked -p np-card-program
+cargo test --locked -p np-mana -p np-game-types -p np-rule-kernel
+cargo test --locked -p np-card-program -p np-program-queries -p np-program-costs -p np-program-combat -p np-program-events -p np-program-targets -p np-program-permissions
 $env:RUST_MIN_STACK = '16777216'
+cargo test --locked -p np-ai -p np-native-cli
+cargo test --locked -p np-lowering-input -p np-lower-queries -p np-lower-targets -p np-lower-costs
 cargo test --locked -p np-lowering --lib
 cargo test --locked -p np-engine-conformance
 cargo run --locked -p xtask -- arch
@@ -164,6 +166,20 @@ program and compiler dependencies fresh; an authored descriptor change still
 invalidates consumers. A clean simulator build continues to compile admission
 and execution, so measure its result rather than deriving a promised speedup
 from the number of packages.
+
+The heuristic implementation lives in `np_ai::policy`. The runtime accepts its
+proposals through `game::pilot::PilotPolicy` and retains decision issuance,
+seat-scoped observation, payment validation and transactional submission.
+`np_native` is built by `np-native-cli`, which composes the engine and policy;
+there is no runtime-to-AI dependency. Ranker previews now use
+`np_ai::policy::preview_ranker(&game, seat, &policy, version)`.
+
+The 15,000-line source ceiling applies to authored production Rust. The
+inventory also reports test, generated, example and complete physical lines,
+so test compilation remains visible. The architecture report identifies
+oversized existing crates as explicit debt and sets
+`source_budget.all_crates_within_budget` to false while any remain. Small,
+cohesive foundations do not need to grow to 5,000 lines.
 
 Record a cold build in a fresh target directory, an unchanged rebuild in that
 same directory, a rebuild after one representative source edit, and test

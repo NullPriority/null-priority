@@ -4,7 +4,7 @@ use super::{Action, CardType, Catalog, ObjectRef, Observation, Operation, State,
 use crate::game::artifacts::{AbilityKind, ActivationResult, CardLayout, ManaOutput};
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct OpeningPlan {
+pub struct OpeningPlan {
     pub lands: usize,
     pub early_development: bool,
     pub cheap_commander: bool,

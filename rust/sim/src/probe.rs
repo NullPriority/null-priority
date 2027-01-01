@@ -223,10 +223,14 @@ fn replay(
                     let compare = if scan == Some(policy) {
                         // The candidate sees only the position before this command.
                         // Price the original offer as well as the candidate's pick.
-                        let (proposal, issued, trace) = game
-                            .preview_ranker(SeatId(actor), &pilots[usize::from(actor)], candidate)
-                            .map_err(|e| e.to_string())?
-                            .ok_or("missing alternative selection")?;
+                        let (proposal, issued, trace) = np_ai::policy::preview_ranker(
+                            &game,
+                            SeatId(actor),
+                            &pilots[usize::from(actor)],
+                            candidate,
+                        )
+                        .map_err(|e| e.to_string())?
+                        .ok_or("missing alternative selection")?;
                         let original_idx = super::review::chosen_index(&issued, &command)?;
                         let old = &trace.offers[original_idx];
                         let new = &trace.offers[trace.chosen_index];

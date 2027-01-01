@@ -1,5 +1,5 @@
-use _np_rules_native::projection_delta::{self, Operation, PatchTree, Shape, Slot, Tree};
 use js_sys::{Array, Function, Object, Reflect};
+use np_rule_kernel::projection_delta::{self, Operation, PatchTree, Shape, Slot, Tree};
 use wasm_bindgen::prelude::*;
 
 struct BrowserTree {

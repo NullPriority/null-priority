@@ -165,9 +165,7 @@ pub struct RegisteredDeck {
     pub commander_pairing: Option<CommanderPairingKind>,
 }
 
-pub(super) fn is_trimmed_no_control(value: &str) -> bool {
-    !value.is_empty() && value.trim() == value && !value.contains(char::is_control)
-}
+pub(super) use np_program_targets::source_identity::is_trimmed_no_control;
 
 fn original_display(value: &str) -> bool {
     is_trimmed_no_control(value) && value.chars().count() <= 256

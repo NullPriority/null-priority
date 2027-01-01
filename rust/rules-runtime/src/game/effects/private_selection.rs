@@ -32,7 +32,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum PrivateOperand {
+pub enum PrivateOperand {
     Library(LibrarySelection),
     Hand(HandSelection),
     SearchPartition(super::search_partition::Presentation),

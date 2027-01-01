@@ -11,21 +11,17 @@ crate-type = ["rlib"]
 
 [features]
 default = ["native-game"]
-native-game = ["dep:np-game-types", "dep:np-card-program", "dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["dep:np-game-types", "dep:np-card-program", "dep:ring", "dep:serde", "dep:serde_json", "np-rule-kernel/native-game"]
 native-profile = ["native-game"]
 
 [dependencies]
 np-game-types = { workspace = true, optional = true }
 np-card-program = { workspace = true, optional = true }
 np-mana.workspace = true
+np-rule-kernel.workspace = true
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-
-[[bin]]
-name = "np_native"
-path = "src/bin/np_native.rs"
-required-features = ["native-game"]
 
 [lints]
 workspace = true

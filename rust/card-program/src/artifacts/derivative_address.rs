@@ -2,46 +2,9 @@
 
 use super::instruction_path::InstructionPath;
 use super::{ArtifactError, fingerprint};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-/// Authored card face owning a derived token or source slot.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum DerivativeFace {
-    #[default]
-    Front,
-    Back,
-    Transform,
-    Melded,
-    Adventure,
-}
-
-impl DerivativeFace {
-    pub(super) const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Front => "front",
-            Self::Back => "back",
-            Self::Transform => "transform",
-            Self::Melded => "melded",
-            Self::Adventure => "adventure",
-        }
-    }
-
-    pub(super) fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "front" => Some(Self::Front),
-            "back" => Some(Self::Back),
-            "transform" => Some(Self::Transform),
-            "melded" => Some(Self::Melded),
-            "adventure" => Some(Self::Adventure),
-            _ => None,
-        }
-    }
-
-    pub(super) const fn requires_v6(self) -> bool {
-        !matches!(self, Self::Front)
-    }
-}
+pub(super) use np_program_targets::source_identity::DerivativeFace;
 
 #[derive(Serialize)]
 struct NestedTokenAddress<'a> {

@@ -1159,7 +1159,7 @@ pub fn lower_instruction_with_groups(
             == Some("return_opposing_graveyard_targets_to_owner_hand"))
     {
                 let ab = ctx.current_ability.ok_or_else(|| err("missing return ability"))?;
-                let [first, followup] = TargetGroup::opposing_return_body(target_groups)
+                let [first, followup] = np_card_program::artifacts::target_plan::opposing_return_body(target_groups)
                     .ok_or_else(|| err("opposing return needs two exact target groups"))?;
                 let max = match &followup {
                     Operation::Destroy { target } | Operation::Reanimate { target, .. }

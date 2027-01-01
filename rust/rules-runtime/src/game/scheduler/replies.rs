@@ -163,7 +163,7 @@ pub(crate) const LIBRARY_BOTTOM_ORDER: &str = "library_bottom_order";
 
 pub(crate) const LIBRARY_GRAVEYARD_ORDER: &str = "library_graveyard_order";
 
-pub(crate) fn is_library_remainder_order(slot: &str) -> bool {
+pub fn is_library_remainder_order(slot: &str) -> bool {
     matches!(slot, LIBRARY_BOTTOM_ORDER | LIBRARY_GRAVEYARD_ORDER)
 }
 

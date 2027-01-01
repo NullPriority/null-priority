@@ -428,6 +428,7 @@ class QuickGatePlanTests(unittest.TestCase):
             ("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
             ("rust-architecture", ("cargo", "run", "--locked", "-p", "xtask", "--", "arch")),
             ("rust-mana", ("cargo", "test", "--locked", "-p", "np-mana")),
+            ("rust-rule-kernel", ("cargo", "test", "--locked", "-p", "np-rule-kernel")),
             ("rust-game-types", ("cargo", "test", "--locked", "-p", "np-game-types")),
             ("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             ("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml")),
@@ -436,6 +437,10 @@ class QuickGatePlanTests(unittest.TestCase):
             ("rust-lowering-lib", (
                 "cargo", "test", "--locked", "-p", "np-lowering",
                 "--no-default-features", "--features", "native-game", "--lib",
+            )),
+            ("rust-lowering-grammar", (
+                "cargo", "test", "--locked", "-p", "np-lowering-input", "-p", "np-lower-queries",
+                "-p", "np-lower-targets", "-p", "np-lower-costs",
             )),
             ("rust-lowering-bins", (
                 "cargo", "test", "--locked", "-p", "np-lowering",
@@ -453,11 +458,14 @@ class QuickGatePlanTests(unittest.TestCase):
         native_game_steps = [
             ("rust-native-game", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
-                "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
+                "--no-default-features", "--features", "native-game", "--lib", "game::",
             )),
             ("rust-rules-artifact-admission", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
                 "--no-default-features", "--features", "native-game", "--test", "artifact_admission",
+            )),
+            ("rust-native-cli", (
+                "cargo", "test", "--locked", "-p", "np-native-cli", "--all-targets",
             )),
             ("rust-rules-layers-and-combat", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
@@ -471,6 +479,7 @@ class QuickGatePlanTests(unittest.TestCase):
                 "cargo", "test", "--locked", "-p", "np-rules-native",
                 "--no-default-features", "--features", "native-game", "--doc",
             )),
+            ("rust-ai", ("cargo", "test", "--locked", "-p", "np-ai")),
         ]
         conformance_steps = [
             ("rust-engine-conformance", ("cargo", "test", "--locked", "-p", "np-engine-conformance")),

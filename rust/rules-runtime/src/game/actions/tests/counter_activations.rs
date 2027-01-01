@@ -472,7 +472,7 @@ fn grouped_own_counter_after_opposing_graveyard_return_resolves_in_order() {
         "counter-return",
         tap_counter_test_price(0),
         ActivationResult::Stack,
-        TargetGroup::opposing_return_body(&groups).unwrap().to_vec(),
+        crate::game::artifacts::target_plan::opposing_return_body(&groups).unwrap().to_vec(),
     );
     ability.target_groups = groups;
     source.abilities.push(ability);

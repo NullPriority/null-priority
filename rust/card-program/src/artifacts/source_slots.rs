@@ -617,7 +617,7 @@ impl DerivativeAbilityKind {
                     || !matches!(creator.kind, AbilityKind::Spell)
                     || !matches!(instructions, [first, role]
                         if role == instruction
-                            && super::action_targets::TargetGroup::wicked_role_leading_effect(&creator.target_groups)
+                            && crate::artifacts::target_plan::wicked_role_leading_effect(&creator.target_groups)
                                 .as_ref() == Some(first)))
                 {
                     return None;

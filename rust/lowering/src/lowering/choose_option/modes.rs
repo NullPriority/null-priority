@@ -9,11 +9,7 @@ use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
-pub(crate) fn missing_variant(surface: &str, missing: &str) -> LoweringResult<Operation> {
-    Err(err(format!(
-        "{surface} requires unimplemented runtime variant {missing}"
-    )))
-}
+pub(crate) use np_lowering_input::diagnostics::missing_variant;
 
 /// Wrapper around `crate::lowering::choose_option::lower_choose_option` that reports
 /// exact missing runtime variants for known marker subsystems in Wave 7M.

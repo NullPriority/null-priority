@@ -144,7 +144,7 @@ pub(crate) fn lower_grouped_turn_and_return(
     use serde_json::json;
     let bad = || err("grouped extra turn requires its exact player and optional nonland permanent");
     let ability=ctx.current_ability.ok_or_else(bad)?;
-    let terms=TargetGroup::extra_turn_and_nonland_return(groups).ok_or_else(bad)?;
+    let terms=np_card_program::artifacts::target_plan::extra_turn_and_nonland_return(groups).ok_or_else(bad)?;
     if ctx.schema_version<6 || !flat.is_empty() || ctx.has_instruction_children()
         || ctx.current_mode.is_some() || ability.event!="resolve" || ability.active_zone!="stack"
         || ability.destination.as_deref()!=Some("exile")

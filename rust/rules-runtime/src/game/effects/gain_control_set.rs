@@ -226,8 +226,8 @@ pub(super) fn execute_role_control(
     entry: &StackEntry,
     groups: &[crate::game::artifacts::TargetGroup],
 ) -> Result<EffectProgress, Error> {
-    use crate::game::artifacts::{Operation, TargetGroup};
-    if TargetGroup::wicked_role_leading_effect(groups) != Some(Operation::GainControlAnnouncedCreatures) {
+    use crate::game::artifacts::Operation;
+    if crate::game::artifacts::target_plan::wicked_role_leading_effect(groups) != Some(Operation::GainControlAnnouncedCreatures) {
         return Err(super::invalid_state("control clause lost its independent Role target roles"));
     }
     let [crate::game::wire::Target::Object { object }] = bindings::bound_target_group(entry, 0)? else {

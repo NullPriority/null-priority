@@ -42,7 +42,7 @@ class NativeBuildTests(unittest.TestCase):
         root.mkdir()
         (root / "Cargo.toml").write_text(
             '[workspace]\nresolver = "3"\n'
-            'members = ["rust/python", "rust/rules-runtime", "rust/mana", "rust/lowering", "rust/unrelated", "rust/game-api"]\n'
+            'members = ["rust/python", "rust/rules-runtime", "rust/mana", "rust/lowering", "rust/unrelated", "rust/game-api", "rust/native-cli", "rust/ai"]\n'
             '[workspace.dependencies]\n'
             'engine = { package = "np-rules-native", path = "rust/rules-runtime" }\n'
             'mana = { package = "np-mana", path = "rust/mana" }\n', encoding="utf-8",
@@ -50,6 +50,8 @@ class NativeBuildTests(unittest.TestCase):
         (root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
         self.crate(root, "python", '[dependencies]\nengine.workspace = true\n')
         self.crate(root, "rules-runtime", '[dependencies]\nmana.workspace = true\n')
+        self.crate(root, "native-cli", '[dependencies]\nengine.workspace = true\n')
+        self.crate(root, "ai", '[dependencies]\nengine.workspace = true\n')
         self.crate(root, "mana")
         self.crate(root, "lowering", '[dependencies]\nengine.workspace = true\n')
         self.crate(root, "unrelated")
@@ -63,7 +65,8 @@ class NativeBuildTests(unittest.TestCase):
         directory = root / "rust" / name
         (directory / "src").mkdir(parents=True)
         package = {"python": "np-python", "rules-runtime": "np-rules-native",
-                   "mana": "np-mana", "lowering": "np-lowering"}.get(name, name)
+                   "mana": "np-mana", "lowering": "np-lowering",
+                   "native-cli": "np-native-cli", "ai": "np-ai"}.get(name, name)
         (directory / "Cargo.toml").write_text(
             f'[package]\nname = "{package}"\nversion = "0.1.0"\n' + dependencies,
             encoding="utf-8",
@@ -354,15 +357,16 @@ class RealCargoFreshnessTests(unittest.TestCase):
             repo.mkdir()
             (repo / "Cargo.toml").write_text(
                 '[workspace]\nresolver = "3"\n'
-                'members = ["rust/rules-runtime", "rust/mana", "rust/unrelated"]\n'
+                'members = ["rust/rules-runtime", "rust/native-cli", "rust/mana", "rust/unrelated"]\n'
                 '[workspace.dependencies]\nnp-mana = { path = "rust/mana" }\n'
                 '[profile.release]\nopt-level = 0\n', encoding="utf-8")
             (repo / "rust-toolchain.toml").write_text(
                 '[toolchain]\nchannel = "1.101.0"\nprofile = "minimal"\n', encoding="utf-8")
             for name, package, source, extra in (
-                ("rules-runtime", "np-rules-native", 'fn main() { println!("{}", np_mana::value()); }\n',
+                ("native-cli", "np-native-cli", 'fn main() { println!("{}", np_mana::value()); }\n',
                  '[features]\nnative-game = []\n[dependencies]\nnp-mana.workspace = true\n'
                  '[[bin]]\nname = "np_native"\npath = "src/main.rs"\n'),
+                ("rules-runtime", "np-rules-native", "pub fn runtime() {}\n", ""),
                 ("mana", "np-mana", "pub fn value() -> u8 { 1 }\n", ""),
                 ("unrelated", "unrelated", "pub fn unrelated() {}\n", ""),
             ):
@@ -371,7 +375,7 @@ class RealCargoFreshnessTests(unittest.TestCase):
                 (root / "Cargo.toml").write_text(
                     f'[package]\nname = "{package}"\nversion = "0.1.0"\nedition = "2024"\n' + extra,
                     encoding="utf-8")
-                (root / "src" / ("main.rs" if name == "rules-runtime" else "lib.rs")).write_text(source, encoding="utf-8")
+                (root / "src" / ("main.rs" if name == "native-cli" else "lib.rs")).write_text(source, encoding="utf-8")
             for command in (
                 [cargo, "generate-lockfile", "--offline"],
                 ["git", "init", "-q"],

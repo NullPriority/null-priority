@@ -10,7 +10,7 @@ pub mod driver;
 pub mod effects;
 pub mod events;
 pub mod layers;
-pub mod policy;
+pub mod pilot;
 #[cfg(feature = "native-profile")]
 pub mod profile;
 pub mod rules_profile;
@@ -379,22 +379,22 @@ impl Game {
     }
 
     /// Routes one trusted policy step through the same command and view owners.
-    pub fn submit_pilot(
+    pub fn submit_pilot<P: pilot::PilotPolicy>(
         &mut self,
         seat: SeatId,
-        policy: &mut policy::Policy,
-    ) -> Result<Option<Transition>, policy::PilotError> {
+        policy: &mut P,
+    ) -> Result<Option<Transition>, pilot::PilotError> {
         Ok(self
             .submit_pilot_with_command(seat, policy)?
             .map(|(_, transition)| transition))
     }
 
     /// Returns the accepted command for a trusted replay writer.
-    pub fn submit_pilot_with_command(
+    pub fn submit_pilot_with_command<P: pilot::PilotPolicy>(
         &mut self,
         seat: SeatId,
-        policy: &mut policy::Policy,
-    ) -> Result<Option<(Command, Transition)>, policy::PilotError> {
+        policy: &mut P,
+    ) -> Result<Option<(Command, Transition)>, pilot::PilotError> {
         Ok(self
             .submit_pilot_recorded(seat, policy)?
             .map(|(command, transition, _)| (command, transition)))
@@ -403,61 +403,36 @@ impl Game {
     /// For a trusted, local recorder only. Moves the pilot's exact issued decision
     /// out of the already-built observation after acceptance. This is private to
     /// the actor and must never be sent to another seat or a spectator.
-    pub fn submit_pilot_recorded(
+    pub fn submit_pilot_recorded<P: pilot::PilotPolicy>(
         &mut self,
         seat: SeatId,
-        policy: &mut policy::Policy,
-    ) -> Result<Option<(Command, Transition, Decision)>, policy::PilotError> {
-        use policy::PilotError;
+        policy: &mut P,
+    ) -> Result<Option<(Command, Transition, Decision)>, pilot::PilotError> {
+        use pilot::PilotError;
         policy.clear_decision_trace();
 
         #[cfg(feature = "native-profile")]
         let _profile = profile::scope("game.pilot");
-        let Some((pick, issued)) = self.propose_routed_pilot(seat, policy)? else {
+        let Some((pick, issued)) = self.propose_pilot(seat, policy)? else {
             return Ok(None);
         };
+        let (command, update) = P::into_command(pick);
         // The issued decision was prepared under this same exclusive borrow.
         let transition = self
-            .submit_staged(&pick.command, Some(&issued))
+            .submit_staged(&command, Some(&issued))
             .map_err(PilotError::Authority)?;
-        let command = policy.record(pick);
+        policy.record(update);
         Ok(Some((command, transition, issued)))
     }
 
-    /// Trusted offline analysis only. Review a single different strategy using
-    /// the incumbent seat's own memory, with no command, result or opponent
-    /// hand as input. Never issue this private trace to another participant.
-    /// The proposal has not been accepted and must not be counted as a move.
-    pub fn preview_ranker(
+    /// Prepare an actor-only proposal without accepting it or changing policy memory.
+    /// Later public submission must revalidate freshness through the ordinary command path.
+    pub fn propose_pilot<P: pilot::PilotPolicy>(
         &self,
         seat: SeatId,
-        incumbent: &policy::Policy,
-        alternative: policy::PolicyVersion,
-    ) -> Result<Option<(Command, Decision, policy::DecisionTrace)>, policy::PilotError> {
-        use policy::{PilotError, PolicyStop};
-        let mut candidate = incumbent
-            .fork_for_comparison(alternative)
-            .ok_or(PilotError::Policy(PolicyStop::UnsupportedDecision))?;
-        candidate.enable_decision_trace();
-        let Some((pick, issued)) = self.propose_routed_pilot(seat, &candidate)? else {
-            return Ok(None);
-        };
-        let command = candidate.record(pick);
-        let trace = candidate.take_decision_trace().ok_or_else(|| {
-            PilotError::Observation(Error::new(
-                ErrorCode::InvalidState,
-                "comparison trace is missing",
-            ))
-        })?;
-        Ok(Some((command, issued, trace)))
-    }
-
-    fn propose_routed_pilot(
-        &self,
-        seat: SeatId,
-        policy: &policy::Policy,
-    ) -> Result<Option<(policy::PolicyPick, Decision)>, policy::PilotError> {
-        use policy::PilotError;
+        policy: &P,
+    ) -> Result<Option<(P::Proposal, Decision)>, pilot::PilotError> {
+        use pilot::PilotError;
         if policy.seat() != seat {
             return Err(PilotError::Authority(Error::new(
                 ErrorCode::ForeignPilot,
@@ -495,7 +470,7 @@ impl Game {
                     }
                     self.catalog
                         .card(&card.definition)
-                        .is_some_and(|definition| policy::pure_mana(definition, ability, offer))
+                        .is_some_and(|definition| policy.ignores_mana_offer(definition, ability, offer))
                 })
             {
                 return Ok(Some((pick, decision.expect("checked above"))));
@@ -504,53 +479,11 @@ impl Game {
         let mut observation =
             view::observe(&self.catalog, &self.state, Viewer::Seat(seat), decision)
                 .map_err(PilotError::Observation)?;
-        if policy.needs_action_advice() {
-            view::populate_policy_advice(&self.catalog, &self.state, &mut observation)
-                .map_err(PilotError::Observation)?;
-        }
-        if policy.needs_tactical_advice() {
-            view::populate_tactical_advice(&self.catalog, &self.state, &mut observation)
-                .map_err(PilotError::Observation)?;
-        }
-        if policy.needs_pressure_advice() {
-            view::populate_damage_estimates(&self.catalog, &self.state, &mut observation)
-                .map_err(PilotError::Observation)?;
-        }
-        if policy.needs_commander_advice() {
-            view::commander::populate(&self.state, &mut observation, policy.equip_commanders());
-        }
-        if policy.needs_resource_advice() {
-            observation.high_mana_demand = view::initiative::mana_demand(&self.catalog, &observation);
-        }
-        if policy.needs_opening_plan() {
-            observation.opening_plan = view::opening::estimate(&self.catalog, &self.state, &observation);
-        }
-        if policy.needs_color_advice() {
-            observation.funding_lands = view::colors::development_lands(&self.catalog, &observation, policy.price_opening_colors());
-            if policy.price_opening_colors() && observation.opening_plan.is_some() {
-                observation.missing_opening_color = view::colors::missing_opening_color(&self.catalog,&observation);
-            }
-        }
-        if policy.needs_initiative() {
-            view::initiative::populate(
-                &self.catalog,
-                &self.state,
-                &mut observation,
-                policy.adaptive(),
-            )
+        self.populate_pilot_advice(&mut observation, policy.advice())
             .map_err(PilotError::Observation)?;
-        }
-        let pick = if policy.needs_continuation_advice() {
-            view::populate_continuation_advice(&self.catalog, &self.state, &mut observation);
-            if policy.needs_extended_continuations() {
-                view::populate_kicked_entry_advice(&self.catalog, &self.state, &mut observation);
-            }
-            policy.propose_with_quote(&observation, |request| {
-                self.quote_payment(Viewer::Seat(seat), request)
-            })?
-        } else {
-            policy.propose(&observation).map_err(PilotError::Policy)?
-        };
+        let pick = policy.propose(&observation, |request| {
+            self.quote_payment(Viewer::Seat(seat), request)
+        })?;
         let Some(pick) = pick else {
             return Ok(None);
         };
@@ -561,6 +494,69 @@ impl Game {
             ))
         })?;
         Ok(Some((pick, issued)))
+    }
+
+    /// Build the requested advice from the same seat-scoped observation used by pilots.
+    pub fn observe_pilot(
+        &self,
+        seat: SeatId,
+        advice: pilot::PilotAdvice,
+    ) -> Result<Observation, Error> {
+        let mut observation = self.observe(Viewer::Seat(seat))?;
+        if observation
+            .decision
+            .as_ref()
+            .is_some_and(|decision| decision.actor == seat)
+        {
+            self.populate_pilot_advice(&mut observation, advice)?;
+        }
+        Ok(observation)
+    }
+
+    fn populate_pilot_advice(
+        &self,
+        observation: &mut Observation,
+        advice: pilot::PilotAdvice,
+    ) -> Result<(), Error> {
+        if advice.action {
+            view::populate_policy_advice(&self.catalog, &self.state, observation)?;
+        }
+        if advice.tactical {
+            view::populate_tactical_advice(&self.catalog, &self.state, observation)?;
+        }
+        if advice.pressure {
+            view::populate_damage_estimates(&self.catalog, &self.state, observation)?;
+        }
+        if advice.commander {
+            view::commander::populate(&self.state, observation, advice.equip_commanders);
+        }
+        if advice.resource {
+            observation.high_mana_demand = view::initiative::mana_demand(&self.catalog, observation);
+        }
+        if advice.opening {
+            observation.opening_plan = view::opening::estimate(&self.catalog, &self.state, observation);
+        }
+        if advice.color {
+            observation.funding_lands = view::colors::development_lands(&self.catalog, observation, advice.price_opening_colors);
+            if advice.price_opening_colors && observation.opening_plan.is_some() {
+                observation.missing_opening_color = view::colors::missing_opening_color(&self.catalog,observation);
+            }
+        }
+        if advice.initiative {
+            view::initiative::populate(
+                &self.catalog,
+                &self.state,
+                observation,
+                advice.adaptive,
+            )?;
+        }
+        if advice.continuation {
+            view::populate_continuation_advice(&self.catalog, &self.state, observation);
+            if advice.extended_continuations {
+                view::populate_kicked_entry_advice(&self.catalog, &self.state, observation);
+            }
+        }
+        Ok(())
     }
 }
 
