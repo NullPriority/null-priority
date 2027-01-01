@@ -17,6 +17,8 @@ MODULE_PATH = {
     "reconcile": ROOT / ".agents/skills/native-migration/scripts/reconcile_native.py",
     "boundary": ROOT / "rust/migration/verify_native_game.py",
     "linux": ROOT / ".agents/skills/native-migration/scripts/standalone_linux.py",
+    "state_schema": ROOT / "rust/migration/state_schema.py",
+    "state_compatibility": ROOT / "rust/migration/state_compatibility.py",
 }
 
 
@@ -25,6 +27,66 @@ def load_tool(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class NativeSourceVocabularyTests(unittest.TestCase):
+    def test_canonical_crate_sources_supply_markers_and_vocabulary(self):
+        compatibility = load_tool("state_compatibility")
+        schema = load_tool("state_schema")
+        report = compatibility.rules_profile_sync_report()
+        summary = schema.rules_profile_sync_summary()
+        self.assertEqual(
+            (report["state_markers"], report["config_markers"],
+             report["total_markers"], report["unpinned_markers"]),
+            (72, 6, 78, 0),
+        )
+        self.assertEqual(report["marker_table_sha256"], summary["marker_table_sha256"])
+        self.assertEqual(report["native_vocabulary"], summary["native_vocabulary"])
+        vocabulary = report["native_vocabulary"]
+        for required, key in (
+            (compatibility.EXPECTED_BASE_CARD_TYPES, "card_types"),
+            (compatibility.EXPECTED_BASE_KEYWORDS, "keywords"),
+            (compatibility.EXPECTED_BASE_FACE_DOWN_FORMS, "face_down_forms"),
+        ):
+            self.assertLessEqual(set(required), set(vocabulary[key]))
+
+    def test_explicit_combined_and_split_sources_preserve_their_own_vocabulary(self):
+        compatibility = load_tool("state_compatibility")
+        schema = load_tool("state_schema")
+
+        def enum_source(name, variants):
+            rows = ("".join(word.title() for word in value.split("_")) for value in variants)
+            return "pub enum " + name + " {\n" + "".join("    " + row + ",\n" for row in rows) + "}\n"
+
+        with TemporaryDirectory() as raw:
+            directory = Path(raw)
+            cards = directory / "cards.rs"
+            keywords = directory / "keywords.rs"
+            forms = directory / "forms.rs"
+            combined = directory / "combined.rs"
+            cards.write_text(enum_source("CardType", compatibility.EXPECTED_BASE_CARD_TYPES), encoding="utf-8")
+            keywords.write_text(enum_source(
+                "Keyword", (*compatibility.EXPECTED_BASE_KEYWORDS, "custom_relocation"),
+            ), encoding="utf-8")
+            forms.write_text(enum_source("FaceDownForm", compatibility.EXPECTED_BASE_FACE_DOWN_FORMS), encoding="utf-8")
+            combined.write_text(cards.read_text(encoding="utf-8") + keywords.read_text(encoding="utf-8"), encoding="utf-8")
+            legacy = compatibility.load_native_vocabulary(combined, forms)
+            split = compatibility.load_native_vocabulary(cards, forms, keywords_path=keywords)
+            self.assertEqual(legacy, split)
+            self.assertIn("custom_relocation", split["keywords"])
+            self.assertEqual(split, schema.rules_profile_sync_summary(
+                artifacts_path=cards, object_forms_path=forms, keywords_path=keywords,
+            )["native_vocabulary"])
+            with self.assertRaisesRegex(ValueError, "missing pub enum Keyword"):
+                compatibility.load_native_vocabulary(cards, forms)
+
+    def test_missing_marker_table_is_rejected_without_a_parser_crash(self):
+        compatibility = load_tool("state_compatibility")
+        with TemporaryDirectory() as raw:
+            source = Path(raw) / "reexport.rs"
+            source.write_text("pub use canonical::StateMarker;\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing StateMarker or ConfigMarker"):
+                compatibility.load_rules_profile_marker_table(source)
 
 
 class NativeCertificationLedgerTests(unittest.TestCase):

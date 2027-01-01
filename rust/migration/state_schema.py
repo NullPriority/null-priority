@@ -24,9 +24,10 @@ EXPECTED_OPEN_CARRIERS = 7
 EXPECTED_STATE_MARKERS = 72
 EXPECTED_CONFIG_MARKERS = 6
 EXPECTED_MARKER_SLOTS = EXPECTED_STATE_MARKERS + EXPECTED_CONFIG_MARKERS
-RULES_RUNTIME_SRC = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game"
-RULES_PROFILE_PATH = RULES_RUNTIME_SRC / "rules_profile.rs"
-ARTIFACTS_PATH = RULES_RUNTIME_SRC / "artifacts.rs"
+RUST_ROOT = Path(__file__).resolve().parents[1]
+RULES_RUNTIME_SRC = RUST_ROOT / "rules-runtime" / "src" / "game"
+RULES_PROFILE_PATH = RUST_ROOT / "game-types" / "src" / "markers.rs"
+ARTIFACTS_PATH = RUST_ROOT / "game-types" / "src" / "card.rs"
 OBJECT_FORMS_PATH = RULES_RUNTIME_SRC / "state" / "object_forms.rs"
 # Extended native paths recorded when --sync-rules-profile is requested (kept
 # separate from NATIVE_PATH so existing m1/m2 --check baselines stay unchanged).
@@ -586,12 +587,15 @@ def rules_profile_sync_summary(
     rules_profile_path: Path = RULES_PROFILE_PATH,
     artifacts_path: Path = ARTIFACTS_PATH,
     object_forms_path: Path = OBJECT_FORMS_PATH,
+    *,
+    keywords_path: Path | None = None,
 ) -> dict[str, object]:
     compat = _load_compatibility_module()
     report = compat.rules_profile_sync_report(
         rules_profile_path=rules_profile_path,
         artifacts_path=artifacts_path,
         object_forms_path=object_forms_path,
+        keywords_path=keywords_path,
     )
     if (
         report["state_markers"] != EXPECTED_STATE_MARKERS
@@ -630,10 +634,14 @@ def main():
                         help="Verify rules_profile.rs markers and live enum vocabulary without reading M0 git history")
     parser.add_argument("--rules-profile", type=Path, default=RULES_PROFILE_PATH)
     parser.add_argument("--artifacts", type=Path, default=ARTIFACTS_PATH)
+    parser.add_argument("--keywords", type=Path,
+                        help="Separate Keyword enum source; custom --artifacts files otherwise retain the combined-enum contract")
     parser.add_argument("--object-forms", type=Path, default=OBJECT_FORMS_PATH)
     args = parser.parse_args()
     if args.check_markers:
-        summary = rules_profile_sync_summary(args.rules_profile, args.artifacts, args.object_forms)
+        summary = rules_profile_sync_summary(
+            args.rules_profile, args.artifacts, args.object_forms, keywords_path=args.keywords,
+        )
         if args.output:
             args.output.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(json.dumps(summary, indent=2, sort_keys=True))
@@ -670,6 +678,7 @@ def main():
     if args.sync_rules_profile:
         data["rules_profile_sync"] = rules_profile_sync_summary(
             args.rules_profile, args.artifacts, args.object_forms,
+            keywords_path=args.keywords,
         )
     result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     if args.check:

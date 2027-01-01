@@ -58,9 +58,11 @@ EXPECTED_BASE_FACE_DOWN_FORMS = (
     "cloak",
     "megamorph",
 )
-RULES_RUNTIME_SRC = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game"
-RULES_PROFILE_PATH = RULES_RUNTIME_SRC / "rules_profile.rs"
-ARTIFACTS_PATH = RULES_RUNTIME_SRC / "artifacts.rs"
+RUST_ROOT = Path(__file__).resolve().parents[1]
+RULES_RUNTIME_SRC = RUST_ROOT / "rules-runtime" / "src" / "game"
+RULES_PROFILE_PATH = RUST_ROOT / "game-types" / "src" / "markers.rs"
+ARTIFACTS_PATH = RUST_ROOT / "game-types" / "src" / "card.rs"
+KEYWORDS_PATH = RUST_ROOT / "program-queries" / "src" / "keywords.rs"
 OBJECT_FORMS_PATH = RULES_RUNTIME_SRC / "state" / "object_forms.rs"
 MARKER_ENTRY_RE = re.compile(r'=> "([^"]+)" => (Some\(\d+\)|None),')
 MARKER_VERSION_RE = re.compile(r"^Some\((\d+)\)\Z")
@@ -83,6 +85,9 @@ def _camel_to_snake(name: str) -> str:
 
 
 def _extract_enum_variants(source: str, enum_name: str, *, path: Path | None = None) -> list[str]:
+    # Rule citations in documentation can contain mana symbols such as {2};
+    # those comment braces must not terminate the enum before its variants.
+    source = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
     match = re.search(rf"\bpub\s+enum\s+{re.escape(enum_name)}\s*\{{(.*?)\}}", source, flags=re.DOTALL)
     if match is None:
         location = f" in {path}" if path else ""
@@ -106,10 +111,12 @@ def load_rules_profile_marker_table(path: Path = RULES_PROFILE_PATH) -> dict[str
     try:
         after_state = source.split("markers!(StateMarker,", 1)[1]
         state_block, after_config = after_state.split("markers!(ConfigMarker,", 1)
-    except ValueError as error:
+    except (IndexError, ValueError) as error:
         raise ValueError("rules_profile.rs is missing StateMarker or ConfigMarker table") from error
-    state_block = state_block.split(");", 1)[0]
-    config_block = after_config.split(");", 1)[0]
+    # Each entry has a probe(...); expression. Only a standalone closing line
+    # terminates the surrounding markers! invocation.
+    state_block = re.split(r"^\s*\);", state_block, maxsplit=1, flags=re.MULTILINE)[0]
+    config_block = re.split(r"^\s*\);", after_config, maxsplit=1, flags=re.MULTILINE)[0]
     state_entries = MARKER_ENTRY_RE.findall(state_block)
     config_entries = MARKER_ENTRY_RE.findall(config_block)
     if (
@@ -143,15 +150,24 @@ def load_rules_profile_markers(path: Path = RULES_PROFILE_PATH) -> set[str]:
 def load_native_vocabulary(
     artifacts_path: Path = ARTIFACTS_PATH,
     object_forms_path: Path = OBJECT_FORMS_PATH,
+    *,
+    keywords_path: Path | None = None,
 ) -> dict[str, object]:
+    # Explicit legacy artifacts files contain both enums. Only the workspace's
+    # canonical CardType source needs a separate default keyword owner.
+    if keywords_path is None:
+        keywords_path = (
+            KEYWORDS_PATH if artifacts_path.resolve() == ARTIFACTS_PATH else artifacts_path
+        )
     artifacts_src = artifacts_path.read_text(encoding="utf-8")
+    keywords_src = keywords_path.read_text(encoding="utf-8")
     object_forms_src = object_forms_path.read_text(encoding="utf-8")
     card_types = _extract_enum_variants(artifacts_src, "CardType", path=artifacts_path)
     missing_types = set(EXPECTED_BASE_CARD_TYPES) - set(card_types)
     if missing_types:
         raise ValueError(f"artifacts.rs CardType is missing base variants: {sorted(missing_types)}")
     extra_types = sorted(set(card_types) - set(EXPECTED_BASE_CARD_TYPES) - set(OPTIONAL_CARD_TYPES))
-    keywords = _extract_enum_variants(artifacts_src, "Keyword", path=artifacts_path)
+    keywords = _extract_enum_variants(keywords_src, "Keyword", path=keywords_path)
     missing_keywords = set(EXPECTED_BASE_KEYWORDS) - set(keywords)
     if missing_keywords:
         raise ValueError(f"artifacts.rs Keyword is missing base variants: {sorted(missing_keywords)}")
@@ -176,6 +192,8 @@ def rules_profile_sync_report(
     rules_profile_path: Path = RULES_PROFILE_PATH,
     artifacts_path: Path = ARTIFACTS_PATH,
     object_forms_path: Path = OBJECT_FORMS_PATH,
+    *,
+    keywords_path: Path | None = None,
 ) -> dict[str, object]:
     table = load_rules_profile_marker_table(rules_profile_path)
     table_bytes = json.dumps(table, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -186,7 +204,9 @@ def rules_profile_sync_report(
         "unpinned_markers": 0,
         "marker_table_sha256": sha256_bytes(table_bytes),
         "markers": dict(sorted(table.items())),
-        "native_vocabulary": load_native_vocabulary(artifacts_path, object_forms_path),
+        "native_vocabulary": load_native_vocabulary(
+            artifacts_path, object_forms_path, keywords_path=keywords_path,
+        ),
     }
 
 
@@ -430,7 +450,9 @@ def audit(args) -> None:
 
 
 def markers_command(args) -> None:
-    report = rules_profile_sync_report(args.rules_profile, args.artifacts, args.object_forms)
+    report = rules_profile_sync_report(
+        args.rules_profile, args.artifacts, args.object_forms, keywords_path=args.keywords,
+    )
     if args.output:
         write(args.output, report)
     summary = {k: v for k, v in report.items() if k != "markers"}
@@ -453,6 +475,8 @@ def main() -> None:
     markers = commands.add_parser("markers")
     markers.add_argument("--rules-profile", type=Path, default=RULES_PROFILE_PATH)
     markers.add_argument("--artifacts", type=Path, default=ARTIFACTS_PATH)
+    markers.add_argument("--keywords", type=Path,
+                         help="Separate Keyword enum source; custom --artifacts files otherwise retain the combined-enum contract")
     markers.add_argument("--object-forms", type=Path, default=OBJECT_FORMS_PATH)
     markers.add_argument("--output", type=Path)
     args = parser.parse_args()
