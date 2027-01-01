@@ -3,7 +3,6 @@ import { presentTurn, type MacroPhase, type TurnPresentationInput } from "../tab
 import { tableSeat } from "../SeatLabel";
 import { PRIORITY_STOPS, type PriorityStop } from "../tableAutomation";
 import type { OpponentView, TablePreferences } from "../tablePreferences";
-import type { TableRenderer } from "../table/session/tablePort";
 import styles from "./meridianTurnBar.module.css";
 import { beforePriorityDestination, type PriorityDestination } from "./priorityAdvance";
 import { MasterVolume } from "./audio/AudioControls";
@@ -165,22 +164,4 @@ export function MeridianAutomation({ autoMana, holdPriority, onManaToggle, onPri
     {!guided && <button type="button" aria-pressed={holdPriority} onClick={onPriorityToggle}
       data-testid="hold-priority-toggle">{holdPriority ? "Pass priority" : "Hold priority"}</button>}
   </div>;
-}
-
-export function useEnterMeridian(tabletop: boolean, onChange?: (renderer: TableRenderer) => void) {
-  const restoreFocus = useRef(false);
-  useLayoutEffect(() => {
-    if (!tabletop || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    const bar = document.querySelector("[data-meridian-turn]");
-    const next = bar?.querySelector<HTMLButtonElement>("[aria-current='step']")
-      ?? bar?.querySelector<HTMLButtonElement>("[data-testid='phase-rail'] button");
-    next?.focus({ preventScroll: true });
-  }, [tabletop]);
-
-  if (tabletop || !onChange) return undefined;
-  return () => {
-    restoreFocus.current = true;
-    onChange("tabletop");
-  };
 }

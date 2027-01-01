@@ -11,23 +11,23 @@ import { sleeveName } from "./tabletop/sleeveArt";
 import { useArrivalAppearance } from "./tabletop/arrivalAppearance";
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 
-type Props = { guest: Guest; account: ReturnType<typeof useAccountTableSettings>; meridian: boolean };
+type Props = { guest: Guest; account: ReturnType<typeof useAccountTableSettings>;  };
 
-export function ProfilePreferences({ guest, account, meridian }: Props) {
+export function ProfilePreferences({ guest, account,  }: Props) {
   const canUseKeeper = useKeeperAccess(guest.guest_id);
   const readDefaults = () => readLook(guest.guest_id, undefined, canUseKeeper);
   const [defaults, setDefaults] = useState(readDefaults);
   const table = useRef<HTMLDialogElement>(null);
   const [tableOpen, setTableOpen] = useState(false);
-  const device = useMeridianDeviceOptions(guest.guest_id, meridian);
+  const device = useMeridianDeviceOptions(guest.guest_id, true);
   const arrival = useArrivalAppearance();
-  const sizing = useViewerSizing(meridian);
+  const sizing = useViewerSizing();
   const sleeve = defaults.sleeve ?? device.sleeve.active?.sleeve.style;
   const sync = account.problem ? <div className="profile-sync" role="status">Table settings couldn’t sync.
     <button type="button" className="quiet-button" onClick={account.retry}>Retry</button>
   </div> : account.saving && <p className="profile-sync" role="status">Saving table settings…</p>;
   return <section className="profile-tools" aria-label="Preferences">
-    {meridian && <DeckAppearance guest={guest.guest_id} name="Default deck style"
+    {<DeckAppearance guest={guest.guest_id} name="Default deck style"
       defaultSummary={`${defaults.figure ? roster[defaults.figure].name : "Seat character"} · ${sleeve ? sleeveName(sleeve) : "Seat sleeve"}`}
       onSaved={() => setDefaults(readDefaults())} />}
     <button type="button" className="secondary-button" aria-haspopup="dialog" onClick={() => {
@@ -44,8 +44,8 @@ export function ProfilePreferences({ guest, account, meridian }: Props) {
       <div className="profile-settings-body">
         {tableOpen && sync}
         {tableOpen && <TableSettings embedded ownerName={guest.display_name} value={account.preferences} colors={account.colors}
-          onColors={account.updateColors} sizing={sizing} meridianOptions={meridian ? device : undefined}
-          arrivalAppearance={meridian && device.motion && import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0" ? arrival : undefined}
+          onColors={account.updateColors} sizing={sizing} meridianOptions={device}
+          arrivalAppearance={device.motion && import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0" ? arrival : undefined}
           onChange={(key, value) => account.updatePreferences(current => ({ ...current, [key]: value }))}
           onApplyLayout={layout => account.updatePreferences(current => ({ ...current, ...layout }))}
           onReset={() => account.updatePreferences(current => ({

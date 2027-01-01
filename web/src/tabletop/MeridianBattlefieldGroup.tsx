@@ -48,7 +48,7 @@ export function MeridianBattlefieldGroup({ row, mana, inspect, activate, close }
         </select>
       </label>}
       {action && <>
-        <QuantityField label="Tap for mana" accessibleName="Tap for mana" meridian min={1} max={action.refs.length}
+        <QuantityField label="Tap for mana" accessibleName="Tap for mana"  min={1} max={action.refs.length}
           value={quantity} inputProps={{ required: true }} onValue={next => { setAbility(action.id); setQuantity(next); }} />
         <button type="button" onClick={() => { setAbility(action.id); setQuantity(String(action.refs.length)); }}>
           All {action.refs.length}
@@ -61,7 +61,7 @@ export function MeridianBattlefieldGroup({ row, mana, inspect, activate, close }
     {!members.length && (!choosing || !memberMissing) && <p role="status">This group is no longer on the battlefield.</p>}
     {choosing && <div className={styles.groupMember}>
       {members.length > 0 && <QuantityField label="Copy" accessibleName={`Copy of ${members.length}`} suffix={`of ${members.length}`}
-        meridian min={1} max={members.length} value={member ? String(memberIndex + 1) : memberMissing ? "" : copy.ordinal}
+         min={1} max={members.length} value={member ? String(memberIndex + 1) : memberMissing ? "" : copy.ordinal}
         onValue={ordinal => setCopy({ id: members[Number(ordinal) - 1]?.id, ordinal })} />}
       {copyId !== undefined && <button ref={memberButton} type="button" aria-disabled={memberMissing || undefined}
         onFocus={event => member && inspect?.(member.id, event.currentTarget, true)}

@@ -1,5 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type DragEvent, type FocusEvent, type MouseEvent } from "react";
-import { ChoiceDockContext } from "../AdaptiveDecisionSurface.tsx";
+import { useLayoutEffect, useRef, useState, type DragEvent, type FocusEvent, type MouseEvent } from "react";
 import { projectedChoiceCards } from "../CardChoiceGrid.tsx";
 import { CardArtworkThumbnail, CardInspector, CardTile, FloatingTablePreview } from "../CardSurface.tsx";
 import { FieldLabel, optionLabel, orderedCardDragType, testValue, text } from "../ChoiceRows.tsx";
@@ -117,7 +116,6 @@ export function OrderedPartition({
     moveBetween(ref, group, rowIndex < 0 ? undefined : rowIndex + Number(insertAfter));
   }
 
-  const meridian = useContext(ChoiceDockContext).meridian;
   const rearranged = useRef<{ ref: string; action: "select" | "up" | "down" } | null>(null);
   const organizer = useRef<HTMLDivElement>(null);
   const [openRef, setOpenRef] = useState("");
@@ -130,7 +128,7 @@ export function OrderedPartition({
     control?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [value]);
-  if (meridian && visual && view) {
+  if (visual && view) {
     const previewed = new Map(options.map((o, i) => [text(o.value), i]));
     const top = groups.find(([, desc]) => desc.order === "top_to_bottom");
     const firstRef = top && groupRefs(top[0])[0];
@@ -211,7 +209,7 @@ export function OrderedPartition({
     </div>;
   }
 
-  if (meridian && !visual && view && groups.length === 2 && groups.every(([, desc]) => desc.order === "any")
+  if (!visual && view && groups.length === 2 && groups.every(([, desc]) => desc.order === "any")
       && options.every(o => o.available !== false)) {
     return <fieldset className="choice-field choice-partition">
       <legend><FieldLabel field={field} /></legend>

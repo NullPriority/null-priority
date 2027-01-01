@@ -2705,15 +2705,15 @@ test("@browser-lifecycle @T25 yields full-screen history to a new required choic
   await expect.poll(() => fixture.commands.map(command => command.choices)).toEqual([{ name: "Éowyn, Shieldmaiden" }]);
 });
 
-test("@browser-lifecycle @T25 preserves classic history while a required decision arrives", async ({ page }) => {
+test("@browser-lifecycle @T25 preserves history from the root entry while a required decision arrives", async ({ page }) => {
   const fixture = await table(page, { autoPass: false });
   await fixture.publish(null);
-  await expect(page.getByTestId("tabletop-hand")).toHaveCount(0);
+  await expect(page.locator(".game-shell")).toHaveAttribute("data-tabletop", "true");
   await page.getByTestId("activity-panel").getByRole("button", { name: "Full screen", exact: true }).press("Enter");
   const history = page.getByRole("dialog", { name: "Complete game log", exact: true });
   await expect(history).toBeVisible();
 
-  await fixture.publish(modal("classic-history-name", [{
+  await fixture.publish(modal("root-history-name", [{
     name: "name", control: "text", label: "Card name", required: true,
   }], "name_card"));
   await expect(history).toBeVisible();
@@ -12596,22 +12596,25 @@ test("@browser-rules X payment keeps Cancel and Cast spell equally wide in manua
   expect(f.commands).toHaveLength(0);
 });
 
-test("@browser-lifecycle Classic keeps an Alt pin through a pass and an uncertain cast until retry succeeds", async ({ page }) => {
+test("@browser-lifecycle Meridian keeps an inspected battlefield card pinned through a pass and an uncertain cast", async ({ page }) => {
   const fixture = await table(page, { autoPass: false });
   const hand = [{ id: "A01", n: "Forest", t: "Land" }];
+  const board = [{ id: "A03", n: "Fixture permanent", t: "Creature", p: 1, q: 1 }];
   fixture.setLocalZones({ cmd: [{ id: "A02", n: "Isamaru, Hound of Konda", t: "Legendary Creature" }] });
   const priority = (id: string): Decision => ({
     id, kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"], cap: "cap:" + id, ctx: {},
     legal_actions: [{ id: "pass", action: "pass" },
       { id: "hound", action: "cast", card: "A02", from: "command", label: "Cast Isamaru" }],
   });
-  await fixture.publish(priority("first"), "active", [], [], [], hand);
-  const pinned = page.getByRole("complementary", { name: /Pinned card viewer/ });
-  await page.keyboard.press("Alt");
+  await fixture.publish(priority("first"), "active", [], board, [], hand);
+  const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  const pinned = viewer.getByRole("button", { name: "Unpin card", exact: true });
+  await page.getByRole("button", { name: /^Inspect Fixture permanent/ }).focus();
+  await viewer.getByRole("button", { name: "Pin card", exact: true }).press("Enter");
   await expect(pinned).toBeVisible();
   await page.getByTestId("action-pass").press("Enter");
   await expect.poll(() => fixture.commands.length).toBe(1);
-  await fixture.publish(priority("second"), "active", [], [], [], hand);
+  await fixture.publish(priority("second"), "active", [], board, [], hand);
   await expect(pinned).toBeVisible();
   await page.route("**/games/*/commands", route => route.abort("connectionreset"), { times: 1 });
   await page.getByTestId("action-hound").press("Enter");
@@ -12620,5 +12623,7 @@ test("@browser-lifecycle Classic keeps an Alt pin through a pass and an uncertai
   await expect(pinned).toBeVisible();
   await retry.click();
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass", "hound"]);
+  await expect(pinned).toBeVisible();
+  await pinned.press("Enter");
   await expect(pinned).toHaveCount(0);
 });

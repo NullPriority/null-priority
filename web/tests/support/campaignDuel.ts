@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { canonicalizeState } from "./tableAuth";
 
 // Only public campaign presentation and the pilot's own projection are supplied.
-export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinary" | "classic" | "boss" | "legacy" = "campaign", device: { environment?: string; scene?: boolean } = {}) {
+export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinary" | "boss" | "legacy" = "campaign", device: { environment?: string; scene?: boolean } = {}, entry = "/tabletop") {
   const id = "4".repeat(32), room = "5".repeat(32), guest = "6".repeat(32);
   const title = "Defend Stonebridge";
   const hero = { id: "3364bad6-6d0a-4141-b410-86e3d9e1916e", name: "Juri, Master of the Revue" };
@@ -62,7 +62,7 @@ export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinar
     return route.fulfill({ status: 404 });
   });
   await page.routeWebSocket("**/api/v1/games/" + id + "/stream", stream => { socket = stream; });
-  await page.goto(mode === "classic" ? "/" : "/tabletop");
+  await page.goto(entry);
   await expect.poll(() => !!socket).toBe(true);
   async function publish(complete: boolean, draw = false, playing = false) {
     revision++;

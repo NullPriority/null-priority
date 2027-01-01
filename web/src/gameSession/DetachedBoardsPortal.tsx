@@ -23,7 +23,7 @@ import type {
 
 export function DetachedBoardsPortal({
   host,
-  tabletop,
+
   colorStyle,
   tableStyle,
   orderedPlayers,
@@ -62,7 +62,7 @@ export function DetachedBoardsPortal({
   arrowSeats,
 }: {
   host: HTMLElement;
-  tabletop: boolean;
+
   colorStyle: CSSProperties | undefined;
   tableStyle: CSSProperties;
   orderedPlayers: readonly (readonly [string, JsonValue])[];
@@ -101,7 +101,7 @@ export function DetachedBoardsPortal({
   arrowSeats: SessionArrowSeats;
 }) {
   return createPortal(
-    <main className="game-shell detached-table" data-tabletop={tabletop || undefined} data-custom-colors={colorStyle ? "true" : undefined} style={tableStyle}>
+    <main className="game-shell detached-table" data-tabletop data-custom-colors={colorStyle ? "true" : undefined} style={tableStyle}>
       <CompanionHeader seats={orderedPlayers.filter(([seat]) => !detached.has(seat)).map(([seat]) => seat)} links={links} />
       <div className="table-workspace has-stack-rail has-active-stack">
         <section className="detached-boards" aria-label="Detached opponent battlefields">
@@ -117,13 +117,13 @@ export function DetachedBoardsPortal({
               selection={entering?.selection ?? publicSelection} selectedCardRef={selectedCardRef} dropEnabled={false} getDraggedCard={() => ""} dragRelease={0} />)}
         </section>
         <aside className="table-sidebar" aria-label="Stack and card viewer">
-          {(!tabletop || hasStack) && <StackPanel stack={stack} view={view} labelFor={labelFor} positions={stackPositions} targets={detachedTargets}
+          {(hasStack) && <StackPanel stack={stack} view={view} labelFor={labelFor} positions={stackPositions} targets={detachedTargets}
             traceRef={detachedTraceStackId} onTraceItem={setDetachedTraceStackId}
             onFocusItem={setDetachedStackFocus} onInspect={inspectDetached} selection={publicSelection} />}
-          {!loopPlayback && <CardInspector value={detachedInspection ? sanitizeFaceDownCard(detachedInspection, view.principal) ?? detachedInspection : null} view={view} showCurrentKeywords={tabletop} />}
+          {!loopPlayback && <CardInspector value={detachedInspection ? sanitizeFaceDownCard(detachedInspection, view.principal) ?? detachedInspection : null} view={view} showCurrentKeywords />}
         </aside>
       </div>
-      <TargetArrowLayer links={links} sourceRef={tabletop && draftSource ? "" : String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}
+      <TargetArrowLayer links={links} sourceRef={draftSource ? "" : String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}
         traceOrigin={!draftSource && typeof detachedTraceOrigin === "string" ? detachedTraceOrigin : undefined}
         zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} host={host} />
     </main>, host

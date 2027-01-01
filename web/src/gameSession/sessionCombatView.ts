@@ -32,7 +32,7 @@ export function deriveCombatAndDetachedState({
   opponents,
   detached,
   isSpectator,
-  tabletop,
+
   turnStep,
   combat,
   battlefieldAttacks,
@@ -54,7 +54,7 @@ export function deriveCombatAndDetachedState({
   opponents: readonly (readonly [string, JsonValue])[];
   detached: ReadonlySet<string>;
   isSpectator: boolean;
-  tabletop: boolean;
+
   turnStep: unknown;
   combat: Record<string, JsonValue>;
   battlefieldAttacks: SessionBattlefieldAttacks;
@@ -73,12 +73,12 @@ export function deriveCombatAndDetachedState({
   const { seats: arrowSeats, battlefield: combatObjects } = arrowEndpoints(orderedPlayers, stack);
   const stagedBlocks = !isSpectator && view.decision?.kind === "combat.blockers" && blockDraft?.decision === view.decision.id
     ? blockDraft.blocks : undefined;
-  const showingAssignment = !tabletop || view.decision?.kind === "combat.damage" ||
+  const showingAssignment = view.decision?.kind === "combat.damage" ||
     (turnStep !== "combat_damage" && turnStep !== "end_combat");
-  const combatArrows = !showingAssignment ? [] : combatLinks(combat, battlefieldAttacks?.staged, meridianCombat?.blocks ?? stagedBlocks, tabletop)
+  const combatArrows = !showingAssignment ? [] : combatLinks(combat, battlefieldAttacks?.staged, meridianCombat?.blocks ?? stagedBlocks, true)
     .filter(({ from, to }) => combatObjects.has(from) && (combatObjects.has(to) || tableSeat(to)));
   if (entering) combatArrows.push(...entering.links);
-  const links = tabletop && detached.size && !isSpectator
+  const links = detached.size && !isSpectator
     ? companionLinks(detached, arrowSeats, combatArrows, draftSource ? ownSeat || "" : "", draftTargets) : [];
   const attackAim: CombatAim | undefined = meridianCombat?.aim ?? (battlefieldAttacks?.enabled && battlefieldAttacks.source ? {
     source: battlefieldAttacks.source, sources: battlefieldAttacks.pending,
@@ -93,13 +93,7 @@ export function deriveCombatAndDetachedState({
     ?? stack.find((item) => asRecord(item).id === detachedStackFocus) ?? stack[0]);
   const detachedTraceOrigin = asRecord(asRecord(asRecord(detachedTraceItem).trace).source).ref;
   const detachedTargets = asList(detachedStack.targets).map(String);
-  const detachedCards = opponents.filter(([seat]) => detached.has(seat)).flatMap(([, player]) => {
-    const projected = asRecord(player);
-    return [...asList(projected.bf), ...asList(projected.cmd)];
-  });
-  const detachedInspection = tabletop
-    ? inspection.companionCard ?? inspectables?.companion.get(detachedInspectionRef)?.card ?? null
-    : [...detachedCards, ...stack].find((card) => asRecord(card).id === detachedInspectionRef) ?? null;
+  const detachedInspection = inspection.companionCard ?? inspectables?.companion.get(detachedInspectionRef)?.card ?? null;
 
   return {
     arrowSeats,

@@ -35,10 +35,9 @@ export function useLoopHeader(enabled: boolean, playing: boolean) {
   return ref;
 }
 
-export function useSessionInput(tabletop: boolean): HTMLAttributes<HTMLElement> {
+export function useSessionInput(): HTMLAttributes<HTMLElement> {
   const blockedKeyboardSubmit = useRef(false);
   const lastAbilityClick = useRef<{ time: number; x: number; y: number } | null>(null);
-  if (!tabletop) return {};
   return {
       onKeyDownCapture: event => {
         const target = event.target instanceof Element ? event.target : null;

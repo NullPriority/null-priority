@@ -16,12 +16,12 @@ const sizes = { avatar: "384 × 384", banner: "1600 × 480" };
 
 type Props = {
   guest: Guest;
-  meridian: boolean;
+
   onClose: () => void;
   onSave: (value: Appearance) => void;
 };
 
-export function ProfileEditor({ guest, meridian, onClose, onSave }: Props) {
+export function ProfileEditor({ guest, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [row, setRow] = useState<Appearance | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -104,7 +104,7 @@ export function ProfileEditor({ guest, meridian, onClose, onSave }: Props) {
 
   return createPortal(
     <dialog ref={dialog} className="profile-editor" data-testid="profile-editor"
-      data-meridian-lobby={meridian || undefined} aria-labelledby="profile-editor-title"
+      data-meridian-lobby={true} aria-labelledby="profile-editor-title"
       onCancel={event => { event.preventDefault(); if (!locked) onClose(); }}>
       <form onSubmit={save}>
         <header>

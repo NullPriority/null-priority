@@ -1,5 +1,3 @@
-import { useContext } from "react";
-import { ChoiceDockContext } from "../AdaptiveDecisionSurface.tsx";
 import { ChoiceRows, FieldLabel, testValue, text } from "../ChoiceRows.tsx";
 import { copyTargetGroups, copyTargetSlots, list, record, targetSelectionPrompt, type ChoiceField } from "../choices.ts";
 import type { JsonValue } from "../generated/protocol.ts";
@@ -15,7 +13,7 @@ export function CopyTargets({
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   const copies = list(field.copies).map(record);
   const submitted = field.single_copy ? [value ?? []] : list(value);
   function updateCopies(next: JsonValue[]) {
@@ -62,13 +60,13 @@ export function CopyTargets({
           const slots = copyTargetSlots(copy);
           const selected = list(submitted[index]);
           return <div key={index} className="target-group">
-            {(!meridian || copies.length > 1) && <strong>Copy {index + 1}</strong>}
+            {(copies.length > 1) && <strong>Copy {index + 1}</strong>}
             {slots.map((slot) => {
               const current = record(selected[slot.index]);
               const keeping = Object.hasOwn(current, "retain")
                 || selected[slot.index] === slot.original;
               return <label key={slot.index} className="choice-option">
-                {meridian && slots.length === 1 ? "Target" : `Target ${slot.index + 1}`}
+                {slots.length === 1 ? "Target" : `Target ${slot.index + 1}`}
                 <select
                   data-testid={`choice-copy-${index}-slot-${slot.index}`}
                   value={keeping ? "__retain_original" : text(current.ref || selected[slot.index])}
@@ -82,10 +80,10 @@ export function CopyTargets({
                     updateCopies(nextCopies);
                   }}
                 >
-                  <option value="__retain_original">{meridian ? `Keep ${labelFor(slot.original)}` : `Keep original target (${labelFor(slot.original)})`}</option>
+                  <option value="__retain_original">{`Keep ${labelFor(slot.original)}`}</option>
                   {list(slot.group.legal_refs).map((rawRef) => {
                     const ref = text(rawRef);
-                    return <option key={ref} value={ref}>{meridian ? `Choose ${labelFor(ref)}` : `Choose current object (${labelFor(ref)})`}</option>;
+                    return <option key={ref} value={ref}>{`Choose ${labelFor(ref)}`}</option>;
                   })}
                 </select>
               </label>;

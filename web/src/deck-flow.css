@@ -82,7 +82,7 @@
 @media (max-width: 48rem) {
   [data-meridian-lobby] .deck-workspace .deck-workspace-content .deck-editor-body { grid-template-columns: minmax(0, 1fr); }
   [data-meridian-lobby] .deck-library-workspace .deck-back-to-list { display: block; justify-self: start; }
-  [data-meridian-lobby] .deck-library-workspace :is(.deck-rail-library-tabs, .deck-start-options, .deck-inspector-tabs, .workspace-actions, .deck-workspace-mobile-navigation, .deck-workspace-view) button { min-height: 44px; }
+  [data-meridian-lobby] .deck-library-workspace :is(.deck-rail-library-tabs, .deck-start-options, .deck-inspector-tabs, .workspace-actions, .deck-workspace-view) button { min-height: 44px; }
   [data-meridian-lobby] .deck-library-workspace :is(input, textarea, select) { font-size: 1rem; }
   .deck-inspector-tabs { margin-inline-start: 0; }
 }

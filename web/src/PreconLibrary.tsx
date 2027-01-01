@@ -46,11 +46,10 @@ function ReadinessBadge({ status }: { status: PreconReadinessStatus }) {
 }
 
 export function PreconBrowser({
-  filters, setFilters, onSelect,
+  filters, setFilters,
 }: {
   filters: PreconFilterState;
   setFilters: Dispatch<SetStateAction<PreconFilterState>>;
-  onSelect: () => void;
 }) {
   const [precons, setPrecons] = useState<PreconSummary[]>();
   const [facets, setFacets] = useState<PreconFacets>();
@@ -193,7 +192,6 @@ export function PreconBrowser({
             <a
               className="precon-card-link"
               href={preconDetailPath(precon.id)}
-              onClick={onSelect}
               title={[precon.name, ...precon.commanders].join(" · ")}
             >
               <div className="precon-card-art" aria-hidden="true">

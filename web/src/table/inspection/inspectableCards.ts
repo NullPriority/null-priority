@@ -66,10 +66,9 @@ export function inspectableCards(view: ProjectedView) {
 
 // Resolve against this projection on every render. A card disappearing
 // during payment or an Alt lock must not leave its previous face behind.
-export function readerCards({ inspection, tabletop, visibleCards, stack, pinnedRef, inspected, choice,
+export function readerCards({ inspection, visibleCards, stack, pinnedRef, inspected, choice,
   abilityRef, fallback }: {
   inspection: { locked: boolean; card?: JsonValue; readingCard?: JsonValue };
-  tabletop: boolean;
   visibleCards: ReadonlyMap<string, JsonValue>;
   stack: readonly JsonValue[];
   pinnedRef?: string | null;
@@ -84,9 +83,9 @@ export function readerCards({ inspection, tabletop, visibleCards, stack, pinnedR
   const pinnedCard = pinnedRef ? visible(pinnedRef) ?? (pinnedRef === row.id ? activity : null) : null;
   // A deliberate hover or pin wins. While selecting or paying, keep the
   // source in the reader even if a different spell is on top of the stack.
-  const source = tabletop && abilityRef ? visibleCards.get(abilityRef) : undefined;
+  const source = abilityRef ? visibleCards.get(abilityRef) : undefined;
   const inspectionTarget = inspection.locked ? inspection.card ?? null
-    : inspection.card ?? choice ?? source ?? activity ?? (tabletop ? stack[0] : undefined)
+    : inspection.card ?? choice ?? source ?? activity ?? stack[0]
     ?? inspection.readingCard ?? (typeof row.id === "string" ? visible(row.id) : undefined)
     ?? fallback ?? null;
   return { pinnedCard, inspectionTarget };

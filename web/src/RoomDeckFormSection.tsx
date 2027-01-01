@@ -23,7 +23,7 @@ export type RoomDeckLibraryState = {
 export function RoomDeckFormSection({
   formId,
   mine,
-  meridian,
+
   library,
   savedDeckId,
   collection,
@@ -56,7 +56,7 @@ export function RoomDeckFormSection({
 }: {
   formId: string;
   mine: Room["seats"][number] | undefined;
-  meridian: boolean;
+
   library: RoomDeckLibraryState;
   savedDeckId: string;
   collection: Collection;
@@ -91,12 +91,12 @@ export function RoomDeckFormSection({
     <section className="panel deck-panel room-deck-picker" aria-labelledby="room-deck-heading">
       <div>
         <div className="eyebrow">SEAT {mine?.seat}</div>
-        <h2 id="room-deck-heading">{meridian ? "Choose your deck" : "Validate your deck"}</h2>
-        {!meridian && <p>Choose from your library, import a public deck link, or paste a list.</p>}
+        <h2 id="room-deck-heading">{"Choose your deck"}</h2>
+
       </div>
       <form id={formId} onSubmit={onUpload} className="deck-form">
         <RoomDeckPicker library={library} selectedId={savedDeckId} compact={visualEditor || pasteOpen || hasLink}
-          meridian={meridian} onChoose={onChooseSavedDeck} onBrowsePrecons={onBrowsePrecons} busy={deckBusy} />
+           onChoose={onChooseSavedDeck} onBrowsePrecons={onBrowsePrecons} busy={deckBusy} />
         {collection === "precon" ? <PreconSwap key={savedDeckId} id={deckSourceFor(savedDeckId).precon_id!}
           busy={deckBusy} value={alternate} onChange={onAlternateChange} /> : browsingPrecons ? null : sharedDeck ? <p className="wide">{collection === "discover" ? "Public" : collection === "liked" ? "Liked" : "Followed"} deck · read-only</p> : savedDeckId ?
           <button type="button" className="secondary-button" disabled={busy}

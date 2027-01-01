@@ -14,7 +14,6 @@ import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin } from "./Dec
 import { readLocalDraft, writeLocalDraft } from "./deckWorkspace/deckWorkspaceDraft.ts";
 import { DeckActivity, InlineDeckStyle } from "./deckWorkspace/DeckWorkspaceBits";
 import { DeckExport } from "./DeckExport";
-import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import { readLook, saveLook, useKeeperAccess } from "./tabletop/deckAppearance";
 import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
 import { useDeckAdviceAccess } from "./useDeckAdviceAccess";
@@ -59,14 +58,13 @@ function retainedOrigin(result: SavedDeckWorkspace | undefined) {
   return value.source_url || value.format ? value : undefined;
 }
 
-export function DeckWorkspace({ meridian = false, sharing = false, activity, initial, guestId, navigate, focused, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,
+export function DeckWorkspace({  sharing = false, activity, initial, guestId, navigate, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,
   onPrimerSaved, onSubmit, onPlay }: {
-  meridian?: boolean;
+
   sharing?: boolean;
   activity?: SavedDeck;
   initial?: SavedDeckWorkspace;
   guestId: string;
-  focused: boolean;
   navigate: (fragment: string, replace?: boolean) => void;
   navigationGuard: RefObject<LobbyNavigationGuard | null>;
   initialArtwork?: DeckArtworkRows;
@@ -463,7 +461,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     }
   }
 
-  const creating = meridian && !revision && !entries.length;
+  const creating = !revision && !entries.length;
   const overview = (revision || entries.length > 0) && <DeckWorkspaceOverview entries={entries} details={details} />;
   const exchange = <section className="studio-exchange" aria-label="Share and export">
     {revision && contentDirty && <p className="deck-export-notice">
@@ -492,10 +490,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           )}
         </div>
         {revision && !archived && <DeckActivity deck={activity?.id === revision.id ? activity : revision} />}
-        {!meridian && <div className="deck-workspace-heading-actions">
-          {artworkDeckId && <DeckAppearance key={artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
-          {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
-        </div>}
+
       </div>
       {!sharing && <>
         <section className="deck-properties" aria-label="Deck settings">
@@ -526,12 +521,12 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
             <label className="deck-workspace-visibility">
               <input type="checkbox" checked={publicDraft} disabled={locked} aria-describedby={visibilityDescription}
                 onChange={(event) => setPublicDraft(event.target.checked)} />
-              {meridian ? "List publicly in Discover" : "List in Public decks"}
+              {"List publicly in Discover"}
             </label>
             <span id={visibilityDescription} className="deck-workspace-visibility-desc">
               {!publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Discover shows your list and selected artwork. Visitors can copy the list."}
             </span>
-            {(!meridian || publicDraft) && <label className="deck-workspace-listing">Discover label
+            {(publicDraft) && <label className="deck-workspace-listing">Discover label
               <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
                 const value = event.target.value;
                 const kind = value === "curated" || value === "challenge" ? value : null;
@@ -543,7 +538,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
               </select>
             </label>}
             {!commanderFormat && <small>Format is saved with the list. Null Priority tables currently run Commander.</small>}
-            {publicationDraft.kind && (!meridian || publicDraft) && <>
+            {publicationDraft.kind && (publicDraft) && <>
               <label className="deck-workspace-creator-note">Creator note
                 <textarea value={publicationDraft.note} rows={2} maxLength={500} disabled={locked}
                   aria-describedby={publicationDescription}
@@ -554,14 +549,14 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
             </>}
           </div>
         </section>
-        {meridian && artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
+        {artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
         {!archived && !creating && <div className="deck-workspace-tools workspace-actions">
           <button type="button" className="secondary-button" disabled={locked || !valid || transferDirty || Boolean(revision && !editsDirty)}
-            onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : meridian ? publicDraft ? "Save publicly" : "Save privately" : "Save draft"}</button>
+            onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : publicDraft ? "Save publicly" : "Save privately"}</button>
           <button type="button" className="secondary-button" disabled={locked || !commanderFormat || !valid || !entries.length || checkingImport}
-            onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : meridian ? "Check deck" : "Check legality and card coverage"}</button>
+            onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : "Check deck"}</button>
           <button type="button" disabled={locked || !commanderFormat || !valid || !entries.length || transferDirty}
-            onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : meridian ? "Start invite-only table" : "Check and start a lobby"}</button>
+            onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : "Start invite-only table"}</button>
         </div>}
       </>}
     </header>
@@ -635,8 +630,8 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         <button type="button" className="secondary-button" aria-pressed={view === "transfer"} onClick={() => setView("transfer")}>Text and import</button>
       </div>}
       {view === "visual" && transferDirty && <p className="deck-workspace-status">{creating ? "Finish or clear your pending import before saving." : "Review your pending import in Text and import before saving."}</p>}
-      <div className="deck-workspace-content" data-overview={Boolean(overview) && (!meridian || view !== "visual")}>
-        {view === "visual" ? <DeckEditor overview={meridian ? overview : undefined} entries={entries} cardRefs={{}} cardDetails={details} onChange={setEntries} browseControls deckFormat={format}
+      <div className="deck-workspace-content" data-overview={Boolean(overview) && (view !== "visual")}>
+        {view === "visual" ? <DeckEditor overview={overview} entries={entries} cardRefs={{}} cardDetails={details} onChange={setEntries} browseControls deckFormat={format}
           selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
@@ -680,7 +675,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
                 ? replace ? "Draft contents replaced." : "Imported entries added."
                 : "Deck imported.");
             }} />}
-        {(!meridian || view !== "visual") && overview}
+        {(view !== "visual") && overview}
       </div>
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&
@@ -720,7 +715,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       }} />
     {revision && !archived && <div className="deck-workspace-footer">
       <button type="button" className="link-button" disabled={locked || dirty || !commanderFormat}
-        onClick={() => void playSaved()}>{busy === "play" ? "Opening table…" : meridian ? "Play saved deck · Invite only" : "Play saved deck"}</button>
+        onClick={() => void playSaved()}>{busy === "play" ? "Opening table…" : "Play saved deck · Invite only"}</button>
       <button ref={removalTrigger} type="button" className="link-button" aria-haspopup="dialog"
         disabled={locked} onClick={askToRemove}>Remove saved deck</button>
     </div>}

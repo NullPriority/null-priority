@@ -15,7 +15,7 @@ type Props = {
   guest: Guest;
   returnSlot?: HTMLDivElement | null;
   dismissReturn?: () => void;
-  meridian: boolean;
+
   disabled: boolean;
   signingOut: boolean;
   onSignOut: () => void;
@@ -123,7 +123,7 @@ function DiscordInvites({ disabled }: { disabled: boolean }) {
 }
 
 export function AccountSettings({ account, methods, guest, returnSlot, dismissReturn,
-  meridian, disabled, signingOut, onSignOut }: Props) {
+   disabled, signingOut, onSignOut }: Props) {
   const { edit } = useProfileEditor();
   const [open, setOpen] = useState(Boolean(methods.problem));
   const [warning, setWarning] = useState(false);
@@ -192,7 +192,7 @@ export function AccountSettings({ account, methods, guest, returnSlot, dismissRe
       aria-haspopup={!linked.length ? "dialog" : undefined} disabled={busy} onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button>}
     {open && createPortal(
       <dialog ref={dialog} className="account-panel" data-testid="account-dialog" aria-labelledby="account-title"
-        data-meridian-lobby={meridian || undefined} onCancel={event => {
+        data-meridian-lobby={true} onCancel={event => {
           event.preventDefault();
           if (!busy) close();
         }}>

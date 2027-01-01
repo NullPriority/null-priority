@@ -35,37 +35,35 @@ export function planVolley(result: LoopResult, start: number): Volley | undefine
 
 // Display the steps this viewer saw in the proposal, never a reconstruction
 // from the final board. Only a completed repeat advances the public counts.
-export function useLoopPlayback(result: LoopResult | null | undefined, meridian = false, motion = true,
+export function useLoopPlayback(result: LoopResult | null | undefined, motion = true,
   proposal?: DetectedLoop | null, scope = "", terminal = false) {
   const [plan, setPlan] = useState<{ scope: string; id: string; steps: string[] }>();
   useEffect(() => {
-    if (meridian && proposal?.steps?.length) {
+    if (proposal?.steps?.length) {
       setPlan({ scope, id: proposal.id, steps: proposal.steps.map(step => step.description) });
     }
-  }, [meridian, proposal, scope]);
+  }, [proposal, scope]);
   const total = result?.completed ?? 0;
-  const detailed = result?.playback?.length || result?.life_playback?.length || result?.mana_playback
-    || result?.token_playback?.refs.length || result?.mill_playback || result?.turn_playback || result?.counter_playback;
-  const id = result && (meridian || detailed) && Number.isSafeInteger(total) && total > 0 ? result.id : undefined;
+  const id = result && Number.isSafeInteger(total) && total > 0 ? result.id : undefined;
   const [cursor, setCursor] = useState<{ id: string; played: number; step?: number }>();
   const played = cursor && cursor.id === id ? cursor.played : 0;
   const steps = plan && plan.scope === scope && plan.id === id ? plan.steps : undefined;
   // A repeated lifecycle packet for the same result must not restart the clock.
   const start = useMemo(() => performance.now(), [id]);
-  const volley = useMemo(() => id && result && meridian && motion && !prefersReducedMotion(window)
-    ? planVolley(result, start) : undefined, [id, start, meridian, motion]);
+  const volley = useMemo(() => id && result && motion && !prefersReducedMotion(window)
+    ? planVolley(result, start) : undefined, [id, start, motion]);
   const count = volley ? 1 : steps?.length || 1;
   const done = played > total;
   useEffect(() => {
     if (!id || done) return;
     // Readable first pass, then accelerate. Use absolute deadlines so a
     // blocked frame or a large prefix cannot add a timer delay per ability.
-    const first = meridian ? Math.min(1050, count * 240) : 100;
-    const interval = meridian ? Math.min(count * 105, 400, (8000 - first) / Math.max(1, total - 1)) : 100;
+    const first = Math.min(1050, count * 240);
+    const interval = Math.min(count * 105, 400, (8000 - first) / Math.max(1, total - 1));
     const last = volley ? volley.hits[total - 1].at : first + (total - 1) * interval;
     // Let the last hit, defeated figure and table settle before replacing
     // the board. A live game must never wait through a victory hold.
-    const finish = last + (volley && terminal ? 1900 : volley ? 640 : meridian ? 380 : 100);
+    const finish = last + (volley && terminal ? 1900 : volley ? 640 : 380);
     let timer: number;
     let hits = 0;
     const tick = () => {
@@ -93,9 +91,9 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
     };
     tick();
     return () => window.clearTimeout(timer);
-  }, [id, done, start, total, volley, count, meridian, terminal]);
+  }, [id, done, start, total, volley, count, terminal]);
   useEffect(() => {
-    if (!id || !meridian) return;
+    if (!id) return;
     const media = reducedMotionQuery(window);
     const stop = () => { if (!motion || media.matches || document.hidden) setCursor({id, played: total + 1}); };
     stop();
@@ -105,7 +103,7 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
       media.removeEventListener("change", stop);
       document.removeEventListener("visibilitychange", stop);
     };
-  }, [id, total, meridian, motion]);
+  }, [id, total, motion]);
 
   const [retired, setRetired] = useState<string>();
   const lastHit = volley?.hits[played - 1];
@@ -116,7 +114,7 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
     return () => window.clearTimeout(timer);
   }, [departure, played, total, terminal]);
   const leaving = departure && departure !== retired ? lastHit?.seat : undefined;
-  if (!id || !result || done || (meridian && (!motion || document.hidden
+  if (!id || !result || done || ((!motion || document.hidden
     || prefersReducedMotion(window)))) return null;
   const lives = new Map<string, number>();
   let remaining = played;
@@ -147,6 +145,6 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
   } : null;
   const step = played < total ? (cursor?.id === id ? cursor.step ?? 0 : 0) : undefined;
   return { volley, leaving, played, total, lives, hiddenTokens, manaGain, turnGain, counterGain: result.counter_playback, millProgress,
-    meridian, steps, step, tokenCount: tokens && played * tokens.per_repeat,
+    steps, step, tokenCount: tokens && played * tokens.per_repeat,
     skip: () => setCursor({ id, played: total + 1 }) };
 }

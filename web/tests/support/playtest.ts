@@ -107,8 +107,7 @@ export async function startPlaytestPod(
     expect(invite).toBeTruthy();
     if (renderer === "quiet") {
       // Live tables share the host's map. A device preference only applies to
-      // solo lessons. Use the normal host API even if the host plays Classic
-      // and only one of the other seats needs a WebGL board.
+      // solo lessons. Select the map using the host's room settings.
       const map = await host.evaluate(async () => {
         const room = sessionStorage.getItem("commander-room");
         if (!room) throw new Error("The host has no room");

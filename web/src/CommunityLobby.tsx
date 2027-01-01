@@ -174,8 +174,8 @@ function LifetimeResults({ results, checking, onCheckMore }: {
 
 const ProfilePreferences = lazy(() => import("./ProfilePreferences").then(module => ({ default: module.ProfilePreferences })));
 
-export function PlayerProfileView({ onGame, accountTable, meridian }: {
-  onGame: OnGame; accountTable: ReturnType<typeof import("./useAccountTableSettings").useAccountTableSettings>; meridian: boolean;
+export function PlayerProfileView({ onGame, accountTable,  }: {
+  onGame: OnGame; accountTable: ReturnType<typeof import("./useAccountTableSettings").useAccountTableSettings>;
 }) {
   const { guest } = useProfileEditor();
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -218,7 +218,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
     {!profile && !problem && <p role="status">Loading your profile…</p>}
     {profile && <>
       <Suspense fallback={<p role="status">Loading preferences…</p>}>
-        <ProfilePreferences key={guest.guest_id} guest={guest} account={accountTable} meridian={meridian} />
+        <ProfilePreferences key={guest.guest_id} guest={guest} account={accountTable}  />
       </Suspense>
       <PrivateProfileCommunity />
       <div className="profile-results-strip">

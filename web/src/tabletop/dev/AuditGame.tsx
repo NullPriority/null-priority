@@ -90,7 +90,7 @@ export function ReviewTable({ view, scene, motion, resetKey, figure, world = "ti
   }, [resetKey, scene]);
   return <main className={styles.game} ref={root} data-testid="audit-game" data-sample={id}>
     <GameSessionHost gameId={gameId} guest={guest} system={null} accountTable={accountTable}
-      onExit={() => {}} onRoom={() => {}} renderer="tabletop" review={review} />
+      onExit={() => {}} onRoom={() => {}} review={review} />
     {!motion && receipt?.key === resetKey && <output className={styles.receipt}>
       Local choice · {receipt.action} · Reset to replay
     </output>}

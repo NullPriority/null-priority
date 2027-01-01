@@ -5,7 +5,7 @@ import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 export function RoomViewHeader({
   room,
-  meridian,
+
   owner,
   busy,
   currentInvite,
@@ -16,7 +16,7 @@ export function RoomViewHeader({
   onReplaceInvite,
 }: {
   room: Room;
-  meridian: boolean;
+
   owner: boolean;
   busy: boolean;
   currentInvite: string;
@@ -29,7 +29,7 @@ export function RoomViewHeader({
   const roomActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const actions = roomActions.current;
-    if (!actions || !meridian) return;
+    if (!actions) return;
     const ownerDoc = actions.ownerDocument;
     const closeOtherPanels = (event: Event) => {
       const target = event.target;
@@ -44,20 +44,20 @@ export function RoomViewHeader({
       ownerDoc.removeEventListener("pointerdown", closeOtherPanels, true);
       ownerDoc.removeEventListener("focusin", closeOtherPanels);
     };
-  }, [meridian]);
+  }, [true]);
 
   return (
     <header className="room-header">
       <div>
         <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"}</div>
-        <h1 className={meridian ? "meridian-room-title" : undefined}>
-          {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}
+        <h1 className={"meridian-room-title"}>
+          {<img className="meridian-lobby-mark" src={nullMark} alt="" />}
           {room.seat_count === 2 ? "Commander duel" : "Commander table"}
         </h1>
         <p className="room-visibility">{room.visibility === "public" ? "Public lobby and spectators" : "Invite only"}</p>
       </div>
       <div className="room-header-actions" ref={roomActions} onKeyDown={event => {
-        if (!meridian || event.defaultPrevented || event.key !== "Escape") return;
+        if (event.defaultPrevented || event.key !== "Escape") return;
         const panel = event.currentTarget.querySelector<HTMLDetailsElement>(":scope > details[open]");
         if (!panel) return;
         event.preventDefault();
@@ -70,9 +70,9 @@ export function RoomViewHeader({
           <div className="invite-chip">
             <div><span>Invite code</span><strong data-testid="room-invite">{currentInvite}</strong></div>
             <div className="invite-actions">
-              <button type="button" className={meridian ? "room-copy-link" : "quiet-button"} onClick={() => void onCopyInvite(true)}>Copy invite link</button>
+              <button type="button" className={"room-copy-link"} onClick={() => void onCopyInvite(true)}>Copy invite link</button>
               <button type="button" className="icon-button" aria-label="Copy invite code" onClick={() => void onCopyInvite()}>Copy</button>
-              {!meridian && <button type="button" className="quiet-button" data-testid="replace-invite" disabled={busy} onClick={onReplaceInvite}>Replace</button>}
+
             </div>
           </div>
         )}
@@ -80,18 +80,18 @@ export function RoomViewHeader({
           <button type="button" data-testid="replace-invite" disabled={busy} onClick={onReplaceInvite}>Generate new invite</button>
         )}
         {owner ? (
-          meridian ? <details className="room-management">
+          <details className="room-management">
             <summary>Manage table</summary>
             <div className="room-management-body">
               {currentInvite && <button type="button" className="secondary-button" data-testid="replace-invite"
                 disabled={busy} onClick={onReplaceInvite}>Replace invite code</button>}
               {hostActions}
             </div>
-          </details> : hostActions
+          </details>
         ) : (
           <button type="button" className="quiet-button" data-testid="leave-room" disabled={busy} onClick={onLeave}>Leave room</button>
         )}
-        {meridian && invitePlayers}
+        {invitePlayers}
         <BugReport roomId={room.room_id} host={owner} />
       </div>
     </header>

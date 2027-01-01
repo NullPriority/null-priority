@@ -3,6 +3,7 @@ import { api, ApiError, errorMessage, type Guest, type Room, type SystemStatus }
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { PersonalModelScope } from "./PersonalModels";
 import { SetupScreen } from "./SetupScreen";
+import { defaultMatchRules } from "./RoomGameSetup";
 import { Lobby, Welcome } from "./Lobby";
 import { ProfileHost } from "./profile/ProfileHost";
 import type { SavedDeckSelection } from "./PlayLibrary";
@@ -17,8 +18,6 @@ import { finishOpening, guestReturnEnabled, interruptProfile, restoreOnBoot, set
 
 import { GameSessionHost } from "./GameSessionHost";
 import { dressRoom, KeeperOwner } from "./tabletop/deckAppearance";
-import type { TableRenderer } from "./table/session/tablePort";
-import { rendererForPath, rendererPath, type TableRendererMode } from "./tabletop/tabletopRoute";
 
 type Screen = "loading" | "setup" | "welcome" | "lobby" | "room" | "game";
 type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
@@ -48,20 +47,7 @@ function listenToHash(change: () => void) {
   return () => window.removeEventListener("hashchange", change);
 }
 
-export default function App({ rendererMode = "meridian" }: { rendererMode?: TableRendererMode }) {
-  const tabletopEnabled = rendererMode !== "classic";
-  const [renderer, setRenderer] = useState(() => rendererForPath(window.location.pathname, rendererMode));
-  const [tabletopChosen, setTabletopChosen] = useState(() => renderer === "tabletop");
-  const allowSwitch = rendererMode === "dual" && (renderer === "tabletop" || tabletopChosen
-    || new URLSearchParams(window.location.search).get("tabletop") === "1"
-    || (import.meta.env.DEV && new URLSearchParams(window.location.search).get("compare") === "1"));
-  function setTableRenderer(next: TableRenderer) {
-    if (rendererMode !== "dual") return;
-    window.history.replaceState(window.history.state, "",
-      rendererPath(next) + window.location.search + window.location.hash);
-    if (next === "tabletop") setTabletopChosen(true);
-    setRenderer(next);
-  }
+export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [system, setSystem] = useState<SystemStatus | null>(null);
   const [bootNonce, setBootNonce] = useState(0);
@@ -72,7 +58,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [gameId, setGameId] = useState("");
   const roomSwitch = useRef<((room: Room) => void) | null>(null);
   const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
-  const [roomRules, setRoomRules] = useState<MatchRules>("reference");
+  const [roomRules, setRoomRules] = useState<MatchRules>();
   const guestLauncherDrafts = useRef<LauncherDrafts>({});
   const [returnOwner, setReturnOwner] = useState<string>();
   const [bootProblem, setBootProblem] = useState("");
@@ -104,7 +90,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           if (stopped) return;
           // Restore the validated OAuth return before clearing the previous profile's tab data.
           // Only public locators without account-specific state can survive a profile change.
-          if (!publicGallery) applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
+          if (!publicGallery) applyDiscordReturn(linkedMethods(result.guest).length > 0);
           const switched = setProfile(result.guest.guest_id);
           if (switched && !["invitation", "friend-request", "local-ai", "campaign"].includes(parseLobbyRoute(window.location.hash).kind)) {
             clearLobbyRoute();
@@ -112,9 +98,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           setReturnOwner(guestReturnEnabled && restore && result.restored_guest === true &&
             !switched && !callbackMessage() && !linkedMethods(result.guest).length ? result.guest.guest_id : undefined);
           if (publicGallery && window.location.pathname.startsWith("/artwork/")) {
-            window.history.replaceState(window.history.state, "", (tabletopEnabled ? "/tabletop" : "/") + window.location.search + ARTWORK_GALLERY_PATH);
+            window.history.replaceState(window.history.state, "", "/tabletop" + window.location.search + ARTWORK_GALLERY_PATH);
           }
-          setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setGuest(result.guest);
           // Room restoration is tab-scoped for the same reason authentication
           // is: localStorage is shared by incognito windows.
@@ -150,12 +135,11 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         } catch (caught) {
           if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
           if (stopped) return;
-          if (!publicGallery) applyDiscordReturn(false, tabletopEnabled);
+          if (!publicGallery) applyDiscordReturn(false);
           finishOpening();
           setReturnOwner(undefined);
           interruptProfile();
           setGuest(null);
-          setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setScreen("welcome");
         }
       } catch (caught) {
@@ -166,9 +150,9 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     }
     void boot();
     return () => { stopped = true; };
-  }, [bootNonce, rendererMode, tabletopEnabled]);
+  }, [bootNonce]);
 
-  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection, owner = guest, rules: MatchRules = "reference") {
+  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection, owner = guest, rules: MatchRules = defaultMatchRules(system?.browser?.native_matches)) {
     if (owner && next.game_id) dressRoom(owner.guest_id, next);
     clearLobbyRoute();
     setRoomEntryGeneration((value) => value + 1);
@@ -213,12 +197,11 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     window.location.reload();
   }
 
-  const meridian = renderer === "tabletop";
   if ((publicGallery && window.location.pathname.startsWith("/artwork/") || window.location.hash === ARTWORK_GALLERY_PATH)
       && (screen === "welcome" || screen === "setup" || bootProblem)) {
     return <Suspense fallback={<main>Loading artwork gallery…</main>}><ArtworkPublicGallery /></Suspense>;
   }
-  if (screen === "loading") return <main className="loading-screen" data-meridian-lobby={meridian || undefined}>
+  if (screen === "loading") return <main className="loading-screen" data-meridian-lobby="">
     {bootProblem ? <section className="setup-card">
       <h1>Couldn’t open Null Priority</h1>
       <p>Check that the server is running, then try again.</p>
@@ -226,7 +209,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       <details><summary>Connection details</summary><p>{bootProblem}</p></details>
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
-  if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
+  if (screen === "setup" && system) return <SetupScreen initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
   function exitGuestMode() {
     clearLobbyRoute();
     if (guest) setScreen("lobby");
@@ -244,7 +227,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   if (welcomeRoute?.kind === "local-ai") {
     const Launcher = welcomeRoute.duel ? Duel : LocalAiDemo;
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
-      <Launcher guest={guest} meridian={meridian} initialDifficulty={welcomeRoute.difficulty}
+      <Launcher guest={guest} initialDifficulty={welcomeRoute.difficulty}
         launcherDrafts={guestLauncherDrafts} nativeMatches={system?.browser?.native_matches === true}
         nativePriority={system?.browser?.native_priority_controls === true}
         onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
@@ -252,7 +235,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         onExit={exitGuestMode} />
     </Suspense>;
   }
-  if (screen === "welcome") return <Welcome meridian={meridian} showCampaign={system?.browser?.show_campaign === true} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
+  if (screen === "welcome") return <Welcome showCampaign={system?.browser?.show_campaign === true} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");
   return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={(next) => {
@@ -263,18 +246,17 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     <PersonalModelScope>
     <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
       roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
-      if (screen === "lobby") return <ProfileHost guest={guest} meridian={meridian} onChange={setGuest}>
+      if (screen === "lobby") return <ProfileHost guest={guest} onChange={setGuest}>
         <Lobby dismissReturn={returnOwner === guest.guest_id ? () => setReturnOwner(undefined) : undefined}
-          meridian={meridian} accountTable={accountTable} guest={guest} system={system}
+          accountTable={accountTable} guest={guest} system={system}
           onRoom={(next, code, deck, rules) => enterRoom(next, code, deck, guest, rules)}
           onGame={enterGame} onSignOut={finishSignOut} />
       </ProfileHost>;
-      if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}
+      if (screen === "room" && room) return <RoomView key={room.room_id} guest={guest} initial={room} invite={invite}
         onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck}
         nativeMatches={system?.browser?.native_matches === true} nativePriority={system?.browser?.native_priority_controls === true}
         initialRules={roomRules} />;
       if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} roomSwitch={roomSwitch} accountTable={accountTable} onGame={enterGame}
-        renderer={renderer} onRendererChange={allowSwitch ? setTableRenderer : undefined}
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;
       return null;
     }}</AccountTableScope>

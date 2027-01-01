@@ -1,7 +1,12 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, deckProviderHint, errorMessage, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
 import "./codex-seat-form.css";
-import { collectionOf, deckSourceFor, RoomDeckPicker, type RoomLibrary } from "./RoomDeckPicker";
+import {
+  collectionOf,
+  deckSourceFor,
+  RoomDeckPicker,
+  type RoomLibrary,
+} from "./RoomDeckPicker";
 import { CodexDeckAssignments } from "./CodexDeckAssignments";
 
 const effortLabels = new Map([
@@ -330,7 +335,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
           </div>
           <div className="codex-deck-settings">
             {batch ? <CodexDeckAssignments library={library} targets={targets} deckIds={batchDeckIds} names={deckNames}
-              replaceable={backfillVacancies && batch === "vacant"} meridian={backfillVacancies} expanded={expanded}
+              replaceable={backfillVacancies && batch === "vacant"}  expanded={expanded}
               busy={locked} onChoose={(target, id, name) => {
                 if (name) setDeckNames(current => ({ ...current, [id]: name }));
                 setBatchDeckIds(current => ({ ...current, [target]: id }));
@@ -351,7 +356,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
                 </select>
               </label>}
               {source === "saved" ? (expanded || libraryId) && <RoomDeckPicker library={library} selectedId={libraryId}
-                savedLabel="Your saved deck" meridian={backfillVacancies} busy={locked} onChoose={(id, title) => {
+                savedLabel="Your saved deck"  busy={locked} onChoose={(id, title) => {
                   if (title) setDeckNames(names => ({ ...names, [id]: title }));
                   setSource("saved");
                   setLibraryChoice(id);

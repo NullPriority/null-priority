@@ -2,9 +2,8 @@ import type { RefObject } from "react";
 import { CardInspector } from "../../CardSurface";
 import { record } from "../../choices";
 import { SeatLabel } from "../../SeatLabel";
-import type { JsonValue, LegalAction } from "../../generated/protocol";
+import type { JsonValue } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
-import { ActionChoiceButtons } from "./ActionChoiceButtons";
 import {
   extractNativeCardSurfaceMetadata,
   isUnauthorizedFaceDownCard,
@@ -65,34 +64,6 @@ export function SessionInspectionDialog({ activations, card, view, seat, dialogR
         <button type="button" className="secondary-button" onClick={close}>Close</button>
       </header>
       {safeCard && <CardInspector activations={activations} value={safeCard} view={view} expanded boardPrint={!!activations} showCurrentKeywords />}
-    </section>
-  </div>;
-}
-
-export function ClassicActionDialog({ choices, seat, loyalty, manualMana, dialogRef, choose, cancel, cards, definitions, principal }: {
-  choices: readonly LegalAction[];
-  seat?: string;
-  loyalty: boolean;
-  manualMana: boolean;
-  dialogRef: RefObject<HTMLElement | null>;
-  choose: (action: LegalAction, opener: HTMLButtonElement) => void;
-  cancel: () => void;
-  cards?: ReadonlyMap<string, JsonValue>;
-  definitions?: Readonly<Record<string, Record<string, JsonValue>>>;
-  principal?: string;
-}) {
-  return <div className="choice-overlay" role="presentation" onMouseDown={event => {
-    if (event.target === event.currentTarget) cancel();
-  }}>
-    <section ref={dialogRef} className="choice-dialog action-picker" data-seat={seat}
-      role="dialog" aria-modal="true" aria-labelledby="action-picker-title">
-      <header>
-        <div><SeatLabel seat={seat} />
-          <h2 id="action-picker-title">{loyalty ? "Choose a loyalty ability" : "How should this card be used?"}</h2>
-        </div>
-        <button type="button" className="secondary-button" onClick={cancel}>Cancel</button>
-      </header>
-      <ActionChoiceButtons options={choices} choose={choose} manualMana={manualMana} cards={cards} definitions={definitions} principal={principal} />
     </section>
   </div>;
 }

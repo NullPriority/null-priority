@@ -82,9 +82,6 @@ the production server. Keep traces and runtime databases local.
 Meridian opens at `/` and `/tabletop` by default. Use the
 [local setup instructions](../README.md#play-locally) to start the server,
 then open a match as a guest or sign in to your account.
-To try both renderers, set `$env:VITE_TABLETOP_DUAL_RENDERER = "1"` before
-starting Vite or building the browser bundle. Classic then opens at `/`,
-Meridian opens at `/tabletop`, and the match toolbar offers a renderer switch.
 Both renderers use the same match connection, decisions and companion windows.
 
 The connected table shows the live hand and the offers issued by the match.

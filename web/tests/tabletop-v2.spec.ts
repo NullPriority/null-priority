@@ -395,7 +395,6 @@ function observeMoves(page: Page, counts: Map<Page, { streams: number; posts: nu
 test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering switches and shows confirmed damage", async ({ browser }, info) => {
   test.setTimeout(process.env.CI ? 330_000 : 180_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const sceneRequests = new Map<Page, number>();
   const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 Raging Goblin\n98 Mountain" },
@@ -403,10 +402,6 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 2064, { width: 1366, height: 768 }, undefined, async page => {
     observeMoves(page, counts);
-    sceneRequests.set(page, 0);
-    page.on("request", request => {
-      if (/\/assets\/BoardCanvas-/.test(request.url())) sceneRequests.set(page, (sceneRequests.get(page) ?? 0) + 1);
-    });
     await page.addInitScript(() => {
       const log: Array<{ key: string; step: string; recipient: string; source?: string; mode?: string; text: string }> = [];
       Object.defineProperty(window, "testDamageCues", { value: log });
@@ -420,16 +415,15 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
       observer.observe(document, { subtree: true, childList: true });
     });
   }, undefined, ["/tabletop", "/tabletop", "/", "/"], undefined, clickMove, "quiet");
-  const [defender, attacker, classicC, classicD] = pages;
-  const classicSeats = [classicC, classicD];
+  const [defender, attacker, rootPilotC, rootPilotD] = pages;
+  const rootPilots = [rootPilotC, rootPilotD];
   const cues = () => defender.evaluate(() => (window as unknown as { testDamageCues: Array<{
     key: string; step: string; recipient: string; source?: string; mode?: string; text: string;
   }> }).testDamageCues);
   const offer = (name: string) => attacker.getByTestId("tabletop-hand").locator("button[data-playable]")
     .and(attacker.getByRole("button", { name: new RegExp(`^${name}, B · Hand`) })).first();
   try {
-    for (const page of [defender, attacker]) await expect(page.locator(".game-shell")).toHaveAttribute("data-tabletop", "true");
-    for (const page of classicSeats) await expect(page.locator(".game-shell")).not.toHaveAttribute("data-tabletop");
+    for (const page of pages) await expect(page.locator(".game-shell")).toHaveAttribute("data-tabletop", "true");
     const mountain = offer("Mountain");
     await driveTo(pages, mountain, info, "Find Seat B's Mountain");
     await clickMove(attacker, mountain);
@@ -513,23 +507,23 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     await expect(history).not.toContainText("represented trigger(s)");
     await expect(recordedRow).toBeVisible();
     await history.getByRole("button", { name: "Back to table" }).click();
-    for (const page of classicSeats) {
+    for (const page of rootPilots) {
       await expect(page.getByTestId("player-A").getByLabel("39 life", { exact: true })).toBeVisible();
       await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", gameId!);
     }
 
-    const classicLand = landOffer(classicC);
-    await driveTo(pages, classicLand, info, "Reach the Classic player's first land");
-    const landCount = Number(await classicC.getByTestId("own-battlefield").getAttribute("data-permanent-count"));
-    const classicMoves: string[] = [];
-    classicC.on("request", request => {
+    const rootLand = fanOffer(rootPilotC, "Swamp", "C");
+    await driveTo(pages, rootLand, info, "Reach Seat C's first land");
+    const landCount = Number(await rootPilotC.getByTestId("own-battlefield").getAttribute("data-permanent-count"));
+    const rootMoves: string[] = [];
+    rootPilotC.on("request", request => {
       if (request.method() !== "POST" || !new URL(request.url()).pathname.endsWith("/commands")) return;
       const action = request.postDataJSON()?.action_id;
-      if (typeof action === "string" && action.startsWith("play-land:")) classicMoves.push(action);
+      if (typeof action === "string" && action.startsWith("play-land:")) rootMoves.push(action);
     });
-    await clickMove(classicC, classicLand);
-    const classicBoard = classicC.getByTestId("own-battlefield");
-    await expect(classicBoard).toHaveAttribute("data-permanent-count", String(landCount + 1));
+    await clickMove(rootPilotC, rootLand);
+    const rootBoard = rootPilotC.getByTestId("own-battlefield");
+    await expect(rootBoard).toHaveAttribute("data-permanent-count", String(landCount + 1));
     const visibleOnMeridian = attacker.getByTestId("player-C").getByRole("button", { name: /^Inspect Swamp/ });
     await expect(visibleOnMeridian).toBeVisible();
     const landRef = await visibleOnMeridian.getAttribute("data-card-ref");
@@ -538,10 +532,9 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
       const board = (await projectedState(page)).players.C.bf as { id: string; n: string }[];
       expect(board.map(({ id, n }) => ({ id, n }))).toContainEqual({ id: landRef, n: "Swamp" });
     }
-    expect(classicMoves).toHaveLength(1);
-    for (const page of classicSeats) expect(sceneRequests.get(page)).toBe(0);
-    await captureConnected(attacker, info, "mixed-table-meridian");
-    await captureConnected(classicC, info, "mixed-table-classic");
+    expect(rootMoves).toHaveLength(1);
+    await captureConnected(attacker, info, "combat-damage-table");
+    await captureConnected(rootPilotC, info, "combat-damage-root-seat");
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
@@ -817,7 +810,7 @@ test("@browser-rules @T27 applies and reopens real match stops independently of 
     { commander: "Yargle and Multani", cards: "99 Swamp" },
     { commander: "Mishra, Eminent One", cards: "99 Island" },
   ], 4671, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/"]);
-  const [meridian, classic] = pages;
+  const [meridian, opponent] = pages;
   try {
     const readPrivate = (page: Page, path: string) => page.evaluate(async route => {
       const tab = sessionStorage.getItem("commander-browser-tab");
@@ -847,7 +840,7 @@ test("@browser-rules @T27 applies and reopens real match stops independently of 
     await expect.poll(async () => (await readPrivate(meridian, path)).holds?.steps).toContain("end_step");
     await expect(revision).not.toHaveAttribute("title", receipt.policy.revision);
     expect((await readPrivate(meridian, "/api/v1/me/table-preferences")).preferences?.priorityStops ?? []).not.toContain("end_step");
-    const opponentPolicy = await readPrivate(classic, path);
+    const opponentPolicy = await readPrivate(opponent, path);
     expect(opponentPolicy.policy.seat).toBe("B");
     expect(opponentPolicy.holds).toBeNull();
 
@@ -901,7 +894,7 @@ for (const globalShortcuts of [true, false]) test(
     { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
   undefined, ["/", "/tabletop"], undefined, pressMove);
-  const [classic, meridian] = pages;
+  const [rootPilot, meridian] = pages;
   const roomForm = meridian.getByTestId("decision-panel");
   const activeDraft = roomForm.getByTestId("public-action-draft");
   const pass = (page: Page) => page.getByTestId("action-pass");
@@ -933,9 +926,9 @@ for (const globalShortcuts of [true, false]) test(
       if (await hold.count() && await hold.getAttribute("aria-pressed") === "false") await hold.press("Enter");
       if (await auto.count() && await auto.getAttribute("aria-pressed") === "true") await auto.press("Enter");
     }
-    const swamp = classic.getByTestId("decision-panel").locator('[data-testid^="action-play-land:"]').first();
+    const swamp = fanOffer(rootPilot, "Swamp");
     await reachOnKeyboard(pages, swamp);
-    await pressMove(classic, swamp);
+    await pressMove(rootPilot, swamp);
     const island = meridianOffer("Island");
     await reachOnKeyboard(pages, island);
     await meridian.getByRole("link", { name: "Skip to hand", exact: true }).press("Enter");
@@ -948,9 +941,9 @@ for (const globalShortcuts of [true, false]) test(
     await expect(island).toBeFocused();
     await pressMove(meridian, island);
 
-    const ring = classic.getByTestId("decision-panel").locator('[data-testid^="action-cast:"]').filter({ hasText: "Sol Ring" }).first();
+    const ring = fanOffer(rootPilot, "Sol Ring");
     await reachOnKeyboard(pages, ring);
-    await pressMove(classic, ring);
+    await pressMove(rootPilot, ring);
     const counter = meridianOffer("An Offer You Can't Refuse");
     await reachOnKeyboard(pages, counter);
     await meridian.getByTestId("auto-mana-top-toggle").press("Enter");
@@ -1311,32 +1304,19 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
   }
 });
 
-test("@browser-lifecycle @T02 keeps the active command owner and session while changing renderer", async ({ browser }, info) => {
+test("@browser-lifecycle @T02 keeps the command owner and session across Meridian table tools", async ({ browser }, info) => {
   // Four isolated players and the detached board share one software GPU.
   // Keep every action and projection deadline independent of total runtime.
   test.setTimeout(process.env.CI ? 330_000 : 240_000);
-  const production = Boolean(process.env.MTG_WEB_DIST);
   const counts = new Map<Page, { streams: number; posts: number }>();
   const { contexts, pages } = await startRulesPod(browser, livePod, 97249, { width: 1366, height: 768 },
-    undefined, page => observeMoves(page, counts), async host => {
-      await host.evaluate(search => window.history.replaceState(window.history.state, "", "/" + search),
-        production ? "?tabletop=1&compare=1" : "?compare=1");
-    }, ["/", "/tabletop", "/", "/"], undefined, clickMove, "default");
+    undefined, page => observeMoves(page, counts), undefined, ["/", "/tabletop", "/", "/"], undefined, clickMove, "default");
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);
     const land = landOffer(host);
     await driveTo(pages, land, info, "Reach the host’s first land offer");
     const game = host.locator(".game-shell");
-    const compare = host.getByTestId("table-comparison");
-    if (production) await expect(compare).toHaveCount(0);
-    else {
-      await expect(compare).toBeVisible();
-      await expect(compare).toHaveAttribute("inert", "");
-      await expect(compare).toHaveAttribute("aria-hidden", "true");
-      await expect(compare.locator("a, button, input, [tabindex]")).toHaveCount(0);
-    }
-    const compareA = compare.locator('[data-seat="A"]');
     const hostBoard = host.getByTestId("own-battlefield");
     const peerBoard = peer.getByTestId("player-A").locator("[data-permanent-count]");
     const before = Number(await hostBoard.getAttribute("data-permanent-count"));
@@ -1345,29 +1325,21 @@ test("@browser-lifecycle @T02 keeps the active command owner and session while c
     expect(streams).toBe(1);
     const posts = hostCount.posts;
     const gameId = await game.getAttribute("data-game-id");
-    const initial = await viewRevision(host);
-    const switcher = host.getByTestId("switch-table-renderer");
-    await switcher.click();
     await expect(game).toHaveAttribute("data-tabletop", "true");
     await expect(game).toHaveAttribute("data-game-id", gameId!);
-    await expect(switcher).toHaveCount(0);
     const turnBar = host.getByTestId("turn-status");
     const phase = turnBar.locator("[aria-current='step']");
-    await expect(phase).toBeFocused();
     await expect(turnBar.getByText("In progress", { exact: true })).toHaveCount(0);
     await expect(turnBar.getByTestId("open-table-command-palette")).toHaveCount(0);
     const rewind = turnBar.getByRole("button", { name: "Rewind", exact: true });
     const [phaseBox, rewindBox] = await Promise.all([phase.boundingBox(), rewind.boundingBox()]);
     expect(Math.abs(phaseBox!.y + phaseBox!.height / 2 - rewindBox!.y - rewindBox!.height / 2)).toBeLessThan(4);
     await expect(host.getByTestId("decision-panel")).toBeVisible();
-    if (!production) await expect(compare).toHaveAttribute("data-view-revision", String(initial));
     expect(hostCount.posts).toBe(posts);
     expect(hostCount.streams).toBe(streams);
     await clickMove(host, fanOffer(host, "Mountain"));
     await expect(hostBoard).toHaveAttribute("data-permanent-count", String(before + 1));
-    if (!production) await expect(compareA).toHaveAttribute("data-permanent-count", String(before + 1));
     await expect(peerBoard).toHaveAttribute("data-permanent-count", String(before + 1));
-    if (!production) await expect(compare).toHaveAttribute("data-view-revision", String(await viewRevision(host)));
     expect(hostCount.streams).toBe(streams);
     expect(hostCount.posts).toBe(posts + 1);
     const openChat = (page: Page) => page.getByTestId("turn-status").locator("summary").filter({ hasText: /^Chat$/ });
@@ -1384,19 +1356,12 @@ test("@browser-lifecycle @T02 keeps the active command owner and session while c
     await expect(peer.getByRole("list", { name: "Chat messages" }).getByText("Ready when you are.")).toBeVisible();
     expect(hostCount.posts).toBe(posts + 1);
     await host.bringToFront();
-    await host.evaluate(() => {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("compare");
-      window.history.replaceState(window.history.state, "", url);
-    });
     await openChat(host).click();
-    // Leaving the comparison changes the available hand width. Focus the
-    // live slot before the two clicks so its centre is stable on slow GPUs.
+    // Focus the slot first so it stays raised while the pointer moves.
     const memnite = fanOffer(host, "Memnite");
     await memnite.focus();
     await expect(memnite).toHaveAttribute("data-raised", "true");
     await clickMove(host, memnite);
-    await expect(compare).toHaveCount(0);
     expect(hostCount.posts).toBe(posts + 2);
 
     await host.getByTestId("open-game-menu").click();
@@ -2140,7 +2105,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
     }, async host => {
       await serveOfflinePrints(host, "Mountain");
     }, ["/tabletop", "/"], undefined, clickMove, "quiet");
-  const [host, classic] = pages;
+  const [host] = pages;
   try {
     await requireManualPriority(pages);
     await driveTo(pages, landOffer(host), info, "Find a real Mountain offer");
@@ -2197,7 +2162,6 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
     await expect(battlefield.locator(`[data-card-ref="${landRef}"]`)).toHaveAttribute("data-tapped", "true");
     expect(counts.get(host)!.posts).toBe(before + 2);
     expect(engine.get(host)!.length).toBeGreaterThan(0);
-    expect(engine.get(classic)).toHaveLength(0);
     const game = await host.locator(".game-shell").getAttribute("data-game-id");
     await captureConnected(host, info, "connected-3d-tapped");
 

@@ -1,7 +1,6 @@
 import { OpeningSurface } from "./gameSession/TableOpening";
 
-export function TableLoading({ connection, notice, onExit, tabletop }: {
-  tabletop?: boolean;
+export function TableLoading({ connection, notice, onExit }: {
   connection: string;
   notice: string;
   onExit: () => void;
@@ -15,6 +14,5 @@ export function TableLoading({ connection, notice, onExit, tabletop }: {
       ? "Verifying the saved match and restoring the rewind point." : "Waiting for the delayed spectator view."}</p>
     <button type="button" onClick={onExit}>Return to lobby</button>
   </main>;
-  if (tabletop) return <OpeningSurface progress={notice || "Connecting to the table…"} onExit={onExit} />;
-  return <main className="loading-screen"><div className="spinner" /><p role="status">Opening your table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
+  return <OpeningSurface progress={notice || "Connecting to the table…"} onExit={onExit} />;
 }

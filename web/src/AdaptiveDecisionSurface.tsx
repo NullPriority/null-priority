@@ -3,53 +3,22 @@ import "./adaptive-decision.css";
 import "./tabletop/choiceSizing.css";
 
 type ChoiceDock = {
-  meridian: boolean;
+
   docked: boolean;
   reviewingCards: boolean;
   reviewCards?: (opener: HTMLButtonElement) => void;
 };
 
-export const ChoiceDockContext = createContext<ChoiceDock>({ meridian: false, docked: false, reviewingCards: false });
+export const ChoiceDockContext = createContext<ChoiceDock>({  docked: false, reviewingCards: false });
 
 type DecisionMode = "inactive" | "choice" | "table";
 type Preference = "expanded" | "inline";
-type Bounds = { width: number; height: number; requiredWidth: number; requiredHeight: number };
 
 export type DecisionPresentation = {
   expanded: boolean;
   docked?: boolean;
   toggle: () => void;
 };
-
-function measureInline(dock: HTMLElement, surface: HTMLDialogElement): Bounds | null {
-  const panel = surface.querySelector<HTMLElement>(".decision-panel");
-  const width = dock.clientWidth;
-  const height = dock.clientHeight;
-  if (!panel || width <= 0 || height <= 0) return null;
-
-  // Measure the existing form at the dock's width with its scroll caps removed.
-  // Keep this synchronous so the user only sees the settled presentation.
-  surface.style.setProperty("--decision-measure-width", width + "px");
-  surface.dataset.measuring = "";
-  try {
-    const rect = panel.getBoundingClientRect();
-    const borderWidth = panel.offsetWidth - panel.clientWidth;
-    return {
-      width,
-      height,
-      requiredWidth: Math.ceil(Math.max(rect.width, panel.scrollWidth + borderWidth)),
-      requiredHeight: Math.ceil(rect.height),
-    };
-  } finally {
-    delete surface.dataset.measuring;
-    surface.style.removeProperty("--decision-measure-width");
-  }
-}
-
-function sameBounds(before: Bounds | null, after: Bounds | null): boolean {
-  return before === after || Boolean(before && after && before.width === after.width && before.height === after.height
-    && before.requiredWidth === after.requiredWidth && before.requiredHeight === after.requiredHeight);
-}
 
 // Probe the actual wrapped controls. The surface is positioned independently
 // of the board, so growing it never moves a card or changes a legal hit target.
@@ -109,12 +78,12 @@ function jumpToTarget(event: KeyboardEvent<HTMLDialogElement>) {
   (target.closest(".choice-option") ?? target).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, meridian, onReturnToField, children }: {
+export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, onReturnToField, children }: {
   decisionKey: string;
   mode: DecisionMode;
   label: string;
   suspended?: boolean;
-  meridian?: boolean;
+
   onReturnToField?: () => void;
   children: (presentation: DecisionPresentation) => ReactNode;
 }) {
@@ -122,58 +91,14 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
   const surfaceRef = useRef<HTMLDialogElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const reviewOpener = useRef<{ key: string; button: HTMLButtonElement } | null>(null);
-  const [measured, setMeasured] = useState<{ key: string; bounds: Bounds | null }>();
   const [preference, setPreference] = useState<{ key: string; value: Preference }>();
   const [reviewKey, setReviewKey] = useState<string>();
-  const bounds = measured?.key === decisionKey ? measured.bounds : null;
-  const overflow = Boolean(bounds && (
-    bounds.requiredWidth > bounds.width + 1 || bounds.requiredHeight > bounds.height + 1
-  ));
   const manual = preference?.key === decisionKey ? preference.value : undefined;
-  const reviewingCards = Boolean(meridian && !suspended && mode === "choice" && reviewKey === decisionKey);
-  const wide = Boolean(meridian && !suspended && mode === "choice" && manual !== "inline" && !reviewingCards);
-  const collapsed = Boolean(meridian && mode === "choice" && manual === "inline");
-  const modal = reviewingCards || (!meridian && !suspended && mode === "choice"
-    && (manual === "expanded" || (manual !== "inline" && overflow)));
+  const reviewingCards = Boolean(!suspended && mode === "choice" && reviewKey === decisionKey);
+  const wide = Boolean(!suspended && mode === "choice" && manual !== "inline" && !reviewingCards);
+  const collapsed = Boolean(mode === "choice" && manual === "inline");
+  const modal = reviewingCards;
   const expanded = wide || modal;
-  const fit = mode !== "choice" ? mode : overflow ? "overflow" : "fit";
-
-  useLayoutEffect(() => {
-    const dock = dockRef.current;
-    const surface = surfaceRef.current;
-    if (meridian || !dock || !surface || mode === "inactive") return;
-    let frame: number | undefined;
-    function update() {
-      frame = undefined;
-      const next = measureInline(dock!, surface!);
-      setMeasured((current) => current?.key === decisionKey && sameBounds(current.bounds, next)
-        ? current : { key: decisionKey, bounds: next });
-    }
-    function schedule() {
-      if (frame === undefined) frame = window.requestAnimationFrame(update);
-    }
-
-    const resize = new ResizeObserver(schedule);
-    resize.observe(dock);
-    const panel = surface.querySelector(".decision-panel");
-    if (panel) resize.observe(panel);
-    const content = new MutationObserver(schedule);
-    content.observe(surface, { childList: true, subtree: true, characterData: true });
-    surface.addEventListener("load", schedule, true);
-    window.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("resize", schedule);
-    document.fonts?.addEventListener("loadingdone", schedule);
-    update();
-    return () => {
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-      resize.disconnect();
-      content.disconnect();
-      surface.removeEventListener("load", schedule, true);
-      window.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("resize", schedule);
-      document.fonts?.removeEventListener("loadingdone", schedule);
-    };
-  }, [decisionKey, mode, meridian]);
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
@@ -252,12 +177,10 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
   }
 
   return <div className="decision-dock" data-testid="adaptive-decision" ref={dockRef}
-    data-decision-presentation={reviewingCards ? "card-review" : wide ? "wide-dock" : collapsed ? "collapsed-dock" : modal ? "fullscreen" : "inline"} data-decision-fit={fit}
-    data-decision-active={mode !== "inactive" || undefined}
-    data-available-width={bounds?.width} data-available-height={bounds?.height}
-    data-required-width={bounds?.requiredWidth} data-required-height={bounds?.requiredHeight}>
+    data-decision-presentation={reviewingCards ? "card-review" : wide ? "wide-dock" : collapsed ? "collapsed-dock" : "inline"} data-decision-fit={mode}
+    data-decision-active={mode !== "inactive" || undefined}>
     <dialog ref={surfaceRef} className="adaptive-decision-surface" open
-      inert={meridian && suspended || undefined}
+      inert={suspended || undefined}
       role={modal ? "dialog" : wide || collapsed ? "region" : "presentation"} aria-label={expanded || collapsed ? label : undefined}
       onKeyDown={reviewingCards ? event => {
         if (event.key !== "Escape") return;
@@ -278,7 +201,7 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
         </button>
       </header>}
       <ChoiceDockContext.Provider value={{
-        meridian: Boolean(meridian), docked: wide || collapsed || reviewingCards, reviewingCards,
+         docked: wide || collapsed || reviewingCards, reviewingCards,
         reviewCards: wide ? (opener) => {
           reviewOpener.current = { key: decisionKey, button: opener };
           setReviewKey(decisionKey);
@@ -286,7 +209,7 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
       }}>
         {children({
           expanded,
-          docked: meridian,
+          docked: true,
           toggle: expanded ? returnToTable : () => setPreference({ key: decisionKey, value: "expanded" }),
         })}
       </ChoiceDockContext.Provider>

@@ -36,7 +36,7 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
     if (process.env.NP_FLOW) await page.screenshot({ path: process.env.NP_FLOW + "/" + name + ".png" });
   };
   await page.setViewportSize({ width: 390, height: 844 });
-  const production = process.env.MTG_E2E_PRODUCTION_ROOT === "1" || process.env.VITE_TABLETOP_DUAL_RENDERER === "0";
+  const production = process.env.MTG_E2E_PRODUCTION_ROOT === "1";
   await allowArtwork(page);
   await page.goto(production ? "/" : "/tabletop");
   await page.getByRole("navigation", { name: "Lobby", exact: true }).getByRole("link", { name: "Decks" }).click();

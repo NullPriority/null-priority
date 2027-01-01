@@ -5,14 +5,13 @@ import "./quantity-field.css";
 type InputAttributes = Pick<InputHTMLAttributes<HTMLInputElement>, "name" | "required" | "disabled" | "readOnly">
   & { "data-testid"?: string };
 
-export function QuantityField({ label, accessibleName, labelAfter, suffix, className, meridian, value,
+export function QuantityField({ label, accessibleName, suffix, className, value,
   min, max, step = 1, stepLimit, inputProps, onValue }: {
   label: ReactNode;
   accessibleName: string;
-  labelAfter?: boolean;
   suffix?: ReactNode;
   className?: string;
-  meridian?: boolean;
+
   value: number | string;
   min: number;
   max?: number;
@@ -33,8 +32,8 @@ export function QuantityField({ label, accessibleName, labelAfter, suffix, class
   const invalid = raw !== "" && (numeric === undefined || numeric < min || (max !== undefined && numeric > max)
     || (numeric - min) % step !== 0);
   useLayoutEffect(() => {
-    if (meridian) ref.current?.setCustomValidity(invalid ? "Enter a quantity in range." : "");
-  }, [meridian, invalid]);
+    ref.current?.setCustomValidity(invalid ? "Enter a quantity in range." : "");
+  }, [invalid]);
 
   function nudge(input: HTMLInputElement, direction: 1 | -1) {
     const state = latest.current;
@@ -46,7 +45,7 @@ export function QuantityField({ label, accessibleName, labelAfter, suffix, class
 
   useEffect(() => {
     const input = ref.current;
-    if (!meridian || !input) return;
+    if (!input) return;
     const damage = input.closest(".damage-source");
     const control = damage ? input.closest<HTMLElement>(".quantity-stepper") ?? input : input;
     const reset = () => { wheelProgress.current = undefined; };
@@ -77,15 +76,7 @@ export function QuantityField({ label, accessibleName, labelAfter, suffix, class
       input.ownerDocument.defaultView?.removeEventListener("blur", reset);
       reset();
     };
-  }, [meridian]);
-
-  if (!meridian) return <label className={className}>
-    {!labelAfter && label}
-    <input {...inputProps} type="number" min={min} max={max} step={step} value={value} aria-label={accessibleName}
-      onChange={event => onValue(event.currentTarget.value)} />
-    {labelAfter && label}
-    {suffix}
-  </label>;
+  }, [true]);
 
   const disabled = inputProps?.disabled || inputProps?.readOnly;
   const limits = { min, max: bound, step };

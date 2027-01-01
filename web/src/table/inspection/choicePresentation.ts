@@ -3,11 +3,11 @@ import type { ChoiceForm, Decision, JsonValue, LegalAction } from "../../generat
 
 type ChoiceIdentity = Pick<Decision, "kind" | "ctx">;
 
-export function usesCardChoiceGrid(field: ChoiceField, decision: ChoiceIdentity | null | undefined, meridian: boolean) {
+export function usesCardChoiceGrid(field: ChoiceField, decision: ChoiceIdentity | null | undefined) {
   const name = field.name;
   const selectsCard = ["ref", "select", "refs"].includes(String(field.control));
   if (!selectsCard) return false;
-  if (meridian && field.control === "refs" && name === "objects" && decision?.ctx.operation === "choose_untap_lands") return true;
+  if (field.control === "refs" && name === "objects" && decision?.ctx.operation === "choose_untap_lands") return true;
   if (decision?.kind === "state.legend" && name === "card") return true;
   if (name === "search_card" || name === "search_cards") return true;
   const choosingHandCards = decision?.kind === "mulligan.bottom" || decision?.kind === "cleanup.discard";
@@ -15,11 +15,11 @@ export function usesCardChoiceGrid(field: ChoiceField, decision: ChoiceIdentity 
 }
 
 export function contextualCardChoiceShape(action: LegalAction, decision: ChoiceIdentity | null | undefined) {
-  if (!action.form || !action.form.fields.some(field => usesCardChoiceGrid(field, decision, true))) return action;
+  if (!action.form || !action.form.fields.some(field => usesCardChoiceGrid(field, decision))) return action;
   // Keep the choice open through candidate grants and revocations. A new form
   // version, field, cost or other instruction still starts a new choice.
   const fields = action.form.fields.map(field => {
-    if (!usesCardChoiceGrid(field, decision, true)) return field;
+    if (!usesCardChoiceGrid(field, decision)) return field;
     const { options: _, legal_refs: __, ...shape } = field;
     return shape;
   });
@@ -31,7 +31,7 @@ export function retainAvailableCardChoices(
 ): ChoiceValues {
   let retained = values;
   for (const field of form.fields) {
-    if (!usesCardChoiceGrid(field, decision, true)) continue;
+    if (!usesCardChoiceGrid(field, decision)) continue;
     const name = String(field.name);
     const selected = values[name];
     if (selected === undefined || selected === "") continue;

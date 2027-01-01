@@ -3,7 +3,7 @@ import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest
 import { startRoomGame } from "./support/startup.ts";
 import { serveOfflinePrints } from "./support/offlinePrints.ts";
 
-const names = ["Meridian host", "Meridian pilot B", "Meridian pilot C", "Classic pilot D"];
+const names = ["Meridian host", "Meridian pilot B", "Meridian pilot C", "Root pilot D"];
 
 async function signIn(page: Page, entry: string, name: string) {
   await page.goto(entry);
@@ -48,7 +48,7 @@ test("@T21 Null Keeper profile selection follows the authenticated owner across 
   await expect(keeper).toHaveCount(0);
 });
 
-test("@browser-production-root the Meridian-only build uses Meridian from the root and the existing table URL", async ({ browser }) => {
+test("@browser-production-root the packaged build uses Meridian from the root and the existing table URL", async ({ browser }) => {
   // Two independent software WebGL contexts plus a cold reload.
   test.setTimeout(300_000);
   const { contexts, pages } = await startPlaytestPod(browser, [
@@ -102,7 +102,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
       pages.push(page);
     }
-    const [host, pilot, , classic] = pages;
+    const [host, pilot, , rootPilot] = pages;
     const lobby = host.locator("main[data-meridian-lobby]");
     await expect(lobby.getByRole("region", { name: "Join by invite" })).toBeVisible();
     await expect(lobby.getByRole("region", { name: "Host a table" })).toBeVisible();
@@ -111,7 +111,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await lobby.locator(".np-more > summary").click();
     await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toHaveCount(0);
     await host.keyboard.press("Escape");
-    await expect(classic.locator("[data-meridian-lobby]")).toHaveCount(0);
+    await expect(rootPilot.locator("main[data-meridian-lobby]")).toBeVisible();
     await screenshot(host, "meridian-lobby");
     await lobby.getByRole("link", { name: "Decks", exact: true }).click();
     await expect(lobby.getByRole("heading", { name: "Your decks", exact: true })).toBeVisible();
@@ -148,7 +148,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
       await expect(page.locator(".seat-card.mine")).toHaveCount(1);
     }
     await expect(host.locator(".meridian-seat-portrait")).toHaveCount(4);
-    await expect(classic.locator(".meridian-seat-portrait")).toHaveCount(0);
+    await expect(rootPilot.locator(".meridian-seat-portrait")).toHaveCount(4);
     await expect(pilot.getByTestId("seat-B")).toContainText("Choosing a deck");
 
     for (const requests of observed.values()) expect(requests).toEqual([]);
@@ -184,8 +184,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(pilot.locator(".room-coverage")).toHaveCount(0);
     await expect(host.locator(".start-bar")).toHaveCSS("position", "static");
     await expect(host.locator(".meridian-room-seating")).toContainText("Discuss extra turns before starting.");
-    for (const page of pages.slice(0, 3)) await expect.poll(() => observed.get(page)?.length).toBeGreaterThan(0);
-    expect(observed.get(classic)).toEqual([]);
+    for (const page of pages) await expect.poll(() => observed.get(page)?.length).toBeGreaterThan(0);
     await host.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await screenshot(host, "meridian-lobby-ready");
     await host.setViewportSize({ width: 390, height: 740 });
@@ -230,7 +229,6 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible({ timeout: 55_000 });
     await expect(host.getByTestId("tabletop-hand")).toBeVisible();
     expect((await projectedPacket(host)).principal).toBe("pilot:A");
-    expect(observed.get(classic)).toEqual([]);
   } finally {
     await context.close();
   }

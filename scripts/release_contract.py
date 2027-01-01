@@ -15,8 +15,7 @@ from release_slots import data_path, direct, inventory, key, read, require, sha,
 
 def production_flags(build: str) -> dict[str, str]:
     require(re.fullmatch(r"[a-f0-9]{40}", build), "Exact source build required")
-    return {"QUORUNE_BUILD_ID": build, "VITE_TABLETOP_ENABLED": "1",
-            "VITE_TABLETOP_DUAL_RENDERER": "0", "VITE_GUEST_RETURN": "1"}
+    return {"QUORUNE_BUILD_ID": build, "VITE_GUEST_RETURN": "1"}
 
 
 def check_browser(record, files):

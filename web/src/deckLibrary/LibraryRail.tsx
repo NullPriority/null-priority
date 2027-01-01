@@ -6,12 +6,12 @@ import { usePersonalModel } from "../PersonalModels";
 import { DeckTile } from "./DeckTile";
 import { type LibrarySection, blankFilters, matchesDeck } from "./types.ts";
 
-export function LibraryRail({ discover, precons, browsing, section, onSection, decks, followed, liked, likedProblem, deckProblem, followedProblem, selected, heading, preload, showWorkspace, showFollowedDecks, unfollow }: {
+export function LibraryRail({ discover, precons, browsing, section, onSection, decks, followed, liked, likedProblem, deckProblem, followedProblem, selected, heading, preload, showFollowedDecks, unfollow }: {
   browsing?: boolean; discover?: ReactNode; precons?: ReactNode;
   section: LibrarySection;
   onSection: (value: LibrarySection) => void;
   decks?: SavedDeck[]; followed?: FollowedDeck[]; liked?: FollowedDeck[]; likedProblem: string; deckProblem: string; followedProblem: string;
-  selected?: string; heading: RefObject<HTMLHeadingElement | null>; preload: (id: string) => void; showWorkspace: () => void;
+  selected?: string; heading: RefObject<HTMLHeadingElement | null>; preload: (id: string) => void;
   showFollowedDecks: () => void;
   unfollow: (id: string) => Promise<void>;
 }) {
@@ -63,7 +63,7 @@ export function LibraryRail({ discover, precons, browsing, section, onSection, d
     <header>
       <h2 className={browsing ? "studio-sr" : undefined} ref={heading} id="deck-library-heading" tabIndex={-1}>Your decks</h2>
       {browsing && gallery}
-      <a className="deck-create" href="#/decks/new" onClick={showWorkspace}>New deck</a>
+      <a className="deck-create" href="#/decks/new">New deck</a>
     </header>
     <div className="deck-rail-library-tabs" role="group" aria-label="Your deck lists">
       {(["Saved", "Followed", "Liked", "Discover", "Precons"] as const).map((value) => (discover || value !== "Discover") &&
@@ -84,7 +84,7 @@ export function LibraryRail({ discover, precons, browsing, section, onSection, d
         <p className="precon-subtitle" style={{ padding: "0.5rem 0.25rem" }}>
           Browse canonical MTGJSON Commander preconstructed decklists.
         </p>
-        <a className="deck-create" href={preconsPath()} onClick={showWorkspace}>Open Precon Browser</a>
+        <a className="deck-create" href={preconsPath()}>Open Precon Browser</a>
       </div>
     ) : <>
     <DeckFilters label={section + " decks"} options={options} value={currentFilters} onChange={next => { setLimit(36); setFilters(next); }} />
@@ -104,7 +104,7 @@ export function LibraryRail({ discover, precons, browsing, section, onSection, d
       <ul className="deck-rail-list" aria-label={section + " decks"}>
         {rows.slice(0, limit).map((deck) => <li key={deck.id}>
           <DeckTile saved={browsing && !showShared ? deck : undefined} deck={showShared ? deck : { ...deck, creator: undefined }} path={savedDeckPath(deck.id)}
-            selected={selected === deck.id} showWorkspace={showWorkspace} prepare={showShared ? undefined : () => preload(deck.id)} />
+            selected={selected === deck.id} prepare={showShared ? undefined : () => preload(deck.id)} />
         </li>)}
         {unavailable?.map((entry) => <li key={entry.id} className="deck-rail-unavailable">
           <span>This {section.toLowerCase()} deck is no longer public.</span>

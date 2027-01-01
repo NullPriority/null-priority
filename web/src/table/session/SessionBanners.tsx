@@ -1,5 +1,4 @@
 import type { GameLifecycle } from "../../api";
-import { ManaText } from "../../ManaText";
 import { TurnClockReadout } from "../../TurnClock";
 import { MatchResult, type MatchResultDetails } from "../../tabletop/MatchResult";
 import type { useLoopPlayback } from "../../useLoopPlayback";
@@ -68,25 +67,12 @@ export function SessionBanners({
     </div>
   )}
   {loopPlayback && (
-    <div className={loopPlayback.meridian ? "meridian-volley-banner" : "game-over-banner"} data-testid="loop-playback">
+    <div className="meridian-volley-banner" data-testid="loop-playback">
       <strong>{loopPlayback.volley ? "Damage loop" : "Loop playback"}</strong>
       {loopPlayback.volley && <span>Seat {loopPlayback.volley.hits[Math.max(0,loopPlayback.played - 1)]?.seat}</span>}
       <progress aria-label="Loop repeats shown" value={loopPlayback.played} max={loopPlayback.total} />
       <span>{loopPlayback.played} / {loopPlayback.total} repeats</span>
-      {!loopPlayback.meridian && <>
-      {loopPlayback.manaGain && (
-        <span>Seat {loopPlayback.manaGain.seat} gained <ManaText text={loopPlayback.manaGain.text} /></span>
-      )}
-      {loopPlayback.counterGain && loopPlayback.played > 0 && (
-        <span>{loopPlayback.counterGain.target} gained {loopPlayback.played} {loopPlayback.counterGain.counter} {loopPlayback.played === 1 ? "counter" : "counters"}</span>
-      )}
-      {loopPlayback.turnGain && <span>
-        Seat {loopPlayback.turnGain.seat} {loopPlayback.turnGain.advances ? "completed" : "queued"} {loopPlayback.turnGain.count} extra {loopPlayback.turnGain.count === 1 ? "turn" : "turns"}
-      </span>}
-      {loopPlayback.millProgress && <span data-testid="loop-mill-counts">
-        Seat {loopPlayback.millProgress.seat} · Library {loopPlayback.millProgress.library} · Graveyard {loopPlayback.millProgress.graveyard}
-      </span>}
-      </>}
+
       <button type="button" className="secondary-button" onClick={loopPlayback.skip}>Skip to result</button>
     </div>
   )}
@@ -118,7 +104,6 @@ export function SessionBanners({
   </>;
 }
 
-
 export function SessionConnection({ connection, onRetry, onExit, campaign }: {
   campaign?: boolean;
   connection: string;
@@ -135,16 +120,16 @@ export function SessionConnection({ connection, onRetry, onExit, campaign }: {
   </div>;
 }
 
-export function SessionStatus({ lifecycle, statusLabel, isSpectator, connection, waitingCodexSeats, meridian }: {
+export function SessionStatus({ lifecycle, statusLabel, isSpectator, connection, waitingCodexSeats,  }: {
   lifecycle: GameLifecycle | null;
   statusLabel: string;
   isSpectator: boolean;
   connection: string;
   waitingCodexSeats: ReadonlyArray<{ seat: string }>;
-  meridian?: boolean;
+
 }) {
   return <>
-    {!(meridian && lifecycle?.status === "active") && <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
+    {!(lifecycle?.status === "active") && <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
       {statusLabel}
     </span>}
     {lifecycle?.turn_clock && <TurnClockReadout clock={lifecycle.turn_clock} />}

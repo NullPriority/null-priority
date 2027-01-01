@@ -34,8 +34,6 @@
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;
 }
-/* Like the Meridian lobby, keep Classic invitations in flow above the
-   header so players can still reach account settings to switch profiles. */
 #root:has(> .lobby-shell:not([data-meridian-lobby]) ~ .social-invite-toast) {
   display: flex;
   flex-direction: column;

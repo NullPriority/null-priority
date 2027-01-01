@@ -18,7 +18,7 @@ function LoopStepCard({ card, view, onInspect }: { card: JsonValue; view: Projec
   </>;
 }
 
-export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, view, cards, onInspect, meridian }: {
+export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, view, cards, onInspect,  }: {
   loop: DetectedLoop;
   seat: string;
   disabled: boolean;
@@ -27,7 +27,7 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
   view: ProjectedView;
   cards: ReadonlyMap<string, JsonValue>;
   onInspect: (card: JsonValue) => void;
-  meridian?: boolean;
+
 }) {
   const proposer = loop.proposer === seat;
   const [count, setCount] = useState(String(loop.max_repeats));
@@ -71,8 +71,8 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
     amount === 1 ? `{${color}}` : `${amount} × {${color}}`).join(" ");
 
   const waiting = loop.stage === "executing" || (loop.stage === "offer" ? !proposer : proposer || response !== undefined);
-  return <div className="detected-loop" data-testid="detected-loop" data-awaiting={meridian && waiting || undefined}>
-    {!(meridian && waiting) && <div className="decision-copy loop-overview">
+  return <div className="detected-loop" data-testid="detected-loop" data-awaiting={waiting || undefined}>
+    {!(waiting) && <div className="decision-copy loop-overview">
       <h2>{sacrificeTokens ? "Sacrifice loop" : mill ? "Mill loop" : draw ? "Draw and damage loop" : extraTurns ? "Extra turn loop" : combat ? "Extra combat loop" : mana ? (loop.entry_damage ? "Blink and damage loop" : "Mana loop") : counterTokens ? "Token and counter loop" : tokens ? (loop.entry_damage ? "Token and damage loop" : "Token loop") : recast ? "Recast loop" : life ? "Life loop" : "Damage loop"}</h2>
       <p>{mana ? <>Seat {loop.proposer} adds <ManaText text={manaGain} /> per repeat{loop.casts_per_repeat ? ` over ${loop.casts_per_repeat} casts` : ""}.</>
         : tokens ? `Seat ${loop.proposer} creates ${loop.tokens?.join(", ")} tokens each repeat.`
@@ -108,8 +108,8 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
         : loop.target && <p>Target · Seat {loop.target}</p>}
     </div>}
     <div className="loop-ballot-controls">
-    {meridian && waiting && <strong>{limit !== null ? `${limit} repeats` : "Loop proposal"}</strong>}
-    {meridian && waiting && Boolean(loop.segments?.length) && <div className="loop-targets">{loop.segments?.map(segment =>
+    {waiting && <strong>{limit !== null ? `${limit} repeats` : "Loop proposal"}</strong>}
+    {waiting && Boolean(loop.segments?.length) && <div className="loop-targets">{loop.segments?.map(segment =>
       <span key={segment.target}>Seat {segment.target} × {segment.repeats}</span>)}</div>}
     {error && <p role="alert">{error}</p>}
     {loop.stage === "executing" ? <p role="status">
@@ -134,7 +134,7 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
               {targetOrder.map((seat) => <option key={seat} value={seat}>Seat {seat}</option>)}
             </select>
           </label>)}
-        </fieldset> : <QuantityField label="Repeat count" accessibleName="Repeat count" meridian={meridian}
+        </fieldset> : <QuantityField label="Repeat count" accessibleName="Repeat count"
           min={1} max={loop.max_repeats} value={count} inputProps={{ disabled }} onValue={setCount} />}
         <div className="action-row">
           <button type="button" disabled={disabled || (finish ? targetOrder.length === 0 : !offered)}
@@ -164,7 +164,7 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
             onClick={() => onResponse({ id: loop.id, pass_repeats: 0, ...intervalVote })}>Stop before the loop</button>
         </div>
         <div className="loop-hold-fields">
-          <QuantityField label={holdLabel} accessibleName={holdLabel} meridian={meridian}
+          <QuantityField label={holdLabel} accessibleName={holdLabel}
             min={1} max={limit} value={holdInput} inputProps={{ disabled }} onValue={setHoldAt} />
         {prioritySteps.length > 0 && <label>Priority window
           <select value={holdStep} disabled={disabled} onChange={(event) => setHoldStep(event.target.value)}>

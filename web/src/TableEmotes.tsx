@@ -1,13 +1,13 @@
 import { type RefObject, useImperativeHandle, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./tabletop/figure-studio.css";
-const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
-import { ApiError, errorMessage, request } from "./api";
+import { ApiError, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./table-emotes.css";
 import { MeridianChat } from "./tabletop/MeridianChat";
 import type { SeatEmote, Figure } from "./tabletop/motion/seatAvatarMotion";
+const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
 
 import { useKeeperAccess } from "./tabletop/deckAppearance";
 import { availableFigures, defaultFigure, gestures as presets, isFigure, roster } from "./tabletop/motion/figureCatalog";
@@ -26,7 +26,7 @@ type TableEmoteProps = {
   active: boolean;
   seat?: string;
   seats: readonly string[];
-  meridian?: boolean;
+
   onSeatEmotes?: (cues: readonly SeatEmote[]) => void;
   onFigures?: (figures: Record<string, Figure>) => void;
   deckFigure?: Figure;
@@ -55,83 +55,10 @@ export function TableEmotes(props: TableEmoteProps) {
   if (!props.active || !props.gameId || !props.viewerId) return null;
   const key = props.gameId + ":" + props.viewerId;
   const emotes = <ActiveTableEmotes key={key + ":emotes"} {...props} />;
-  if (props.meridian) return <MeridianChat key={key} gameId={props.gameId} canChat={Boolean(props.seat)} emotes={emotes} />;
-  return <>
-    {emotes}
-    {props.seat && <TableTalk key={key + ":talk"} gameId={props.gameId} />}
-  </>;
+  return <MeridianChat key={key} gameId={props.gameId} canChat={Boolean(props.seat)} emotes={emotes} />;
 }
 
-type TableNote = { id: string; from_seat: string; to_seat: string; message: string };
-type TableTalkFeed = { targets: string[]; messages: TableNote[] };
-
-function TableTalk({ gameId }: { gameId: string }) {
-  const url = `/api/v1/games/${gameId}/table-talk`;
-  const [open, setOpen] = useState(false);
-  const [feed, setFeed] = useState<TableTalkFeed | null>(null);
-  const [target, setTarget] = useState("");
-  const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
-  const [status, setStatus] = useState("");
-  const recipient = feed?.targets.includes(target) ? target : feed?.targets[0] ?? "";
-  const refresh = useVisibleRoomPoll(open, pollInterval, async (signal) => {
-    try {
-      const next = await request<TableTalkFeed>(url, { cache: "no-store", signal });
-      if (!signal.aborted) setFeed(next);
-    } catch (error) {
-      if (!signal.aborted) {
-        setFeed(null);
-        setStatus(errorMessage(error, "Table talk is unavailable."));
-      }
-    }
-  });
-
-  async function send() {
-    if (!recipient || !message.trim() || sending) return;
-    setSending(true);
-    setStatus("");
-    try {
-      await request<{ message: TableNote }>(url, {
-        method: "POST", body: JSON.stringify({ target: recipient, message: message.trim() }),
-      });
-      setMessage("");
-      setStatus(`Message queued for Seat ${recipient}.`);
-      refresh();
-    } catch (error) {
-      setStatus(errorMessage(error, "The message could not be sent."));
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return <div className="table-emotes">
-    <details className="table-talk-menu" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="link-button">Table talk</summary>
-      <div className="table-emote-popover table-talk-popover">
-        {feed ? <>
-          {feed.messages.length > 0 && <ol aria-label="Table messages">
-            {feed.messages.map((note) => <li key={note.id}>
-              <div><SeatLabel seat={note.from_seat} /> to <SeatLabel seat={note.to_seat} /></div>
-              <p>{note.message}</p>
-            </li>)}
-          </ol>}
-          {feed.targets.length > 0 ? <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <label>Codex seat<select value={recipient} onChange={(event) => setTarget(event.target.value)}>
-              {feed.targets.map((seat) => <option key={seat} value={seat}>Seat {seat}</option>)}
-            </select></label>
-            <label>Message<textarea rows={3} value={message} maxLength={280}
-              onChange={(event) => setMessage(event.target.value)} /></label>
-            <small>Visible to seated players.</small>
-            <button type="submit" disabled={sending || !message.trim()}>Send message</button>
-          </form> : <p>No Codex seats are available.</p>}
-        </> : !status && <p>Loading table talk…</p>}
-        {status && <p role="status">{status}</p>}
-      </div>
-    </details>
-  </div>;
-}
-
-function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure,
+function ActiveTableEmotes({ gameId, viewerId, seat, seats, onSeatEmotes, onFigures, deckFigure,
   compact, onPreviewLayout, avatarMenu }: TableEmoteProps) {
   const figures = availableFigures(useKeeperAccess(viewerId));
   const url = "/api/v1/games/" + gameId + "/emotes";
@@ -304,9 +231,9 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
     }
   }
 
-  const choices = (Object.entries(presets) as [Preset, string][]).slice(0, meridian ? undefined : 4);
-  return <div className={meridian ? "table-emotes table-emotes-inline" : "table-emotes"}>
-    {meridian && canSend && avatarMenu && createPortal(
+  const choices = Object.entries(presets) as [Preset, string][];
+  return <div className={"table-emotes table-emotes-inline"}>
+    {canSend && avatarMenu && createPortal(
       <div ref={quick} className="avatar-emotes" popover="auto" role="dialog" aria-label="Table emotes">
         <strong>Table emotes</strong>
         <div className="table-emote-presets">
@@ -317,7 +244,7 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
         {Boolean(cooldownEnds) && <small role="status">Emotes cooling down</small>}
         {problem && <small role="status">Emote unavailable.</small>}
       </div>, document.body)}
-    {meridian && canSend && <label className="meridian-choose-figure">Your figure
+    {canSend && <label className="meridian-choose-figure">Your figure
       <select aria-label="Your figure" value={figure} disabled={sending} onChange={event=>void selectFigure(event.target.value)}>
         {figures.map(id=><option value={id} key={id}>{roster[id].name}</option>)}
       </select><button type="button" className="link-button" onClick={()=>setStudio(true)}>Preview</button></label>}

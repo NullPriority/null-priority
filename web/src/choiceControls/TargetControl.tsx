@@ -1,5 +1,3 @@
-import { useContext } from "react";
-import { ChoiceDockContext } from "../AdaptiveDecisionSurface.tsx";
 import { projectedChoiceCards } from "../CardChoiceGrid.tsx";
 import { ChoiceRows, FieldLabel, testValue, text } from "../ChoiceRows.tsx";
 import { ManaText } from "../ManaText.tsx";
@@ -17,7 +15,6 @@ import {
   type ChoiceField,
   type ChoiceValues,
 } from "../choices.ts";
-import type { JsonValue } from "../generated/protocol.ts";
 import type { ProjectedView } from "../protocol.ts";
 import { modeEffects, modeLabel } from "../tablePresentation.ts";
 import type { ChoiceInspectHandler } from "./OrderedPartition.tsx";
@@ -67,7 +64,7 @@ export function TargetControl({
   const allocation = selectedTargetAllocation(field, values);
   const reservedTotal = allocation?.refs.reduce((sum, ref) =>
     sum + Math.max(1, Number(allocation.shares[ref] ?? 0)), 0) ?? 0;
-  const { meridian } = useContext(ChoiceDockContext);
+
   function toggleMode(mode: string, checked: boolean) {
     const next = updateModalTargetSelection(
       schema,
@@ -176,12 +173,12 @@ export function TargetControl({
       {allocation && allocation.refs.length > 0 && (
         <fieldset className="choice-field target-allocation">
           <legend>Divide {allocation.upTo ? "up to " : ""}{allocation.total} {allocation.counters ? "+1/+1 counters" : "damage"}</legend>
-          {meridian && <p className="choice-help" role="status">
+          {<p className="choice-help" role="status">
             {allocation.total - allocation.refs.reduce((sum, ref) => sum + Number(allocation.shares[ref] ?? 0), 0)} {allocation.upTo ? "available" : "remaining"}
           </p>}
           <ChoiceRows rows={allocation.refs}>{ref => {
             const reserved = reservedTotal - Math.max(1, Number(allocation.shares[ref] ?? 0));
-            return <QuantityField key={ref} className="choice-option" meridian={meridian}
+            return <QuantityField key={ref} className="choice-option"
                 label={<span>{labelFor(ref)}</span>} accessibleName={labelFor(ref)}
                 min={1} max={allocation.total} stepLimit={allocation.total - reserved} value={text(allocation.shares[ref])}
                 onValue={raw => onChange({

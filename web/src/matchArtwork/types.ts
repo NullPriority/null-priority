@@ -33,7 +33,6 @@ export type ReadScope = {
   epoch: number;
   revision: number;
   viewer: string;
-  tabletop: boolean;
   stream: number;
   visibleFaces: ReadonlyMap<string, VisibleFace>;
   previousPrint: (reference: string, width: ArtworkPreviewWidth) => Asset | null | undefined;

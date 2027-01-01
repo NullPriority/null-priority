@@ -11,25 +11,24 @@ function seatStatus({ ready, deck, guest_id, codex, mine }: Seat) {
   return "Deck needs review";
 }
 
-export function RoomSeats({ seats, count, meridian, localFigure, busy, onAdd, onRemove }: {
+export function RoomSeats({ seats, count, localFigure, busy, onAdd, onRemove }: {
   seats: Seat[];
   count: 2 | 4;
-  meridian: boolean;
+
   localFigure?: keyof typeof roster;
   busy: boolean;
   onAdd?: (seat: string) => void;
   onRemove?: (seat: string, token?: string) => void;
 }) {
   return (
-    <section aria-label={meridian ? "Table seats" : undefined} className={`seat-row seats-${count}`}>
+    <section aria-label={"Table seats"} className={`seat-row seats-${count}`}>
       {seats.map((seat) => {
         const figure = (seat.mine && !seat.codex && localFigure) || defaultFigure(seat.seat);
-        return <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`} data-meridian-seat={meridian ? seat.seat : undefined}>
-          {meridian ? <div className="meridian-seat-portrait">
+        return <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`} data-meridian-seat={seat.seat}>
+          <div className="meridian-seat-portrait">
             {(seat.guest_id || seat.codex) && <img src={`/assets/figures/${figure}.webp`} alt={roster[figure].name} />}
             <span className="seat-letter">{seat.seat}</span>
           </div>
-            : <div className="seat-letter">{seat.seat}</div>}
           <div className="seat-identity">
             <strong title={seat.display_name ?? undefined}>{seat.display_name ?? (seat.local_ai ? "Local AI" : seat.codex ? "Codex" : "Open seat")}</strong>
             {seat.local_ai && seat.local_ai_difficulty && <span className="codex-seat-badge">
@@ -37,7 +36,7 @@ export function RoomSeats({ seats, count, meridian, localFigure, busy, onAdd, on
             </span>}
             {seat.codex && !seat.local_ai && <span className="codex-seat-badge">{seat.personal_pilot ? seat.personal_mine ? "Your AI" : "Personal AI"
               : seat.codex_replaceable ? "Codex · open to players" : "Codex player"}</span>}
-            {(!meridian || seat.deck) && <small title={seat.deck?.name}>{seat.deck?.name ?? "No deck submitted"}</small>}
+            {(seat.deck) && <small title={seat.deck?.name}>{seat.deck?.name ?? "No deck submitted"}</small>}
           </div>
           <div className="seat-footer">
             {onAdd && !seat.guest_id && !seat.codex ? <button type="button" className="add-seat"

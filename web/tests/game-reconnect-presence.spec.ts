@@ -3,19 +3,13 @@ import { clickMove, projectedPacket, startRulesPod } from "./support/playtest.ts
 import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
-test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {
-  test.skip(process.env.VITE_TABLETOP_ENABLED !== "0" && process.env.VITE_TABLETOP_DUAL_RENDERER === "0",
-    "Meridian-only build");
-  await exerciseReconnect(browser, "/", false);
-});
+for (const path of ["/", "/tabletop"] as const) {
+  test("@browser-lifecycle restores an authenticated seat and reconnect presence from " + path, async ({ browser }) => {
+    await exerciseReconnect(browser, path);
+  });
+}
 
-test("@browser-lifecycle Meridian shows remote reconnect presence on the affected seat", async ({ browser }) => {
-  test.skip(process.env.VITE_TABLETOP_ENABLED === "0", "Classic-only build");
-  const path = process.env.VITE_TABLETOP_DUAL_RENDERER === "0" ? "/" : "/tabletop";
-  await exerciseReconnect(browser, path, true);
-});
-
-async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meridian: boolean) {
+async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop") {
   test.setTimeout(120_000);
   const { contexts, pages: [host, player] } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -27,7 +21,7 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
   }, [path, path]);
   try {
     const board = host.getByTestId("meridian-field");
-    if (meridian) {
+    {
       await expect(board).toBeVisible();
       for (const page of [host, player]) {
         const hold = page.getByTestId("hold-priority-toggle");
@@ -74,7 +68,7 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
     }
 
     await expect(badge).toHaveCount(0);
-    if (meridian) {
+    {
       // A duplicated live tab is intentionally isolated. A second authenticated
       // connection uses a separate browser profile and the real seat cookie.
       const origin = new URL(player.url()).origin;
@@ -95,7 +89,7 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
     }
     await player.close();
     await expect(badge).toBeVisible({ timeout: 10_000 });
-    if (meridian) {
+    {
       await expect(badge).toHaveAccessibleName("Seat B connection");
       await host.setViewportSize({ width: 390, height: 844 });
       const frame = host.locator('[data-meridian-frame="live"]');

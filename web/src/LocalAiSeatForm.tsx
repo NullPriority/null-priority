@@ -10,12 +10,12 @@ const sources = {
   preset: "Demo deck", library: "Deck library", text: "Paste list", link: "Public deck link",
 };
 
-export function LocalAiSeatForm({ roomId, openSeats, ownSeat, library, meridian, disabled, onPending, onAdded }: {
+export function LocalAiSeatForm({ roomId, openSeats, ownSeat, library, disabled, onPending, onAdded }: {
   roomId: string;
   openSeats: string[];
   ownSeat?: string;
   library: RoomLibrary;
-  meridian: boolean;
+
   disabled: boolean;
   onPending: (pending: boolean) => void;
   onAdded: (room: Room, seat: string) => void;
@@ -119,7 +119,7 @@ export function LocalAiSeatForm({ roomId, openSeats, ownSeat, library, meridian,
         {available && <LocalAiDifficulty value={difficulty} scope={`Seat ${seat}`}
           onChange={level => setLevels(current => ({ ...current, [seat]: level }))} />}
         {source === "library" && <>
-          <RoomDeckPicker library={library} selectedId={selection.id} meridian={meridian} compact
+          <RoomDeckPicker library={library} selectedId={selection.id}  compact
             busy={disabled || pending} savedLabel="AI saved deck" onChoose={(id, title) => {
               resetWarning();
               setSelection({ id, name: title ?? "" });

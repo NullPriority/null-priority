@@ -99,12 +99,12 @@ export function PreconSwap({ id, busy, value, onChange }: {
   </div>;
 }
 
-export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, compact = false, savedLabel, onBrowsePrecons }: {
+export function RoomDeckPicker({ library, selectedId, onChoose, busy, compact = false, savedLabel, onBrowsePrecons }: {
   library: RoomLibrary;
   selectedId: string;
   onChoose: (id: string, name?: string) => void;
   busy: boolean;
-  meridian: boolean;
+
   compact?: boolean;
   savedLabel?: string;
   onBrowsePrecons?: (active: boolean) => void;
@@ -186,7 +186,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
         <option value="">{fetching ? "Loading decks…" : matches.length ? "Choose a " + collectionName + " deck"
           : query ? "No matches" : "No " + collectionName + " decks"}</option>
         {visible.map(deck => <option key={deck.id} value={deck.id}>
-          {meridian ? savedDeckOptionLabel(deck) : deck.name}{deck.creator ? " · " + deck.creator : ""}{deck.readiness ? " [" + compactReadinessBadge(deck.readiness) + "]" : ""}
+          {savedDeckOptionLabel(deck)}{deck.creator ? " · " + deck.creator : ""}{deck.readiness ? " [" + compactReadinessBadge(deck.readiness) + "]" : ""}
         </option>)}
       </select>}
     </div>
@@ -207,7 +207,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
           : fetching ? "" : paged && matches.length ? discover ? "Page " + (page + 1) : (start + 1) + "–" + (start + visible.length) + " of " + matches.length
           : query ? matches.length ? matches.length + " matching " + (matches.length === 1 ? "deck" : "decks")
             : "No matching decks. Try a different name."
-          : meridian && !matches.length && "Try another collection or import a deck."}
+          : !matches.length && "Try another collection or import a deck."}
       </small>
       {paged && <div className="room-collection-pages">
         <button type="button" className="secondary-button" aria-label="Previous decks" disabled={busy || !current}
@@ -216,7 +216,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
           onClick={() => changePage(current + 1)}>›</button>
       </div>}
     </div>
-    {(gallery || (!compact && (meridian || discover))) && visible.length > 0 &&
+    {(gallery || (!compact)) && visible.length > 0 &&
       <div className="room-deck-choices" key={active + current + query + readinessFilter} role="group"
         aria-label={active === "precon" ? "Commander precons" : names[active] + " decks"}>
         {visible.map(deck => <DeckChoice key={deck.id} deck={deck} selected={deck.id === selectedId} busy={busy} choose={choose} />)}

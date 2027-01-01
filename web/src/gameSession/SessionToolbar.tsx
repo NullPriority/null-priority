@@ -10,8 +10,6 @@ import { TableSettings } from "../TableSettings.tsx";
 import { RewindControl } from "../RewindControl.tsx";
 import { TurnClockControls } from "../TurnClock.tsx";
 import { PriorityControls } from "../PriorityControls.tsx";
-import { AutomationControls } from "../TableStatus.tsx";
-import { LoopControls } from "../LoopControls.tsx";
 import { TableEmotes } from "../TableEmotes.tsx";
 import { CodexSpeedControls } from "../CodexSpeedControls.tsx";
 import { PostgameRecapControls } from "../PostgameRecap.tsx";
@@ -42,7 +40,6 @@ import type {
   SessionLastMove,
   SessionLifecycleActions,
   SessionLiveLesson,
-  SessionLoopController,
   SessionLoopPlayback,
   SessionMatchSleeve,
   SessionMatchSleeveNotice,
@@ -63,9 +60,8 @@ export function SessionPriorityTools({
   updatePriorityStops,
   accountTable,
   setTablePreference,
-  loop,
   opponents,
-  tabletop,
+
 }: {
   priorityAutomation: SessionPriorityAutomation;
   personalTurn: number | undefined;
@@ -77,9 +73,8 @@ export function SessionPriorityTools({
   updatePriorityStops: SessionSettingsControls["updatePriorityStops"];
   accountTable: AccountTableSettings;
   setTablePreference: SessionSettingsControls["setTablePreference"];
-  loop: SessionLoopController;
   opponents: readonly (readonly [string, unknown])[];
-  tabletop: boolean;
+
 }) {
   return <PriorityControls priority={priorityAutomation} personalTurn={personalTurn}
     preferences={priorityPreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
@@ -88,7 +83,7 @@ export function SessionPriorityTools({
       if (priorityAutomation.sync.negotiated) {
         priorityAutomation.updateMatchStops(() => ({ priorityStops: [], seatPriorityStops: {} }));
         changeStops(withoutPriorityActivityStops);
-      } else (tabletop ? changeStops : setTablePreferences)(current => withoutPriorityStops(current, tabletop));
+      } else (changeStops)(current => withoutPriorityStops(current, true));
     }}
     accountDefaults={priorityAutomation.sync.negotiated ? {
       save: () => setTablePreferences(current => ({ ...current, ...stopPreset(priorityPreferences) })),
@@ -98,8 +93,8 @@ export function SessionPriorityTools({
       },
       retry: accountTable.retry, saving: accountTable.saving, problem: accountTable.problem,
     } : undefined}
-    onChange={setTablePreference} loopControls={tabletop ? undefined : <LoopControls controller={loop} />}
-    opponentSeats={opponents.map(([seat]) => seat)} compact={tabletop} />;
+    onChange={setTablePreference} loopControls={undefined}
+    opponentSeats={opponents.map(([seat]) => seat)} compact />;
 }
 
 export function SessionDetachBoardsControl({
@@ -136,13 +131,12 @@ export function SessionToolbar({
   connection,
   setReconnectNonce,
   onExit,
-  enterMeridian,
   teachingMana,
   foldTools,
   isTerminal,
   isSpectator,
   lifecycle,
-  tabletop,
+
   tablePreferences,
   priorityAutomation,
   guidedTurn,
@@ -203,13 +197,12 @@ export function SessionToolbar({
   connection: string;
   setReconnectNonce: Dispatch<SetStateAction<number>>;
   onExit: () => void;
-  enterMeridian: (() => void) | undefined;
   teachingMana: boolean;
   foldTools: boolean;
   isTerminal: boolean;
   isSpectator: boolean;
   lifecycle: GameLifecycle | null;
-  tabletop: boolean;
+
   tablePreferences: TablePreferences;
   priorityAutomation: SessionPriorityAutomation;
   guidedTurn: boolean;
@@ -278,12 +271,9 @@ export function SessionToolbar({
         {priorityAutomation.autoPass ? "Auto-pass empty priority" : "Manual priority"}
       </button>
       : <span role="status">Manual priority</span>
-    : tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
+    : <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
     onManaToggle={guidedTurn ? lesson.toggle : () => setTablePreference("autoMana", manualMana)}
-    guided={guidedTurn} manaLocked={guidedTurn && lesson.stage !== "tap"} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
-    : <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
-      onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
-      onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />);
+    guided={guidedTurn} manaLocked={guidedTurn && lesson.stage !== "tap"} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />);
 
   const playTools = <>
     {!isTerminal && lifecycle?.native_pilot_recovery_required && <p role="status">
@@ -293,39 +283,37 @@ export function SessionToolbar({
       {!teachingMana && automationSwitches}
       {rewindSeat && <RewindControl gameId={gameId} seat={rewindSeat}
         revision={view.viewRevision} proposal={lifecycle?.rewind} opener={rewindToggleRef} recovering={recoveringRewind}
-        onOpenChange={tabletop ? setRewindOpen : undefined} />}
+        onOpenChange={setRewindOpen} />}
     </div>}
   </>;
 
   const talkTools = <>
-    {(tabletop || lifecycle?.native_priority_controls) && priorityTools}
-    {!offline && <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
+    {priorityTools}
+    {!offline && <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id}
       avatarMenu={showEmotes} compact={foldTools} onPreviewLayout={setPreviewCompact}
-      deckFigure={tabletop ? deckLook?.figure : undefined}
+      deckFigure={deckLook?.figure}
       active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
       seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)}
-      onFigures={tabletop ? setFigures : undefined} onSeatEmotes={tabletop ? setSeatEmotes : undefined} />}
+      onFigures={setFigures} onSeatEmotes={setSeatEmotes} />}
   </>;
 
   return (
     <div className="table-header-tools">
       <SessionConnection campaign={lifecycle?.campaign} connection={connection} onRetry={() => setReconnectNonce(value => value + 1)} onExit={onExit} />
       <div className="game-status-line">
-        {enterMeridian && <button type="button" className="link-button" data-testid="switch-table-renderer"
-          onClick={enterMeridian}>Switch to tabletop</button>}
         {teachingMana && automationSwitches}
         {!foldTools && playTools}
         <TableFacts view={view} />
         <SessionStatus lifecycle={lifecycle} statusLabel={statusLabel} isSpectator={isSpectator}
-          connection={connection} waitingCodexSeats={waitingCodexSeats} meridian={tabletop} />
+          connection={connection} waitingCodexSeats={waitingCodexSeats}  />
         <TableCommandPalette getCommands={tableCommands} open={paletteOpen} onOpenChange={setPaletteOpen}
-          blocked={paletteBlocked} hideTrigger={tabletop} shortcutsEnabled={!tabletop || deviceOptions.globalShortcuts} />
+          blocked={paletteBlocked} hideTrigger shortcutsEnabled={deviceOptions.globalShortcuts} />
         {!foldTools && talkTools}
         {offline ? <>
           {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
           <button type="button" className="secondary-button" onClick={() => setActivityFullscreen(true)}>Activity</button>
         </> : <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove} priority={priorityAutomation} gameId={gameId}
-          summaryId={tabletop ? "meridian-game-menu" : undefined}
+          summaryId={"meridian-game-menu"}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
           quick={<>
             {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
@@ -333,12 +321,12 @@ export function SessionToolbar({
               onLog={() => setActivityFullscreen(true)} onResults={loopPlayback ? undefined : () => results.setExpanded(true)} />
           </>}
           settings={<>
-          {tabletop && !isSpectator && opponents.length > 0 && detachBoards}
+          {!isSpectator && opponents.length > 0 && detachBoards}
           {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
             Retry syncing table settings
           </button>}
-          <TableSettings sizing={sizing} meridianOptions={tabletop ? { ...deviceOptions, sleeve: { ...deviceOptions.sleeve, locked: sleeve, notice: sleeveNotice } } : undefined} sleeveSeat={isSpectator ? undefined : ownSeat}
-            arrivalAppearance={tabletop && deviceOptions.motion && import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0" ? arrivalAppearance : undefined} ownerName={guest.display_name} value={tablePreferences} colors={tableColors} onChange={setTablePreference}
+          <TableSettings sizing={sizing} meridianOptions={{ ...deviceOptions, sleeve: { ...deviceOptions.sleeve, locked: sleeve, notice: sleeveNotice } }} sleeveSeat={isSpectator ? undefined : ownSeat}
+            arrivalAppearance={deviceOptions.motion && import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0" ? arrivalAppearance : undefined} ownerName={guest.display_name} value={tablePreferences} colors={tableColors} onChange={setTablePreference}
             onColors={setTableColors} onReset={resetTablePreferences}
             onApplyLayout={(layout) => {
               setHandManuallyCollapsed(false);
@@ -350,7 +338,7 @@ export function SessionToolbar({
             onClick={() => void leaveGameRoom()}>{lifecycle?.campaign ? "Return to campaign" : leavingRoom ? "Leaving room…" : "Leave room"}</button>
           {lifecycle?.campaign && !isTerminal && <small>Return to the map to pause your journey. Conceding ends this duel.</small>}
           {lifecycle?.owner && !lifecycle.campaign && (lifecycle.status === "active" || lifecycle.status === "paused") && <TurnClockControls
-            gameId={gameId} turnSequence={lifecycle.turn_sequence} clock={lifecycle.turn_clock} meridian={tabletop} />}
+            gameId={gameId} turnSequence={lifecycle.turn_sequence} clock={lifecycle.turn_clock}  />}
           {liveDecision && lifecycle?.seat && !lifecycle.campaign && view.decision?.cap && <DecisionBookmarkAction
             key={`${view.decision.id}:${view.viewRevision}`} gameId={gameId}
             decisionId={view.decision.id} revision={view.viewRevision} />}

@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const card = (id: string) => "/api/v1/cards/" + id + "/image?size=png&face=0&preview=true&preview_width=976";
 const token = card("token") + "&token_name=Angel+Token&token_art=0123456789abcdef01234567";
 
-async function openRoom(page: Page, role: "pilot" | "observer" | "owner", muted = false, classic = false) {
+async function openRoom(page: Page, role: "pilot" | "observer" | "owner", muted = false, entry = "/tabletop") {
   const room = "1".repeat(32), host = "2".repeat(32), pilot = "3".repeat(32);
   const guest = role === "owner" ? host : role === "pilot" ? pilot : "4".repeat(32);
   const requests: string[] = [];
@@ -65,7 +65,7 @@ async function openRoom(page: Page, role: "pilot" | "observer" | "owner", muted 
     }
     return route.fulfill({ status: 404, json: {} });
   });
-  await page.goto(classic ? "/" : "/tabletop");
+  await page.goto(entry);
   await expect(page.getByTestId("seat-A")).toBeVisible();
   const log = () => page.evaluate(() => (window as Window & { transcript?: string[] }).transcript);
   return { requests, manifests, log, submit: () => revision++, start: () => { playing = true; },
@@ -88,14 +88,11 @@ for (const role of ["owner", "pilot", "observer"] as const) {
   });
 }
 
-test("Classic uses normal previews for the same authorized faces without scene or score downloads", async ({ page }) => {
-  const lobby = await openRoom(page, "pilot", false, true);
+test("The root entry warms the same authorized full prints and map", async ({ page }) => {
+  const lobby = await openRoom(page, "pilot", false, "/");
   lobby.submit();
-  await expect.poll(() => lobby.requests.slice().sort()).toEqual([
-    "/api/v1/cards/12345678/image?size=normal&face=0&preview=true",
-    "/api/v1/cards/token/image?size=normal&face=0&preview=true&token_name=Angel+Token&token_art=0123456789abcdef01234567",
-  ]);
-  expect(await lobby.log()).toEqual([]);
+  await expect.poll(() => lobby.requests.slice().sort()).toEqual([card("12345678"), token].sort());
+  await expect.poll(lobby.log).toContain("paint:tide");
 });
 
 test("Map changes retire stale music and replace the terrain before deck submission", async ({ page }) => {

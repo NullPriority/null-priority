@@ -1,7 +1,6 @@
 import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { tableRendererMode } from "./tabletop/tabletopRoute";
 import "mana-font/css/mana.min.css";
 import "./styles.css";
 import "./table-layout.css";
@@ -12,8 +11,7 @@ import "./table-card-details.css";
 import "./choice-surface.css";
 import "./table-hand-occupancy.css";
 
-const rendererMode = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER);
-if (rendererMode !== "classic" && window.location.pathname === "/tabletop/") {
+if (window.location.pathname === "/tabletop/") {
   window.history.replaceState(window.history.state, "", "/tabletop" + window.location.search + window.location.hash);
 }
 const root = createRoot(document.getElementById("root")!);
@@ -27,5 +25,5 @@ if (import.meta.env.DEV && window.location.pathname === "/tabletop-showcase" &&
     : lazy(() => import("./tabletop/dev/Showcase"));
   root.render(<Suspense fallback={<main>Loading sample table…</main>}><Showcase /></Suspense>);
 } else {
-  root.render(<App rendererMode={rendererMode} />);
+  root.render(<App />);
 }

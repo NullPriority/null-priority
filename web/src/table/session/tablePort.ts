@@ -7,8 +7,6 @@ export function isEliminatedSeat(player: JsonValue | undefined): boolean {
   return inGame === 0 || inGame === false;
 }
 
-export type TableRenderer = "classic" | "tabletop";
-
 export type TableEpoch = Readonly<{
   game: string;
   principal: string;

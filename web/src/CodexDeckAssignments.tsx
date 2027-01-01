@@ -2,13 +2,13 @@ import { useState } from "react";
 import { collectionOf, RoomDeckPicker, type RoomLibrary } from "./RoomDeckPicker";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
 
-export function CodexDeckAssignments({ library, targets, deckIds, names, replaceable, meridian, expanded, busy, onChoose }: {
+export function CodexDeckAssignments({ library, targets, deckIds, names, replaceable, expanded, busy, onChoose }: {
   library: RoomLibrary;
   targets: string[];
   deckIds: Record<string, string>;
   names: Record<string, string>;
   replaceable: boolean;
-  meridian: boolean;
+
   expanded: boolean;
   busy: boolean;
   onChoose: (target: string, id: string, name?: string) => void;
@@ -28,7 +28,7 @@ export function CodexDeckAssignments({ library, targets, deckIds, names, replace
             <option value="" disabled>Choose a deck</option>
             {deckIds[target] && collectionOf(deckIds[target]) !== "saved" &&
               <option value={deckIds[target]}>{names[deckIds[target]]}</option>}
-            {savedDecks.map(deck => <option value={deck.id} key={deck.id}>{meridian ? savedDeckOptionLabel(deck) : deck.name}</option>)}
+            {savedDecks.map(deck => <option value={deck.id} key={deck.id}>{savedDeckOptionLabel(deck)}</option>)}
           </select>
         </label>
         <button type="button" className="secondary-button" aria-expanded={browseSeat === target}
@@ -39,7 +39,7 @@ export function CodexDeckAssignments({ library, targets, deckIds, names, replace
     </div>
     {browsing && expanded && <>
       <strong>Choose a deck for seat {browseSeat}</strong>
-      <RoomDeckPicker key={browseSeat} library={library} selectedId="" busy={busy} meridian={meridian}
+      <RoomDeckPicker key={browseSeat} library={library} selectedId="" busy={busy}
         onChoose={(id, name) => {
           if (!id) return;
           onChoose(browseSeat, id, name);

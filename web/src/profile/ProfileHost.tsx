@@ -17,13 +17,13 @@ export function LobbyProfile({ headingId }: { headingId?: string }) {
     headingId={headingId} edit={edit} />;
 }
 
-export function ProfileHost({ guest, meridian, onChange, children }: {
-  guest: Guest; meridian: boolean; onChange: (guest: Guest) => void; children: ReactNode;
+export function ProfileHost({ guest, onChange, children }: {
+  guest: Guest;  onChange: (guest: Guest) => void; children: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   return <ProfileContext.Provider value={{ guest, edit: () => setEditing(true) }}>
     {children}
-    {editing && <ProfileEditor guest={guest} meridian={meridian} onClose={() => setEditing(false)}
+    {editing && <ProfileEditor guest={guest}  onClose={() => setEditing(false)}
       onSave={profile => {
         if (profile.guest_id !== guest.guest_id) return;
         onChange({ ...guest, display_name: profile.display_name, avatar_url: profile.avatar_url, banner_url: profile.banner_url });

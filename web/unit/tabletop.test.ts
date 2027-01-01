@@ -6,7 +6,6 @@ import { canVisit, resolvedScenery } from "../src/tabletop/motion/livingCues.ts"
 import { timedFocus, nextPause } from "../src/tutorials/guideClock.ts";
 import { placeInspectionPreview } from "../src/table/inspection/previewPlacement.ts";
 import { choiceArtworkHeight, compactChoiceCardHeight } from "../src/tabletop/choiceCardCapacity.ts";
-import { rendererForPath, tableRendererMode } from "../src/tabletop/tabletopRoute.ts";
 import { relatedCardDetails } from "../src/table/inspection/relatedCards.ts";
 import { visibleCardRules } from "../src/table/inspection/visibleCardRules.ts";
 import { sceneryAt } from "../src/tabletop/scene/atlas/sceneryHit.ts";
@@ -52,16 +51,6 @@ test("the cold table keeps its seeded grain across the full surface", () => {
   ]);
 });
 
-test("the default application uses Meridian and retains Classic for explicit verification", () => {
-  const packaged = tableRendererMode();
-  assert.equal(rendererForPath("/", packaged), "tabletop");
-  assert.equal(rendererForPath("/tabletop", packaged), "tabletop");
-  assert.equal(rendererForPath("/", tableRendererMode("1")), "tabletop");
-  const dual = tableRendererMode("1", "1");
-  assert.equal(rendererForPath("/", dual), "classic");
-  assert.equal(rendererForPath("/tabletop", dual), "tabletop");
-  assert.equal(rendererForPath("/tabletop", tableRendererMode("0", "1")), "classic");
-});
 import { selectTableSnapshot } from "../src/table/session/selectTableSnapshot.ts";
 import { sameTableEpoch, tableEpoch } from "../src/table/session/tablePort.ts";
 import { inspectableCards, readerCards } from "../src/table/inspection/inspectableCards.ts";
@@ -293,7 +282,7 @@ test("@T35 the reader tracks a selected source through payment without keeping a
   const ability = { id: "A1", n: "Vermin Gorger" };
   const other = { id: "A2", n: "Elvish Mystic" };
   const state = { inspection: { locked: false }, visibleCards: new Map([[ability.id, ability]]),
-    stack: [spell], tabletop: true, abilityRef: ability.id, inspected: null };
+    stack: [spell], abilityRef: ability.id, inspected: null };
   assert.equal(readerCards(state).inspectionTarget, ability);
   assert.equal(readerCards({ ...state, inspection: { locked: false, card: other } }).inspectionTarget, other);
   assert.equal(readerCards({ ...state, choice: other }).inspectionTarget, other);
@@ -301,7 +290,6 @@ test("@T35 the reader tracks a selected source through payment without keeping a
   assert.equal(readerCards(removed).inspectionTarget, spell);
   assert.equal(readerCards(removed).pinnedCard, null);
   assert.equal(readerCards({ ...removed, inspection: { locked: true } }).inspectionTarget, null);
-  assert.equal(readerCards({ ...state, tabletop: false, fallback: other }).inspectionTarget, other);
 });
 
 test("resolved spell fallback follows only the current public destination", () => {

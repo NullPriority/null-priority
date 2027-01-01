@@ -245,7 +245,7 @@ incoming requests, outgoing requests, and friendships in **Your profile**
 under **Friends**. A request becomes a friendship when the other player
 accepts it. Either friend can remove it.
 
-Open **Inbox** under **More** in Meridian or from the Classic lobby to review
+Open **Inbox** under **More** to review
 table invitations and friend requests. You can accept or decline a request,
 cancel one you sent or remove a friend. Requests expire after seven days.
 A friend request link opens a prompt for the intended account. Sign out and
@@ -268,8 +268,7 @@ picker omit them. Codex seats are managed as system accounts automatically.
 
 Open a table invite link and sign in if prompted. To join as a guest, enter
 a display name and choose **Continue with invite**. You can also paste a link
-from this site or an invite code into **Join by invite** in Meridian or
-**Join a table** in Classic. Select a seat and choose **Take seat** to play.
+from this site or an invite code into **Join by invite**. Select a seat and choose **Take seat** to play.
 Choose **Watch only** to watch a public game. The host can share the link or code from
 the room header.
 
@@ -277,8 +276,7 @@ Open **Invite** in a Meridian room to choose **Invite to play** or
 **Invite to watch** for an available player. The list refreshes while open.
 The lobby header has an **Available for invites** switch. It starts on for
 public profiles and remembers when you turn it off. Private profiles can
-opt in with the same switch. Classic uses **Available for invitations** under
-**Table invitations**. An invitation gives you
+opt in with the same switch. An invitation gives you
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
@@ -294,11 +292,6 @@ Only the intended account can act on the link. Thread managers and server
 administrators can see private threads. Addressed or invalid notices are
 archived. The default limit is seven days from creation. A five-minute game
 invitation expires sooner. Archive history can be reopened.
-
-In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
-format and session length, then select **Mark ready**. People inviting a
-player to a seat can see the preference while the browser is available.
-**Clear readiness** removes it from the invite picker.
 
 New tables start public. **Games** lists active and paused matches. Completed
 matches appear in game history. A saved game that needs its original rules
@@ -595,9 +588,6 @@ left, with public listings in the taller right column. The list refreshes while 
 is visible and offers **Join table** for open seats and **Watch game** for
 public matches.
 
-In Classic, under **Games**, choose **Play** to host, join or resume a game.
-**Public tables** lists open tables and visible games.
-
 ## Build and save decks
 
 In Meridian, open **Decks** to browse **Saved**, **Followed**, **Liked**,
@@ -609,11 +599,6 @@ to browse public decks alongside your work.
 Choose **Precons** to search ready-made decks. Open a deck to review it
 and choose **Save to My Decks** to keep a copy. **Back to Precons** returns
 to the list with your filters intact.
-
-In Classic, **Discover** shows public lists on the left, the editor sits in
-the center and **Your decks** appears on the right. On narrow screens, use
-the panel controls to switch between them. Choose **Focus mode** to hide
-both side panels and **Exit focus** to restore them.
 
 To import from ManaBox, choose **Deck text or JSON**. Paste the list or
 use **Open text or JSON file** to select a `.txt` or `.csv` file, then
@@ -1584,7 +1569,7 @@ edit offers **Use match stops** or **Apply my stops**. Automatic passing waits
 while those settings are unresolved. **Save stops as account defaults** saves
 the phase and seat choices for new matches and reports that save separately.
 During reconnect, Meridian reloads the match stops before automatic passing
-resumes. Classic uses the existing priority settings controls.
+resumes.
 
 Auto-pass uses the offered pass for routine priority, including windows with
 only ordinary mana abilities. In Meridian, a main-phase window that the server
@@ -1862,16 +1847,14 @@ link a matching public deck, and can remove their link at any time. The host
 can unpublish the recap.
 
 Every game member can inspect safe lifecycle metadata. If you hold a seat or
-own the table, choose **Resume game** from **Tables** in Meridian or
-**Rejoin game** from **Games** in Classic to open your saved view.
+own the table, choose **Resume game** from **Tables** to open your saved view.
 By default, the host or a player still in the match can choose **Stop match**
 from **Game menu**. A seated player or the host can choose **Resume match**
 when a stopped game is resumable.
 That restores the saved decision. If you see **Codex seat paused**, choose
 **Resume with fresh Codex chats**. The new chats get the current seat view as
 their decisions arrive. During reconnect, actions become
-available after the browser validates a fresh projection. On Meridian and
-Classic, a remote seat still in the game shows **Reconnecting** briefly when
+available after the browser validates a fresh projection. A remote seat still in the game shows **Reconnecting** briefly when
 its last connected tab drops. Rejoining clears the badge. Your own connection
 status appears in the match toolbar. A retry after uncertain delivery uses the
 original command.

@@ -70,6 +70,10 @@ export function RoomCoverage({ room }: { room: Room }) {
   </div>;
 }
 
+export function defaultMatchRules(available?: boolean): MatchRules {
+  return available ? "native" : "reference";
+}
+
 export function matchRulesOptions(rules: MatchRules): RoomStartOptions {
   if (rules === "reference") return {};
   return { backend: "native", ...(rules === "native-priority" ? { native_priority_controls: true } : {}) };
@@ -105,9 +109,8 @@ export function MatchRulesPicker({ value, change, nativeMatches, nativePriority,
   </div>;
 }
 
-export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap, nativeMatches, nativePriority, initialRules = "reference" }: {
+export function RoomGameSetup({ room, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap, nativeMatches, nativePriority, initialRules = defaultMatchRules(nativeMatches) }: {
   room: Room;
-  meridian: boolean;
   busy: boolean;
   occupiedSeats: Seat[];
   readyCount: number;
@@ -132,11 +135,11 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
   const canSelectNative = nativeMatches && enoughPlayers;
   const unavailableRules = rules !== "reference" && (!canSelectNative || rules === "native-priority" && !nativePriority);
-  const tableMap = meridian && room.status === "open" &&
+  const tableMap = room.status === "open" &&
     <TableMapPicker roomId={room.room_id} value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
   return (
     <div className="start-bar">
-      {meridian && <h2>Game setup</h2>}
+      <h2>Game setup</h2>
       <div className="readiness-copy">
         <strong>{readyCount} of {requiredDeckCount} decks ready</strong>
         <span role={startHold ? "status" : undefined}>{startHold || (allReady ? "You can start the game."
@@ -145,7 +148,7 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
           : "Each seated player needs to submit a deck.")}</span>
       </div>
       <div className="readiness-meter" aria-hidden="true"><span style={{ width: `${readyCount / requiredDeckCount * 100}%` }} /></div>
-      {meridian && <RoomCoverage room={room} />}
+      <RoomCoverage room={room} />
       <div className="room-start-actions">
         {tableMap}
         <label>Starting player

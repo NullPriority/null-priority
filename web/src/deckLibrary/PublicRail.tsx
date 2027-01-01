@@ -5,7 +5,7 @@ import { DeckFilters } from "./DeckFilters";
 import { DeckTile } from "./DeckTile";
 import { type Filters, blankFilters, emptyFilters } from "./types.ts";
 
-export function PublicRail({ selected, refresh, showWorkspace }: { selected?: string; refresh: number; showWorkspace: () => void }) {
+export function PublicRail({ selected, refresh }: { selected?: string; refresh: number }) {
   const [filters, setFilters] = useState<Filters>(blankFilters);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -73,7 +73,7 @@ export function PublicRail({ selected, refresh, showWorkspace }: { selected?: st
       {!problem && decks?.length === 0 && <p role="status">{(query || bracket || creator || commander) ? "No decks match your filters." : "No public decks yet."}</p>}
       {Boolean(decks?.length) && <ul className="deck-rail-list">
         {decks!.map((deck) => <li key={deck.id}><DeckTile deck={deck} path={savedDeckPath(deck.id)}
-          selected={selected === deck.id} showWorkspace={showWorkspace} /></li>)}
+          selected={selected === deck.id} /></li>)}
       </ul>}
     </div>
     {(page > 1 || hasMore) && <div className="deck-rail-pagination">

@@ -120,7 +120,7 @@ export default function Stage({ scene, pair, map, previous, next }: {
   return <div className={styles.player} data-expanded={expanded || undefined} data-animation-audio="">
     <div className={styles.viewport} ref={stage} data-animation-stage="" data-public-capture={scene.capture ? "" : undefined} inert>
       <GameSessionHost gameId={gameId} guest={guest} system={null} accountTable={settings}
-        onExit={() => {}} onRoom={() => {}} renderer="tabletop" review={{
+        onExit={() => {}} onRoom={() => {}} review={{
           view, lifecycle, command: noCommand, resetKey, motion: true, scene: true, world: map,
           effects: example?.effects, arrival: example?.arrival ?? "neutral", figure: example?.figure,
           emotes: active ? emotes : noEmotes,

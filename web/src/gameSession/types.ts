@@ -1,7 +1,7 @@
 import type { useAccountTableSettings } from "../useAccountTableSettings.ts";
 import type { GameLifecycle, Guest, Room, SystemStatus } from "../api.ts";
 import type { useBattlefieldAttacks } from "../BattlefieldAttacks.tsx";
-import type { TableEpoch, TableRenderer } from "../table/session/tablePort.ts";
+import type { TableEpoch } from "../table/session/tablePort.ts";
 import type { sessionBoards } from "../table/session/sessionBoards.ts";
 import type { useResultPanel } from "../SessionOutcomes.tsx";
 import type { useTablePriorityLoop } from "../useTablePriority.ts";
@@ -68,8 +68,6 @@ export type GameSessionHostProps = {
   onGame?: (id: string, roomId?: string) => void;
   roomSwitch?: { current: ((room: Room) => void) | null };
   accountTable: AccountTableSettings;
-  renderer: TableRenderer;
-  onRendererChange?: (renderer: TableRenderer) => void;
   onRoom: (room: Room, invite?: string) => void;
 };
 

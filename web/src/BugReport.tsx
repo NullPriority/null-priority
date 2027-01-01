@@ -23,7 +23,7 @@ function screenContext({ gameId, roomId, lifecycle, host }: ReportProps) {
     : route.kind === "profile" && document.querySelector(".table-settings[open]") ? "settings" : undefined;
   return {
     section, view,
-    display: document.querySelector("[data-meridian-lobby], .game-shell[data-tabletop]") ? "tabletop" : "classic",
+    display: "tabletop",
     viewport: window.innerWidth < 600 ? "phone" : window.innerWidth < 1024 ? "tablet" : "desktop",
     observed_at: new Date().toISOString(),
     ...(gameId && lifecycle?.game_id === gameId && {

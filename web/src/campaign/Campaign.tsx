@@ -2,7 +2,6 @@ import { useState, type RefObject } from "react";
 import type { Guest } from "../api";
 import { useTableArrival } from "../tabletop/useTableArrival";
 import { useMeridianDeviceOptions } from "../tabletop/renderingOptions";
-import { rendererForPath, tableRendererMode } from "../tabletop/tabletopRoute";
 import { worldSetting } from "../tabletop/scene/worlds";
 import type { LobbyNavigationGuard } from "../lobbyRoutes";
 import mark from "../../../docs/design/tabletop-ui-v2/null-mark.svg";
@@ -24,9 +23,8 @@ type Props = {
 // Only the selected public map is known before the match exists.
 function DuelWarmup({ guest, environment }: { guest: Guest; environment?: string }) {
   const { scene } = useMeridianDeviceOptions(guest.guest_id, false);
-  const mode = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER);
   const map = worldSetting(environment);
-  useTableArrival(rendererForPath(location.pathname, mode) === "tabletop", scene,
+  useTableArrival(true, scene,
     map === "random" || map === "quiet" ? undefined : map);
   return null;
 }

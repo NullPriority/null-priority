@@ -3,7 +3,7 @@ import { useLocalTable, type TableLauncherProps } from "./useLocalTable";
 import type { LocalAiLevel, MatchRules } from "./api/types/rooms";
 import { defaultDifficulty, LocalAiDifficulty } from "./LocalAiDifficulty";
 import { DeckChoice } from "./deckLibrary/DeckChoice";
-import { MatchRulesPicker } from "./RoomGameSetup";
+import { defaultMatchRules, MatchRulesPicker } from "./RoomGameSetup";
 import mark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 import decks from "./localAiDecks.json";
 import styles from "./localAi.module.css";
@@ -25,7 +25,7 @@ export default function LocalAiDemo(props: TableLauncherProps) {
   const [life, setLife] = useState(previous?.life ?? 20);
   const [name, setName] = useState("");
   const [order, setOrder] = useState(previous?.order ?? [0, 1, 2, 3]);
-  const [rules, setRules] = useState<MatchRules>(previous?.rules ?? "reference");
+  const [rules, setRules] = useState<MatchRules>(previous?.rules ?? defaultMatchRules(props.nativeMatches));
   useLayoutEffect(() => {
     if (memory) memory.current.demo = { initial: initialDifficulty, mode, difficulty, life, order, rules };
   }, [memory, initialDifficulty, mode, difficulty, life, order, rules]);

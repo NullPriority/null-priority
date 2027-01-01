@@ -38,7 +38,7 @@ export function renderSessionContextualChoice({
   currentView,
   autoPass,
   actionDisabled,
-  tabletop,
+
   dockSuspended,
   submitting,
   labelFor,
@@ -57,7 +57,7 @@ export function renderSessionContextualChoice({
   currentView: ProjectedView;
   autoPass: boolean;
   actionDisabled: boolean;
-  tabletop: boolean;
+
   dockSuspended: boolean;
   submitting: boolean;
   labelFor: (ref: string) => string;
@@ -70,7 +70,7 @@ export function renderSessionContextualChoice({
     tutorialSearch={chapter.active && chapter.topic === "types" && currentView.decision?.kind === "semantic.search"
       ? chapter.step?.source === "Invasion of Zendikar" ? 1 : 2 : undefined}
     action={action} view={currentView} hidden={hidden} targetDraft={targetDraft}
-    autoPass={autoPass} disabled={actionDisabled || hidden || tabletop && dockSuspended}
+    autoPass={autoPass} disabled={actionDisabled || hidden || dockSuspended}
     submitting={submitting} labelFor={labelFor} presentation={presentation}
     onInspect={sanitizeInspectHandler(currentView.principal, inspectChoice)} onEndInspection={clearChoicePreview}
     onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}

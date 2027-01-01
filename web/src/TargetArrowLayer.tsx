@@ -130,52 +130,6 @@ function combatAnchor(document: Document, ref: string, seat?: string): Bounds | 
   return null;
 }
 
-function classicArrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aiming: boolean, stackLink: boolean, viewportWidth: number, color?: string, direct = false) {
-  const origin = center(from);
-  const destination = center(target);
-  const adjacent = !direct && Math.abs(origin.y - destination.y) < 24 && Math.abs(origin.x - destination.x) < 150;
-  const start = stackLink ? { x: from.right + 1, y: origin.y }
-    : adjacent ? { x: origin.x, y: from.top - 3 } : edge(from, destination, 3);
-  const to = stackLink ? { x: target.right + 1, y: destination.y }
-    : adjacent ? { x: destination.x, y: target.top - 3 } : edge(target, origin, 3);
-  if (Math.hypot(to.x - start.x, to.y - start.y) < 8) return false;
-  const distance = Math.hypot(to.x - start.x, to.y - start.y);
-  const bend = direct ? 0 : adjacent ? 28 : Math.min(51, distance * .11 + 9);
-  const gutter = Math.min(viewportWidth - 5, Math.max(start.x, to.x) + 15);
-  const endControl = stackLink ? { x: gutter, y: to.y }
-    : { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 - bend };
-  const hue = color ?? "#c8e0cf";
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.setLineDash(aiming ? [5, 5] : []);
-  ctx.beginPath();
-  ctx.moveTo(start.x, start.y);
-  if (stackLink) ctx.bezierCurveTo(gutter, start.y, endControl.x, endControl.y, to.x, to.y);
-  else ctx.quadraticCurveTo(endControl.x, endControl.y, to.x, to.y);
-  ctx.strokeStyle = "rgb(5 10 7 / 80%)";
-  ctx.lineWidth = 4.25;
-  ctx.stroke();
-  ctx.strokeStyle = hue;
-  ctx.lineWidth = aiming ? 1.4 : 1.85;
-  ctx.stroke();
-  ctx.setLineDash([]);
-  const angle = Math.atan2(to.y - endControl.y, to.x - endControl.x);
-  ctx.fillStyle = hue;
-  ctx.beginPath();
-  ctx.moveTo(to.x, to.y);
-  for (const offset of [-0.38, 0.38]) {
-    ctx.lineTo(to.x - Math.cos(angle + offset) * 9, to.y - Math.sin(angle + offset) * 9);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(start.x, start.y, 1.9, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  return true;
-}
-
 function pointedTarget(field: Element, point: Point, eligible: ReadonlySet<string>) {
   for (const node of field.querySelectorAll("[data-eligible-target][data-card-ref], [data-tableau-ref]")) {
     const ref = node.getAttribute("data-tableau-ref") ?? node.getAttribute("data-card-ref");
@@ -224,8 +178,6 @@ export function TargetArrowLayer({
     if (!active || !surface || !context) return;
     const document = surface.ownerDocument;
     const window = document.defaultView!;
-    const meridian = Boolean(document.querySelector(".game-shell[data-tabletop]"));
-    const arrow: typeof drawMeridianArrow = meridian ? drawMeridianArrow : classicArrow;
     const marker = (link: CompanionLink) => {
       const element = document.querySelector('[data-window-link="' + CSS.escape(markerId(link)) + '"]');
       return element ? visibleBounds(element) : null;
@@ -258,7 +210,7 @@ export function TargetArrowLayer({
       context.clearRect(0, 0, window.innerWidth, window.innerHeight);
       // A compact sheet covers the board. Its public target list remains
       // visible, but no board vector may be painted over that document.
-      if (meridian && !host && document.querySelector("[data-compact-table] [data-meridian-sheet]:not([hidden])")) {
+      if (!host && document.querySelector("[data-compact-table] [data-meridian-sheet]:not([hidden])")) {
         surface.dataset.arrowCount = surface.dataset.attackArrowCount = surface.dataset.blockArrowCount = "0";
         surface.dataset.stagedCombatArrowCount = "0";
         surface.dataset.tracedSource = "";
@@ -270,7 +222,7 @@ export function TargetArrowLayer({
       const source = origin ? { ...origin, fieldCard: true } : sourceRef ? boundsFor(sourceRef, true) : null;
       const targetBounds = (ref: string) => source?.fieldCard && ref === (origin ? abilityOrigin : sourceRef)
         ? source : boundsFor(ref);
-      const protectedLabels = meridian && source?.fieldCard
+      const protectedLabels = source?.fieldCard
         ? Array.from(document.querySelectorAll(
           "[data-compact-table] :is([data-meridian-plinth], [data-zone-well] > b, [data-lane-types], [data-lane-pages], [data-lane-caption], " +
           "[data-seat-target] > :is(strong,small,span:not([data-meridian-avatar])))"), el => el.getBoundingClientRect())
@@ -285,7 +237,7 @@ export function TargetArrowLayer({
         if (!combatAnchors.has(ref)) combatAnchors.set(ref, combatAnchor(document, ref, seats.get(ref)));
         return combatAnchors.get(ref) ?? null;
       };
-      const field = meridian && !host && (combatLinks.length || combatAim) && !links?.length
+      const field = !host && (combatLinks.length || combatAim) && !links?.length
         ? document.querySelector("#meridian-battlefield") : null;
       let route: ReturnType<typeof combatPaths> | undefined;
       if (field) {
@@ -311,14 +263,14 @@ export function TargetArrowLayer({
         const cross = links?.find(row => row.kind === link.kind && row.from === seats.get(link.from) && row.to === seats.get(link.to));
         const from = cross && cross.fromDetached !== Boolean(host) ? marker(cross) : combatBounds(link.from);
         const to = cross && cross.fromDetached === Boolean(host) ? marker(cross) : combatBounds(link.to);
-        const color = meridian ? link.kind === "block" ? "#8ce9e4" : "#efbf81" : colorFor(link.from);
-        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross), link.kind, false, [], route?.(from,to,pairs.get(link)))) return;
+        const color = link.kind === "block" ? "#8ce9e4" : "#efbf81";
+        if (!from || !to || !drawMeridianArrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross), link.kind, false, [], route?.(from,to,pairs.get(link)))) return;
         if (link.kind === "block") blocks++;
         else attacks++;
         if (link.staged) staged++;
       };
       const grouped=new Set<CombatLink>();
-      if(meridian&&!host&&!links?.length){
+      if(!host&&!links?.length){
         const bySeat=new Map<string,CombatLink[]>();
         for(const link of combatLinks){
           if(link.kind!=="attack"||!combatBounds(link.to)?.portrait||!combatBounds(link.from))continue;
@@ -343,7 +295,7 @@ export function TargetArrowLayer({
         const point = pointer.current;
         const pointedAt = (point && document.elementFromPoint(point.x, point.y)) ?? document.activeElement;
         const target = pointedAt?.closest("[data-attack-ref], [data-card-ref], [data-player-ref], [data-seat-anchor], [data-seat-target]");
-        const positioned = meridian && point && pointedAt?.closest('[data-testid="meridian-field"]')
+        const positioned = point && pointedAt?.closest('[data-testid="meridian-field"]')
           && combatAim.destinations.find(ref => {
             const bounds = combatBounds(ref);
             return bounds && point.x >= bounds.left && point.x <= bounds.right && point.y >= bounds.top && point.y <= bounds.bottom;
@@ -355,10 +307,10 @@ export function TargetArrowLayer({
         for (const source of combatAim.sources ?? [combatAim.source]) {
           if (onTarget && ref) {
             drawCombat({ from: source, to: ref, kind, staged: true });
-          } else if (meridian && point && pointedAt?.closest('[data-testid="meridian-field"]')) {
+          } else if (point && pointedAt?.closest('[data-testid="meridian-field"]')) {
             const from = combatBounds(source);
             const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
-            if (from && arrow(context, from, aim, true, false, window.innerWidth,
+            if (from && drawMeridianArrow(context, from, aim, true, false, window.innerWidth,
                 kind==="block" ? "#8ce9e4" : "#efbf81", false, kind)) {
               staged++;
               if (kind==="block") blocks++; else attacks++;
@@ -376,7 +328,7 @@ export function TargetArrowLayer({
         if (!start) continue;
         for (const ref of link.selected) {
           const end = boundsFor(ref);
-          if (end && arrow(context, start, end, false, false, window.innerWidth, "#b5cbff", true)) count++;
+          if (end && drawMeridianArrow(context, start, end, false, false, window.innerWidth, "#b5cbff", true)) count++;
         }
       }
       if (source) {
@@ -390,7 +342,7 @@ export function TargetArrowLayer({
           context.setLineDash([5, 4]);
           context.strokeRect(origin.left, origin.top, origin.right - origin.left, origin.bottom - origin.top);
           if (traceOrigin !== sourceRef) {
-            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, traceColor, false, "trace");
+            drawMeridianArrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, traceColor, false, "trace");
           }
           context.restore();
           tracedSource = traceOrigin;
@@ -399,9 +351,9 @@ export function TargetArrowLayer({
           const cross = !host && links?.find(row => row.kind === "target" && row.selected.includes(target));
           const bounds = cross ? marker(cross) : targetBounds(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target)
-            && (!meridian || Boolean(source.stackRow && bounds?.stackRow));
+            && Boolean(source.stackRow && bounds?.stackRow);
           if (bounds?.floatingSpell) surface.dataset.spellTarget = target;
-          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
+          if (bounds && drawMeridianArrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         }
         const point = pointer.current;
         const focused = document.activeElement;
@@ -421,21 +373,21 @@ export function TargetArrowLayer({
         const zoneId = zone?.getAttribute("data-target-zone") ?? "";
         if (eligible.has(aimedAt) && !targets.includes(aimedAt)) {
           const bounds = targetBounds(aimedAt);
-          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
+          if (bounds && drawMeridianArrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         } else if (zone && candidateZones.has(zoneId) && !selectedZones.has(zoneId)) {
           const bounds = visibleBounds(zone);
-          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+          if (bounds && drawMeridianArrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
         } else if (draftAim && candidates.length && !targets.includes(aimedAt)) {
           const overSource = point && point.x >= source.left && point.x <= source.right
             && point.y >= source.top && point.y <= source.bottom;
           if (fieldUnderPointer && point && !overSource) {
             const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
-            if (arrow(context, source, aim, true, false, window.innerWidth, colorFor(sourceRef))) count++;
-          } else if (meridian && !targets.length) {
+            if (drawMeridianArrow(context, source, aim, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+          } else if (!targets.length) {
             // Give touch and keyboard users a cue before the first pointer move.
             // Never imply that an arbitrary option was selected among several.
             const hint = candidates.length === 1 ? targetBounds(candidates[0]) : aimGuide(source, window);
-            if (hint && arrow(context, source, hint, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
+            if (hint && drawMeridianArrow(context, source, hint, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
           }
         }
       }
@@ -446,8 +398,8 @@ export function TargetArrowLayer({
       surface.dataset.stagedCombatArrowCount = String(staged);
       // A raised hand card eases back after targeting starts. Track its CSS
       // transition only while it moves, including the final settled frame.
-      const hand = meridian && sourceRef && document.querySelector('[data-fan-face="' + CSS.escape(sourceRef) + '"]');
-      const casting = meridian && sourceRef && document.querySelector('[data-flight-ref="' + CSS.escape(sourceRef) + '"]');
+      const hand = sourceRef && document.querySelector('[data-fan-face="' + CSS.escape(sourceRef) + '"]');
+      const casting = sourceRef && document.querySelector('[data-flight-ref="' + CSS.escape(sourceRef) + '"]');
       // A pending hand spell can remain at rest while its pilot chooses targets.
       const moving = casting && (!casting.hasAttribute("data-hand-departure") ||
         casting.getAnimations().some(animation => animation.playState === "running"));
@@ -474,7 +426,7 @@ export function TargetArrowLayer({
     function followSource(event: Event) {
       if (event.target instanceof Element && event.target.getAttribute("data-fan-face") === sourceRef) schedule();
     }
-    if (meridian && sourceRef) for (const name of fanTransitions) window.addEventListener(name, followSource);
+    if (sourceRef) for (const name of fanTransitions) window.addEventListener(name, followSource);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
     const sizes = new ResizeObserver(schedule);

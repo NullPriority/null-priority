@@ -2,9 +2,12 @@ import { FieldLabel, fieldTitle, optionLabel, RefOptions, text, useOrderDrag } f
 import { ScalarOptions } from "./ScalarOptions";
 import "./sort-order.css";
 import "./choice-rows.css";
-import { useContext, useId, useMemo, useState } from "react";
+import {
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { CardNameInput } from "./CardNameInput";
-import { ChoiceDockContext } from "./AdaptiveDecisionSurface";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
 import { CardArtworkThumbnail, cardName } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
@@ -12,7 +15,11 @@ import { ManaText, spokenMana } from "./ManaText";
 import "./tabletop/targetChoices.css";
 import { QuantityField } from "./QuantityField";
 import "./tabletop/manaChoices.css";
-import type { ChoiceForm, JsonValue, LegalAction } from "./generated/protocol";
+import type {
+  ChoiceForm,
+  JsonValue,
+  LegalAction,
+} from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import { visibleCardRules } from "./table/inspection/visibleCardRules";
 import { activationText, visibleObjectLabel } from "./tablePresentation";
@@ -183,7 +190,7 @@ function ChoiceControl({
   onInspect?: Props["onInspect"];
   onEndInspection?: Props["onEndInspection"];
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   const name = text(field.name);
   const control = text(field.control);
   const value = values[name];
@@ -235,14 +242,14 @@ function ChoiceControl({
     );
   }
   if (control === "integer") {
-    const x = meridian && name === "x";
-    return <QuantityField className={x ? "choice-field mana-x" : "choice-field"} meridian={meridian}
+    const x = name === "x";
+    return <QuantityField className={x ? "choice-field mana-x" : "choice-field"}
       label={x && fieldTitle(field) === "X" ? <ManaText text="{X}" /> : <FieldLabel field={field} />}
       accessibleName={fieldTitle(field)} min={Number(field.minimum ?? 0)}
       max={field.maximum === undefined ? undefined : Number(field.maximum)}
-      value={meridian ? text(value ?? 0) : Number(value ?? 0)}
-      inputProps={{ "data-testid": `choice-${name}`, name, required: meridian && Boolean(field.required) }}
-      onValue={raw => set(meridian && (raw === "" || raw === "-") ? "" : Number(raw))} />;
+      value={text(value ?? 0)}
+      inputProps={{ "data-testid": `choice-${name}`, name, required: Boolean(field.required) }}
+      onValue={raw => set((raw === "" || raw === "-") ? "" : Number(raw))} />;
   }
   if (control === "text" && (name === "card_name" ||
       (name === "name" && (view?.decision?.ctx.operation === "choose_name" || /card name|name a card/i.test(text(field.label)))))) {
@@ -273,7 +280,7 @@ function ChoiceControl({
   if (control === "select" && name === "choice" && field.required === true) {
     const colors = offeredManaColors(field, view);
     if (colors.length) return <ManaColorChoice colors={colors} value={value} onValue={set} />;
-    if (meridian && view?.decision?.ctx.operation === "choose_color") {
+    if (view?.decision?.ctx.operation === "choose_color") {
       const options = list(field.options).map(record);
       const offered = options.map(option => text(option.value));
       if (offered.length && offered.every((color, i) => manaCode(color) &&
@@ -358,9 +365,9 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   };
   const fields = activeFields(form, values);
   const decisionKind = view?.decision?.kind;
-  const { meridian } = useContext(ChoiceDockContext);
+
   const entryTypes = record(view?.decision?.ctx.entry_creature_types);
-  const cardPicker = (field: ChoiceField) => usesCardChoiceGrid(field, view?.decision, meridian);
+  const cardPicker = (field: ChoiceField) => usesCardChoiceGrid(field, view?.decision);
   const needsCards = fields.some((field) => cardPicker(field) || field.control === "damage_assignments" || field.control === "refs" || field.name === "aura_target");
   const cards = useMemo(() => view && needsCards ? projectedChoiceCards(view) : undefined, [view, needsCards]);
   return (

@@ -49,7 +49,7 @@ import type {
 } from "./types.ts";
 
 export function SessionDecisionTray({
-  tabletop,
+
   gameId,
   view,
   lifecycle,
@@ -72,7 +72,6 @@ export function SessionDecisionTray({
   boardChoice,
   handChoice,
   contextualAction,
-  separateLibraryLook,
   showStagedForm,
   confirmConcession,
   choosingLoyaltyAbility,
@@ -102,7 +101,6 @@ export function SessionDecisionTray({
   setPublicStage,
   stageChoices,
   dismissChoice,
-  closeDraft,
   submitDraft,
   spellTravel,
   draftSource,
@@ -140,7 +138,7 @@ export function SessionDecisionTray({
   choiceCard,
   choicePreview,
 }: {
-  tabletop: boolean;
+
   gameId: string;
   view: ProjectedView;
   lifecycle: GameLifecycle | null;
@@ -163,7 +161,6 @@ export function SessionDecisionTray({
   boardChoice: SessionBoardChoice;
   handChoice: SessionHandChoice;
   contextualAction: LegalAction | undefined;
-  separateLibraryLook: boolean;
   showStagedForm: boolean;
   confirmConcession: boolean;
   choosingLoyaltyAbility: boolean;
@@ -193,7 +190,6 @@ export function SessionDecisionTray({
   setPublicStage: Dispatch<SetStateAction<string>>;
   stageChoices: (values: ChoiceValues) => void;
   dismissChoice: () => void;
-  closeDraft: () => void;
   submitDraft: () => boolean;
   spellTravel: SessionSpellTravel;
   draftSource: string;
@@ -246,20 +242,20 @@ export function SessionDecisionTray({
   const decisionCopyDetail = currentChoiceDetail || nativeDecisionDetail(view.decision);
   return (
     <AdaptiveDecisionSurface
-      decisionKey={tabletop ? JSON.stringify([gameId, view.principal, view.timeline, decisionSurfaceKey, contextualSurface]) : decisionSurfaceKey}
-      meridian={tabletop} onReturnToField={showTargetList ? () => setTargetList(false) : undefined}
-      mode={faceChoices ? "table" : tabletop && (showTargetList || actionChoices.length > 0) ? "choice"
-        : loopPending && ((tabletop && detectedLoop.loop?.stage === "offer" && detectedLoop.loop.proposer === detectedLoopSeat)
+      decisionKey={JSON.stringify([gameId, view.principal, view.timeline, decisionSurfaceKey, contextualSurface])}
+       onReturnToField={showTargetList ? () => setTargetList(false) : undefined}
+      mode={faceChoices ? "table" : (showTargetList || actionChoices.length > 0) ? "choice"
+        : loopPending && ((detectedLoop.loop?.stage === "offer" && detectedLoop.loop.proposer === detectedLoopSeat)
           || (detectedLoop.loop?.stage === "consent" && detectedLoop.loop.proposer !== detectedLoopSeat
             && detectedLoop.loop.responses[detectedLoopSeat] === undefined))
         ? "choice" : liveDecision
-        ? confirmAbility || compactPayment || showPublicDraft || battlefieldAttacks || meridianCombat?.confirm || boardChoice || handChoice ? "table" : (contextualAction && (tabletop || !separateLibraryLook)) || showStagedForm && !confirmConcession ? "choice" : "inactive"
+        ? confirmAbility || compactPayment || showPublicDraft || battlefieldAttacks || meridianCombat?.confirm || boardChoice || handChoice ? "table" : (contextualAction) || showStagedForm && !confirmConcession ? "choice" : "inactive"
         : "inactive"}
-      label={tabletop && (view.decision?.kind === "semantic.search" || view.decision?.kind === "search.fetch") ? "Search library"
-        : tabletop && (decisionOp === "scry" || decisionOp === "surveil" || decisionOp === "explore")
+      label={(view.decision?.kind === "semantic.search" || view.decision?.kind === "search.fetch") ? "Search library"
+        : (decisionOp === "scry" || decisionOp === "surveil" || decisionOp === "explore")
           ? asList(contextualAction?.form?.fields[0]?.options).length === 1 ? "Choose a destination" : "Place and order cards"
-        : tabletop && actionChoices.length ? (choosingLoyaltyAbility ? "Choose an ability" : "Choose an action")
-        : loopPending ? "Loop proposal" : tabletop && selectedAction?.action === "activate" ? "Activate ability" : selectedAction ? actionTitle(selectedAction) : view.decision ? resolvedDecisionHeading(view.decision) : "Game decision"}
+        : actionChoices.length ? (choosingLoyaltyAbility ? "Choose an ability" : "Choose an action")
+        : loopPending ? "Loop proposal" : selectedAction?.action === "activate" ? "Activate ability" : selectedAction ? actionTitle(selectedAction) : view.decision ? resolvedDecisionHeading(view.decision) : "Game decision"}
       suspended={dockSuspended}>
       {(presentation) => <section
         id="decision-tray"
@@ -292,7 +288,7 @@ export function SessionDecisionTray({
           <SpectatorDecisionStatus pendingPrincipals={waitingSeats} />
         ) : loopPending ? (
           detectedLoop.blocking && detectedLoop.loop ? <DetectedLoopPrompt key={detectedLoop.loop.id}
-            meridian={tabletop}
+
             loop={detectedLoop.loop} seat={detectedLoopSeat} disabled={detectedLoop.sending || !liveTable}
             view={view} cards={visibleCards} onInspect={(card) => {
               if (presentation.expanded) presentation.toggle();
@@ -304,18 +300,18 @@ export function SessionDecisionTray({
         ) : fixedDamage ? null : faceChoices ? (
           <CastFaceChoice offers={faceChoices} view={view} manual={manualMana} choose={chooseAction}
             cancel={() => setActionChoices([])} />
-        ) : tabletop && actionChoices.length > 0 ? (
+        ) : actionChoices.length > 0 ? (
           <ActionChoiceButtons cards={visibleCards} definitions={view.definitions} options={actionChoices} choose={chooseAction} cancel={() => setActionChoices([])}
             manualMana={manualMana} principal={view.principal} />
         ) : selectedAction && showPublicDraft ? (
           <PublicActionDraft action={selectedAction} values={choiceValues} steps={publicSteps} activeStep={currentStep?.id ?? ""} view={view}
-            formRef={tabletop ? stagedChoiceRef : undefined}
-            onStage={setPublicStage} onValues={stageChoices} onCancel={tabletop ? dismissChoice : closeDraft} onSubmit={() => {
+            formRef={stagedChoiceRef}
+            onStage={setPublicStage} onValues={stageChoices} onCancel={dismissChoice} onSubmit={() => {
               if (submitDraft() && selectedAction.action === "cast") spellTravel.remember(draftSource, draftTargets);
             }}
             onPayManually={selectedAction.action === "cast" ? startManualPayment : undefined}
             labelFor={labelFor} errors={choiceErrors} disabled={actionDisabled} commitBlocked={commitBlocked}
-            dockTargetList={tabletop ? { open: showTargetList, change: setTargetList } : undefined} />
+            dockTargetList={{ open: showTargetList, change: setTargetList }} />
         ) : handChoice ? (
           <HandChoiceControls choice={handChoice} disabled={actionDisabled || decisionAnswered} />
         ) : boardChoice ? (
@@ -328,11 +324,9 @@ export function SessionDecisionTray({
             blocks={meridianCombat.blocks} labelFor={labelFor} />
         ) : battlefieldAttacks ? (
           <BattlefieldAttackControls guided={guidedTurn} attack={battlefieldAttacks} view={view} labelFor={labelFor}
-            detached={detached} onInspect={setInspectedCard} direct={tabletop} />
-        ) : showStagedForm && !confirmConcession ? renderStagedChoice(presentation) : !tabletop && contextualAction ? (
-          renderContextualChoice(contextualAction, presentation)
-        ) : meridianContextual && showContextual ? null
-        : tabletop && !choiceMinimized && (!view.decision || view.decision.kind === "priority") ? (
+            detached={detached} onInspect={setInspectedCard} direct />
+        ) : showStagedForm && !confirmConcession ? renderStagedChoice(presentation) : meridianContextual && showContextual ? null
+        : !choiceMinimized && (!view.decision || view.decision.kind === "priority") ? (
           <MeridianPriorityActions actions={legalActions} window={actionWindow} disabled={actionDisabled}
             prompt={priorityAutomation.priorityPrompt} labelFor={labelFor}
             turnPass={priorityAutomation.turnPassControl} stopMenu={foldTools ? undefined : priorityAutomation}
@@ -357,7 +351,7 @@ export function SessionDecisionTray({
               )}
             </div>
             {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
-              : tabletop && ["mulligan", "mulligan.declare"].includes(view.decision.kind) ?
+              : ["mulligan", "mulligan.declare"].includes(view.decision.kind) ?
                 <>
                   {deviceOptions.scene && !deviceOptions.sharedMap && <label data-opening-world>
                     <span>My board</span>
@@ -376,17 +370,7 @@ export function SessionDecisionTray({
                 onToggleMana={() => setManualMana(manualMana)} onChoose={chooseAction}
                 onFirstMain={priorityAutomation.canAdvanceAtPriority ? priorityAutomation.advanceToFirstMain : undefined} />
               : <div className="action-tools">
-              {!tabletop && manaActions.length > 0 && (
-                <button
-                  type="button"
-                  className={`mana-toggle${manualMana ? " active" : ""}`}
-                  aria-pressed={manualMana}
-                  data-testid="manual-mana-toggle"
-                  onClick={() => setManualMana(manualMana)}
-                >
-                  {manualMana ? "Manual mana on" : "Manual mana"}
-                </button>
-              )}
+
               {exileCastChoice
                 ? <ExileCastChoice view={view} disabled={actionDisabled} onInspect={setInspectedCard}
                   onAnswer={(action, choices) => { if (choices) act(action, choices); else chooseAction(action); }} />

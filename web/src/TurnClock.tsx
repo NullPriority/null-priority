@@ -42,8 +42,8 @@ export function TurnClockReadout({ clock }: { clock: TurnClockSnapshot }) {
   </span>;
 }
 
-export function TurnClockControls({ gameId, turnSequence, clock, meridian }: {
-  gameId: string; turnSequence: number; clock?: TurnClockSnapshot; meridian?: boolean;
+export function TurnClockControls({ gameId, turnSequence, clock,  }: {
+  gameId: string; turnSequence: number; clock?: TurnClockSnapshot;
 }) {
   const [duration, setDuration] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ export function TurnClockControls({ gameId, turnSequence, clock, meridian }: {
   return <details>
     <summary>Turn clock</summary>
     <form onSubmit={(event) => { event.preventDefault(); void change("configure", Number(seconds)); }}>
-      <QuantityField label="Turn length (seconds)" accessibleName="Turn length (seconds)" meridian={meridian}
+      <QuantityField label="Turn length (seconds)" accessibleName="Turn length (seconds)"
         min={1} max={3600} value={seconds} inputProps={{ required: true, disabled: busy }}
         onValue={setDuration} />
       <button type="submit" className="secondary-button" disabled={busy}>

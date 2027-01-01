@@ -9,7 +9,7 @@ import { planStackCues } from "./tabletop/motion/planStackMotion";
 import { queueArtwork } from "./cardArtworkPreload";
 import { ArtworkContext } from "./matchArtwork/context.ts";
 import { previewHeaders, retainPacks } from "./matchArtwork/opaquePrints";
-import { authorizedPrint, preparePrint, rendererPreload, takeLobbyPrints, warmLobbyPrints } from "./matchArtwork/decode.ts";
+import { authorizedPrint, preparePrint, takeLobbyPrints, warmLobbyPrints } from "./matchArtwork/decode.ts";
 import {
   type Asset,
   type BoardPrint,
@@ -38,13 +38,13 @@ export { warmLobbyPrints };
 export { MatchArtworkMenu } from "./matchArtwork/MatchArtworkMenu";
 
 export function MatchArtworkProvider({ offline, ...props }: {
-  gameId: string; view: ProjectedView; children: ReactNode; tabletop?: boolean; offline?: boolean;
+  gameId: string; view: ProjectedView; children: ReactNode; offline?: boolean;
 }) {
   return offline ? <>{props.children}</> : <ConnectedArtwork {...props} />;
 }
 
-function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
-  gameId: string; view: ProjectedView; children: ReactNode; tabletop?: boolean;
+function ConnectedArtwork({ gameId, view, children }: {
+  gameId: string; view: ProjectedView; children: ReactNode;
 }) {
   const path = "/api/v1/games/" + encodeURIComponent(gameId) + "/artwork";
   const [status, update] = useState<Status>(NO_ARTWORK);
@@ -94,10 +94,10 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
     const cache: PackedArtwork = { faces: new Map(), images: new Map(), byAsset: new Map(), pending: new Map() };
     let cancelOriginals: (() => void) | undefined;
     let releasePacks: (() => void) | undefined;
-    const sealed = tabletop && view.principal.startsWith("pilot:");
+    const sealed = view.principal.startsWith("pilot:");
     void request<Preload>(path + "/preload", { signal: controller.signal, headers: previewHeaders(sealed) }).then(async result => {
       if (controller.signal.aborted || (result.version ?? "") !== version) return;
-      const manifest = rendererPreload(result, tabletop);
+      const manifest = result;
       if (sealed) releasePacks = retainPacks(path + "/preload", result.sealed);
       originalUrls.current = manifest.originals;
       cancelOriginals = queueArtwork(manifest.originals);
@@ -172,19 +172,19 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
       }
     });
     return () => { controller.abort(); cancelOriginals?.(); releasePacks?.(); };
-  }, [path, tabletop, status.saved_version, checkingStatus, view.principal]);
+  }, [path, status.saved_version, checkingStatus, view.principal]);
 
   // The owner may already be looking at the results of a private search.
   // Promote only those exact faces in the server-authorized warmup list.
   useEffect(() => {
-    if (!tabletop || !manifestReady || !view.principal.startsWith("pilot:")) return;
+    if (!manifestReady || !view.principal.startsWith("pilot:")) return;
     const seat = view.principal.slice(6);
     const choices = [...visibleFaces.values()].filter(face => face.fromPack && face.seat === seat);
     if (!choices.length) return;
     for (const face of choices) packed.current.prioritize?.(preloadKey(seat, face.oracle, face.face, face.token));
     const ids = new Set(choices.map(face => face.oracle.slice(0, 8)));
     return queueArtwork(originalUrls.current.filter(url => ids.has(url.split("/")[4])), "nearby");
-  }, [tabletop, manifestReady, view.principal, visibleFaces]);
+  }, [manifestReady, view.principal, visibleFaces]);
 
   function loaded(identity: string, cacheKey: string, width: ArtworkPreviewWidth = 488): Asset | undefined {
     const key = authorized.current.get(identity);
@@ -209,7 +209,7 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
     const latest = reads.current.get(identity);
     if (latest) return latest;
     const order = ++readOrder.current;
-    const unconfirmed = tabletop ? "unconfirmed" as const : null;
+    const unconfirmed = "unconfirmed" as const;
     const pending = (async (): Promise<PrintRead> => {
       const cache = packed.current;
       const warmed = (cache.faces.get(key)?.preview_width ?? 488) >= width;
@@ -287,7 +287,7 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
   // doing a fresh read for the destination, including explicit denials.
   const transfers = useMemo(() => {
     const moved = new Map<string, { ref: string; face: VisibleFace }>();
-    if (!tabletop || !before || reset || before.view === view) return moved;
+    if (!before || reset || before.view === view) return moved;
     const old = { scope: path, view: before.view };
     const current = { scope: path, view };
     for (const cue of planStackCues(old, current)) {
@@ -304,7 +304,7 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
       }
     }
     return moved;
-  }, [view, path, tabletop, stream]);
+  }, [view, path, stream]);
   const scope: ReadScope = {
     previousPrint: (reference, width) => {
       const old = transfers.get(reference);
@@ -317,7 +317,7 @@ function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
     savedVersion: status.saved_version, approvedSeats: status.approved_seats ?? [],
     checkingStatus,
     manifestReady,
-    revision: view.viewRevision, viewer: view.principal, visibleFaces, load, update, loaded, stream, tabletop,
+    revision: view.viewRevision, viewer: view.principal, visibleFaces, load, update, loaded, stream,
     packed: face => {
       if (!manifestReady) return;
       const key = preloadKey(face.seat, face.oracle, face.face, face.token);
@@ -343,7 +343,7 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
   // One full-resolution read per live Meridian face, including source
   // portraits in the stack and the inspector. Private pack lists retain
   // their requested thumbnail widths.
-  const width = scope?.tabletop && current && (!current.fromPack || current.publicTop) ? 976 : requestedWidth;
+  const width = current && (!current.fromPack || current.publicTop) ? 976 : requestedWidth;
   const { cacheKey, identity } = scope && visible ? artworkIdentity(scope, id, projected, width) : { cacheKey: "", identity: "" };
   const version = scope?.revision ?? -1;
   const [resolved, setResolved] = useState<{ identity: string; image: PrintRead }>();
@@ -353,7 +353,7 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
 
   useLayoutEffect(() => {
     if (!identity || !scope || !projected || cached || !readyToRead(scope, projected)
-      || (scope.tabletop && !canHavePrint(scope, projected))) return;
+      || !canHavePrint(scope, projected)) return;
     let current = true;
     void scope.load(id, projected, identity, cacheKey, String(version),width).then((image) => {
       if (current) setResolved((previous) =>

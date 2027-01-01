@@ -161,8 +161,8 @@ test("Ordinary tables skip campaign reads and keep relevant command errors", asy
   expect(table.requests).toEqual([]);
 });
 
-test("Classic campaign keeps the same objective and exit", async ({ page }) => {
-  const table = await duel(page, "classic");
+test("The root entry keeps the campaign objective and exit", async ({ page }) => {
+  const table = await duel(page, "campaign", {}, "/");
   await expect(page.getByTestId("campaign-duel-objective")).toHaveText(table.title);
   await expect(page.getByTestId("player-B")).toContainText("Goreclaw");
   await table.publish(true);

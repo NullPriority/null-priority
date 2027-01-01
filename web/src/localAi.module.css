@@ -72,9 +72,6 @@
 .assign { min-width: 0; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); padding: .8rem 1rem; }
 .assign fieldset { margin-top: 1rem; }
 /* The human deck submit bar must not float over the open AI seat form. */
-:global(.room-shell):has(.assign[open]) :global(.classic-room-workspace .room-action-bar) {
-  position: static;
-}
 .fields { display: grid; gap: .8rem; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 .assign p { margin: 0; }
 .assign small { font-weight: 450; text-transform: none; letter-spacing: normal; font-size: .8rem; }

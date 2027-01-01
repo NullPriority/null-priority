@@ -39,7 +39,7 @@ export function Sample({ id, phase, spectator, reduced, size, project = projectF
         interaction.pendingRetry ? <div role="alert">Connection lost. Acceptance unknown.{" "}
           <button onClick={interaction.retry}>Retry original command</button>
         </div> :
-        decision && !accepted ? <AdaptiveDecisionSurface meridian decisionKey={decision.id} mode="choice" label={title ?? fixtures[id]}>
+        decision && !accepted ? <AdaptiveDecisionSurface decisionKey={decision.id} mode="choice" label={title ?? fixtures[id]}>
           {presentation => <section className="decision-panel" data-testid="decision-panel">
             {decision.legal_actions[0]?.form ? <ContextualDecision autoPass={false} view={view} action={decision.legal_actions[0]} presentation={presentation}
               disabled={interaction.submitting} submitting={interaction.submitting} labelFor={labelFor}

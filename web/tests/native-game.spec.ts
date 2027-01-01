@@ -81,7 +81,7 @@ test("@browser-native authenticated room starts a supported native duel with Loc
   await page.getByTestId("create-room").click();
   const native = page.getByRole("checkbox", { name: "Experimental native rules" });
   await expect(native).toBeVisible();
-  await expect(native).not.toBeChecked();
+  await expect(native).toBeChecked();
   await expect(native).toHaveAccessibleDescription(/manual priority/i);
 
   const localAi = page.locator("details").filter({ has: page.getByText("Add Local AI", { exact: true }) });
@@ -100,7 +100,7 @@ test("@browser-native authenticated room starts a supported native duel with Loc
     await page.getByTestId("start-game").click();
     return result;
   };
-  await native.check();
+  await expect(native).toBeChecked();
   const rejected = await start();
   expect(rejected.status()).toBe(409);
   expect(rejected.request().postDataJSON().backend).toBe("native");
@@ -110,7 +110,7 @@ test("@browser-native authenticated room starts a supported native duel with Loc
   await page.getByTestId("unready-deck").click();
   await useDeck(page, a);
   await page.getByRole("combobox", { name: "Starting player" }).selectOption("B");
-  await native.check();
+  await expect(native).toBeChecked();
   const started = await start();
   expect(started.ok(), await started.text()).toBe(true);
   expect((await started.json()).game_id).toMatch(/^native_/);
@@ -173,9 +173,12 @@ test("@browser-native direct duel keeps the signed-in pilot and native priority 
   await duel.getByRole("button", { name: "Choose bot deck" }).click();
   await importDeck(b);
   const difficulty = duel.getByRole("slider", { name: "AI difficulty" });
+  const rules = duel.getByRole("checkbox", { name: "Experimental native rules" });
+  await expect(rules).toBeChecked();
+  await expect(difficulty).toHaveCount(0);
+  await rules.uncheck();
   await difficulty.press("Home");
   await difficulty.press("ArrowRight");
-  const rules = duel.getByRole("checkbox", { name: "Experimental native rules" });
   await rules.check();
   await expect(difficulty).toHaveCount(0);
   await rules.uncheck();

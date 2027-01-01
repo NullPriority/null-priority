@@ -99,8 +99,6 @@ export default defineConfig({
       env: {
         ...process.env,
         MTG_E2E_SERVER_PORT: String(serverPort),
-        VITE_TABLETOP_ENABLED: process.env.VITE_TABLETOP_ENABLED ?? "1",
-        VITE_TABLETOP_DUAL_RENDERER: process.env.VITE_TABLETOP_DUAL_RENDERER ?? "1",
         MTG_E2E_WEB_PORT: String(webPort),
       },
     }] : []),

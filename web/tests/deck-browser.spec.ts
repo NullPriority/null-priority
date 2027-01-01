@@ -40,7 +40,7 @@ async function openLibrary(page: Page) {
     }
   });
   await allowArtwork(page);
-  const production = process.env.MTG_E2E_PRODUCTION_ROOT === "1" || process.env.VITE_TABLETOP_DUAL_RENDERER === "0";
+  const production = process.env.MTG_E2E_PRODUCTION_ROOT === "1";
   await page.goto((production ? "/" : "/tabletop") + "#/decks");
 }
 

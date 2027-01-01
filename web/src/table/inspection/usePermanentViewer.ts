@@ -9,7 +9,6 @@ import { activationRows, type ActivationControls } from "./InlineActivation";
 type Choose = (action: LegalAction, opener?: HTMLElement, review?: boolean, intent?: "inline") => void;
 type ViewerOptions = {
   view: ProjectedView | null;
-  tabletop: boolean;
   manualMana: boolean;
   selectedAction: LegalAction | null;
   clearInspectionPin: () => void;
@@ -20,20 +19,20 @@ type ViewerOptions = {
 };
 
 export function usePermanentViewer({
-  view, tabletop, manualMana, selectedAction, clearInspectionPin, inspect, context, choose, alternatives,
+  view, manualMana, selectedAction, clearInspectionPin, inspect, context, choose, alternatives,
 }: ViewerOptions) {
   const [pin, setPin] = useState<{ ref: string; incarnation: JsonValue; scope: string }>();
   const scope = JSON.stringify([view?.principal, view?.timeline]);
   const battlefield = useMemo(() => {
     const cards = new Map<string, JsonValue>();
-    if (tabletop && view) for (const player of Object.values(record(view.state.players))) {
+    if (view) for (const player of Object.values(record(view.state.players))) {
       for (const card of list(record(player).bf)) {
         const ref = record(card).id;
         if (typeof ref === "string") cards.set(ref, card);
       }
     }
     return cards;
-  }, [tabletop, view]);
+  }, [view]);
   const source = selectedAction?.action === "activate" ? String(selectedAction.source ?? selectedAction.card ?? "") : "";
   const pinned = pin && scope === pin.scope && battlefield.has(pin.ref)
     && (record(battlefield.get(pin.ref)).incarnation ?? null) === pin.incarnation ? pin.ref : undefined;
@@ -63,7 +62,7 @@ export function usePermanentViewer({
   function chooseCardAction(actions: LegalAction[], card?: JsonValue, opener?: HTMLElement) {
     if (card) inspect(card);
     const [action] = actions;
-    if (tabletop && card && action && actions.every(item => item.action === "activate")
+    if (card && action && actions.every(item => item.action === "activate")
       && (actions.length > 1 || !action.mana_ability || requiresManaPaymentChoice(action))) {
       if (battlefield.has(String(record(card).id))) pinCard(card);
       else alternatives(actions);

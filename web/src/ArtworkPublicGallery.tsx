@@ -8,9 +8,6 @@ import { ArtworkTemplateGrid, ArtworkTemplateImage, ArtworkTemplateSearch, match
 import { useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import "./artwork-public-gallery.css";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
-import { tableRendererMode } from "./tabletop/tabletopRoute";
-
-const meridian = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER) !== "classic";
 
 export default function ArtworkPublicGallery({ onChoose, onCreator, onClose, embedded }: { onCreator?: (template: CreatorRecipe) => void; embedded?: boolean; onChoose?: (id: string) => void; onClose?: () => void }) {
   const [query, setQuery] = useState(() => onChoose ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
@@ -61,10 +58,10 @@ export default function ArtworkPublicGallery({ onChoose, onCreator, onClose, emb
   }
 
   const Container = embedded || onChoose ? "div" : "main";
-  return <Container className="public-artwork-gallery" data-meridian-lobby={meridian || undefined}>
+  return <Container className="public-artwork-gallery" data-meridian-lobby="">
     <header>
-      {!embedded && !onChoose && <a className={meridian ? "lobby-brand" : undefined} href={meridian ? "/tabletop" : "/"}>
-        {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority
+      {!embedded && !onChoose && <a className="lobby-brand" href="/tabletop">
+        <img className="meridian-lobby-mark" src={nullMark} alt="" />Null Priority
       </a>}
       {!embedded && <h1>{onChoose ? "Choose a template" : "Artwork template gallery"}</h1>}
       <p>Browse {presets.length} curated treatments or discover recipes from other creators in Community.</p>

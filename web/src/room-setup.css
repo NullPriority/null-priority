@@ -1,7 +1,5 @@
 .seat-footer { grid-column: 1 / -1; }
 .seat-identity { min-width: 0; }
-.classic-room-workspace:has(.room-action-bar) .start-bar { position: static; }
-.classic-room-seating, .classic-room-workspace, .classic-room-workspace > div { display: contents; }
 
 .page-shell.room-shell[data-meridian-lobby] { max-inline-size: 105rem; }
 .room-shell[data-meridian-lobby] .room-header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; }

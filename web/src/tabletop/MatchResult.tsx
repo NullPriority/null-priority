@@ -4,7 +4,7 @@ import type { GameLifecycle } from "../api";
 import { CampaignMatchup, campaignLossText, useCampaignDuel } from "../gameSession/CampaignDuel";
 import styles from "./finale.module.css";
 
-export type MatchResultDetails = { motion: boolean; turn?: number; step: string; play?: string; actor?: string | null; classic?: boolean };
+export type MatchResultDetails = { motion: boolean; turn?: number; step: string; play?: string; actor?: string | null };
 
 function Crest({ crowned }: { crowned: boolean }) {
   return <svg className={styles.crest} viewBox="0 0 250 92" aria-hidden="true" fill="none" stroke="currentColor">
@@ -53,7 +53,7 @@ export function MatchResult({ lifecycle, details, children }: {
   const heading = duel ? draw ? "Draw" : !winner ? "Duel complete" : win ? "Victory" : "Defeat" : title;
   const play = lifecycle.campaign && details?.actor && details.play
     ? campaignLossText(duel, details.actor, details.play) : details?.play;
-  if (!details || details.classic) return <div className="game-over-banner" role="status" data-testid="game-over-banner"
+  if (!details) return <div className="game-over-banner" role="status" data-testid="game-over-banner"
     data-campaign-result={duel ? tone : undefined}>
     <strong>{duel?.objective ?? "Game complete"}</strong><span>{heading}</span>
     {duel && play && <span>{play}</span>}{children}

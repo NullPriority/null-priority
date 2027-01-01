@@ -1,5 +1,4 @@
-import { useContext, useId } from "react";
-import { ChoiceDockContext } from "../AdaptiveDecisionSurface.tsx";
+import { useId } from "react";
 import { ChoiceRows, FieldLabel, text } from "../ChoiceRows.tsx";
 import { ManaText, spokenMana } from "../ManaText.tsx";
 import { QuantityField } from "../QuantityField.tsx";
@@ -17,7 +16,7 @@ export function ManaPoolPayment({ field, value, onValue }: {
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   const allocation = record(value);
   return (
     <details className="choice-field mana-pool">
@@ -27,10 +26,10 @@ export function ManaPoolPayment({ field, value, onValue }: {
         const id = text(row.id);
         const code = manaCode(text(row.color || row.label));
         return (
-          <QuantityField key={id} className="choice-option" meridian={meridian} min={0} max={Number(row.maximum)}
-            label={meridian && code ? <><ManaText text={`{${code}}`} />
+          <QuantityField key={id} className="choice-option"  min={0} max={Number(row.maximum)}
+            label={code ? <><ManaText text={`{${code}}`} />
               <span>{text(row.label).replace(/^[WUBRGC] · /, "")} ×{text(row.maximum)}</span></> : text(row.label)}
-            accessibleName={text(row.label)} labelAfter
+            accessibleName={text(row.label)}
             value={Number(allocation[id] ?? 0)} onValue={raw => {
               const next = { ...allocation };
               const amount = Number(raw);
@@ -91,7 +90,7 @@ export function ManaModes({
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   const selected = JSON.stringify(value ?? {});
   const allowed = list(field.allowed_colors).map(String);
   if (allowed.length) {
@@ -102,7 +101,7 @@ export function ManaModes({
       <fieldset className="choice-field mana-modes">
         <legend><FieldLabel field={field} /></legend>
         {field.count_parameter === "x" && <small>Announced X · {total}</small>}
-        {meridian && !field.single_color
+        {!field.single_color
           ? <p className="choice-help" role="status">Any combination · {assigned} of {total} assigned</p>
           : <p>Add {total} mana{field.single_color ? " of one color" : " in any combination"}.</p>}
         {assigned > total && <button type="button" onClick={() => onValue({})}>Clear allocation</button>}
@@ -111,10 +110,10 @@ export function ManaModes({
             <input type="radio" name={text(field.name)}
               checked={Number(allocation[color] ?? 0) === total && Object.keys(allocation).includes(color)}
               onChange={() => onValue({ [color]: total })} />
-            {meridian ? <ManaText text={`{${color}}`} /> : <span>{color}</span>}
+            <ManaText text={`{${color}}`} />
           </label>
-        ) : <QuantityField key={color} className="choice-option" meridian={meridian}
-          label={meridian ? <ManaText text={`{${color}}`} /> : <span>{color}</span>} accessibleName={`${color} mana to add`} labelAfter
+        ) : <QuantityField key={color} className="choice-option"
+          label={<ManaText text={`{${color}}`} />} accessibleName={`${color} mana to add`}
           min={0} max={total} stepLimit={total - assigned + Number(allocation[color] ?? 0)}
           value={Number(allocation[color] ?? 0)} onValue={raw => onValue({ ...allocation, [color]: Number(raw) })} />)}
         </div>

@@ -147,12 +147,12 @@ class StableReleaseTests(unittest.TestCase):
         shutil.copytree(old / "app", new / "app")
         record = slots.read(old / "verified-release-candidate.json")
         path = new / "verified-release-candidate.json"
-        record["production_browser"]["environment"]["VITE_TABLETOP_DUAL_RENDERER"] = "1"
+        record["production_browser"]["environment"]["VITE_GUEST_RETURN"] = "0"
         slots.atomic(path, record)
         target.update(slot=new.name, receipt=slots.sha(path))
         with self.assertRaises(slots.Refused):
             self.change(target)
-        record["production_browser"]["environment"]["VITE_TABLETOP_DUAL_RENDERER"] = "0"
+        record["production_browser"]["environment"]["VITE_GUEST_RETURN"] = "1"
         record["production_browser"]["suite"] = "@T21"
         slots.atomic(path, record)
         target.update(receipt=slots.sha(path))

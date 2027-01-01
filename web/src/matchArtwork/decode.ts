@@ -57,19 +57,7 @@ export function takeLobbyPrints(game: string) {
   return claimed;
 }
 
-// The room and match return the same authorized list of full prints.
-// Classic renders the normal preview. Preserve every face, token key and
-// printing coordinate, changing only the image variant and preview width.
-export function rendererPreload(manifest: Preload, tabletop: boolean): Preload {
-  if (tabletop) return manifest;
-  return {
-    ...manifest,
-    originals: (manifest.originals ?? []).map(url => url.replace("?size=png&", "?size=normal&").replace("&preview_width=976", "")),
-    faces: manifest.faces.map(face => ({ ...face, preview_width: 488 })),
-  };
-}
-
-export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
+export function warmLobbyPrints(room: string, guest: string) {
   const controller = new AbortController();
   const { signal } = controller;
   let cancel: (() => void) | undefined;
@@ -89,11 +77,11 @@ export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
   if (lobbyScope !== scope) lobbyPrints.clear();
   lobbyScope = scope;
   const path = "/api/v1/rooms/" + encodeURIComponent(room) + "/artwork/preload";
-  void request<Preload>(path, { signal, headers: previewHeaders(tabletop) })
+  void request<Preload>(path, { signal, headers: previewHeaders(true) })
     .then(async result => {
       if (signal.aborted) return;
-      const manifest = rendererPreload(result, tabletop);
-      if (tabletop) releasePacks = retainPacks(path, result.sealed);
+      const manifest = result;
+      releasePacks = retainPacks(path, manifest.sealed);
       // Queue the exact renderer URLs. A new seat need not download an
       // already-authorized revision again, even when readiness toggles.
       cancel = queueArtwork(manifest.originals);
@@ -128,7 +116,7 @@ export function warmLobbyPrints(room: string, guest: string, tabletop = true) {
 // its exact face once the object itself is visible. Other players' reveals
 // still require their own reference-specific response.
 export function authorizedPrint(scope: ReadScope, face: VisibleFace, identity: string, key: string, width: ArtworkPreviewWidth) {
-  const owner = scope.tabletop && width === 976 && !scope.checkingStatus && !face.token && !face.ownHand
+  const owner = width === 976 && !scope.checkingStatus && !face.token && !face.ownHand
     && scope.viewer === "pilot:" + face.seat
     && scope.approvedSeats.includes(face.seat) && scope.manifestReady;
   const pack = face.fromPack || owner || (face.token && width === 488) ? scope.packed(face) : undefined;

@@ -6,7 +6,6 @@
   background: var(--surface);
 }
 
-.classic-room-seating:has(.codex-seat-setup[open]) .start-bar { position: static; }
 .codex-seat-setup > summary { cursor: pointer; width: fit-content; font-weight: 700; }
 .codex-seat-setup-body, .codex-seat-editor fieldset { display: grid; gap: .85rem; }
 .codex-seat-setup-body { margin-top: .8rem; }

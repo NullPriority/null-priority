@@ -4,13 +4,13 @@ import { queueArtwork } from "../cardArtworkPreload";
 import { assessBracket } from "../commanderBracket";
 import { bracketLabel, deckFormatLabel } from "../DeckWorkspace";
 
-export function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }: {
+export function DeckTile({ deck, path, selected, prepare, saved }: {
   saved?: SavedDeck;
   deck: DeckTileData & { like_count?: number; publication_kind?: PublicDeckSummary["publication_kind"] };
   path: string;
   selected: boolean;
   prepare?: () => void;
-  showWorkspace: () => void;
+
 }) {
   const check = saved?.game_changers?.length && (!deck.format || deck.format === "commander")
     ? assessBracket(saved.game_changers.map(card => ({ ...card, board: "mainboard" }))) : undefined;
@@ -21,7 +21,7 @@ export function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }
   }
   return <a className="deck-rail-tile" href={path} aria-current={selected ? "page" : undefined}
     title={[deck.name, ...deck.commanders].join(" · ")}
-    onFocus={warm} onPointerEnter={warm} onClick={showWorkspace}>
+    onFocus={warm} onPointerEnter={warm}>
     <DeckArt faces={deck.commander_art} className="deck-rail-art" />
     {saved && <div className="deck-tile-meta">
       <span>{saved.public ? "Public" : "Private"}</span>

@@ -1,5 +1,3 @@
-import { useContext } from "react";
-import { ChoiceDockContext } from "../AdaptiveDecisionSurface.tsx";
 import { ChoiceRows, choicePageSize, FieldLabel, optionLabel, testValue, text } from "../ChoiceRows.tsx";
 import { DestinationPiles } from "../DestinationPiles.tsx";
 import { QuantityField } from "../QuantityField.tsx";
@@ -116,7 +114,7 @@ export function DamageAssignments({
   onInspect?: ChoiceInspectHandler;
   onEndInspection?: () => void;
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   function damageName(ref: string) {
     const card = cards?.get(ref);
     if (!card || !onInspect) return labelFor(ref);
@@ -163,7 +161,7 @@ export function DamageAssignments({
               const current = shares.get(source)?.get(target) ?? 0;
               const label = labelFor(target);
               return <QuantityField key={target} label={damageName(target)}
-                accessibleName={meridian ? `${labelFor(source)} damage to ${label}` : label} meridian={meridian}
+                accessibleName={`${labelFor(source)} damage to ${label}`}
                 min={0} max={power} stepLimit={remaining + current} value={current}
                 onValue={raw => update(source, target, Number(raw))} />;
             })}
@@ -180,14 +178,14 @@ export function QuantityMap({ field, value, onValue, labelFor }: {
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
 }) {
-  const { meridian } = useContext(ChoiceDockContext);
+
   const amounts = record(value);
   const budget = Number(field.exact_total ?? field.maximum_total);
   const total = Object.values(amounts).reduce<number>((sum, amount) => sum + Number(amount), 0);
   return (
     <fieldset className="choice-field target-allocation">
       <legend><FieldLabel field={field} /></legend>
-      <p role={meridian ? "status" : undefined}>{total} of {budget} assigned{meridian ? ` · ${budget - total} remaining` : ""}</p>
+      <p role={"status"}>{total} of {budget} assigned{` · ${budget - total} remaining`}</p>
       {Number(field.minimum_each) > 1 &&
         <small>Assign zero or at least {text(field.minimum_each)} to each.</small>}
       <ChoiceRows rows={list(field.options)}>{rawOption => {
@@ -196,9 +194,9 @@ export function QuantityMap({ field, value, onValue, labelFor }: {
         const current = Number(amounts[ref] ?? 0);
         const available = typeof option.maximum === "number" ? option.maximum : undefined;
         const label = available === undefined ? labelFor(ref) : text(option.label);
-        return <QuantityField key={ref} className="choice-option" meridian={meridian}
+        return <QuantityField key={ref} className="choice-option"
             inputProps={{ "data-testid": `choice-${text(field.name)}-${testValue(ref)}` }}
-            label={<span>{label}{available !== undefined && ` · ${available} available`}</span>} accessibleName={label} labelAfter
+            label={<span>{label}{available !== undefined && ` · ${available} available`}</span>} accessibleName={label}
             min={0} max={Math.min(available ?? budget, Number(field.maximum_each ?? budget))} stepLimit={budget - total + current}
             value={current} onValue={raw => {
               const next = { ...amounts };
@@ -232,7 +230,7 @@ export function ObjectMap({
   const optionKeys = new Set(rawKeys).size === options.length && !rawKeys.includes("")
     ? rawKeys : options.map((_, index) => String(index));
   const destinations = options;
-  if (useContext(ChoiceDockContext).meridian && view && field.name === "destinations" && destinations.length === 2
+  if (view && field.name === "destinations" && destinations.length === 2
     && destinations.every(o => o.available !== false && text(o.value))) {
     const keys = list(field.keys).map(text);
     return <fieldset className="choice-field choice-partition">

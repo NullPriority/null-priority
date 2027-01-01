@@ -46,7 +46,7 @@ export function CardChoiceGrid({
   onInspect?: (card: JsonValue) => void;
   onEndInspection?: () => void;
 }) {
-  const { meridian, docked, reviewingCards, reviewCards } = useContext(ChoiceDockContext);
+  const {  docked, reviewingCards, reviewCards } = useContext(ChoiceDockContext);
   const options = useMemo(() => list(field.options).map(asRecord), [field.options]);
   const singleChoice = field.control === "ref" || field.control === "select";
   const selected = singleChoice && typeof value === "string" && value ? [value] : list(value).map(String);
@@ -56,13 +56,13 @@ export function CardChoiceGrid({
   const [layoutChoice, setPanelMode] = useState<"list" | "cards">();
   const [shortScreen, setShortScreen] = useState(false);
   useLayoutEffect(() => {
-    if (!meridian || !search) return;
+    if (!search) return;
     const query = window.matchMedia("(min-width: 540px) and (max-height: 520px)");
     const check = () => setShortScreen(query.matches);
     check();
     query.addEventListener("change", check);
     return () => query.removeEventListener("change", check);
-  }, [meridian, search]);
+  }, [search]);
   const panelMode = layoutChoice ?? (options.length > 24 || shortScreen ? "list" : "cards");
   const [wideResults, setWideResults] = useState(options.length <= 6);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -94,19 +94,19 @@ export function CardChoiceGrid({
   const countLabel = min === max ? `${selected.length} / ${max} selected` : `${selected.length} selected · choose ${min}–${max}`;
   const source = search ? "library" : field.name === "cards" ? "hand" : "battlefield";
   const decision = view.decision;
-  const choiceKey = JSON.stringify([decision?.id, field.name, meridian]);
+  const choiceKey = JSON.stringify([decision?.id, field.name, true]);
   const copyHistory = useRef<{ key: string; copies: Map<string, Map<string, number>> } | undefined>(undefined);
-  const locations = useMemo(() => meridian ? choiceLocations(view) : undefined, [meridian, view]);
+  const locations = useMemo(() => choiceLocations(view), [view]);
   const mayInspectSearch = search && (decision?.kind === "search.fetch" || decision?.kind === "semantic.search")
     && Boolean(decision.actor) && view.principal === "pilot:" + decision.actor;
   const inspect = (ref: string, card: JsonValue | undefined, available: boolean, tile: HTMLElement) => {
-    if (meridian && !available) return;
+    if (!available) return;
     setPreviewed(ref);
     if ((mayInspectSearch || locations?.get(ref)?.zone === "Battlefield")
         && available && card !== undefined && !tile.closest(":modal")) onInspect?.(card);
   };
   const endInspection = (tile: HTMLElement) => {
-    if ((mayInspectSearch || meridian) && !tile.closest(":modal")) onEndInspection?.();
+    if (!tile.closest(":modal")) onEndInspection?.();
   };
   useLayoutEffect(() => {
     const previous = reviewFocus.current;
@@ -183,15 +183,15 @@ export function CardChoiceGrid({
   }, [compact, reviewTab]);
 
   const { rows, copies } = useMemo(() => {
-    const prior = meridian && copyHistory.current?.key === choiceKey ? copyHistory.current.copies : undefined;
+    const prior = copyHistory.current?.key === choiceKey ? copyHistory.current.copies : undefined;
     const copies = new Map(prior ? [...prior].map(([name, refs]) => [name, new Map(refs)] as const) : []);
-    const allowed = meridian && Array.isArray(field.legal_refs) ? new Set(field.legal_refs) : null;
+    const allowed = Array.isArray(field.legal_refs) ? new Set(field.legal_refs) : null;
     const rows = options.map((candidate) => {
       const ref = String(candidate.value);
       const available = candidate.available !== false && (!allowed || allowed.has(ref));
       const option = available ? candidate : { ...candidate, available: false };
-      const card = !meridian || available ? cards.get(ref) : undefined;
-      const name = meridian && !available ? "Unavailable card" : card ? cardName(card)
+      const card = available ? cards.get(ref) : undefined;
+      const name = !available ? "Unavailable card" : card ? cardName(card)
         : option.label && option.label !== ref ? String(option.label) : ref;
       const previous = copies.get(name) ?? new Map<string, number>();
       const copy = previous.get(ref) ?? previous.size + 1;
@@ -200,7 +200,7 @@ export function CardChoiceGrid({
       return { option, card, ref, copy, metadata: searchCardMetadata(card, name, view.definitions) };
     });
     return { rows, copies };
-  }, [options, cards, view.definitions, choiceKey, meridian, field.legal_refs]);
+  }, [options, cards, view.definitions, choiceKey, field.legal_refs]);
   useLayoutEffect(() => { copyHistory.current = { key: choiceKey, copies }; }, [choiceKey, copies]);
   const owners = [...new Set(rows.flatMap(row => {
     const owner = row.card && locations?.get(row.ref)?.owner;
@@ -234,11 +234,11 @@ export function CardChoiceGrid({
   const previewOriginal = (card?: JsonValue) => warmArtwork(card, search ? "normal" : "small");
   useArtworkPreload(results.slice(0, 6).map(({ card }) => previewOriginal(card)), "nearby");
   const displayedPreview = results.find((row) => row.ref === previewed && row.card)?.card
-    ?? (meridian ? rows.find(row => row.ref === selected[0])?.card : cards.get(selected[0]))
+    ?? (rows.find(row => row.ref === selected[0])?.card)
     ?? results.find(row => row.card)?.card;
   const canReview = Boolean(reviewCards && rows.some(row => row.card));
   const count = <p className="card-choice-count" aria-live="polite">{countLabel}</p>;
-  if (docked && !reviewingCards && meridian && search && mayInspectSearch) {
+  if (docked && !reviewingCards && search && mayInspectSearch) {
     return <LibrarySearchPanel
       field={field}
       view={view}
@@ -295,9 +295,9 @@ export function CardChoiceGrid({
 
   return (
     <fieldset className={`choice-field card-choice${search ? " card-choice-search" : ""}`}
-      data-small-selection={options.length <= 4 || undefined} data-meridian-card-choices={meridian || undefined}>
+      data-small-selection={options.length <= 4 || undefined} data-meridian-card-choices>
       <legend>{search ? "Available cards" : String(field.label)}</legend>
-      {meridian ? <div className="card-choice-view-tools">
+      <div className="card-choice-view-tools">
         {count}
         {owners.length > 1 && <label className="card-choice-owner-filter" hidden={showPreviewOnly}>
           Owner
@@ -330,7 +330,7 @@ export function CardChoiceGrid({
         {selectedLabels.length > 0 && <small className="card-choice-selection" aria-label="Selected cards">
           Selected {selectedLabels.join(", ")}
         </small>}
-      </div> : count}
+      </div>
       {search && options.length > 0 && <div className="library-choice-filters" hidden={showPreviewOnly}>
         <label className="choice-filter">
           <span>Filter cards by name</span>
@@ -375,7 +375,7 @@ export function CardChoiceGrid({
               const printing = card ? printingLabel(card) : "";
               const cardState = asRecord(card);
               const designation = cardState.cmd ? "Commander" : cardState.tok ? "Token" : "";
-              const context = meridian && card && (!search || copy)
+              const context = card && (!search || copy)
                 ? cardChoiceLabels(card, locations?.get(ref) ?? (search ? { zone: "Library" } : undefined)) : [];
               return (
                 <button key={ref} type="button" className="card-choice-button"
@@ -398,7 +398,7 @@ export function CardChoiceGrid({
                   }}>
                   {designation && <small>{designation}</small>}
                   {card
-                    ? <ChoiceCardTile value={card} view={view} table={!meridian && !search} showPrintedCost={!search} />
+                    ? <ChoiceCardTile value={card} view={view} showPrintedCost={!search} />
                     : <strong>{name}</strong>}
                   {copy && <small>{copy}</small>}
                   {printing && <small>{printing}</small>}
@@ -412,7 +412,7 @@ export function CardChoiceGrid({
           aria-labelledby={compact ? tabId + "-preview" : undefined} aria-label={compact ? undefined : "Card preview"}
           tabIndex={compact ? 0 : reviewingCards ? -1 : undefined} hidden={compact && !showPreviewOnly}>
           <CardInspector value={displayedPreview ?? null} view={view} imageSize={reviewingCards ? "large" : "normal"}
-            showCurrentKeywords={meridian} />
+            showCurrentKeywords />
         </section>}
       </div>
     </fieldset>

@@ -168,11 +168,19 @@ $env:MTG_CARD_DB = "data/test-ci.sqlite3"
 the production client build. The legacy `--no-open` flag is a compatibility
 alias for the safe default.
 
-The packaged browser uses Meridian at `/` and accepts the existing `/tabletop`
-link. The normal build keeps the Classic renderer out of the application controls.
-For Classic-only verification, set `VITE_TABLETOP_ENABLED=0` before rebuilding.
-The browser test harness sets `VITE_TABLETOP_DUAL_RENDERER=1` to exercise both
-renderers in the same development build.
+The lobby and table use Meridian at both `/` and `/tabletop`.
+The host advertises native game support after verifying the Rust extension,
+pack, and card database. Supported rooms and local duels default to Rust.
+An unsupported deck must be corrected or the player must explicitly select
+the reference rules. Existing games keep their assigned backend.
+
+For an isolated native browser check, set `MTG_CARD_DB`, `MTG_NATIVE_GAME_PACK`
+and `NP_VERIFIED_NATIVE_APP_ADAPTER` to absolute paths for the matching pin,
+pack and installed `_np_rules_native` extension built from `np-python` with
+`native-game`. Use a pack whose first two decks are suitable for a duel.
+Run `npm run e2e:rust` in `web`. The runner checks the loaded extension and
+requires the browser cases to execute. The Python host handles authentication,
+rooms and transport. The Rust engine owns native game decisions and commands.
 
 New games advance through empty priority windows automatically. Start with
 `--full-priority-windows` when a local diagnostic needs to observe each
@@ -870,10 +878,9 @@ directory, a disposable test fixture and a dedicated loopback test port.
 & $buildPython -I -B scripts/release_browser.py $head $tree $output $fixture --port $testPort
 ```
 
-This sets `VITE_TABLETOP_ENABLED=1`, `VITE_TABLETOP_DUAL_RENDERER=0`,
-`VITE_GUEST_RETURN=1` and the full commit in `QUORUNE_BUILD_ID`. It runs
+This sets `VITE_GUEST_RETURN=1` and the full commit in `QUORUNE_BUILD_ID`. It runs
 the isolated headless `@browser-production-root` journey against the actual
-distribution. Run dual-renderer development coverage separately. Preserve
+distribution. Preserve
 the report and bind `production-browser.json` as `production_browser` in
 the independent receipt. Run the normal package, data, session, native ABI,
 pilot, browser and rollback checks before authorizing the exact candidate.

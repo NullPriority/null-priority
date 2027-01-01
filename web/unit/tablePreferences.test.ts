@@ -16,7 +16,7 @@ test("table preferences default to automatic mana and automatic empty passes", (
   assert.deepEqual(parseTablePreferences("not json"), DEFAULT_TABLE_PREFERENCES);
 });
 
-test("Meridian splits a saved combined stack stop without changing Classic's setting", () => {
+test("Meridian splits a saved combined stack stop and retains the saved preference", () => {
   const legacy = parseTablePreferences('{"holdNewStack":true}');
   assert.deepEqual(newStackStops(legacy), { spells: true, abilities: true });
   const split = parseTablePreferences('{"holdNewStack":true,"holdNewSpells":false,"holdTargetedCreatures":true}');

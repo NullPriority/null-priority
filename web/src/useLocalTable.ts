@@ -21,7 +21,7 @@ export type TableLauncherProps = {
   navigationGuard?: RefObject<LobbyNavigationGuard | null>;
   onBusy?: (busy: boolean) => void;
   initialDifficulty?: LocalAiLevel;
-  meridian?: boolean;
+
   guest: Guest | null;
   onGuest?: (player: Guest) => void;
   onRoom: (room: Room, code: string, player: Guest, rules?: MatchRules) => void;
@@ -78,7 +78,7 @@ function reviewIssue(room: Room, { lineup, watch, difficulty }: Setup) {
 }
 
 /** One ordinary private room per explicit click. No background seat assignment or external pilot. */
-export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuard, onBusy, nativeMatches, nativePriority }: TableLauncherProps, previewMap?: string) {
+export function useLocalTable({ guest, onGuest, onRoom, navigationGuard, onBusy, nativeMatches, nativePriority }: TableLauncherProps, previewMap?: string) {
   const [phase, setPhase] = useState<Phase>();
   const [count, setCount] = useState(0);
   const [seconds, setSeconds] = useState(0);
@@ -90,8 +90,8 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuar
   const pending = useRef(false);
   const cancelled = useRef(false);
   const busy = Boolean(phase);
-  useDuelArrival(Boolean(arrival || (meridian && previewMap)), arrival?.guestId ?? guest?.guest_id,
-    arrival?.roomId, arrival?.map ?? previewMap, count, Boolean(meridian));
+  useDuelArrival(Boolean(arrival || previewMap), arrival?.guestId ?? guest?.guest_id,
+    arrival?.roomId, arrival?.map ?? previewMap, count);
 
   // The same guard handles header links, browser history and account exits.
   // Once Start is submitted, stay here until we know which table to open.
