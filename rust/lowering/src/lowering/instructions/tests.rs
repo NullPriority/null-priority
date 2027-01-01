@@ -36,6 +36,143 @@ use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
 use super::super::input::AbilityIR;
 use super::helpers::*;
 
+#[test]
+fn modal_cohort_regeneration_preserves_an_uncoupled_mode() {
+    let effect=json!({"op":"regenerate","player":"$controller","schema_version":2,"scope":"controller_creatures"});
+    let (record,mut program)=make_ctx_data("resolve","stack",Some("{B}"),vec![
+        "permanent.regeneration.controlled_creature_set", "permanent.regeneration.self_activation",
+    ],Vec::new());
+    program.abilities[0].target_schema=Some(json!({"mode_count":1,"modes":{
+        "mode_1":{"effects":[effect.clone()],"mechanics":["regenerate"],"groups":[]},
+        "mode_2":{"effects":[{"op":"draw","count":1,"player":"$controller","private":true}],"mechanics":["draw"],"groups":[]}
+    }}));
+    let lower=|mode| {
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0])
+            .unwrap().for_mode(mode).unwrap().for_instruction(0);
+        lower_instruction_with_derivatives(&ctx,&effect,&[],&mut vec![])
+    };
+    assert_eq!(lower(0).unwrap(),Operation::RegenerateControlledCreatures);
+    assert!(lower(1).is_err());
+}
+
+#[test]
+fn missing_color_sweep_forms_five_closed_color_branches() {
+    use _np_rules_native::game::artifacts::ManaColor;
+    let effect=json!({"op":"destroy_all","source":"$source","set":{
+        "controller_relation":"any","exclude_source":false,"target_controller":null,"missing_color_version":1,
+        "query":{"zones":["battlefield"],"types_all":["creature"]}
+    }});
+    let lower=|effect:&Value| {
+        let (record,program)=make_ctx_data("resolve","stack",Some("{W}{U}{B}{R}{G}"),vec![
+            "permanent.destroy.creatures_missing_a_color","permanent.destroy.fixed_set",
+        ],vec![effect.clone()]);
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        lower_instruction_with_derivatives(&ctx,effect,&[],&mut vec![])
+    };
+    let Operation::DestructionBatch { batch } = lower(&effect).unwrap() else { panic!() };
+    let RecipientRef::Battlefield { predicate } = batch.recipients else { panic!() };
+    assert_eq!(predicate.types_all,[CardType::Creature]);
+    let excluded:Vec<_>=predicate.any_of.iter().map(|branch|branch.colors_none[0]).collect();
+    assert_eq!(excluded,[ManaColor::White,ManaColor::Blue,ManaColor::Black,ManaColor::Red,ManaColor::Green]);
+    let mut near=effect;
+    near["set"]["exclude_source"]=json!(true);
+    assert!(lower(&near).is_err());
+}
+
+#[test]
+fn foretold_scry_is_bound_to_the_ordered_destruction() {
+    let branch = json!({"op":"apply_if_public_condition","schema_version":73,"player":"$controller",
+        "cast_fact":"$context.was_foretold","condition":{"kind":"foretold_cast","schema_version":1},
+        "effects":[{"count":2,"op":"scry","player":"$controller"}],
+        "mechanic_ids":["scry"],"prefix_mechanic_ids":["destroy","cr-115-targets"]});
+    let lower=|prefix:&Value,branch:&Value| {
+        let (record,program)=make_ctx_data("resolve","stack",Some("{2}{B}"),vec![
+            "permanent.destroy.effect","target.revalidate_resolution","library.scry.fixed_controller",
+            "resolution.effect.foretold_cast_fact","resolution.effect.public_condition",
+        ],vec![prefix.clone(),branch.clone()]);
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(1);
+        lower_instruction_with_derivatives(&ctx,branch,&[TargetRequirement::Creature],&mut vec![])
+    };
+    let destroy=json!({"op":"destroy","card":"$target.0"});
+    assert!(matches!(lower(&destroy,&branch).unwrap(),Operation::Conditional {
+        condition: EffectCondition::PublicCondition(_np_rules_native::game::artifacts::quantity::PublicCondition::DeclaredCastCost { cost_kind,instance_id:None }),
+        then_body,else_body,
+    } if cost_kind=="foretell" && then_body.len()==1 && else_body.is_empty()));
+    assert!(lower(&json!({"op":"bounce","card":"$target.0"}),&branch).is_err());
+}
+
+#[test]
+fn attacking_creature_drain_uses_one_public_count_for_opponent_and_controller() {
+    let raw=json!({"op":"foul_tongue_shriek_attacking_drain","player":"$controller","version":1});
+    let (record,program)=make_ctx_data("resolve","stack",Some("{B}"),
+        vec!["spell.drain.attacking_creatures_you_control"],vec![raw.clone()]);
+    let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+    let Operation::LifeBatch {batch}=lower_instruction_with_derivatives(&ctx,&raw,&[TargetRequirement::OpponentPlayer],&mut vec![]).unwrap()
+        else { panic!() };
+    assert_eq!(batch.losers,RecipientRef::AnnouncedTarget {slot:0});
+    let CompanionGain::Simultaneous {amount,recipient} = batch.gain else { panic!() };
+    assert_eq!(recipient,RecipientRef::Controller);
+    assert_eq!(amount,batch.amount);
+    assert!(lower_instruction_with_derivatives(&ctx,&raw,&[TargetRequirement::Player],&mut vec![]).is_err());
+}
+
+#[test]
+fn source_bound_attacking_drain_recovers_only_the_printed_opponent_target() {
+    let raw = json!({"op":"foul_tongue_shriek_attacking_drain","player":"$controller","version":1});
+    let (record, mut program) = make_ctx_data("resolve","stack",Some("{B}"),
+        vec!["spell.drain.attacking_creatures_you_control"], vec![raw]);
+    let check = |program: &CardProgram| {
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+        damage_life::recipient_sets::attacking_creature_drain_target(&ctx)
+    };
+    program.faces[0].oracle_text =
+        "Target opponent loses 1 life for each attacking creature you control. You gain that much life.".into();
+    assert!(check(&program));
+    program.faces[0].oracle_text = program.faces[0].oracle_text.replace("Target opponent", "Target player");
+    assert!(!check(&program));
+}
+
+#[test]
+fn ordered_opponent_keyword_loss_rejects_a_different_sweep() {
+    let query=json!({"zones":["battlefield"],"excluded_types":["land"]});
+    let first=json!({"keyword":"Indestructible","mode":"lose","op":"grant_keyword_until_end_of_turn",
+        "query":query,"query_temporary_keyword":1,"relation":"opponents"});
+    let sweep=json!({"op":"destroy_all","source":"$source","set":{
+        "query":query,"controller_relation":"any","exclude_source":false,"target_controller":null}});
+    let lower=|sweep:&Value| {
+        let (record,program)=make_ctx_data("resolve","stack",Some("{5}{W}{B}"),vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn","permanent.indestructible.ordinary",
+            "permanent.destroy.fixed_set",
+        ],vec![first.clone(),sweep.clone()]);
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        lower_instruction_with_derivatives(&ctx,&first,&[],&mut vec![])
+    };
+    let Operation::ModifySelection { predicate,modifier }=lower(&sweep).unwrap() else {panic!()};
+    assert_eq!(predicate.controller,ControllerRelation::Opponent);
+    assert_eq!(predicate.types_none,[CardType::Land]);
+    assert_eq!(modifier.remove_keywords,[Keyword::Indestructible]);
+    let mut near=sweep;
+    near["set"]["controller_relation"]=json!("you");
+    assert!(lower(&near).is_err());
+}
+
+#[test]
+fn modal_x_removal_shapes_pin_distinct_scaling_and_roles() {
+    let e=json!({"op":"exile_public_graveyard_targets","cards":"$targets","announced_target_count":true,
+        "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":2,"schema_version":2}});
+    let d=json!({"op":"destroy_targets","cards":"$target_group.target","announced_target_count":true,
+        "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}});
+    assert!(zone_moves::announced_move::is_modal_twice_x_graveyard_exile(&e));
+    assert!(!zone_moves::announced_move::is_modal_twice_x_graveyard_exile(&d));
+    assert!(zone_moves::destruction_removal_sac::is_paid_modal_relic_destruction(&d));
+    let mut wrong=e;
+    wrong["maximum_targets"]["coefficient"]=json!(1);
+    assert!(!zone_moves::announced_move::is_modal_twice_x_graveyard_exile(&wrong));
+    wrong=d;
+    wrong["cards"]=json!("$target_group.other");
+    assert!(!zone_moves::destruction_removal_sac::is_paid_modal_relic_destruction(&wrong));
+}
+
 fn make_ctx_data(
     event: &str,
     zone: &str,
@@ -277,10 +414,12 @@ fn graveyard_mana_value_requires_the_preceding_same_card_move() {
     let caps = vec!["life.change.effect","quantity_expression.graveyard_target_mana_value",
         "quantity_expression.scalar_effect_amount","resolution.effect_sequence.fixed_clauses",
         "target.revalidate_resolution","zone.reanimate.fixed_target"];
-    let roles = [TargetRequirement::AnyGraveyard { predicate: ObjectPredicate {
-        zones: vec![Zone::Graveyard], types_all: vec![CardType::Creature],
+    // The actual unqualified any-owner carrier projects to Object, without
+    // a narrower owner or mana-value constraint.
+    let roles = [TargetRequirement::Object { predicate: ObjectPredicate {
+        zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
         ..ObjectPredicate::default()
-    }, maximum_mana_value: None }];
+    }}];
     let lower = |first: &Value, second: &Value| {
         let (rec, prog) = make_ctx_data("resolve","stack",Some("{B}"),caps.clone(),vec![first.clone(), second.clone()]);
         let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap();
@@ -3310,5 +3449,57 @@ fn batch_amount_distinguishes_cast_colors_from_committed_counter_amounts() {
                 AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)
             );
         }
+    }
+}
+
+#[test]
+fn independent_fixed_player_and_permanent_roles_allow_controller_followups() {
+    let (record, program) = make_ctx_data("resolve", "stack", Some("{1}"), vec![], vec![]);
+    let base = LoweringContext::new(&record, &program, 6);
+    for (schema, effects, caps, destination, expected) in [
+        (serde_json::from_str::<Value>(r#"
+            {"groups":[{"categories":["player"],"id":"clause_0","max":1,"min":1,"player_relation":"any","zones":["player"]},
+            {"categories":["player","permanent"],"id":"clause_1","max":1,"min":1,"predicate":"damageable","zones":["player",
+            "battlefield"]}]}
+            "#).unwrap(),
+         serde_json::from_str::<Value>(r#"
+             [{"count":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,"kind":"scalar_effect_amount",
+             "origin":"cast_mana_color_count","schema_version":6},"op":"draw","player":"$target_group.clause_0.0","private":
+             true},{"amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,"kind":"scalar_effect_amount",
+             "origin":"cast_mana_color_count","schema_version":6},"op":"damage","source":"$source","target":"$target_group.clause_1.0"},
+             {"delta":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,"kind":"scalar_effect_amount",
+             "origin":"cast_mana_color_count","schema_version":6},"op":"life","player":"$controller"}]
+             "#).unwrap().as_array().unwrap().clone(),
+         ["quantity_expression.declared_effect_amount", "quantity_expression.scalar_effect_amount", "quantity_expression.spent_mana_color_count", "target.revalidate_resolution", "zone.draw.library_to_hand", "damage.amount.positive", "damage.result.multitype_permanent", "damage.result.player_life", "damage.source.stack_current_or_lki", "target.public.player_or_damageable_permanent", "life.change.effect"].into_iter().map(String::from).collect(), "graveyard", Operation::GainLifeAmount { amount: AmountExpr::Captured(BoundAmountRef::CastManaColorCount), recipient: RecipientRef::Controller }),
+        (serde_json::from_str::<Value>(r#"
+            {"groups":[{"categories":["permanent"],"id":"clause_0","max":1,"min":1,"zones":["battlefield"]},{"categories":
+            ["player"],"id":"clause_1","max":1,"min":1,"player_relation":"any","zones":["player"]}]}
+            "#).unwrap(),
+         serde_json::from_str::<Value>(r#"
+             [{"card":"$target_group.clause_0.0","op":"destroy"},{"count":4,"op":"draw","player":"$target_group.clause_1.0",
+             "private":true},{"op":"extra_turn","player":"$controller","source":"$source"}]
+             "#).unwrap().as_array().unwrap().clone(),
+         ["permanent.destroy.effect", "resolution.effect_program.closed_components", "resolution.effect_program.grouped_destroy_draw_extra_turn", "target.revalidate_resolution", "turn.extra.fixed_after_current", "zone.draw.library_to_hand", "zone.exile.resolving_spell"].into_iter().map(String::from).collect(), "exile", Operation::ExtraTurn { recipient: RecipientRef::Controller }),
+    ] {
+        let mut ability = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(),
+            destination: Some(destination.into()), target_schema: Some(schema),
+            effects, capability_dependencies: caps, ..Default::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = base.for_instruction(2);
+            ctx.current_ability = Some(ability);
+            let targets = crate::lowering::targets::lower_targets(&ctx,
+                ability.target_schema.as_ref().unwrap())?;
+            assert_eq!(targets.len(), 2);
+            lower_instruction_with_derivatives(&ctx, &ability.effects[2], &targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&ability).unwrap(), expected);
+        let consumer = if destination == "exile" { "player" } else { "target" };
+        ability.effects[1][consumer] = json!("$target_group.clause_0.0");
+        if destination == "exile" {
+            ability.effects[1][consumer] = json!("$target_group.clause_1.1");
+        }
+        assert!(lower(&ability).is_err());
     }
 }

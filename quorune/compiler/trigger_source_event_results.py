@@ -519,21 +519,25 @@ def _bound_battlefield_source_transition(binding, body, *, card_name):
     if binding.active_zone == "battlefield":
         from .self_transform_templates import fixed_self_transform_effect_template
 
+        from ..unblocked_attacker_model import intrinsic_unblocked_condition
+
         source_attack = _is_binding(binding, body, "creature.attacks", "source_attacks")
+        source_unblocked = (_is_binding(binding, body, "creature.unblocked", "source_attacks_unblocked")
+                            and binding.event_condition == intrinsic_unblocked_condition())
         own_cast = _is_binding(binding, body, "spell.cast") and binding.spell_subject is not None
         own_ordinal_cast = (
             own_cast and binding.spell_subject.controller.value == "source_controller"
             and binding.spell_subject.caster_spell_number is not None
         )
         def compile_transform_result(result):
-            if source_attack and re.fullmatch(r"transform (?:it|him|her)[.]?", result, re.I):
+            if (source_attack or source_unblocked) and re.fullmatch(r"transform (?:it|him|her)[.]?", result, re.I):
                 result = "Transform this permanent."
             return (
                 fixed_self_transform_effect_template(result, card_name=card_name, triggered=True)
                 or (None, (), None, ())
             )
 
-        if source_attack and body.casefold().startswith("you may pay "):
+        if (source_attack or source_unblocked) and body.casefold().startswith("you may pay "):
             from .optional_payment_templates import fixed_optional_mana_payment_template
 
             if payment := fixed_optional_mana_payment_template(body, compile_effect=compile_transform_result):

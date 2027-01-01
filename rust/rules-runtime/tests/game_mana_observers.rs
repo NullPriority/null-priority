@@ -344,30 +344,41 @@ fn build_v6_catalog(cards: Vec<serde_json::Value>) -> Arc<Catalog> {
         .map(|card| {
             let id = card["id"].as_str().unwrap();
             let mut slots = Vec::new();
-            for ability in card["abilities"].as_array().unwrap() {
-                let mut raw = Vec::new();
-                v6_canonical_json(ability, &mut raw);
-                slots.push(json!({
-                    "key": ability["id"].clone(),
-                    "face_id": "front",
-                    "source_line": Value::Null,
-                    "representation": {
-                        "kind": "ability",
-                        "keywords": [],
-                        "equip": false,
-                        "scry": false,
-                        "cycling": false,
-                        "wire_sha256": v6_sha256_hex(&raw)
-                    }
-                }));
-            }
-            if let Some(enchant) = card.get("aura_enchant") {
-                slots.push(json!({
-                    "key": enchant["ability"].clone(),
-                    "face_id": "front",
-                    "source_line": Value::Null,
-                    "representation": { "kind": "aura_enchant" }
-                }));
+            let secondary = card.get("secondary_face").filter(|face| face.is_object());
+            let primary_id = match secondary.and_then(|face| face["face_id"].as_str()) {
+                None | Some("back") => "front",
+                Some(_) => card["name"].as_str().unwrap().split_once(" // ").unwrap().0,
+            };
+            let mut add_face_slots = |face_id, face: &Value| {
+                for ability in face["abilities"].as_array().unwrap() {
+                    let mut raw = Vec::new();
+                    v6_canonical_json(ability, &mut raw);
+                    slots.push(json!({
+                        "key": ability["id"].clone(),
+                        "face_id": face_id,
+                        "source_line": Value::Null,
+                        "representation": {
+                            "kind": "ability",
+                            "keywords": [],
+                            "equip": false,
+                            "scry": false,
+                            "cycling": false,
+                            "wire_sha256": v6_sha256_hex(&raw)
+                        }
+                    }));
+                }
+                if let Some(enchant) = face.get("aura_enchant").filter(|rule| rule.is_object()) {
+                    slots.push(json!({
+                        "key": enchant["ability"].clone(),
+                        "face_id": face_id,
+                        "source_line": Value::Null,
+                        "representation": { "kind": "aura_enchant" }
+                    }));
+                }
+            };
+            add_face_slots(primary_id, card);
+            if let Some(face) = secondary {
+                add_face_slots(face["face_id"].as_str().unwrap(), face);
             }
             json!({
                 "oracle_id": id,
@@ -447,6 +458,223 @@ fn v6_game(catalog: Arc<Catalog>, cards: &[(&str, SeatId, Zone)]) -> Game {
         },
     )
     .unwrap()
+}
+
+#[test]
+fn static_cast_payment_uses_live_scope_and_seals_actual_objects_through_restore() {
+    use _np_rules_native::game::artifacts::{AbilityKind, Operation, static_payment::StaticCastPaymentGrant};
+    use serde_json::json;
+    const SOURCE: &str = "60000000-0000-4000-8000-000000000151";
+    const PAYMENT: &str = "60000000-0000-4000-8000-000000000152";
+    const SPELL: &str = "60000000-0000-4000-8000-000000000153";
+    const WRONG: &str = "60000000-0000-4000-8000-000000000154";
+
+    for (grant, payment_zone, slot_id) in [
+        (StaticCastPaymentGrant::ImproviseNonartifact, Zone::Battlefield, "improvise_tap"),
+        (StaticCastPaymentGrant::Delve, Zone::Graveyard, "delve_exile"),
+    ] {
+        let definition = |id:&str, name:&str, card_type:&str| {
+            let mut result=v6_land_def(id,name,&[],false,json!({}));
+            result["card_types"]=json!([card_type]);
+            result["mana_cost"]=json!({"generic":1,"colored":[0,0,0,0,0,0]});
+            let instructions = if card_type == "sorcery" {
+                vec![Operation::GainLife { amount: 1 }]
+            } else {
+                Vec::new()
+            };
+            result["abilities"]=json!([{
+                "id":format!("{id}:spell:front"),"kind":AbilityKind::Spell,
+                "targets":[],"instructions":instructions
+            }]);
+            result
+        };
+        let mut source=definition(SOURCE,"Payment Grant","enchantment");
+        let grant_id=format!("{SOURCE}:static:front:n1");
+        source["abilities"].as_array_mut().unwrap().push(json!({
+            "id":grant_id,"kind":AbilityKind::StaticCastPaymentGrant { grant },
+            "targets":[],"instructions":[]
+        }));
+        let catalog=build_v6_catalog(vec![
+            source, definition(PAYMENT,"Payment Object","artifact"),
+            definition(SPELL,"Qualified Spell","sorcery"), definition(WRONG,"Artifact Spell","artifact"),
+        ]);
+        let mut game=v6_game(catalog.clone(), &[
+            (SOURCE,A,Zone::Battlefield),(PAYMENT,A,payment_zone),(PAYMENT,B,payment_zone),
+            (SPELL,A,Zone::Hand),(WRONG,A,Zone::Hand),
+        ]);
+        let pay=game.trusted_state().card(game.trusted_state().objects_in(A,payment_zone)
+            .iter().copied().find(|id| game.trusted_state().card(*id).unwrap().definition==PAYMENT).unwrap())
+            .unwrap().reference();
+        let foreign=game.trusted_state().card(game.trusted_state().objects_in(B,payment_zone)[0]).unwrap().reference();
+        let hand=game.observe(Viewer::Seat(A)).unwrap();
+        let card=|name:&str| hand.player(A).unwrap().hand.iter()
+            .find(|card| card.name.as_deref()==Some(name)).unwrap().reference;
+        let qualified=card("Qualified Spell");
+        let wrong=card("Artifact Spell");
+        if grant==StaticCastPaymentGrant::ImproviseNonartifact {
+            assert!(!hand.decision.as_ref().unwrap().offers.iter().any(|offer|
+                matches!(offer.action,Action::Cast { source,.. } if source==wrong)));
+        }
+        let decision=hand.decision.as_ref().unwrap();
+        let offer=decision.offers.iter().find(|offer|
+            matches!(offer.action,Action::Cast {source,..} if source==qualified)).unwrap();
+        let slot=offer.choices.iter().find(|slot| slot.id==slot_id).unwrap();
+        assert_eq!(slot.options,[ChoiceValue::CostObject {object:pay}]);
+        let command=|object| Command {
+            pilot:A, expected_revision:decision.revision, decision_id:decision.id, offer_id:offer.id,
+            selection:Selection {choices:vec![ChoiceInput {slot:slot_id.into(),
+                values:vec![ChoiceValue::CostObject {object}]}]},
+        };
+        let before=game.snapshot();
+        assert!(game.submit(&command(foreign)).is_err());
+        assert_eq!(before,game.snapshot());
+        game.submit(&command(pay)).unwrap();
+
+        let proof=_np_rules_native::game::events::journal(game.trusted_state()).iter()
+            .find(|event| matches!(&event.kind,EventKind::StaticCastPaymentCommitted { payments,.. }
+                if matches!(payments.as_slice(),[record] if record.authority.ability==grant_id
+                    && record.paid.object==pay))).unwrap();
+        let pending=game.snapshot();
+        let mut tampered=serde_json::to_value(&pending).unwrap();
+        let event=tampered["state"]["events"]["journal"].as_array_mut().unwrap().iter_mut()
+            .find(|event| event["id"]==proof.id.0).unwrap();
+        event["kind"]["data"]["payments"][0]["paid"]["object"]=json!(foreign);
+        assert!(Game::restore(catalog.clone(),serde_json::from_value(tampered).unwrap()).is_err());
+
+        let mut replay=Game::restore(catalog,pending).unwrap();
+        for _ in 0..2 { assert_eq!(pass(&mut game).events,pass(&mut replay).events); }
+        assert_eq!(game.snapshot(),replay.snapshot());
+        assert_eq!(game.trusted_state().player(A).unwrap().life, 41);
+        let payment=game.trusted_state().card(pay.id).unwrap();
+        match payment_zone {
+            Zone::Battlefield => assert!(payment.tapped),
+            Zone::Graveyard => assert_eq!(payment.zone,Zone::Exile),
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn untapped_spell_floor_preserves_colored_mana_and_stops_when_source_taps() {
+    use _np_rules_native::game::artifacts::{AbilityKind, Operation};
+    use serde_json::json;
+    const FLOOR: &str = "60000000-0000-4000-8000-000000000161";
+    const ISLAND: &str = "60000000-0000-4000-8000-000000000162";
+    const SPELL: &str = "60000000-0000-4000-8000-000000000163";
+    let blue = json!({"timing":"priority",
+        "cost":{"mana":{"generic":0,"colored":[0,0,0,0,0,0]},"tap_source":true,"sacrifice_source":false},
+        "result":{"kind":"mana","value":{"kind":"fixed_bundle","value":[0,1,0,0,0,0]}}});
+    let island = v6_land_def(ISLAND,"Blue Source",&["island"],false,blue.clone());
+    let mut floor = v6_land_def(FLOOR,"Untapped Floor Source",&[],false,blue.clone());
+    floor["card_types"] = json!(["artifact"]);
+    floor["mana_cost"] = json!({"generic":3,"colored":[0,0,0,0,0,0]});
+    floor["abilities"].as_array_mut().unwrap().extend([
+        json!({"id":format!("{FLOOR}:spell:front"),"kind":AbilityKind::Spell,"targets":[],"instructions":[]}),
+        json!({"id":format!("{FLOOR}:static:front:n1"),
+            "kind":AbilityKind::UntappedSpellManaFloor { minimum:3 },"targets":[],"instructions":[]}),
+    ]);
+
+    let mut spell = v6_land_def(SPELL,"One-Pip Spell",&[],false,blue);
+    spell["card_types"] = json!(["instant"]);
+    spell["colors"] = json!(["blue"]);
+    spell["color_identity"] = json!(["blue"]);
+    spell["mana_cost"] = json!({"generic":0,"colored":[0,1,0,0,0,0]});
+    spell["abilities"] = json!([{"id":format!("{SPELL}:spell:front"),"kind":AbilityKind::Spell,
+        "targets":[],"instructions":[Operation::GainLife { amount: 1 }]}]);
+    let catalog = build_v6_catalog(vec![floor,island,spell]);
+    for (tap_floor, expected) in [(false,3),(true,1)] {
+        let mut game=v6_game(catalog.clone(), &[(FLOOR,B,Zone::Battlefield),
+            (ISLAND,A,Zone::Battlefield),(ISLAND,A,Zone::Battlefield),
+            (ISLAND,A,Zone::Battlefield),(SPELL,A,Zone::Hand)]);
+        if tap_floor {
+            pass(&mut game);
+            let source=object(&game,B,"Untapped Floor Source");
+            issue(&mut game, |action| matches!(action,Action::Activate { source:object,.. } if *object==source),
+                |_| Selection::default());
+            assert!(game.trusted_state().object(source).unwrap().tapped);
+            pass(&mut game);
+            // With an empty stack the prior passes advance to the next priority window.
+            assert_eq!(game.decision_owner(),Some(A));
+        }
+        let cast = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand[0].reference;
+        let result = issue(&mut game, |action| matches!(action,Action::Cast { source,.. } if *source==cast),
+            |_| Selection::default());
+        assert!(result.events.iter().any(|event| matches!(&event.kind,EventKind::SpellCast { seat,spent,.. }
+            if *seat==A && spent==&[0,expected,0,0,0,0])));
+        let saved=game.snapshot();
+        let mut restored=Game::restore(catalog.clone(),saved.clone()).unwrap();
+        assert_eq!(restored.snapshot(),saved);
+        for _ in 0..2 { assert_eq!(pass(&mut game).events,pass(&mut restored).events); }
+        assert_eq!(game.snapshot(),restored.snapshot());
+        assert_eq!(game.trusted_state().player(A).unwrap().life, 41);
+    }
+}
+
+#[test]
+fn adventure_permanent_discount_applies_to_the_front_cast_not_the_adventure() {
+    use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, Operation};
+    use _np_rules_native::game::artifacts::action_targets::{AffectedSpellController, CastCostModifier, CastPriceRule};
+    use serde_json::json;
+    const REDUCER:&str="60000000-0000-4000-8000-000000000171";
+    const ADVENTURE:&str="60000000-0000-4000-8000-000000000172";
+    const LAND:&str="60000000-0000-4000-8000-000000000173";
+    let output=json!({"timing":"priority","cost":{"mana":{"generic":0,"colored":[0,0,0,0,0,0]},
+        "tap_source":true,"sacrifice_source":false},"result":{"kind":"mana",
+        "value":{"kind":"fixed_bundle","value":[0,0,0,0,0,1]}}});
+    let land=v6_land_def(LAND,"One Colorless Source",&[],false,output.clone());
+    let mut reducer=v6_land_def(REDUCER,"Adventure Reducer",&[],false,output.clone());
+    reducer["card_types"]=json!(["enchantment"]);
+    reducer["mana_cost"]=json!({"generic":1,"colored":[0,0,0,0,0,0]});
+    reducer["abilities"]=json!([
+        {"id":format!("{REDUCER}:spell:front"),"kind":AbilityKind::Spell,"targets":[],"instructions":[]},
+        {"id":format!("{REDUCER}:static:front:n1"),"kind":AbilityKind::CastCost {
+            modifier:CastCostModifier {
+                rule:Some(CastPriceRule::AdventurePermanent),
+                predicate:ObjectPredicate {zones:vec![Zone::Stack],
+                    types_any:vec![CardType::Artifact,CardType::Battle,CardType::Creature,
+                        CardType::Enchantment,CardType::Planeswalker],..Default::default()},
+                generic_reduction:1,generic_increase:0,affected_controller:AffectedSpellController::SourceController,
+                condition:None,quantity:None,applies_to_self:false,target_condition:None,
+            }
+        },"targets":[],"instructions":[]}
+    ]);
+    let mut adventure=v6_land_def(ADVENTURE,"Permanent Half // Adventure Half",&[],false,output);
+    adventure["layout"]=json!("adventure");
+    adventure["card_types"]=json!(["creature"]);
+    adventure["power"]=json!(2);
+    adventure["toughness"]=json!(2);
+    adventure["mana_cost"]=json!({"generic":1,"colored":[0,0,0,0,0,0]});
+    adventure["abilities"]=json!([{"id":format!("{ADVENTURE}:spell:Permanent Half"),"kind":AbilityKind::Spell,
+        "targets":[],"instructions":[]}]);
+    adventure["secondary_face"]=json!({"face_id":"Adventure Half","name":"Adventure Half",
+        "card_types":["instant"],"subtypes":["adventure"],"legendary":false,"basic":false,
+        "snow":false,"world":false,"power":null,"toughness":null,"keywords":[],"colors":[],
+        "mana_cost":{"generic":1,"colored":[0,0,0,0,0,0]},"aura_enchant":null,"saga_final_chapter":null,
+        "abilities":[{"id":format!("{ADVENTURE}:spell:Adventure Half"),"kind":AbilityKind::Spell,
+            "targets":[],"instructions":[Operation::GainLife { amount: 1 }]}]
+    });
+    let catalog=build_v6_catalog(vec![land,reducer,adventure]);
+    for (face, expected_mana, expected_life) in [
+        ("Permanent Half", [0; 6], 40),
+        ("Adventure Half", [0, 0, 0, 0, 0, 1], 41),
+    ] {
+        let mut game = v6_game(catalog.clone(), &[
+            (REDUCER, A, Zone::Battlefield), (LAND, A, Zone::Battlefield), (ADVENTURE, A, Zone::Hand),
+        ]);
+        let card = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand[0].reference;
+        let id = format!("{ADVENTURE}:spell:{face}");
+        let cast = issue(&mut game, |action| matches!(action, Action::Cast { source, ability, .. }
+            if *source == card && ability == &id), |_| Selection::default());
+        assert!(cast.events.iter().any(|event| matches!(&event.kind, EventKind::SpellCast {
+            ability, spent, .. } if ability == &id && spent == &expected_mana)));
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        for _ in 0..2 {
+            assert_eq!(pass(&mut game).events, pass(&mut restored).events);
+        }
+        assert_eq!(game.snapshot(), restored.snapshot());
+        assert!(game.observe(Viewer::Spectator).unwrap().stack.is_empty());
+        assert_eq!(game.trusted_state().player(A).unwrap().life, expected_life);
+    }
 }
 
 fn v6_land_def(
@@ -2608,6 +2836,99 @@ fn v6_start_your_engines_damage_queues_source_free_speed_and_restores_before_res
     )));
     assert_eq!(restored.observe(Viewer::Spectator).unwrap().player(A).unwrap().speed, Some(2));
     assert_eq!(restored.observe(Viewer::Spectator).unwrap().player(B).unwrap().speed, None);
+}
+
+#[test]
+fn printed_graveyard_cast_appears_only_at_max_speed_and_survives_restore() {
+    use _np_rules_native::game::artifacts::{AbilityKind, CastPermission, Operation};
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _np_rules_native::game::scheduler::{self, Step};
+    use serde_json::json;
+
+    const STARTER: &str = "60000000-0000-4000-8000-000000000141";
+    const SPELL: &str = "60000000-0000-4000-8000-000000000142";
+    let activation = json!({
+        "timing":"priority",
+        "cost":{"mana":{"generic":0,"colored":[0,0,0,0,0,0]},"tap_source":true,"sacrifice_source":false},
+        "result":{"kind":"stack"}
+    });
+    let mut starter = v6_land_def(STARTER, "Speed Starter", &[], false, activation.clone());
+    let damage = format!("{STARTER}:activated:front:0");
+    starter["abilities"][0]["id"] = json!(damage);
+    starter["abilities"][0]["instructions"] = json!([Operation::DamageBatch {
+        batch: DamageBatch { amount: AmountExpr::Fixed(1), recipients: vec![RecipientRef::Opponents] },
+    }]);
+    starter["abilities"].as_array_mut().unwrap().extend([
+        json!({"id":format!("{STARTER}:static:starter"),"kind":AbilityKind::StartYourEngines,
+            "targets":[],"instructions":[]}),
+        json!({"id":format!("{STARTER}:mana:front:1"),"kind":{"kind":"activated","activation":{
+            "timing":"priority","cost":{"mana":{"generic":0,"colored":[0,0,0,0,0,0]},
+                "tap_source":true,"sacrifice_source":false},
+            "result":{"kind":"mana","value":{"kind":"fixed_bundle","value":[0,0,0,0,0,1]}}
+        }},"targets":[],"instructions":[]}),
+    ]);
+    // The graveyard permission is a scoped permanent ability, as on Lightwheel Enhancements.
+    let mut spell = v6_land_def(SPELL, "Max Speed Enchantment", &[], false, activation);
+    spell["card_types"] = json!(["enchantment"]);
+    spell["mana_cost"] = json!({"generic":0,"colored":[0,0,0,0,0,0]});
+    spell["abilities"] = json!([
+        {"id":format!("{SPELL}:spell:front"),"kind":AbilityKind::Spell,"targets":[],"instructions":[]},
+        {"id":format!("{SPELL}:static:cast"),"kind":AbilityKind::CastPermission {
+            permission:CastPermission::PrintedPublicZones { zones:vec![Zone::Graveyard],requires_max_speed:true },
+        },"targets":[],"instructions":[]},
+        {"id":format!("{SPELL}:static:max-speed"),"kind":AbilityKind::MaxSpeedScope {
+            child_ability_id: format!("{SPELL}:static:cast"),
+        },"targets":[],"instructions":[]},
+    ]);
+    let catalog = build_v6_catalog(vec![starter,spell]);
+    let mut cards = vec![(STARTER,A,Zone::Battlefield),(SPELL,A,Zone::Graveyard)];
+    for seat in [A,B] {
+        cards.extend(std::iter::repeat_n((STARTER,seat,Zone::Library), 5));
+    }
+    let mut game = v6_game(catalog.clone(), &cards);
+    let land = object(&game,A,"Speed Starter");
+    let exhumed = game.trusted_state().card(game.trusted_state().objects_in(A,Zone::Graveyard)[0])
+        .unwrap().reference();
+    let cast = |action: &Action| matches!(action, Action::Cast {source,..} if *source == exhumed);
+    let offered = |game:&Game| game.observe(Viewer::Seat(A)).unwrap().decision
+        .is_some_and(|d| d.offers.iter().any(|offer| cast(&offer.action)));
+    assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().speed, Some(1));
+    assert!(!offered(&game));
+    for speed in 2..=4 {
+        let turn = scheduler::turn(game.trusted_state()).number;
+        issue(&mut game, |action| matches!(action, Action::Activate {source,ability}
+            if *source == land && ability == &damage), |_| Selection::default());
+        pass(&mut game);
+        pass(&mut game);
+        pass(&mut game);
+        pass(&mut game);
+        assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().speed, Some(speed));
+        assert_eq!(offered(&game), speed == 4);
+        if speed != 4 {
+            for _ in 0..75 {
+                let next = scheduler::turn(game.trusted_state());
+                if next.number > turn && next.active == A && next.step == Step::PrecombatMain {
+                    break;
+                }
+                pass(&mut game);
+            }
+            let now = scheduler::turn(game.trusted_state());
+            assert!(now.number > turn && now.active == A && now.step == Step::PrecombatMain);
+        }
+    }
+    let announced = issue(&mut game, cast, |_| Selection::default());
+    assert!(announced.events.iter().any(|event| matches!(&event.kind,
+        EventKind::SpellCast { origin: Zone::Graveyard, ability, .. }
+        if ability == &format!("{SPELL}:spell:front"))));
+    let saved = game.snapshot();
+    let mut restored = Game::restore(catalog, saved.clone()).unwrap();
+    assert_eq!(restored.snapshot(),saved);
+    for _ in 0..2 {
+        assert_eq!(pass(&mut game).events,pass(&mut restored).events);
+    }
+    assert_eq!(game.snapshot(),restored.snapshot());
+    assert_eq!(game.trusted_state().card(exhumed.id).unwrap().zone, Zone::Battlefield);
 }
 
 #[test]

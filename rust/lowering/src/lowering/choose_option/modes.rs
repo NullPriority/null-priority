@@ -216,10 +216,10 @@ pub(crate) fn lower_unsupported_modal_choice_opcode(
                 derivatives,
             )
         }
-        Some("choose_permanents_to_keep_by_type") => missing_variant(
-            "choose_permanents_to_keep_by_type",
-            "Operation::ChoosePermanentsToKeepByType",
-        ),
+        Some("choose_permanents_to_keep_by_type") =>
+            crate::lowering::choose_option::keep_permanents::lower_keep_permanents_by_type(
+                ctx, map, targets, derivatives,
+            ),
         Some("retarget_stack_item") if ctx.schema_version >= 6
             && matches!(targets, [TargetRequirement::SingleTargetSpell])
             && map.len() == 3

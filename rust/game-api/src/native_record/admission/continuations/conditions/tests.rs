@@ -1093,3 +1093,16 @@ fn condition_card_facts_reject_self_attach_dangling_and_mismatch_and_intervening
         io::ErrorKind::Unsupported
     );
 }
+
+#[test]
+fn case_thresholds_and_surge_use_native_condition_shapes() {
+    use _np_rules_native::game::events::CaseSolveCondition;
+    let colors = |minimum| InterveningCondition::ToSolveCase {
+        condition: CaseSolveCondition::ControlledPermanentColors { minimum },
+    };
+    validate_intervening_condition(&colors(5)).unwrap();
+    for invalid in [0, 6] {
+        assert!(validate_intervening_condition(&colors(invalid)).is_err());
+    }
+    validate_intervening_condition(&InterveningCondition::SourceSurgePaid).unwrap();
+}

@@ -243,6 +243,45 @@ pub(super) fn bind_activation(
     Ok(true)
 }
 
+/// Some current Max Speed catalogs bind the printed line and price but leave
+/// their target field empty. Reconcile only the two closed printed clauses
+/// whose targets and complete results are represented in the program.
+pub(super) fn corroborates_uncopied_activation_targets(
+    ctx: &LoweringContext<'_>,
+    child: &AbilityIR,
+    catalog_target: Option<&serde_json::Value>,
+    sorcery_speed: bool,
+) -> bool {
+    if catalog_target.is_some_and(|target| !target.is_null()) {
+        return false;
+    }
+    let Some(body) = child.source_line()
+        .and_then(|line| printed_line(ctx, line))
+        .and_then(normalized_body)
+        .and_then(|line| line.split_once(':').map(|(_, body)| body.trim()))
+    else {
+        return false;
+    };
+    let (targets, effect) = match (body, sorcery_speed) {
+        ("Target creature gains haste until end of turn.", false) => (
+            json!({"categories":["permanent"],"count":1,"types_any":["creature"],"zones":["battlefield"]}),
+            json!({"op":"grant_keyword_until_end_of_turn","card":"$target.0","keyword":"Haste"}),
+        ),
+        ("Put a +1/+1 counter on target creature or Vehicle you control. Activate only as a sorcery.", true) => (
+            json!({
+                "categories":["permanent"],"count":1,"zones":["battlefield"],"controller_relation":"you",
+                "characteristic_forms_any":[
+                    {"types_all":["creature"],"subtypes_any":[],"supertypes_any":[]},
+                    {"types_all":[],"subtypes_any":["vehicle"],"supertypes_any":[]}
+                ]
+            }),
+            json!({"op":"place_counters","card":"$target.0","source":"$source","amount":1,"counter":"+1/+1"}),
+        ),
+        _ => return false,
+    };
+    child.target_schema.as_ref() == Some(&targets) && child.effects == [effect]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +345,43 @@ mod tests {
         };
         modifier.condition = Some(_np_rules_native::game::artifacts::quantity::PublicCondition::ControllerMoreLifeThanOpponent);
         assert!(verify_child_scope(&ctx, &broken, Some(&native)).is_err());
+    }
+
+    #[test]
+    fn markerless_max_speed_recovers_only_the_printed_target_and_timing() {
+        let record = CardRecord {
+            oracle_id:"fixture".into(),
+            oracle_text:"Max speed — {T}: Target creature gains haste until end of turn.".into(),
+            ..Default::default()
+        };
+        let program = CardProgram {
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                oracle_text: record.oracle_text.clone(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let ctx = LoweringContext::new(&record,&program,6);
+        let mut child = AbilityIR {
+            face_id: Some("front".into()),
+            provenance:json!({"source_span":{"line":1,"start":0,"end":record.oracle_text.chars().count()}}),
+            target_schema:Some(json!({"categories":["permanent"],"count":1,"types_any":["creature"],"zones":["battlefield"]})),
+            effects:vec![json!({"op":"grant_keyword_until_end_of_turn","card":"$target.0","keyword":"Haste"})],
+            ..Default::default()
+        };
+        assert!(corroborates_uncopied_activation_targets(&ctx,&child,Some(&Value::Null),false));
+        assert!(corroborates_uncopied_activation_targets(&ctx,&child,None,false));
+        let faceless = CardProgram::default();
+        let wrong_context = LoweringContext::new(&record, &faceless, 6);
+        assert!(!corroborates_uncopied_activation_targets(&wrong_context,&child,None,false));
+        let mut wrong_effect = child.clone();
+        wrong_effect.effects[0]["keyword"] = json!("Flying");
+        assert!(!corroborates_uncopied_activation_targets(&ctx,&wrong_effect,None,false));
+        assert!(!corroborates_uncopied_activation_targets(&ctx,&child,None,true));
+        assert!(!corroborates_uncopied_activation_targets(&ctx,&child,Some(&json!({"count":2})),false));
+        child.target_schema.as_mut().unwrap()["count"] = json!(2);
+        assert!(!corroborates_uncopied_activation_targets(&ctx,&child,None,false));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Create loadable derivative objects and publish their committed arrivals.
 
-use super::{EffectProgress, completed, effect_error};
+use super::{EffectProgress, PendingInstruction, completed, effect_error, pending_effect};
+use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::instruction::{
     TokenCopyBatchSubjects, CopySpecOrigin, InvestigateCount, TokenCleanup, TokenCopyException,
     TokenKeywordDuration,
@@ -20,6 +21,7 @@ use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, 
 use crate::game::wire::{Error, ErrorCode};
 
 pub(super) mod attacking;
+pub(super) mod declared_attack;
 mod copy_batch;
 pub(crate) mod encore;
 
@@ -120,11 +122,13 @@ fn require_predefined_ability_token<'a>(
     definition: &CardId,
 ) -> Result<&'a CardDefinition, Error> {
     let token_def = require_token(catalog, definition)?;
-    let [subtype] = token_def.subtypes.as_slice() else {
-        return Err(Error::new(
+    let subtype = match token_def.subtypes.as_slice() {
+        [subtype] if !subtype.is_empty() => subtype.as_str(),
+        [] => "",
+        _ => return Err(Error::new(
             ErrorCode::InvalidArtifact,
             format!("token definition {definition} is not an exact predefined ability token"),
-        ));
+        )),
     };
     let Some(spec) = crate::game::artifacts::token::predefined_ability_token_by_subtype(subtype)
     else {
@@ -976,9 +980,15 @@ pub(super) fn create_entry_x_cohort(
     state: &mut State, catalog: &Catalog, entry: &StackEntry, body: &[super::Operation],
 ) -> Result<EffectProgress, Error> {
     use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-    let actor = entry.object.controller;
     let declared = AmountExpr::Captured(BoundAmountRef::SourceEntryX);
     let count = super::amounts::magnitude(state, catalog, entry, &declared)?;
+    create_token_cohort(state, catalog, entry, body, count)
+}
+
+pub(super) fn create_token_cohort(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, body: &[super::Operation], count: u32,
+) -> Result<EffectProgress, Error> {
+    let actor = entry.object.controller;
     let mut definitions = Vec::with_capacity(body.len());
     let mut batch = Vec::with_capacity(body.len());
     for (index, operation) in body.iter().enumerate() {
@@ -1142,8 +1152,14 @@ pub(super) fn create_controlled_token_copies(
     let sources = if subjects == TokenCopyBatchSubjects::AnnouncedOpposingCreatures {
         opposing_creature_copy_sources(state, catalog, entry)?
     } else {
-        copy_batch::controlled_sources(state, catalog, actor, subjects)?
+        copy_batch::subjects(state, catalog, entry, subjects)?
     };
+    let copies = if subjects == TokenCopyBatchSubjects::AnnouncedPermanentMulticopies {
+        super::bindings::paid_announced_x(catalog, entry)?
+    } else {
+        1
+    };
+    if copies == 0 { return Ok(completed(false)); }
     for source in sources {
         let card = state.object(source)?;
         if card.face_state().is_back() || card.kind == ObjectKind::Copy
@@ -1152,11 +1168,13 @@ pub(super) fn create_controlled_token_copies(
             return Err(Error::new(ErrorCode::UnsupportedCapability,
                 "token batch source has a copiable form that requires a persistent copy snapshot"));
         }
-        let exception = (subjects == TokenCopyBatchSubjects::NontokenCreaturesWithoutLegendary)
-            .then(|| TokenCopyException {
-            remove_legendary: true,
-            ..TokenCopyException::default()
-        });
+        let exception = match subjects {
+            TokenCopyBatchSubjects::NontokenCreaturesWithoutLegendary =>
+                Some(TokenCopyException { remove_legendary: true, ..Default::default() }),
+            TokenCopyBatchSubjects::AnnouncedControlledHastyCopies =>
+                Some(TokenCopyException { add_keywords: vec![Keyword::Haste], ..Default::default() }),
+            _ => None,
+        };
         let plan = plan_token_copy(state, catalog, entry, source, CopySpecOrigin::Target, exception)?;
         let Some(copiable) = layers::copy_values_from_object(state, catalog, source)? else {
             return Err(super::invalid_state("token batch lost its selected copy source"));
@@ -1164,7 +1182,7 @@ pub(super) fn create_controlled_token_copies(
         proposed.push(events::TokenBatchEntry {
             controller: actor,
             descriptor: events::TokenDescriptor::Original(plans.len()),
-            count: 1,
+            count: copies,
             card_types: copiable.card_types.unwrap_or_default(),
             subtypes: copiable.subtypes.unwrap_or_default(),
         });
@@ -1192,8 +1210,17 @@ pub(super) fn create_controlled_token_copies(
             ).map_err(|error| effect_error(entry, error))?);
         }
     }
+    let cleanup = matches!(subjects,
+        TokenCopyBatchSubjects::AnnouncedControlledHastyCopies
+        | TokenCopyBatchSubjects::BoundedOpposingTemporaryCopies)
+        .then_some(TokenCleanup::ExileAtEndStep);
+    if subjects == TokenCopyBatchSubjects::BoundedOpposingTemporaryCopies {
+        for &token in &created {
+            layers::add_zone_object_keywords(state, catalog, token, vec![Keyword::Haste])?;
+        }
+    }
     let entered = finalize_created_tokens(
-        state, catalog, entry, actor, created, false, None, None, false,
+        state, catalog, entry, actor, created, false, None, cleanup, false,
     )?;
     Ok(completed(!entered.is_empty()))
 }
@@ -1611,7 +1638,27 @@ pub fn create_token_copy_extended(
             "token copy creation requires catalog schema v6 or newer",
         ));
     }
-    validate_creation_flags(catalog, tapped, attacking, cleanup)?;
+    let populate_cleanup = cleanup == Some(TokenCleanup::SacrificeCreatedGroupAtEndStep)
+        && count == 1 && !tapped && !attacking && origin == CopySpecOrigin::Target
+        && copy_exception.is_none() && temporary_keywords.is_empty() && keyword_duration.is_none()
+        && entry.object.kind == scheduler::StackKind::TriggeredAbility
+        && matches!(entry.public_announcement.and_then(|id| events::event_at(state, id))
+            .map(|row| &row.kind), Some(events::EventKind::Scheduler(
+                scheduler::SchedulerEvent::StackAdded { stack, controller: seat, disclosure: Some(disclosure) },
+            )) if *stack == entry.id && *seat == controller
+                && entry.object.source == Some(disclosure.source)
+                && disclosure.program == entry.object.program)
+        && matches!(entry.trigger_context, events::TriggerContext::ActualStep { event, turn, .. }
+            if turn == state.turn_sequence() && matches!(events::event_at(state, event).map(|row| &row.kind),
+                Some(events::EventKind::Scheduler(scheduler::SchedulerEvent::StepBegan {
+                    active, step: Step::BeginningCombat,
+                })) if *active == controller))
+        && entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| ability.is_combat_populate_cleanup()
+                && ability.created_group_sacrifice_companion()
+                    .and_then(|id| catalog.ability(&id))
+                    .is_some_and(|child| child.is_created_group_sacrifice()));
+    validate_creation_flags(catalog, tapped, attacking, if populate_cleanup { None } else { cleanup })?;
     let (resolved_exception, eot_keywords) =
         resolve_copy_exception_and_keywords(copy_exception, temporary_keywords, keyword_duration)?;
     let plan = plan_token_copy(state, catalog, entry, source, origin, resolved_exception)?;
@@ -1722,61 +1769,71 @@ pub fn create_token_copy_extended(
     Ok(created)
 }
 
-/// CR 701.30 (Populate): choose a creature token you control and create a
-/// token copy of it.
-///
-/// Gathers all phased-in battlefield creature tokens controlled by
-/// `entry.object.controller`, sorted deterministically by [`ObjectRef`].
-/// With 0 candidates returns `Ok(completed(false))`. With exactly 1, creates
-/// a token copy through [`create_token_copy_extended`] and returns
-/// `Ok(completed(true))` (or `false` if creation produced no tokens). With 2
-/// or more, fails closed with `ErrorCode::UnsupportedCapability` until a
-/// `PendingInstruction` choice variant is wired in `effects.rs`.
-#[allow(dead_code)]
+/// Populate chooses from the current controlled creature tokens without targeting.
+pub(super) fn populate_candidates(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<Vec<ObjectRef>, Error> {
+    let mut candidates = Vec::new();
+    for card in state.battlefield().filter(|card|
+        !card.phased_out && card.controller == controller && card.kind.is_token())
+    {
+        let reference = card.reference();
+        if layers::current_characteristics(state, catalog, reference)?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            candidates.push(reference);
+        }
+    }
+    candidates.sort_unstable();
+    Ok(candidates)
+}
+
+pub(super) fn copy_populate_choice(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    operation: &crate::game::artifacts::Operation,
+    chosen: ObjectRef,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::Operation;
+    let cleanup = match operation {
+        Operation::Populate => None,
+        Operation::PopulateWithHasteAndCleanup => Some(TokenCleanup::SacrificeCreatedGroupAtEndStep),
+        _ => return Err(super::invalid_state("populate choice lost its exact authored operation")),
+    };
+    let controller = entry.object.controller;
+    if !populate_candidates(state, catalog, controller)?.contains(&chosen) {
+        return Err(super::invalid_state("populate requires its current controlled creature token"));
+    }
+    let created = create_token_copy_extended(
+        state, catalog, entry, chosen, controller, 1, false, false, cleanup,
+        CopySpecOrigin::Target, None, &[], None,
+    )?;
+    if cleanup.is_some() {
+        for token in &created {
+            layers::add_zone_object_keywords(state, catalog, *token, vec![Keyword::Haste])?;
+        }
+    }
+    Ok(completed(!created.is_empty()))
+}
+
 pub(super) fn populate(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    operation: &crate::game::artifacts::Operation,
+    path: &InstructionPath,
 ) -> Result<EffectProgress, Error> {
-    let controller = entry.object.controller;
-    let token_refs: Vec<ObjectRef> = state
-        .battlefield()
-        .filter(|card| !card.phased_out && card.controller == controller && card.kind.is_token())
-        .map(|card| card.reference())
-        .collect();
-    let mut candidates = Vec::new();
-    for token in token_refs {
-        if layers::current_characteristics(state, catalog, token)?
-            .is_some_and(|facts| facts.has_type(CardType::Creature))
-        {
-            candidates.push(token);
-        }
-    }
-    candidates.sort();
+    let actor = entry.object.controller;
+    let candidates = populate_candidates(state, catalog, actor)?;
     match candidates.as_slice() {
         [] => Ok(completed(false)),
-        [source] => {
-            let created = create_token_copy_extended(
-                state,
-                catalog,
-                entry,
-                *source,
-                controller,
-                1,
-                false,
-                false,
-                None,
-                CopySpecOrigin::Target,
-                None,
-                &[],
-                None,
-            )?;
-            Ok(completed(!created.is_empty()))
-        }
-        [_, _, ..] => Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "populate with multiple creature tokens requires a PendingInstruction choice API",
-        )),
+        [chosen] => copy_populate_choice(state, catalog, entry, operation, *chosen),
+        _ => Ok(pending_effect(entry, PendingInstruction::PopulateChoice {
+            actor, candidates, path: path.clone(),
+        })),
     }
 }
 

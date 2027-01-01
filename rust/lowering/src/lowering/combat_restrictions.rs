@@ -1061,7 +1061,7 @@ fn lower_block_not_alone(
 }
 
 fn lower_attack_block_not_alone(
-    ctx: &LoweringContext<'_>,
+    schema_version: u16,
     val: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
     // The combined template carries two ordered declarations, not a single action.
@@ -1092,7 +1092,7 @@ fn lower_attack_block_not_alone(
         ));
     }
     self_declaration_abilities(
-        ctx.schema_version,
+        schema_version,
         vec![
             DeclarationRestriction::RequiresAnotherAttacker,
             DeclarationRestriction::RequiresAnotherBlocker,
@@ -1101,7 +1101,7 @@ fn lower_attack_block_not_alone(
 }
 
 fn lower_block_cap(
-    ctx: &LoweringContext<'_>,
+    schema_version: u16,
     val: &Map<String, Value>,
     template_id: &str,
     mode: &str,
@@ -1134,9 +1134,27 @@ fn lower_block_cap(
         ));
     }
     self_declaration_ability(
-        ctx.schema_version,
+        schema_version,
         DeclarationRestriction::BlockCap { maximum },
     )
+}
+
+pub(crate) fn lower_token_declaration_limit(
+    schema_version: u16, value: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    let template = value.get("template_id").and_then(Value::as_str);
+    if matches!(template, Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE | TEMPLATE_MAX_BLOCKERS))
+        && value.len() != 12
+    {
+        return Err(LoweringError::native("unexpected token declaration-limit fields"));
+    }
+    match template {
+        Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE) => lower_attack_block_not_alone(schema_version, value).map(Some),
+        Some(TEMPLATE_MAX_BLOCKERS) => {
+            lower_block_cap(schema_version, value, TEMPLATE_MAX_BLOCKERS, "maximum_option_uses").map(Some)
+        }
+        _ => Ok(None),
+    }
 }
 
 fn lower_string_list(
@@ -1403,6 +1421,15 @@ fn lower_blocker_subtype_evasion(
         ));
     }
     let predicate = lower_declaration_object_predicate(subject, "blocker subtype evasion")?;
+    let legacy_token = predicate.subtypes_any.as_slice() == ["token"]
+        && is_default_except(subject, &["subtypes_any"]);
+    if legacy_token {
+        return self_declaration_ability(ctx.schema_version,
+            DeclarationRestriction::CantBeBlockedBy { predicate: ObjectPredicate {
+                token: Some(true), ..battlefield_creature_predicate()
+            }});
+    }
+
     if predicate
         .subtypes_any
         .iter()
@@ -2969,6 +2996,11 @@ fn lower_controller_battlefield_declaration_condition(
         .get("condition")
         .and_then(Value::as_object)
         .ok_or_else(|| LoweringError::native("controller declaration condition must be an object"))?;
+    if condition.get("compare_player").is_some_and(|value| !value.is_null()) {
+        return declaration_restrictions_global::lower_participant_count_comparison(
+            ctx, condition, declaration, applies_when_condition,
+        );
+    }
     if condition.get("kind").and_then(Value::as_str) != Some("battlefield_count")
         || condition.get("player").and_then(Value::as_str) != Some("source_controller")
         || exact_u64(
@@ -4385,8 +4417,10 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_MINIMUM_BLOCKERS) => lower_minimum_blockers(ctx, val),
         Some(TEMPLATE_ATTACK_PROHIBITION) => lower_attack_prohibition(ctx, val),
         Some(TEMPLATE_ATTACK_BLOCK_PROHIBITION) => lower_attack_block_prohibition(ctx, val),
+        Some("attached-attack-block-transform-prohibition-v1") =>
+            declaration_restrictions_global::lower_attached_transform_prohibition(ctx, val),
         Some(TEMPLATE_ATTACK_NOT_ALONE) => lower_attack_not_alone(ctx, val),
-        Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE) => lower_attack_block_not_alone(ctx, val),
+        Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE) => lower_attack_block_not_alone(ctx.schema_version, val),
         Some(TEMPLATE_BLOCK_NOT_ALONE) => lower_block_not_alone(ctx, val),
         Some(TEMPLATE_BLOCK_PROHIBITION) => lower_block_prohibition(ctx, val),
         Some(TEMPLATE_FIXED_POWER_BLOCK_PROHIBITION) => {
@@ -4406,16 +4440,20 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_UNBLOCKABLE) => lower_unblockable(ctx, val),
         Some(TEMPLATE_BLOCK_ONLY_KEYWORD) => lower_block_only_keyword(ctx, val),
         Some(TEMPLATE_BLOCK_CAP) => {
-            lower_block_cap(ctx, val, TEMPLATE_BLOCK_CAP, "maximum_total_selections")
+            lower_block_cap(ctx.schema_version, val, TEMPLATE_BLOCK_CAP, "maximum_total_selections")
         }
         Some(TEMPLATE_MAX_BLOCKERS) => {
-            lower_block_cap(ctx, val, TEMPLATE_MAX_BLOCKERS, "maximum_option_uses")
+            lower_block_cap(ctx.schema_version, val, TEMPLATE_MAX_BLOCKERS, "maximum_option_uses")
         }
         Some(TEMPLATE_ALLOWED_BLOCKER_FILTER) => lower_allowed_blocker_filter(ctx, val),
         Some(TEMPLATE_BLOCKER_FILTER_EVASION) => lower_blocker_filter_evasion(ctx, val),
         Some(TEMPLATE_BLOCKER_COLOR_EVASION) => lower_blocker_color_evasion(ctx, val),
         Some(TEMPLATE_BLOCKER_SUBTYPE_EVASION) => lower_blocker_subtype_evasion(ctx, val),
         Some(TEMPLATE_CONTROLLER_PARTICIPATION) => lower_controller_participation(ctx, val),
+        Some("opponent-keywordless-power-block-prohibition-v1") =>
+            declaration_restrictions_global::lower_opponent_keywordless_block_prohibition(ctx, val),
+        Some("source-power-controller-block-prohibition-v1") =>
+            declaration_restrictions_global::lower_source_power_block_prohibition(ctx, val),
         Some(TEMPLATE_CONTROLLER_ATTACK_UNLESS) => lower_controller_attack_unless(ctx, val),
         Some(TEMPLATE_CONTROLLER_BLOCK_UNLESS) => {
             lower_controller_battlefield_declaration_condition(
@@ -4539,7 +4577,7 @@ fn lower_declaration_restriction_fragment(
         }
         Some(other) => {
             if val.get("mode").and_then(Value::as_str) == Some("maximum_total_selections") {
-                return lower_block_cap(ctx, val, other, "maximum_total_selections");
+                return lower_block_cap(ctx.schema_version, val, other, "maximum_total_selections");
             }
             Err(LoweringError::native(format!(
                 "unsupported combat declaration restriction template {other:?}"
@@ -5246,6 +5284,32 @@ pub(crate) fn try_lower_ignore_defender_permission(
             "temporary ignore_defender permission requires schema-v6",
         ));
     }
+    if let Some(raw) = map.get("predicate") {
+        let bad = || LoweringError::native("defender cohort needs an untargeted ability and its exact controlled-creature predicate");
+        let expected = serde_json::json!({
+            "op":"apply_source_characteristics_until_end_of_turn", "schema_version":13,
+            "permission":"ignore_defender", "power":0, "toughness":0, "keywords":[],
+            "predicate":raw,
+        });
+        if &expected != effect || !targets.is_empty()
+            || !ctx.current_ability.is_some_and(|ability|
+                ability.event == "activate" && ability.active_zone == "battlefield"
+                    && ability.effects.as_slice() == std::slice::from_ref(effect))
+            || !ctx.has_capability("combat.attack.defender_permission.temporary")
+            || !ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+        { return Err(bad()); }
+        let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+            raw, None, None, None, ctx.schema_version, false, true, false,
+        )?;
+        if predicate != (ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature], keywords_all: vec![Keyword::Defender],
+            ..ObjectPredicate::default()
+        }) { return Err(bad()); }
+        return Ok(Some(vec![Operation::GrantSetDeclarationRestriction {
+            predicate, restriction: DeclarationRestriction::CanAttackWithDefender,
+        }]));
+    }
     const ALLOWED_KEYS: &[&str] = &[
         "op",
         "schema_version",
@@ -5434,6 +5498,43 @@ mod tests {
             })],
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn opponent_keywordless_blocking_preserves_both_participants() {
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = static_ability("oracle-1", "opponent-keywordless-power-block-prohibition-v1",
+            "block", "source_opponents", empty_pred(Value::Null, json!(["Flying","Reach"])),
+            empty_pred(json!({"stat":"power","operator":"le","operand":"fixed","value":2}), json!([])),
+            Value::Null, true);
+        assert!(matches!(lower_combat_restriction(&ctx, &ability).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier } if matches!(&modifier.base.recipients,
+                RecipientBinding::Battlefield { predicate }
+                    if predicate.controller == ControllerRelation::Opponent
+                        && predicate.keywords_none == [Keyword::Flying, Keyword::Reach])
+                && matches!(modifier.declaration_rules.as_slice(), [DeclarationRestriction::CantBlockMatching { predicate }]
+                    if predicate.power == Some(PowerBound::AtMost(2)))));
+        ability.handlers[0]["fragment"]["value"]["opposing"]["stat"]["operator"] = json!("gt");
+        assert!(lower_combat_restriction(&ctx, &ability).is_err());
+    }
+
+    #[test]
+    fn attached_transform_prohibition_requires_all_three_authored_actions() {
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = static_ability("oracle-1", "attached-attack-block-transform-prohibition-v1",
+            "block", "attached", empty_pred(Value::Null, json!([])), empty_pred(Value::Null, json!([])),
+            Value::Null, true);
+        let fragment = &mut ability.handlers[0]["fragment"]["value"];
+        fragment["declarations"] = json!(["attack","block"]);
+        fragment["cant_transform"] = json!(true);
+        assert!(matches!(lower_combat_restriction(&ctx, &ability).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if matches!(modifier.base.recipients, RecipientBinding::AttachedObject { .. })
+                    && modifier.declaration_rules == [DeclarationRestriction::CantAttackOrBlock, DeclarationRestriction::CantTransform]));
+        ability.handlers[0]["fragment"]["value"]["cant_transform"] = json!(false);
+        assert!(lower_combat_restriction(&ctx, &ability).is_err());
     }
 
     #[test]
@@ -7117,7 +7218,16 @@ mod tests {
             json!(null),
             true,
         );
-        assert!(lower_combat_restriction(&ctx_v6, &token_evasion).is_err());
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &token_evasion).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == [DeclarationRestriction::CantBeBlockedBy {
+                    predicate: ObjectPredicate { token: Some(true), ..battlefield_creature_predicate() }
+                }]
+        ));
+        let mut mixed = token_evasion;
+        mixed.handlers[0]["fragment"]["value"]["subject"]["subtypes_any"] = json!(["Token", "Wall"]);
+        assert!(lower_combat_restriction(&ctx_v6, &mixed).is_err());
 
         // 3. intrinsic-blocker-stat-evasion-v1 power >= N -> CantBeBlockedBy (toughness fails closed)
         let power_floor = static_ability(
@@ -7345,12 +7455,19 @@ mod tests {
                 if modifier.declaration_rules == vec![DeclarationRestriction::CantBeBlockedByPowerLess]
         ));
 
-        // Adjacent reject: global Champion of Lambholt template stays fail-closed
+        // The global form binds the grant's source, rather than each attacker's power.
         let mut global_power_less = power_less;
         global_power_less.handlers[0]["fragment"]["value"]["template_id"] =
             json!("source-power-controller-block-prohibition-v1");
         global_power_less.handlers[0]["fragment"]["value"]["scope"] = json!("global");
+        global_power_less.provenance["template_id"] = json!("source-power-controller-block-prohibition-v1");
         assert!(lower_combat_restriction(&ctx_v6, &global_power_less).is_err());
+        global_power_less.handlers[0]["fragment"]["value"]["option_relation"] = json!("source_controller");
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &global_power_less).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == [DeclarationRestriction::CantBeBlockedByLessThanGrantSourcePower]
+        ));
 
         // String tag lowering + v5 reject
         assert_eq!(

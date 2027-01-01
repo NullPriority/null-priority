@@ -764,7 +764,7 @@ fn activation_life_source_admitted(
                 && card.known_to.contains(&payer)
                 && !card.face_down
         }
-        Some(ActivationAccess::HandOwner) => {
+        Some(ActivationAccess::HandOwner | ActivationAccess::CyclingHand) => {
             card.owner == payer
                 && card.zone == Zone::Hand
                 && card.physical.is_some()
@@ -778,7 +778,7 @@ fn activation_life_source_admitted(
                 && card.known_to.contains(&payer)
                 && !card.face_down
         }
-        Some(ActivationAccess::BattlefieldAnyPlayer | ActivationAccess::CyclingHand | ActivationAccess::OwnGraveyard) => false,
+        Some(ActivationAccess::BattlefieldAnyPlayer | ActivationAccess::OwnGraveyard) => false,
     }
 }
 
@@ -791,15 +791,16 @@ pub(crate) fn pay_activation_life(
     amount: u32,
 ) -> Result<EventId, EventError> {
     let card = state.object(source)?;
-    let access = catalog
+    let activation = catalog
         .card(&card.definition)
         .and_then(|definition| definition.abilities.iter().find(|item| item.id == ability))
-        .map(|item| match &item.kind {
-            AbilityKind::Activated { activation } => Some(activation.access),
+        .and_then(|item| match &item.kind {
+            AbilityKind::Activated { activation } => Some(activation),
             _ => None,
         });
     if catalog.schema_version() < 6
-        || !matches!(access, Some(mode) if activation_life_source_admitted(card, payer, mode))
+        || !activation.is_some_and(|spec| activation_life_source_admitted(card, payer, Some(spec.access))
+            && (spec.access != ActivationAccess::CyclingHand || spec.cost.life_payment == amount))
     {
         return Err(EventError::Invalid(
             "activation life payment requires its actual current source",

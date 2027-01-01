@@ -350,6 +350,18 @@ pub(crate) fn lower_monstrosity(
     reject_monstrosity_targets(targets)?;
     match spec.amount {
         MonstrosityAmountSpec::Fixed(amount) => Ok(Operation::Monstrosity { amount }),
+        MonstrosityAmountSpec::PublicQueryEffectAmount { coefficient, quantity_json, .. }
+            if coefficient == 1 && quantity_json == serde_json::json!({
+                "counter_name":null,"exclude_attached_object":false,"exclude_source":false,"mana_colors":[],
+                "multiplier":1,"offset":0,"reduction":"total_counters","schema_version":2,"scope":"controller_zone",
+                "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+                    "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],
+                    "supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]}
+            }) && ctx.current_ability.is_some_and(|ability| ability.event == "activate"
+                && ability.active_zone == "battlefield" && ability.effects.len() == 1
+                && ability.has_capability("keyword_action.monstrosity.controlled_creature_counters")
+                && ability.has_capability("quantity_expression.public_counter_total")) =>
+            Ok(Operation::MonstrosityFromControlledCreatureCounters),
         MonstrosityAmountSpec::PublicQueryEffectAmount { .. } => {
             Err(LoweringError::native(spec.missing_variant_diagnostic()))
         }

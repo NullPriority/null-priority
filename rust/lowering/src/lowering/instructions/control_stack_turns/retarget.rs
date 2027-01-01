@@ -9,6 +9,11 @@ pub(crate) fn lower_single_change(
     node: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if node.contains_key("optional_stack_target_change") {
+        return Err(err(
+            "optional stack target change requires replayable coupled target groups",
+        ));
+    }
     let captured = |field: &str| {
         json!({
             "op": "retarget_stack_item", "stack": "$target.0", (field): 1,
@@ -117,5 +122,42 @@ mod tests {
         ctx.current_ability = Some(&ability);
         let targets = lower_targets(&ctx, &schema).unwrap();
         assert!(lower_single_change(&ctx, turn_up.as_object().unwrap(), &targets).is_err());
+    }
+
+    #[test]
+    fn optional_stack_retarget_waits_for_coupled_group_support() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let target = |categories: &[&str], types: &[&str]| {
+            let mut schema = json!({"categories":categories,"count":1,"source_exclusion":true,"zones":["stack"]});
+            if !types.is_empty() { schema["types_any"] = json!(types); }
+            schema
+        };
+        for (schema, copy) in [
+            (target(&["spell"], &[]), false),
+            (target(&["spell", "ability"], &[]), false),
+            (target(&["spell"], &["instant", "sorcery"]), true),
+        ] {
+            let node = json!({"op":"retarget_stack_item","stack":"$target.0","optional_stack_target_change":1});
+            let mut ability = AbilityIR {
+                event: "resolve".into(),
+                active_zone: "stack".into(),
+                capability_dependencies: vec![
+                    "target.revalidate_resolution".into(),
+                    "trigger.event.normalized_target_announcement".into(),
+                ],
+                target_schema: Some(schema.clone()),
+                effects: vec![node.clone()],
+                ..Default::default()
+            };
+            if copy {
+                ability.capability_dependencies.push("stack.copy.fixed_instant_or_sorcery".into());
+                ability.effects.push(json!({"op":"copy_stack_item","stack":"$target.0"}));
+            }
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(&ability);
+            let targets = lower_targets(&ctx, &schema).unwrap();
+            assert!(lower_single_change(&ctx, node.as_object().unwrap(), &targets).is_err());
+        }
     }
 }

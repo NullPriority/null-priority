@@ -350,6 +350,24 @@ fn matches_damage_source(
             state, catalog, source, colors, &remaining, context, false, false, false,
         );
     }
+    if crate::game::artifacts::damage_rules::prevention_reads_departed_creature(predicate) {
+        let requires_enchanted = predicate.state_predicate.as_ref().is_some_and(|state|
+            state.enchanted == Some(true));
+        let live = current_characteristics(state, catalog, object).map_err(EventError::Dependency)?;
+        let departed = super::departure(state, object);
+        if requires_enchanted {
+            let enchanted = if let Ok(card) = state.object(object) {
+                crate::game::layers::predicates::attachment_flags(state, catalog, card).1
+            } else {
+                departed.and_then(|receipt| receipt.damage_while_enchanted()) == Some(true)
+            };
+            if !enchanted { return Ok(false); }
+        }
+        let mut characteristic_only = predicate.clone();
+        characteristic_only.state_predicate = None;
+        return Ok(live.as_ref().or_else(|| departed.and_then(|receipt| receipt.effective()))
+            .is_some_and(|facts| crate::game::layers::matches(facts, &characteristic_only, context)));
+    }
     let Ok(card) = state.object(object) else {
         return Ok(false);
     };
@@ -459,6 +477,11 @@ pub(super) fn gather_with_counter_removals(
             let mut include_controller = false;
             let mut source_must_be_self = false;
             let default_predicate = ObjectPredicate::default();
+            let controlled_plain = ObjectPredicate {
+                controller: crate::game::artifacts::ControllerRelation::ContextController,
+                ..Default::default()
+            };
+            let mut chosen_damage_type = None;
             let mut linked = None;
             let mut qualified_recipients = None;
             let controlled_creature;
@@ -475,6 +498,27 @@ pub(super) fn gather_with_counter_removals(
                 label,
                 counter_removal,
             ) = match rule {
+                DamageRule::AddProviderCounterToOpponentDamage { counter } => {
+                    rule.validate().map_err(EventError::Dependency)?;
+                    let amount = state.counter_kind_count(provider, *counter)?;
+                    if amount == 0 { return Ok(()); }
+                    (
+                        &controlled_plain, DamageRecipientPredicate::OpponentOrOpponentPermanent,
+                        None, false, false, false, None, DamageScope::Any,
+                        DamageModifierEffect::Add { amount },
+                        format!("{} adds {amount} to this damage", definition.name), None,
+                    )
+                }
+                DamageRule::DoubleControlledChosenTypeDamage => {
+                    let Some(chosen) = state.chosen_creature_type(provider) else { return Ok(()); };
+                    chosen_damage_type = Some(chosen);
+                    (
+                        &controlled_plain, DamageRecipientPredicate::Any,
+                        None, false, false, false, None, DamageScope::Any,
+                        DamageModifierEffect::Multiply { factor: 2 },
+                        format!("{} doubles this damage", definition.name), None,
+                    )
+                }
                 DamageRule::AddAmount {
                     source,
                     recipient,
@@ -1001,7 +1045,19 @@ pub(super) fn gather_with_counter_removals(
             };
             let mut qualified_sources = Vec::new();
             for (source, (colors, len)) in &sources {
-                let matches_source = if source_must_be_self {
+                let matches_source = if let Some(chosen) = chosen_damage_type {
+                    if source.controller != controller {
+                        false
+                    } else if let Some(object) = source.object {
+                        let live = current_characteristics(state, catalog, object).map_err(EventError::Dependency)?;
+                        let facts = live.as_ref().or_else(|| super::departure(state, object)
+                            .and_then(|receipt| receipt.effective()));
+                        facts.is_some_and(|facts| facts.all_creature_types
+                            || facts.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case(chosen)))
+                    } else {
+                        false
+                    }
+                } else if source_must_be_self {
                     source.object == Some(provider)
                 } else {
                     matches_damage_source(
@@ -1802,6 +1858,112 @@ mod tests {
             "damage": null,
         }))
         .unwrap();
+    }
+
+    #[test]
+    fn chosen_damage_type_uses_the_designating_source_and_exact_dealer() {
+        use crate::game::artifacts::{EntryRule, fixture_ability, fixture_catalog_v6};
+        use crate::game::events::{DamageProgress, commit_damage_with_catalog, prepare_damage_with_catalog};
+        let (alice, bob) = (SeatId(0), SeatId(1));
+        let source = "00000000-0000-0000-0000-000000000342";
+        let chosen = "00000000-0000-0000-0000-000000000343";
+        let other = "00000000-0000-0000-0000-000000000344";
+        let chooser = test_creature_def(source, "Type chooser", vec![
+            fixture_ability(format!("{source}:entry"), AbilityKind::Entry { rule: EntryRule::ChooseCreatureType { options: vec![], counter_per_controlled: None } }, vec![], vec![]),
+            fixture_ability(format!("{source}:replace"), AbilityKind::DamageRule { rule: DamageRule::DoubleControlledChosenTypeDamage },
+                vec![], vec![]),
+        ]);
+        let mut elf = test_creature_def(chosen, "Elf", vec![]);
+        elf.subtypes = vec!["elf".into()];
+        let mut goblin = test_creature_def(other, "Goblin", vec![]);
+        goblin.subtypes = vec!["goblin".into()];
+        let catalog = fixture_catalog_v6(vec![chooser, elf, goblin]).unwrap();
+        let fixture = |id: &str, seat, zone| crate::game::state::FixtureCard {
+            definition: id.into(), owner: seat, controller: seat, zone,
+            tapped:false, commander:false,
+        };
+        let mut state = test_state_with_cards(&catalog, vec![
+            fixture(source,alice,Zone::Hand), fixture(chosen,alice,Zone::Battlefield),
+            fixture(other,alice,Zone::Battlefield), fixture(chosen,bob,Zone::Battlefield),
+        ]);
+        let hand = state.card(state.objects_in(alice, Zone::Hand)[0]).unwrap().reference();
+        let chooser = state.move_object(hand, Zone::Battlefield, Some(alice)).unwrap();
+        state.install_entry_creature_type(chooser, "Elf").unwrap();
+
+        for (seat, definition, recipient, expected_life) in [
+            (alice, chosen, bob, 18), (alice, other, bob, 19), (bob, chosen, alice, 19),
+        ] {
+            let dealer = state.battlefield().find(|card| card.controller == seat && card.definition == definition)
+                .unwrap().reference();
+            let proposal = DamageProposal { source: object_source(dealer, seat),
+                target: DamageTarget::Player(recipient), amount: 1, combat: false };
+            let DamageProgress::Complete(draft) = prepare_damage_with_catalog(&state,&catalog,vec![proposal]).unwrap()
+                else { panic!("one matching double rule should resolve automatically") };
+            let mut restored = state.clone();
+            commit_damage_with_catalog(&mut restored,&catalog,draft).unwrap();
+            assert_eq!(restored.player(recipient).unwrap().life, expected_life);
+        }
+    }
+
+    #[test]
+    fn provider_counter_bonus_and_first_strike_prevention_use_real_damage_events() {
+        use crate::game::artifacts::{Keyword, fixture_ability, fixture_catalog_v6};
+        use crate::game::events::{DamageProgress, commit_damage_with_catalog, prepare_damage_with_catalog};
+        let (alice, bob) = (SeatId(0), SeatId(1));
+        let fire_id = "00000000-0000-0000-0000-000000000337";
+        let ward_id = "00000000-0000-0000-0000-000000000338";
+        let striker_id = "00000000-0000-0000-0000-000000000339";
+        let other_id = "00000000-0000-0000-0000-000000000340";
+        let mut fire = test_creature_def(fire_id, "Fire source", vec![fixture_ability(
+            format!("{fire_id}:rule"), AbilityKind::DamageRule {
+                rule: DamageRule::AddProviderCounterToOpponentDamage { counter: CounterKind::Fire },
+            }, vec![], vec![],
+        )]);
+        fire.card_types = vec![CardType::Enchantment];
+        fire.power = None;
+        fire.toughness = None;
+        let ward = test_creature_def(ward_id, "Ward", vec![fixture_ability(
+            format!("{ward_id}:rule"), AbilityKind::DamageRule { rule: DamageRule::PreventAll {
+                source: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::FirstStrike], ..Default::default()
+                },
+                recipient: DamageRecipientPredicate::SelfSource, combat: None,
+                source_controller_turn_only: false, application_group: None,
+            }}, vec![], vec![],
+        )]);
+        let mut striker = test_creature_def(striker_id, "First striker", vec![]);
+        striker.keywords = vec![Keyword::FirstStrike];
+        let catalog = fixture_catalog_v6(vec![fire, ward, striker,
+            test_creature_def(other_id, "Other", vec![])]).unwrap();
+        let fixture = |id: &str, seat| crate::game::state::FixtureCard {
+            definition: id.into(), owner:seat, controller:seat, zone:Zone::Battlefield,
+            tapped:false, commander:false,
+        };
+        let mut state = test_state_with_cards(&catalog, vec![
+            fixture(fire_id, alice), fixture(ward_id, alice), fixture(striker_id, bob), fixture(other_id, bob),
+        ]);
+        let fire = find_battlefield_ref(&state, fire_id);
+        let ward = find_battlefield_ref(&state, ward_id);
+        let striker = find_battlefield_ref(&state, striker_id);
+        let other = find_battlefield_ref(&state, other_id);
+        state.add_counters(fire, "fire", 3).unwrap();
+        let run = |state: &State, source, target| {
+            let mut branch = state.clone();
+            let proposal = DamageProposal { source, target, amount: 1, combat: false };
+            let DamageProgress::Complete(draft) = prepare_damage_with_catalog(&branch, &catalog, vec![proposal]).unwrap()
+                else { panic!("this replacement set should resolve automatically") };
+            commit_damage_with_catalog(&mut branch, &catalog, draft).unwrap();
+            branch
+        };
+        let affected = run(&state, object_source(ward, alice), DamageTarget::Player(bob));
+        assert_eq!(affected.player(bob).unwrap().life, 16);
+        let unaffected = run(&state, object_source(striker, bob), DamageTarget::Player(alice));
+        assert_eq!(unaffected.player(alice).unwrap().life, 19);
+        assert_eq!(run(&state, object_source(striker, bob), DamageTarget::Object(ward))
+            .object(ward).unwrap().marked_damage, 0);
+        assert_eq!(run(&state, object_source(other, bob), DamageTarget::Object(ward))
+            .object(ward).unwrap().marked_damage, 1);
     }
 
     #[test]

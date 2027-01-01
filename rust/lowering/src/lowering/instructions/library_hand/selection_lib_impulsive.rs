@@ -1663,3 +1663,31 @@ mod tests {
         ));
     }
 }
+
+
+/// The reveal, division and choice all resolve in one instruction.
+pub(crate) fn lower_public_library_piles(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::action_targets::TargetRequirement],
+    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    use crate::lowering::context::{err, require_exact_fields_labeled, str_field};
+    use _np_rules_native::game::artifacts::Operation;
+    require_exact_fields_labeled(map, &["op", "player", "schema_version", "look_count", "opponent_role"], "public_library_piles")?;
+    let opponent_divides = match str_field(map, "opponent_role") {
+        Some("divider") => true,
+        Some("chooser") => false,
+        _ => return Err(err("public library piles require an opponent to divide or choose")),
+    };
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || str_field(map, "player") != Some("$controller")
+        || map["schema_version"].as_u64() != Some(1) || map["look_count"].as_u64() != Some(5)
+        || !ctx.current_ability.is_some_and(|ability| ability.effects.len() == 1
+            && matches!((ability.event.as_str(), ability.active_zone.as_str()),
+                ("resolve", "stack") | ("permanent.enter.self", "battlefield")))
+    {
+        return Err(err("public library piles require an exact top-five spell or self-entry body"));
+    }
+    Ok(Operation::PublicLibraryPiles { opponent_divides })
+}

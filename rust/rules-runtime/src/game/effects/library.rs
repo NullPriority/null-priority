@@ -75,6 +75,81 @@ fn is_mill_followup(instruction: &LibraryInstruction) -> bool {
 
 /// Resolve the live quantity at the look. A pending look is rechecked
 /// against the same public facts before its private partition can resume.
+pub(super) fn look_at_each_library_top(
+    state: &mut State, _catalog: &Catalog, entry: &StackEntry,
+) -> Result<super::EffectProgress, Error> {
+    let viewer = entry.object.controller;
+    for owner in crate::game::scheduler::apnap_order(state) {
+        if let Some(top) = state.top_of_library(owner) {
+            state.record_library_knowledge(viewer, owner, &[top])
+                .map_err(|error| effect_error(entry, error))?;
+        }
+    }
+    Ok(super::completed(true))
+}
+
+pub(super) fn reveal_top_draw_if_creature(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<super::EffectProgress, Error> {
+    let actor = entry.object.controller;
+    let receipt = events::reveal_public_library_top_caused(state, actor, cause(entry))
+        .map_err(|error| effect_error(entry, error))?;
+    let Some(revealed) = receipt else { return Ok(super::completed(false)); };
+    let definition = catalog.card(revealed.card())
+        .ok_or_else(|| invalid_state("revealed draw card lacks its pinned definition"))?;
+    if definition.has_type(CardType::Creature) {
+        super::draws::start(state, catalog, entry, actor, 1)
+    } else {
+        Ok(super::completed(false))
+    }
+}
+
+pub(super) fn finish_creature_window(
+    state:&mut State, catalog:&Catalog, entry:&StackEntry,
+    looked:usize, bottom:usize, into_hand:bool,
+) -> Result<super::EffectProgress,Error> {
+    let seat = entry.object.controller;
+    publish(state,catalog,entry,seat,seat,LibraryActionKind::LookedCreatureWindow {
+        looked:u32::try_from(looked).map_err(|_| invalid_state("looked count exceeds wire range"))?,
+        bottom:u32::try_from(bottom).map_err(|_| invalid_state("bottom count exceeds wire range"))?,
+        into_hand,
+    })?;
+    if into_hand { Ok(super::completed(true)) }
+    else { super::draws::start(state,catalog,entry,seat,1) }
+}
+
+pub(super) fn require_creature_window_fallback(state:&State, entry:&StackEntry) -> Result<(),Error> {
+    let cause = cause(entry).ok_or_else(|| invalid_state("creature look fallback draw lacks a cause"))?;
+    let receipts = events::events_after(state,cause).iter().filter(|row|
+        row.cause == Some(cause) && matches!(row.kind, events::EventKind::LibraryAction {
+            actor, owner, action:LibraryActionKind::LookedCreatureWindow { into_hand:false,.. },
+        } if actor == entry.object.controller && actor == owner)).count();
+    if receipts != 1 {
+        return Err(invalid_state("fallback draw needs its committed failed hand placement"));
+    }
+    Ok(())
+}
+
+pub(super) fn require_revealed_creature(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<(), Error> {
+    let cause = cause(entry).ok_or_else(|| invalid_state("held reveal draw has no resolving cause"))?;
+    let mut reveals = events::events_after(state, cause).iter().filter_map(|row| {
+        if row.cause != Some(cause) {return None;}
+        match &row.kind {
+            events::EventKind::LibraryTopRevealed { owner, definition, .. }
+                if *owner == entry.object.controller => Some(definition),
+            _ => None,
+        }
+    });
+    if !reveals.next().is_some_and(|definition| catalog.card(definition)
+        .is_some_and(|card| card.has_type(CardType::Creature))) || reveals.next().is_some()
+    {
+        return Err(invalid_state("held reveal draw lost its exact public creature"));
+    }
+    Ok(())
+}
+
 fn materialize_library_look(
     state: &State, catalog: &Catalog, entry: &StackEntry, instruction: &LibraryInstruction,
 ) -> Result<Option<LibraryInstruction>, Error> {
@@ -468,9 +543,8 @@ fn finish_or_pend_mill_followup(
                 subject: None,
             }))
         }
-        MillFollowup::ReturnFromOwnGraveyard {
-            maximum, predicate, ..
-        } => {
+        MillFollowup::ReturnFromOwnGraveyard { maximum, predicate, .. }
+        | MillFollowup::OwnGraveyardToHand { maximum,predicate } => {
             if *maximum == 0 {
                 return Ok(LibraryProgress::Complete);
             }
@@ -1382,7 +1456,8 @@ impl LibraryRequest {
                 MillFollowup::FilteredMilledToHand { predicate, .. }
                 | MillFollowup::FilteredMilledToBattlefield { predicate, .. } => predicate,
                 MillFollowup::FilteredMilledToHandTownLife { .. } => &land,
-                MillFollowup::ReturnFromOwnGraveyard { predicate, .. } => {
+                MillFollowup::ReturnFromOwnGraveyard { predicate, .. }
+                | MillFollowup::OwnGraveyardToHand { predicate, .. } => {
                     if self.inspected.iter().any(|&object| {
                         !state.object(object).is_ok_and(|card| card.owner == self.actor)
                     }) {
@@ -1395,7 +1470,8 @@ impl LibraryRequest {
             // Reconstruct the offered domain from actual arrivals. Checking
             // only the stored candidates lets a replay substitute any older
             // matching graveyard card or remove a mandatory choice.
-            let domain: Vec<ObjectRef> = if matches!(followup, MillFollowup::ReturnFromOwnGraveyard { .. }) {
+            let domain: Vec<ObjectRef> = if matches!(followup,
+                MillFollowup::ReturnFromOwnGraveyard { .. } | MillFollowup::OwnGraveyardToHand { .. }) {
                 state.objects_in(self.actor, Zone::Graveyard).iter()
                     .filter_map(|&id| state.card(id).map(|card| card.reference()))
                     .collect()
@@ -1629,6 +1705,7 @@ impl LibraryRequest {
                     | MillFollowup::ReturnFromOwnGraveyard {
                         minimum, maximum, ..
                     } => (*minimum, *maximum),
+                    MillFollowup::OwnGraveyardToHand { maximum, .. } => (0,*maximum),
                     MillFollowup::ReturnOneOrSourceCounter { .. } => (0, 1),
                     MillFollowup::FilteredMilledToHandTownLife { .. } => (0, 1),
                     MillFollowup::PlayMilledThisTurn
@@ -1971,6 +2048,7 @@ impl LibraryRequest {
                         tapped,
                         ..
                     } => (minimum, maximum, true, tapped, None),
+                    MillFollowup::OwnGraveyardToHand { maximum, .. } => (0,maximum,false,false,None),
                     MillFollowup::ReturnOneOrSourceCounter { .. } => (0, 1, false, false, None),
                     MillFollowup::FilteredMilledToHandTownLife { life_gain } => {
                         (0, 1, false, false, Some(life_gain))

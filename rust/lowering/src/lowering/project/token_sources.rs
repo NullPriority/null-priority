@@ -46,6 +46,150 @@ pub(super) fn sacrifice_mana_child_span(
     check() == Some(true)
 }
 
+/// Authenticate a granted mana child against the actual printed modal branch.
+pub(super) fn modal_sacrifice_mana_source(
+    input: &ProjectionInput,
+    ctx: &super::super::context::LoweringContext<'_>,
+    creator: &artifacts::AbilityDefinition,
+    parent: &super::super::input::AbilityIR,
+    token: &TokenDefinition,
+    mode: usize,
+    root: usize,
+) -> Option<DerivativeAbilitySource> {
+    use DerivativeAbilityKind::SacrificeMana;
+    use projection::ModalSacrificeManaChoice;
+    let choice = DerivativeAbilityKind::modal_sacrifice_mana_choice(creator)?;
+    if !parent.effects.is_empty() || root != 0
+        || token.instruction_path != artifacts::instruction_path::InstructionPath::flat(root)
+        || !parent.has_capability("token.creation.typed_ability_definition")
+    {
+        return None;
+    }
+    let creator_ctx = ctx.for_ability(parent).ok()?;
+    let schema = super::super::targets::lower_mode_schema(&creator_ctx, parent.target_schema.as_ref()?).ok()?;
+    let exact_selection = match choice {
+        ModalSacrificeManaChoice::ChooseOne =>
+            (schema.mode_count, schema.min_modes, schema.max_modes, schema.allow_repeat_modes)
+                == (1, 1, 1, false),
+        ModalSacrificeManaChoice::RepeatableThree =>
+            (schema.mode_count, schema.min_modes, schema.max_modes, schema.allow_repeat_modes)
+                == (3, 3, 3, true)
+                && parent.has_capability("casting.modal.fixed_repeatable_choices"),
+    };
+    if !exact_selection || schema.branches.len() != creator.modes.len() {
+        return None;
+    }
+    let branch = schema.branches.get(mode)?;
+    let native_mode = creator.modes.get(mode)?;
+    let [authored] = branch.effects.as_slice() else { return None; };
+    if !branch.targets.is_empty() || !branch.target_groups.is_empty()
+        || authored["op"] != "create_token" || authored["controller"] != "$controller"
+    {
+        return None;
+    }
+    let [fragment] = authored.pointer("/characteristics/ability_fragments")?.as_array()?.as_slice()
+        else { return None; };
+    if fragment["kind"] != "granted_activated" { return None; }
+    let key = fragment["value"]["semantic_key"].as_str()?;
+    let mut siblings = input.program.abilities.iter().filter(|ability| ability.key == key);
+    let sibling = siblings.next()?;
+    let face = parent.resolved_face_id()?;
+    let line = parent.source_line()?.checked_add(u32::try_from(mode).ok()?)?.checked_add(1)?;
+    if siblings.next().is_some() || sibling.resolved_face_id() != Some(face)
+        || sibling.source_line() != Some(line) || sibling.requires_arbiter || sibling.trust_level != "trusted"
+        || sibling.event != "activate" || sibling.active_zone != "battlefield"
+        || sibling.provenance["granted_only"] != true
+        || sibling.ability_id != SacrificeMana.source_ability_id(face, line)
+        || key != format!("{}:{}", token.parent_card, sibling.ability_id)
+        || fragment["value"]["ability_id"] != sibling.ability_id.as_str()
+        || !modal_sacrifice_mana_printed_line(&creator_ctx, parent, sibling, line, choice)
+    {
+        return None;
+    }
+    let index = SacrificeMana.child_index(token, key)?;
+    let native_child = &token.abilities[index];
+    if super::super::activations::lower_activation(&ctx.for_ability(sibling).ok()?, sibling)
+        .ok().flatten().as_ref() != Some(&native_child.kind)
+    {
+        return None;
+    }
+    let body_ctx = creator_ctx.for_mode(u8::try_from(mode).ok()?).ok()?.for_instruction(root);
+    let mut derivatives = Vec::new();
+    let expected = super::super::instructions::lower_instruction_with_groups(
+        &body_ctx, authored, &branch.targets, &branch.target_groups, &mut derivatives,
+    ).ok()?;
+    if native_mode.instructions != [expected] || derivatives.as_slice() != std::slice::from_ref(token) {
+        return None;
+    }
+    Some(DerivativeAbilitySource {
+        key: key.into(), face: face.into(), line, parent: parent.key.clone(), token: token.id.clone(),
+        child: SacrificeMana, wire_sha256: projection::canonical_json_sha256(native_child, "").ok()?,
+    })
+}
+
+fn modal_sacrifice_mana_printed_line(
+    ctx: &super::super::context::LoweringContext<'_>,
+    parent: &super::super::input::AbilityIR,
+    sibling: &super::super::input::AbilityIR,
+    line: u32,
+    choice: projection::ModalSacrificeManaChoice,
+) -> bool {
+    use projection::ModalSacrificeManaChoice;
+    let Some(index) = line.checked_sub(1).and_then(|index| usize::try_from(index).ok()) else { return false; };
+    let oracle = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+    let Some(printed) = oracle.lines().nth(index) else { return false; };
+    let start = oracle.lines().take(index).map(|line| line.chars().count() + 1).sum::<usize>();
+    let end = start + printed.chars().count();
+    let span = &sibling.provenance["source_span"];
+    let parent_span = &parent.provenance["source_span"];
+    let matches_clause = match choice {
+        ModalSacrificeManaChoice::ChooseOne =>
+            printed.starts_with("• ") && printed.ends_with(r#"It has "Sacrifice this token: Add {C}.""#),
+        ModalSacrificeManaChoice::RepeatableThree => {
+            let header = parent.source_line().and_then(|line| line.checked_sub(1))
+                .and_then(|line| usize::try_from(line).ok())
+                .and_then(|line| oracle.lines().nth(line));
+            header == Some("Choose three. You may choose the same mode more than once.")
+                && printed.starts_with("• Create ")
+                && printed.ends_with(r#"with "Sacrifice this token: Add {C}.""#)
+        }
+    };
+    matches_clause
+        && span["start"].as_u64() == u64::try_from(start).ok()
+        && span["end"].as_u64() == u64::try_from(end).ok()
+        && parent_span["start"].as_u64().zip(parent_span["end"].as_u64())
+            .is_some_and(|(first, last)| first < start as u64 && last >= end as u64)
+}
+
+#[cfg(test)]
+#[test]
+fn modal_sacrifice_mana_requires_the_exact_printed_branch_span() {
+    use crate::lowering::context::LoweringContext;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+    let header = "Choose one —";
+    let first = "• Draw a card.";
+    let last = r#"• Create a 1/1 creature token. It has "Sacrifice this token: Add {C}.""#;
+    let start = header.chars().count() + first.chars().count() + 2;
+    let end = start + last.chars().count();
+    let record = CardRecord {
+        oracle_text: format!("{header}
+{first}
+{last}"),
+        ..CardRecord::default()
+    };
+    let program = CardProgram::default();
+    let ctx = LoweringContext::new(&record,&program,6);
+    let parent=AbilityIR { provenance:json!({"source_span":{"line":1,"start":0,"end":end}}),
+        ..AbilityIR::default() };
+    let mut child=AbilityIR { provenance:json!({"source_span":{"line":3,"start":start,"end":end}}),
+        ..AbilityIR::default() };
+    assert!(modal_sacrifice_mana_printed_line(&ctx,&parent,&child,3,projection::ModalSacrificeManaChoice::ChooseOne));
+    assert!(!modal_sacrifice_mana_printed_line(&ctx,&parent,&child,2,projection::ModalSacrificeManaChoice::ChooseOne));
+    child.provenance["source_span"]["start"]=json!(start+1);
+    assert!(!modal_sacrifice_mana_printed_line(&ctx,&parent,&child,3,projection::ModalSacrificeManaChoice::ChooseOne));
+}
+
 pub(super) fn exact_triggered_derivative_sibling(
     source: &super::super::input::AbilityIR,
     native: &artifacts::AbilityDefinition,

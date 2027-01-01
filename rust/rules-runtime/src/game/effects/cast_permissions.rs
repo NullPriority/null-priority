@@ -122,6 +122,7 @@ impl StaticCastOriginZone {
 pub enum StaticPlayerRestrictionKind {
     OpponentNonhand,
     SourceTurnOpponents,
+    SourceTurnOpponentsWhileAttachedToCreature,
     NonartifactLimit,
     SourceAttachedCreatureAllPlayers,
     ActorOtherTurn,
@@ -140,6 +141,8 @@ impl StaticPlayerRestrictionKind {
             Self::SourceTurnOpponents => {
                 active_player == source_controller && actor != source_controller
             }
+            Self::SourceTurnOpponentsWhileAttachedToCreature => source_attached_creature
+                && active_player == source_controller && actor != source_controller,
             Self::NonartifactLimit => true,
             Self::SourceAttachedCreatureAllPlayers => source_attached_creature,
             Self::ActorOtherTurn => actor != active_player,
@@ -553,7 +556,8 @@ impl StaticCastRule {
             };
             let expected_scope = match restriction {
                 StaticPlayerRestrictionKind::OpponentNonhand
-                | StaticPlayerRestrictionKind::SourceTurnOpponents => {
+                | StaticPlayerRestrictionKind::SourceTurnOpponents
+                | StaticPlayerRestrictionKind::SourceTurnOpponentsWhileAttachedToCreature => {
                     StaticCastPlayerScope::SourceOpponents
                 }
                 StaticPlayerRestrictionKind::NonartifactLimit
@@ -574,6 +578,8 @@ impl StaticCastRule {
                 || !self.linked_exile_names.is_empty()
                 || self.player_scope != expected_scope
                 || self.spell_queries != [expected_query]
+                || (restriction == StaticPlayerRestrictionKind::SourceTurnOpponentsWhileAttachedToCreature
+                    && self.affects_abilities)
             {
                 return Err(CastRuleError::new(
                     "static player restriction cannot widen its fixed cast family",
@@ -1251,6 +1257,39 @@ pub fn split_second_granted_active(
     })
 }
 
+fn execute_bound_cast_prohibition(
+    state: &mut crate::game::state::State, catalog: &crate::game::artifacts::Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    grant: &crate::game::artifacts::instruction::CastPermissionGrant,
+) -> Result<super::EffectProgress, crate::game::wire::Error> {
+    use crate::game::artifacts::{RecipientRef, instruction::CastPermissionGrant};
+    use crate::game::wire::Target;
+    if state.turn_sequence() == 0 {
+        return Err(super::invalid_state("temporary cast prohibition requires an active turn"));
+    }
+    let (player, creatures) = match grant {
+        CastPermissionGrant::ProhibitTargetPlayerSpellsThisTurn { creature_only } =>
+            (match super::bindings::current_bound_target(state, entry, 0)? {
+                Some(Target::Player { seat }) => Some(seat),
+                None => None,
+                _ => return Err(super::invalid_state("cast prohibition lost its announced player")),
+            }, *creature_only),
+        CastPermissionGrant::ProhibitDefendingPlayerSpellsThisTurn =>
+            (super::bindings::declared_attack_defending_player(state, entry)?, false),
+        CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn =>
+            (super::batch::bound_player(state, catalog, entry, &RecipientRef::TargetController { slot: 0 })?, false),
+        _ => return Err(super::invalid_state("unsupported bound casting prohibition")),
+    };
+    let Some(player) = player.filter(|seat| state.player(*seat).is_ok_and(|candidate| candidate.in_game))
+        else { return Ok(super::completed(false)); };
+    if creatures {
+        state.engage_creature_cast_lock_this_turn(player);
+    } else {
+        state.engage_spell_cast_lock_this_turn(player);
+    }
+    Ok(super::completed(true))
+}
+
 /// Execute non-zone-change `Operation::GrantCastPermission` variants.
 ///
 /// `LinkedSubtypeDeathCast { phase: Exile }` runs through the ordinary
@@ -1276,6 +1315,10 @@ pub(crate) fn execute_grant_cast_permission(
         return Ok(super::completed(false));
     }
     match grant {
+        CastPermissionGrant::ProhibitTargetPlayerSpellsThisTurn { .. }
+        | CastPermissionGrant::ProhibitDefendingPlayerSpellsThisTurn
+        | CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn =>
+            execute_bound_cast_prohibition(state, catalog, entry, grant),
         CastPermissionGrant::ProhibitOpponentSpellsThisTurn
         | CastPermissionGrant::ProhibitOpponentNoncreatureSpellsThisTurn
         | CastPermissionGrant::ProhibitAllNoncreatureSpellsThisTurn => {
@@ -1345,6 +1388,16 @@ pub(crate) fn execute_grant_cast_permission(
                 .grant_one_owned_graveyard_creature_cast(actor, source)
                 .map_err(|error| super::effect_error(entry, error))?;
             Ok(super::completed(true))
+        }
+        CastPermissionGrant::GrantOwnGraveyardFlashback { target } => {
+            let chosen = if let Some(slot) = target {
+                let Some(Target::Object { object }) =
+                    super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+                else { return Ok(super::completed(false)); };
+                Some(object)
+            } else { None };
+            crate::game::actions::graveyard_flashback::publish(state, catalog, entry, chosen)
+                .map(super::completed)
         }
         CastPermissionGrant::OwnedGraveyardCard { target, types_any } => {
             let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target))

@@ -717,6 +717,31 @@ mod tests {
     }
 
     #[test]
+    fn mana_upkeep_round_trips_and_produces_exact_age_count_only_on_acceptance() {
+        use crate::game::artifacts::ManaColor;
+        let catalog=upkeep_catalog_for(Operation::CumulativeUpkeepAddMana {color:ManaColor::Red});
+        let (mut state,permanent,entry)=setup_state(&catalog,Zone::Battlefield);
+        state.add_counters(permanent,"age",2).unwrap();
+        let EffectProgress::Pending(decision)=super::super::resolve_next_instruction(&mut state,&catalog,&entry).unwrap()
+            else {panic!("controller needs the actual upkeep decision")};
+        let path=decision.continuation.instruction_path.unwrap();
+        let PendingInstruction::CumulativeUpkeepAddMana {request}=decision.continuation.pending
+            else {panic!("mana upkeep lost its actual continuation")};
+        let request:ManaRequest=serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let answer=|id:&str|Selection {choices:vec![ChoiceInput {
+            slot:ADD_MANA_SLOT.into(),values:vec![ChoiceValue::Option{id:id.into()}],
+        }]};
+        let mut malformed=request.clone();
+        malformed.age=4;
+        assert!(malformed.validate(&state,&entry,ManaColor::Red).is_err());
+        assert!(request.clone().resume(&mut state,&catalog,&entry,&path,&answer("add_four")).is_err());
+        assert_eq!(state.player(CONTROLLER).unwrap().mana,[0;6]);
+        request.resume(&mut state,&catalog,&entry,&path,&answer("add_mana")).unwrap();
+        assert_eq!(state.counter_kind_count(permanent,CounterKind::Age).unwrap(),3);
+        assert_eq!(state.player(CONTROLLER).unwrap().mana,[0,0,0,3,0,0]);
+    }
+
+    #[test]
     fn life_upkeep_restores_exact_price_and_pays_once_after_age_placement() {
         let catalog = upkeep_catalog();
         let (mut state, permanent, entry) = setup_state(&catalog, Zone::Battlefield);
@@ -1005,5 +1030,75 @@ mod tests {
             state.counter_kind_count(permanent, CounterKind::Age).unwrap(),
             1
         );
+    }
+}
+
+const ADD_MANA_SLOT:&str="cumulative_upkeep_add_mana";
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManaRequest {
+    stack: crate::game::state::StackId,
+    actor: crate::game::state::SeatId,
+    source: ObjectRef,
+    age: u32,
+    color: crate::game::artifacts::ManaColor,
+}
+
+pub(super) fn begin_add_mana(
+    state:&mut State,catalog:&Catalog,entry:&StackEntry,color:crate::game::artifacts::ManaColor,
+) -> Result<EffectProgress,Error> {
+    let Some(source)=upkeep_source(state,entry)? else {return Ok(completed(false));};
+    super::commit_counter_legs(state,catalog,entry,vec![events::ResolvedCounterLeg {
+        object:source,counter:CounterKind::Age,direction:events::CounterDirection::Place,
+        amount:1,cause:super::cause(entry),
+    }])?;
+    let age=state.counter_kind_count(source,CounterKind::Age)?;
+    if age==0 {return Ok(completed(true));}
+    Ok(pending_effect(entry,PendingInstruction::CumulativeUpkeepAddMana {
+        request:ManaRequest {stack:entry.id,actor:entry.object.controller,source,age,color},
+    }))
+}
+
+impl ManaRequest {
+    pub(super) fn actor(&self)->crate::game::state::SeatId {self.actor}
+
+    pub(super) fn validate(&self,state:&State,entry:&StackEntry,color:crate::game::artifacts::ManaColor)->Result<(),Error>{
+        if self.stack!=entry.id || self.actor!=entry.object.controller || upkeep_source(state,entry)?!=Some(self.source)
+            || self.age==0 || self.color!=color || state.counter_kind_count(self.source,CounterKind::Age)?!=self.age
+        {
+            return Err(invalid_state("mana upkeep lost its exact source, age, or color"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn slot(&self)->crate::game::wire::ChoiceSlot {
+        use crate::game::wire::{ChoiceSlot,ChoiceValue};
+        ChoiceSlot {id:ADD_MANA_SLOT.into(),options:["decline","add_mana"].into_iter().map(|id|
+            ChoiceValue::Option{id:id.into()}).collect(),min:1,max:1}
+    }
+
+    pub(super) fn resume(
+        self,state:&mut State,catalog:&Catalog,entry:&StackEntry,path:&super::InstructionPath,selection:&Selection,
+    )->Result<EffectProgress,Error> {
+        use crate::game::wire::ChoiceValue;
+        let operation=super::path::operation_at(catalog,entry,path)?;
+        let Operation::CumulativeUpkeepAddMana {color}=operation
+            else {return Err(invalid_state("mana upkeep lost its authored cost"));};
+        self.validate(state,entry,*color)?;
+        let [choice]=selection.choices.as_slice() else {
+            return Err(invalid_state("mana upkeep requires its single authenticated choice"));
+        };
+        if choice.slot!=ADD_MANA_SLOT || choice.values.len()!=1 || !self.slot().options.contains(&choice.values[0]) {
+            return Err(invalid_state("mana upkeep reply is not authorized"));
+        }
+        if matches!(&choice.values[0],ChoiceValue::Option{id} if id=="decline") {
+            return super::start_zone_change(state,catalog,entry,operation,None,path);
+        }
+        let mut bundle=[0;6];
+        bundle[color.index()]=self.age;
+        events::produce_fixed_effect_mana(state,catalog,entry,self.actor,bundle,
+            crate::game::artifacts::ManaRetention::EndOfStep,None)?;
+        Ok(completed(true))
     }
 }

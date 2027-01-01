@@ -215,6 +215,27 @@ pub(super) fn is_storage_split_mana_entry(raw: &Map<String, Value>) -> bool {
             })
 }
 
+pub(super) fn has_printed_dragon_storage_restriction(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String,Value>,
+    meta: &SourceMeta,
+) -> bool {
+    let printed = ctx.face.map(|face| face.oracle_text.as_str())
+        .filter(|text| !text.is_empty()).unwrap_or(ctx.record.oracle_text.as_str());
+    ctx.schema_version >= 6
+        && ability.has_capability(STORAGE_SPLIT_CAPABILITY)
+        && ability.has_capability(ANNOUNCED_NAMED_COUNTER_CAPABILITY)
+        && is_storage_split_mana_entry(raw)
+        && raw["dynamic_mana_output"] == "storage_split:WUBRG"
+        && raw["source_counter_removal_cost"]["counter_name"] == "storage"
+        && raw["mana_spend_restriction"] == "mana-restriction-v1|ability.subtypes_any=dragon|spell.subtypes_any=dragon"
+        && meta.cost_text == "{T}, Remove X storage counters from this land"
+        && meta.effect_text == "Add X mana in any combination of colors. Spend this mana only to cast Dragon spells or activate abilities of Dragons."
+        && printed.lines().nth(meta.line_index as usize).and_then(|line| line.split_once(':'))
+            .is_some_and(|(cost,effect)| cost.trim() == meta.cost_text && effect.trim() == meta.effect_text)
+}
+
 /// Lower `ability.activated.mana.storage-split.v1` into `ManaOutput::StorageSplit`.
 ///
 /// Covers:
@@ -314,7 +335,8 @@ pub(super) fn lower_storage_split_mana(
             ctx.schema_version,
             restriction,
             true,
-            ability.has_capability(RESTRICTED_MANA_CAPABILITY),
+            ability.has_capability(RESTRICTED_MANA_CAPABILITY)
+                || has_printed_dragon_storage_restriction(ctx, ability, raw, meta),
         )?;
     }
 
@@ -397,6 +419,9 @@ fn parse_single_mana_spend_clause(raw: &str, clause: &str) -> LoweringResult<Man
         return Ok(ManaSpendRestriction::SpellTypesAny(parse_card_types_csv(
             raw, types_csv,
         )?));
+    }
+    if let Some(subtypes_csv) = clause.strip_prefix("spell.planeswalker_subtypes_any=") {
+        return Ok(ManaSpendRestriction::PlaneswalkerSpellSubtypesAny(parse_subtypes_csv(raw, subtypes_csv)?));
     }
     if let Some(subtypes_csv) = clause.strip_prefix("spell.subtypes_any=") {
         return Ok(ManaSpendRestriction::SpellSubtypesAny(parse_subtypes_csv(
@@ -484,6 +509,10 @@ pub(super) fn parse_mana_spend_restriction(
     }
     match raw {
         "nonartifact_spell_prohibited" => Ok(ManaSpendRestriction::NonartifactSpellProhibited),
+        "mana-restriction-v1|spell.types_none=creature" =>
+            Ok(ManaSpendRestriction::SpellTypesNone(vec![CardType::Creature])),
+        "creature_four_or_x" => Ok(ManaSpendRestriction::CreatureSpellManaValueAtLeastFourOrPrintedX),
+        "commander_spell_only" => Ok(ManaSpendRestriction::OwnCommanderSpell),
         "kicked_spell_only" => Ok(ManaSpendRestriction::KickedSpellOnly),
         "artifact_spell_only" => Ok(ManaSpendRestriction::SpellTypesAny(vec![
             CardType::Artifact,
@@ -942,7 +971,25 @@ pub(super) fn parse_fixed_typed_spend_restriction(
         return Err(LoweringError::native("typed fixed mana lacks its spending capability"));
     }
     use _np_rules_native::game::artifacts::activation::ChosenCreatureTypeSpend as Rule;
+    use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
     match (raw.as_str(), meta.effect_text.as_str()) {
+        (Some("mana-spend-rule-v2|creature_haste"),
+            "Add {C}. If that mana is spent on a creature spell, it gains haste.")
+            if ability.has_capability("mana.spend.creature_haste") && meta.cost_text == "{T}, Pay 3 life" =>
+            Ok(ManaSpendRestriction::CreatureCastRider(Rider::Haste)),
+        (Some("mana-spend-rule-v2|dragon_creature_temporary_haste"),
+            "Add {R}. If that mana is spent on a Dragon creature spell, it gains haste until end of turn.")
+            if ability.has_capability("mana.spend.creature_haste") && meta.cost_text == "{T}" =>
+            Ok(ManaSpendRestriction::CreatureCastRider(Rider::DragonTemporaryHaste)),
+        (Some("mana-spend-rule-v2|creature_temporary_haste"),
+            "Add {C}{C}. If any of that mana is spent on a creature spell, it gains haste until end of turn.")
+            if ability.has_capability("mana.spend.creature_haste")
+                && meta.cost_text == "{T}, Sacrifice this creature" =>
+            Ok(ManaSpendRestriction::CreatureCastRider(Rider::TemporaryHaste)),
+        (Some("mana-spend-rule-v2|creature_entry_counter"),
+            "Add one mana of any color. If this mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it.")
+            if ability.has_capability("mana.spend.creature_entry_counters") && meta.cost_text == "{T}" =>
+            Ok(ManaSpendRestriction::CreatureCastRider(Rider::EntryPlusOneCounter)),
         (Some("mana-spend-rule-v2|instant_or_sorcery_uncounterable"),
             "Add {C}. If that mana is spent on an instant or sorcery spell, that spell can't be countered.") =>
             Ok(ManaSpendRestriction::InstantOrSorceryUncounterable),
@@ -1031,7 +1078,20 @@ pub(super) fn lower_mana_result(
             } else {
                 None
             };
+            use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
             let matching_output = match scope {
+                Some(ManaSpendRestriction::CreatureCastRider(rider)) => !mana_is_nonzero(mana)
+                    && tap_source && match rider {
+                    Rider::Haste => !sacrifice_source && life_payment == 3
+                        && output == ManaOutput::FixedBundle([0,0,0,0,0,1]),
+                    Rider::TemporaryHaste => sacrifice_source && life_payment == 0
+                        && output == ManaOutput::FixedBundle([0,0,0,0,0,2]),
+                    Rider::DragonTemporaryHaste => !sacrifice_source && life_payment == 0
+                        && output == ManaOutput::FixedBundle([0,0,0,1,0,0]),
+                    Rider::EntryPlusOneCounter => !sacrifice_source && life_payment == 0
+                        && matches!(&output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+                            if colors.as_slice() == &ManaColor::ALL[..5]),
+                },
                 Some(ManaSpendRestriction::ChosenCreatureType(Rule::CreatureSpellOrLegendaryCreature)) =>
                     matches!(&output, ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
                 Some(ManaSpendRestriction::ChosenCreatureType(_)) =>
@@ -1062,7 +1122,9 @@ pub(super) fn lower_mana_result(
             }
             let is_sacrifice_admitted = (tap_source || ctx.schema_version >= 6)
                 && sacrifice_source
-                && raw.get("mana_spend_restriction").is_none_or(Value::is_null)
+                && (raw.get("mana_spend_restriction").is_none_or(Value::is_null)
+                    || typed && matching_output && raw.get("mana_spend_restriction").and_then(Value::as_str)
+                        == Some("mana-spend-rule-v2|creature_temporary_haste"))
                 && (matches!(
                     &output,
                     ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
@@ -1613,7 +1675,39 @@ pub(super) fn public_quantity_mana(
         .get("amount")
         .and_then(Value::as_object)
         .ok_or_else(|| LoweringError::native("dynamic mana quantity missing amount object"))?;
+    if let Some(output) = board::source_counter_sacrifice_quantity(descriptor, meta, mana) {
+        output.validate().map_err(LoweringError::native)?;
+        return Ok(output);
+    }
     let mana_output = match amount.get("kind").and_then(Value::as_str) {
+        Some("opponents_attacked_this_turn")
+            if output.get("selection").and_then(Value::as_str) == Some("choose_one")
+                && output.get("colors") == Some(&json!(["B","G","R","U","W"])) =>
+        {
+            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+            use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
+            let expected = json!({"kind":"public_quantity_mana","schema_version":1,
+                "selection":"choose_one","restriction":null,"colors":["B","G","R","U","W"],
+                "amount":{"kind":"opponents_attacked_this_turn","schema_version":1}});
+            if expected.as_object() != Some(output)
+                || !ability.has_capability("quantity_expression.opponents_attacked_this_turn")
+                || mana_is_nonzero(mana) || meta.cost_text != "{T}"
+                || raw.get("tap_source") != Some(&json!(true))
+                || raw.get("sacrifice_source") != Some(&json!(false))
+                || raw.get("life_payment") != Some(&json!(0))
+                || meta.effect_text != "Choose a color. Add an amount of mana of that color equal to the number of opponents you attacked this turn."
+            {
+                return Err(LoweringError::native("chosen-color attack-history mana differs from its exact producer"));
+            }
+            ManaOutput::Scalar {
+                amount: ScalarManaAmount::Quantity { quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::OpponentsAttacked),
+                    predicate: Default::default(), reduction: QueryReduction::Count,
+                }},
+                domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                per_unit: 1,
+            }
+        }
         Some("controlled_land_subtype_pair_mana") => {
             if !ability.has_capability(CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY) {
                 return Err(LoweringError::native(
@@ -1737,19 +1831,6 @@ pub(super) fn public_quantity_mana(
         Some("scalar_effect_amount") => {
             scalar::lower_scalar_mana_output(ctx, ability, output, amount, costs)?
         }
-        _ if board::is_stash_sacrifice_quantity(descriptor, meta, mana) => {
-            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-            use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
-            ManaOutput::Scalar {
-                amount: ScalarManaAmount::Quantity { quantity: QueryQuantity {
-                    domain: QueryDomain::SourceCounter { counter: CounterKind::Stash },
-                    predicate: _np_rules_native::game::artifacts::ObjectPredicate::default(),
-                    reduction: QueryReduction::Count,
-                } },
-                domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
-                per_unit: 1,
-            }
-        }
         _ if spec["output"]["amount"] == json!({
             "scope":"source_counter","counter_name":null,"exclude_attached_object":false,
             "exclude_source":false,"mana_colors":[],"multiplier":1,"offset":0,
@@ -1772,6 +1853,30 @@ pub(super) fn public_quantity_mana(
                     predicate:Default::default(), reduction:QueryReduction::Count,
                 }},
                 domain:ManaColorDomain::FixedColors(vec![color]), per_unit:1,
+            }
+        }
+        _ if amount.get("scope").and_then(Value::as_str) == Some("source_counter")
+            && amount.get("counter_name").and_then(Value::as_str) == Some("time") =>
+        {
+            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+            let expected = json!({"kind":"public_quantity_mana","schema_version":1,
+                "selection":"fixed","restriction":null,"colors":["C"],
+                "amount":{"scope":"source_counter","counter_name":"time","schema_version":1,
+                    "exclude_attached_object":false,"exclude_source":false,"query":null}});
+            if expected.as_object() != Some(output) || meta.cost_text != "{T}"
+                || meta.effect_text != "Add an amount of {C} equal to the number of time counters on this artifact."
+                || mana_is_nonzero(mana) || raw.get("tap_source") != Some(&json!(true))
+                || raw.get("sacrifice_source") != Some(&json!(false))
+                || raw.get("life_payment") != Some(&json!(0))
+            {
+                return Err(LoweringError::native("time-counter mana differs from its printed producer"));
+            }
+            ManaOutput::Scalar {
+                amount: ScalarManaAmount::Quantity {
+                    quantity: lower_public_query(&expected["amount"], ctx.schema_version)?,
+                },
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+                per_unit: 1,
             }
         }
         _ if amount.contains_key("query") => {
@@ -2059,6 +2164,7 @@ fn parse_activation_ability_scope(raw: &str) -> Option<ActivationAbilityScope> {
         "cycling" => Some(ActivationAbilityScope::Cycling),
         "ninjutsu" => Some(ActivationAbilityScope::Ninjutsu),
         "boast" => Some(ActivationAbilityScope::Boast),
+        "room_unlock" => Some(ActivationAbilityScope::RoomUnlock),
         _ => None,
     }
 }
@@ -2123,18 +2229,42 @@ fn modifier_is_fixed_boast_count(
 /// Lower static `activation.mana_cost.modify` envelopes (`fixed-generic.v1`,
 /// `targeted-generic.v2`, and `public-quantity.v3` source-power reductions).
 ///
-/// Scopes without a dedicated runtime tag (`room_unlock`)
-/// fail closed by returning `Ok(None)`.
+/// Scopes without a dedicated runtime tag fail closed.
 pub(super) fn lower_activation_cost_modifier(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if ctx.schema_version < 6
-        || ability.event != "activation.mana_cost.modify"
-        || ability.active_zone != "battlefield"
-        || !ability.effects.is_empty()
-        || ability.target_schema.is_some()
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+        || !ability.effects.is_empty() || ability.target_schema.is_some()
     {
+        return Ok(None);
+    }
+    if ability.event == "activation.cost.modify" {
+        let expected=json!({
+            "event":"activation.cost.modify","handler_id":"modification.activation.loyalty-cost.v1",
+            "schema_version":1,"affected_controller":"opponent",
+            "adjustment_kind":"generic_mana_increase","amount":1,
+        });
+        if ability.handlers != [expected]
+            || !ability.has_capability("activation.loyalty_cost.modifier_detection")
+            || ability.event_condition.is_some() || ability.cost_schema.is_some()
+            || ability.destination.is_some() || ability.trigger_limit.is_some() || !ability.modes.is_empty()
+        {
+            return Ok(None);
+        }
+        let modifier = ActivationCostModifier {
+            ability_scope:ActivationAbilityScope::Loyalty, affected_controller:AffectedSpellController::Opponents,
+            subject_relation:ActivationSubjectRelation::Query,
+            predicate:_np_rules_native::game::artifacts::ObjectPredicate {
+                zones:vec![Zone::Battlefield],types_all:vec![CardType::Planeswalker],..Default::default()
+            },
+            generic_increase:1,generic_reduction:0,minimum_mana:0,source_is_provider:false,
+            target_condition:None,scale_by_source_power:false,scale_by_controlled_count:None,
+        };
+        modifier.validate().map_err(LoweringError::native)?;
+        return Ok(Some(AbilityKind::ActivationCost { modifier }));
+    }
+    if ability.event != "activation.mana_cost.modify" {
         return Ok(None);
     }
     let Some(handler_row) = ability.handlers.iter().find(|row| {
@@ -2174,6 +2304,17 @@ pub(super) fn lower_activation_cost_modifier(
     else {
         return Ok(None);
     };
+    if ability_scope == ActivationAbilityScope::RoomUnlock
+        && (handler != ACTIVATION_COST_FIXED_V1 || ability.handlers.len() != 1
+            || !ability.has_capability("activation.mana_cost.static_generic")
+            || ability.cost_schema.is_some() || ability.event_condition.is_some()
+            || ability.destination.is_some() || ability.trigger_limit.is_some() || !ability.modes.is_empty()
+            || handler_row.as_object().is_none_or(|fields| fields.len() != 4)
+            || handler_row["event"] != "activation.mana_cost.modify"
+            || mod_map.len() != 7)
+    {
+        return Ok(None);
+    }
     let Some(affected_controller) = mod_map
         .get("controller_relation")
         .and_then(Value::as_str)
@@ -3892,6 +4033,76 @@ mod selected_cost_v3_tests {
     }
 
     #[test]
+    fn attack_history_mana_offers_one_real_color_and_uses_the_declared_turn_metric() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+        use _np_rules_native::game::artifacts::quantity::{QueryDomain,TurnMetric};
+        let (record, program)=(CardRecord::default(), CardProgram::default());
+        let ctx=LoweringContext::new(&record,&program,6);
+        let mut ability=AbilityIR::default();
+        ability.capability_dependencies=[PUBLIC_QUANTITY_MANA_CAPABILITY,"quantity_expression.opponents_attacked_this_turn"]
+            .map(str::to_owned).to_vec();
+        let text="Choose a color. Add an amount of mana of that color equal to the number of opponents you attacked this turn.";
+        let meta=SourceMeta { ability_id:"ab1".into(),line_index:0,cost_text:"{T}".into(),
+            effect_text:text.into(),oracle_line:format!("{{T}}: {text}") };
+        let zero=ManaCost {generic:0,colored:[0;6]};
+        let mut output=json!({"kind":"public_quantity_mana","schema_version":1,"selection":"choose_one",
+            "restriction":null,"colors":["B","G","R","U","W"],
+            "amount":{"kind":"opponents_attacked_this_turn","schema_version":1}});
+        let lower=|output:&Value| {
+            let descriptor=json!({"handler_id":PUBLIC_QUANTITY,"event":"activate","schema_version":1,
+                "ability":{"output":output,"costs":{"ability_id":meta.ability_id,
+                    "line_index":meta.line_index,"cost_text":meta.cost_text,"effect_text":meta.effect_text,
+                    "oracle_line":meta.oracle_line,"mana_cost":mana_cost_to_json(zero),
+                    "tap_source":true,"sacrifice_source":false,"life_payment":0,
+                    "modes":[{"bundle":{"B":0,"C":0,"G":0,"R":0,"U":0,"W":1}}]}}});
+            let raw=json!({"dynamic_mana_output":output,"fixed_mana_outputs":[],"color_set_mana_output":null,
+                "mana_spend_restriction":null,"tap_source":true,"sacrifice_source":false,"life_payment":0});
+            public_quantity_mana(&ctx,&ability,&descriptor,raw.as_object().unwrap(),&meta,zero)
+        };
+        assert!(matches!(lower(&output).unwrap(),ManaOutput::Scalar {
+            amount:ScalarManaAmount::Quantity {quantity},
+            domain:ManaColorDomain::FixedColors(colors),per_unit:1,
+        } if quantity.domain == QueryDomain::TurnHistory(TurnMetric::OpponentsAttacked)
+            && colors.as_slice()==&ManaColor::ALL[..5]));
+        output["amount"]["schema_version"]=json!(2);
+        assert!(lower(&output).is_err());
+    }
+
+    #[test]
+    fn mana_cast_riders_lower_only_the_exact_printed_consequences_and_producer_costs() {
+        use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
+        for (key, cost, text, capability, expected) in [
+            ("creature_haste", "{T}, Pay 3 life",
+                "Add {C}. If that mana is spent on a creature spell, it gains haste.",
+                "mana.spend.creature_haste", Rider::Haste),
+            ("dragon_creature_temporary_haste", "{T}",
+                "Add {R}. If that mana is spent on a Dragon creature spell, it gains haste until end of turn.",
+                "mana.spend.creature_haste", Rider::DragonTemporaryHaste),
+            ("creature_temporary_haste", "{T}, Sacrifice this creature",
+                "Add {C}{C}. If any of that mana is spent on a creature spell, it gains haste until end of turn.",
+                "mana.spend.creature_haste", Rider::TemporaryHaste),
+            ("creature_entry_counter", "{T}",
+                "Add one mana of any color. If this mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it.",
+                "mana.spend.creature_entry_counters", Rider::EntryPlusOneCounter),
+        ] {
+            let mut ability = AbilityIR::default();
+            ability.capability_dependencies = [RESTRICTED_MANA_CAPABILITY, TYPED_SPEND_RULES_CAPABILITY, capability]
+                .map(str::to_owned).to_vec();
+            let mut meta = SourceMeta { ability_id: "ab1".into(), line_index: 0, oracle_line: String::new(),
+                cost_text:cost.into(), effect_text:text.into() };
+            let tag = json!(format!("mana-spend-rule-v2|{key}"));
+            assert_eq!(parse_fixed_typed_spend_restriction(6, &ability, &meta, &tag).unwrap(),
+                ManaSpendRestriction::CreatureCastRider(expected));
+            meta.cost_text.push_str(", Pay 1 life");
+            assert!(parse_fixed_typed_spend_restriction(6, &ability, &meta, &tag).is_err());
+            meta.cost_text = cost.into();
+            ability.capability_dependencies.pop();
+            assert!(parse_fixed_typed_spend_restriction(6, &ability, &meta, &tag).is_err());
+        }
+    }
+
+    #[test]
     fn source_bound_spend_rule_rejects_changed_clause_and_missing_authority() {
         let mut meta = SourceMeta {
             ability_id: "ab1".into(), line_index: 0, oracle_line: String::new(),
@@ -4357,5 +4568,80 @@ mod selected_cost_v3_tests {
             )
             .is_err()
         );
+    }
+}
+
+pub(super) const EXERT_MANA_SOURCE: &str = "ability.activated.mana.exert-source.v7";
+
+pub(super) fn lower_exert_mana_source(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String,Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<(ManaOutput, _np_rules_native::game::artifacts::activation_requirements::ManaAftermath)> {
+    use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+    let result=json!({"kind":"exert_mana_source","schema_version":5,"amount":0});
+    let restriction="mana-spend-rule-v2|creature_temporary_haste";
+    let modes=json!([{"bundle":{"B":0,"C":0,"G":0,"R":2,"U":0,"W":0}}]);
+    let expected=json!({"handler_id":EXERT_MANA_SOURCE,"schema_version":7,"event":"activate",
+        "ability":{"ability_id":meta.ability_id,"line_index":meta.line_index,"cost_text":meta.cost_text,
+            "oracle_line":meta.oracle_line,"effect_text":meta.effect_text,"mana_cost":mana_cost_to_json(mana),
+            "tap_source":true,"sacrifice_source":false,"life_payment":0,"spend_restriction":restriction,
+            "modes":modes,"result":result}});
+    if ctx.schema_version < 6 || descriptor != &expected
+        || raw.get("fixed_mana_result") != Some(&result)
+        || raw.get("fixed_mana_outputs") != Some(&modes)
+        || raw.get("mana_spend_restriction").and_then(Value::as_str) != Some(restriction)
+        || raw.get("tap_source") != Some(&json!(true))
+        || raw.get("sacrifice_source") != Some(&json!(false))
+        || raw.get("life_payment") != Some(&json!(0))
+        || meta.cost_text != "{R}, {T}, Exert this land"
+        || meta.effect_text != "Add {R}{R}. If any of that mana is spent on a creature spell, it gains haste until end of turn."
+        || mana != (ManaCost {generic:0,colored:[0,0,0,1,0,0]})
+        || !["mana.activated.exert_source","mana.spend.creature_haste","untap.step.exert_player",
+            FIXED_MANA_OUTPUT_CAPABILITY,RESTRICTED_MANA_CAPABILITY,TYPED_SPEND_RULES_CAPABILITY]
+            .into_iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(LoweringError::native("exert mana requires its exact declared red price, tap and exert payment"));
+    }
+    Ok((ManaOutput::FixedBundle([0,0,0,2,0,0]),ManaAftermath::ExertSource))
+}
+
+#[cfg(test)]
+mod exert_mana_tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+
+    #[test]
+    fn exert_mana_preserves_the_paid_red_input_and_exact_source_cost() {
+        use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+        let record=CardRecord::default();
+        let program=CardProgram::default();
+        let ctx=LoweringContext::new(&record,&program,6);
+        let mut ability=AbilityIR::default();
+        ability.capability_dependencies=["mana.activated.exert_source","mana.spend.creature_haste","untap.step.exert_player",
+            FIXED_MANA_OUTPUT_CAPABILITY,RESTRICTED_MANA_CAPABILITY,TYPED_SPEND_RULES_CAPABILITY]
+            .map(str::to_owned).to_vec();
+        let cost="{R}, {T}, Exert this land";
+        let effect="Add {R}{R}. If any of that mana is spent on a creature spell, it gains haste until end of turn.";
+        let meta=SourceMeta { ability_id:"ab1".into(),line_index:0,cost_text:cost.into(),effect_text:effect.into(),
+            oracle_line:format!("{cost}: {effect}") };
+        let price=ManaCost {generic:0,colored:[0,0,0,1,0,0]};
+        let modes=json!([{"bundle":{"B":0,"C":0,"G":0,"R":2,"U":0,"W":0}}]);
+        let result=json!({"kind":"exert_mana_source","schema_version":5,"amount":0});
+        let restriction="mana-spend-rule-v2|creature_temporary_haste";
+        let descriptor=json!({"event":"activate","handler_id":EXERT_MANA_SOURCE,"schema_version":7,
+            "ability":{"ability_id":meta.ability_id,"line_index":0,"cost_text":cost,"effect_text":effect,
+                "oracle_line":meta.oracle_line,"mana_cost":mana_cost_to_json(price),"tap_source":true,
+                "sacrifice_source":false,"life_payment":0,"modes":modes,"spend_restriction":restriction,"result":result}});
+        let raw=json!({"fixed_mana_result":result,"fixed_mana_outputs":modes,"mana_spend_restriction":restriction,
+            "tap_source":true,"sacrifice_source":false,"life_payment":0});
+        let lower=|raw:&Value| lower_exert_mana_source(&ctx,&ability,&descriptor,raw.as_object().unwrap(),&meta,price);
+        assert_eq!(lower(&raw).unwrap(),(ManaOutput::FixedBundle([0,0,0,2,0,0]),ManaAftermath::ExertSource));
+        let mut wrong=raw;
+        wrong["tap_source"]=json!(false);
+        assert!(lower(&wrong).is_err());
     }
 }

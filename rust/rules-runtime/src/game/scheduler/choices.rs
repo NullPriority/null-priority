@@ -127,6 +127,7 @@ pub(super) fn decision_for(
         PendingKind::CascadeCast { parent, scan } => {
             super::cascade::decision_offers(state, catalog, *parent, *scan, seat)?
         }
+        PendingKind::SiegeDefeat(decision) => super::siege::offers(state, catalog, decision, seat)?,
         PendingKind::SuspendCast { parent } => {
             super::suspend::decision_offers(state, catalog, *parent, seat)?
         }

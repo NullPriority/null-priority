@@ -61,6 +61,7 @@ def _singularize_subject(value: str) -> str:
         (r"\band/or\b", "or"),
         (r"\bfrom a single graveyard\b", "from a graveyard"),
         (r"\bfrom graveyards\b", "from a graveyard"),
+        (r"\bthat have ([+-]\d+/[+-]\d+) counters on them\b", r"with a \1 counter on it"),
         (r"\bcreatures\b", "creature"),
         (r"\bplaneswalkers\b", "planeswalker"),
         (r"\bartifacts\b", "artifact"),

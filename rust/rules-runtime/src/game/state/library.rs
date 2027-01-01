@@ -37,6 +37,8 @@ pub(super) struct LibraryKnowledge {
     pub(super) owner: Option<SeatId>,
     incarnation: u32,
     issued_revision: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    other_viewers: BTreeMap<SeatId, u64>,
 }
 
 /// Private knowledge of an exact hand occurrence created by an authorized hand look.
@@ -145,19 +147,7 @@ impl State {
                 "scry look no longer matches its requested prefix",
             ));
         }
-        let revision = self.revision();
-        for reference in inspected {
-            self.library_knowledge.insert(
-                reference.id,
-                LibraryKnowledge {
-                    viewer: owner,
-                    owner: None,
-                    incarnation: reference.incarnation,
-                    issued_revision: revision,
-                },
-            );
-        }
-        Ok(())
+        self.record_library_knowledge(owner, owner, inspected)
     }
 
     /// Record private knowledge of the exact `inspected` occurrences currently in
@@ -175,6 +165,14 @@ impl State {
         }
         let issued_revision = self.revision();
         for &reference in inspected {
+            if let Some(look) = self.library_knowledge.get_mut(&reference.id)
+                && look.incarnation == reference.incarnation
+                && look.owner.unwrap_or(look.viewer) == owner
+            {
+                if look.viewer == viewer { look.issued_revision = issued_revision; }
+                else { look.other_viewers.insert(viewer, issued_revision); }
+                continue;
+            }
             self.library_knowledge.insert(
                 reference.id,
                 LibraryKnowledge {
@@ -182,6 +180,7 @@ impl State {
                     owner: (viewer != owner).then_some(owner),
                     incarnation: reference.incarnation,
                     issued_revision,
+                    other_viewers: BTreeMap::new(),
                 },
             );
         }
@@ -193,7 +192,7 @@ impl State {
             .get(&reference.id)
             .is_some_and(|look| {
                 let owner = look.owner.unwrap_or(look.viewer);
-                look.viewer == viewer
+                (look.viewer == viewer || look.other_viewers.contains_key(&viewer))
                     && look.incarnation == reference.incarnation
                     && self.library_candidate(owner, reference).is_ok()
             })
@@ -218,6 +217,7 @@ impl State {
                     owner: None,
                     incarnation,
                     issued_revision,
+                    other_viewers: BTreeMap::new(),
                 },
             );
         }
@@ -240,6 +240,8 @@ impl State {
             };
             if look.issued_revision > self.revision()
                 || !self.library_known_to(look.viewer, reference)
+                || look.other_viewers.iter().any(|(&viewer, &issued)| viewer == look.viewer
+                    || issued > self.revision() || !self.library_known_to(viewer, reference))
             {
                 return Err(StateError::InvalidSnapshot(
                     "private library look has no exact current authorized occurrence",
@@ -851,6 +853,7 @@ mod tests {
         let viewer = SeatId(0);
         let owner = SeatId(1);
         let bystander = SeatId(2);
+        let bottom = library_card(&mut state, owner);
         let top = library_card(&mut state, owner);
         let looked = state.scry_candidates(owner, 1).unwrap();
         assert_eq!(looked, vec![top]);
@@ -858,13 +861,36 @@ mod tests {
         assert!(state.library_known_to(viewer, top));
         assert!(!state.library_known_to(owner, top));
         assert!(!state.library_known_to(bystander, top));
-        state.validate_library_knowledge().unwrap();
-        let json = serde_json::to_string(&state).unwrap();
-        let round: State = serde_json::from_str(&json).unwrap();
-        assert!(round.library_known_to(viewer, top));
-        assert!(!round.library_known_to(owner, top));
-        state.move_object(top, Zone::Graveyard, None).unwrap();
-        assert!(!state.library_known_to(viewer, top));
-        state.validate_library_knowledge().unwrap();
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let mut restored: State = serde_json::from_slice(&bytes).unwrap();
+        restored.validate_library_knowledge().unwrap();
+        assert!(restored.library_known_to(viewer, top));
+        assert!(!restored.library_known_to(owner, top));
+        assert!(!restored.library_known_to(bystander, top));
+
+        restored.begin_scry_knowledge(owner, 1, &looked).unwrap();
+        let bytes = serde_json::to_vec(&restored).unwrap();
+        let mut both: State = serde_json::from_slice(&bytes).unwrap();
+        both.validate_library_knowledge().unwrap();
+        assert!(both.library_known_to(owner, top));
+        assert!(both.library_known_to(viewer, top));
+        assert!(!both.library_known_to(bystander, top));
+        for seat in [owner, viewer, bystander] {
+            assert!(!both.library_known_to(seat, bottom));
+        }
+
+        let mut shuffled = both.clone();
+        shuffled.shuffle_library(owner).unwrap();
+        let shuffled_card = shuffled.card(top.id).unwrap().reference();
+        assert_eq!(shuffled.object(shuffled_card).unwrap().zone, Zone::Library);
+        let moved = both.move_object(top, Zone::Graveyard, None).unwrap();
+        assert_ne!(moved, top);
+        for seat in [owner, viewer, bystander] {
+            assert!(!shuffled.library_known_to(seat, shuffled_card));
+            assert!(!both.library_known_to(seat, top));
+            assert!(!both.library_known_to(seat, moved));
+        }
+        shuffled.validate_library_knowledge().unwrap();
+        both.validate_library_knowledge().unwrap();
     }
 }

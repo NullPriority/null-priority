@@ -126,6 +126,7 @@ pub enum CrossZoneTypeAddition {
     AllCreatureTypes,
     ChosenCreatureType,
     ChosenTypeOnSliversOrNontokenCreatures,
+    ChosenTypeOnBattlefieldCreatures,
 }
 
 /// An exact attachment's earlier type, color, ability, and base-stat edit.
@@ -163,6 +164,7 @@ pub enum AttachedFormChange {
     SetName { name: String },
     SetBaseToControllerLife,
     RemoveAllCreatureSubtypes,
+    SetBaseToughness { base_toughness: i32 },
     SetBasePowerToughness {
         base_power: i32,
         base_toughness: i32,
@@ -250,6 +252,7 @@ impl AttachedFormChange {
                 | Self::SetCreatureSubtypes { .. }
                 | Self::RemoveCreatureSubtypes { .. }
                 | Self::AddSupertype { .. }
+                | Self::SetBaseToughness { .. }
         )
     }
 
@@ -283,6 +286,7 @@ impl AttachedFormChange {
             | Self::AddCardType { .. }
             | Self::RemoveAllAbilities
             | Self::SetBasePowerToughness { .. }
+            | Self::SetBaseToughness { .. }
             | Self::SetTreasureArtifact
             | Self::AllCreatureTypes
             | Self::RemoveCreature => Ok(()),
@@ -443,6 +447,9 @@ pub enum GrantedAbility {
     ColorlessLandManaTap,
     ActivatedManaTap { colors: Vec<ManaColor> },
     TemporaryLandMana { grant: TemporaryLandMana },
+    TemporaryActivated {
+        grant: crate::game::events::EventId,
+    },
     TapActivated { label: String },
     Triggered {
         ability_id: AbilityId,
@@ -512,6 +519,8 @@ impl GrantedAbility {
             Self::WardLife { life } if (1..=i32::MAX as u32).contains(life) => Ok(()),
             Self::WardLife { .. } => Err(invalid("life ward grant payment must be positive and bounded")),
             Self::TemporaryLandMana { .. } => Ok(()),
+            Self::TemporaryActivated { grant } if grant.0 > 0 => Ok(()),
+            Self::TemporaryActivated { .. } => Err(invalid("temporary activation needs a grant event")),
             Self::ActivatedManaTap { colors } => {
                 if colors.is_empty() {
                     return Err(invalid("granted mana ability must produce at least one color"));
@@ -573,6 +582,8 @@ impl GrantedAbility {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RecipientQuantityKind {
     AttachedAurasAndEquipment,
+    AttachedAuras,
+    AttachedEquipment,
     Colors,
     CreatureTypes,
     Counters { counter: String },
@@ -586,7 +597,8 @@ pub enum RecipientQuantityKind {
 impl RecipientQuantityKind {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::AttachedAurasAndEquipment | Self::Colors | Self::CreatureTypes => Ok(()),
+            Self::AttachedAurasAndEquipment | Self::AttachedAuras | Self::AttachedEquipment
+            | Self::Colors | Self::CreatureTypes => Ok(()),
             Self::Counters { counter } => {
                 validate_normalized_subtype(counter, "invalid recipient counter name")
             }
@@ -1098,7 +1110,13 @@ impl ContinuousModifier {
         allow_non_creature_receiver: bool,
     ) -> Result<(), Error> {
         self.recipients.validate_structure()?;
-        if self.recipients.requires_relationship_index()
+        let fixed_combat_counterpart_lifelink = matches!(&self.recipients,
+            RecipientBinding::SourceBlockCounterpartObject { predicate }
+                if *predicate == exact_battlefield_creature_predicate())
+            && !quantified && !protected && !restricted && !allow_all_zones && !allow_non_creature_receiver
+            && self.modifier == (Modifier { power: 0, toughness: 0, keywords: vec![Keyword::Lifelink],
+                remove_keywords: vec![], granted_abilities: vec![], protection: vec![] });
+        if self.recipients.requires_relationship_index() && !fixed_combat_counterpart_lifelink
             && !(restricted && matches!(self.recipients, RecipientBinding::SourceControlledAuraRecipient { .. }))
         {
             return Err(unsupported(
@@ -1185,6 +1203,23 @@ impl QualifiedContinuousModifier {
             [AttachedFormChange::CrossZoneType { addition }] => Some(*addition),
             _ => None,
         }
+    }
+
+    /// A source-local Layer 5 color setting can read the stable count of
+    /// cards in its controller's graveyard without recursing through layers.
+    pub(crate) fn source_graveyard_color_floor(&self) -> Option<i32> {
+        use super::quantity::{ConditionSubject, QueryDomain, QueryReduction, ZoneScope};
+        let Some(PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source,
+            quantity, minimum }) = &self.condition else { return None };
+        let recipient = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+        let query = ObjectPredicate { zones: vec![Zone::Graveyard], token: Some(false), ..Default::default() };
+        (matches!(&self.base.recipients, RecipientBinding::SourceObject { predicate }
+            if predicate == &recipient)
+            && matches!(self.form_changes.as_slice(), [AttachedFormChange::SetColors { .. }])
+            && self.form.is_none() && self.quantity.is_none() && self.recipient_quantity.is_none()
+            && quantity.domain == (QueryDomain::Graveyard { scope: ZoneScope::Controller })
+            && quantity.predicate == query && quantity.reduction == QueryReduction::Count
+            && *minimum > 0).then_some(*minimum)
     }
 
     pub fn has_qualifier(&self) -> bool {
@@ -1382,7 +1417,8 @@ impl QualifiedContinuousModifier {
             return Err(invalid("qualified modifier has no qualifier"));
         }
         if self.recipient_quantity.as_ref().is_some_and(|quantity| {
-            quantity.kind == RecipientQuantityKind::AttachedAurasAndEquipment
+            matches!(quantity.kind, RecipientQuantityKind::AttachedAurasAndEquipment
+                | RecipientQuantityKind::AttachedAuras | RecipientQuantityKind::AttachedEquipment)
                 && (!matches!(&self.base.recipients, RecipientBinding::AttachedObject { .. })
                     || quantity.maximum.is_some())
         }) {
@@ -1508,6 +1544,20 @@ impl QualifiedContinuousModifier {
         // `layers/forms.rs` evaluates unconditional global `RecipientBinding::Battlefield`
         // modifiers whose non-empty `form_changes` all satisfy `is_global_form_change`,
         // using `PredicateFacts::before_modifiers` (so completed-fact predicates stay out).
+        if self.form.iter().chain(&self.form_changes).any(|change|
+            matches!(change, AttachedFormChange::SetBaseToughness { .. }))
+        {
+            let mut rest = self.clone();
+            rest.form_changes.clear();
+            let mut expected = exact_battlefield_creature_predicate();
+            expected.controller = ControllerRelation::Opponent;
+            if schema_version != 6 || rest.has_qualifier() || !self.base.modifier.is_empty()
+                || !matches!(&self.base.recipients, RecipientBinding::Battlefield { predicate } if *predicate == expected)
+                || self.form_changes != [AttachedFormChange::SetBaseToughness { base_toughness: 1 }]
+            {
+                return Err(invalid("one-sided base toughness requires the exact opposing-creature setting"));
+            }
+        }
         let has_global_non_creature_form = matches!(
             self.base.recipients,
             RecipientBinding::Battlefield { .. }
@@ -1556,7 +1606,8 @@ impl QualifiedContinuousModifier {
                 || has_attached_non_creature_grant
                 || has_attached_control_change
                 || has_station_symbols
-                || has_global_non_creature_form);
+                || has_global_non_creature_form
+                || self.source_graveyard_color_floor().is_some());
         self.base.validate_inner(
             self.quantity.is_some() || self.recipient_quantity.is_some(),
             !self.protection.is_empty()

@@ -27,19 +27,9 @@ pub(super) fn exact_sacrifice_mana_child(
     token: &super::super::TokenDefinition,
     child: &AbilityDefinition,
 ) -> bool {
-    let mut expected = super::super::ActivationSpec::from_v1(super::super::ManaColor::Colorless);
-    expected.cost.tap_source = false;
-    expected.cost.sacrifice_source = true;
-    token.card_types == [super::super::CardType::Creature]
-        && child.id == format!("{}:mana:0", token.id)
-        && child.kind
-            == (super::super::AbilityKind::Activated {
-                activation: expected,
-            })
-        && child.has_no_extras()
-        && child.target_groups.is_empty()
-        && !child.has_mode_shape()
-        && token.validate_for_pack(6)
+    super::super::token::is_sacrifice_for_colorless(
+        &token.id, &token.card_types, child,
+    ) && token.validate_for_pack(6)
 }
 
 pub(super) fn exact_attack_gain_life_child(

@@ -186,6 +186,48 @@ fn fail_closed_destroy_w8(
 /// - `schema_version >= 3`: permanent target `$target.<slot>` (including multi-target
 ///   shapes like `$target.1` from `target_player_sequences`) with optional
 ///   `regeneration_prohibited: true` -> `Operation::DestructionBatch`.
+
+fn lower_entry_destroy_or_exile(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use _np_rules_native::game::artifacts::CombatStateFilter;
+    let creature = |predicate: &ObjectPredicate| {
+        let mut expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield], combat_state: Some(CombatStateFilter::Attacking),
+            ..Default::default()
+        };
+        expected.types_all = vec![_np_rules_native::game::artifacts::CardType::Creature];
+        if predicate == &expected { return true; }
+        expected.types_all.clear();
+        expected.types_any = vec![_np_rules_native::game::artifacts::CardType::Creature];
+        predicate == &expected
+    };
+    let expected = serde_json::json!({"op":"destroy","card":"$target.0",
+        "followup":{"kind":"destroy_subtype_exile","schema_version":1,"subtype":"demon"}});
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || expected.as_object() != Some(map)
+        || !matches!(targets, [TargetRequirement::Object { predicate }] if creature(predicate))
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self"
+            && ability.active_zone == "battlefield" && ability.effects.as_slice() == [expected]
+            && ["permanent.destroy.conditional_subtype_exile","permanent.destroy.effect",
+                "permanent.exile.effect","target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap)))
+    {
+        return Err(err("entry removal requires the exact attacking creature and Demon replacement"));
+    }
+    Ok(Operation::Conditional {
+        condition: EffectCondition::PublicCondition(PublicCondition::TargetMatches { slot: 0,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], subtypes_all: vec!["demon".into()],
+                ..Default::default()
+            },
+        }),
+        then_body: vec![Operation::Exile { target: 0 }],
+        else_body: vec![Operation::Destroy { target: 0 }],
+    })
+}
+
 /// - Fails closed on non-permanent targets, `$source` self-destroy, unknown fields,
 ///   and `regeneration_prohibited: false`.
 pub(crate) fn lower_destroy(
@@ -194,6 +236,11 @@ pub(crate) fn lower_destroy(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("followup").and_then(|hint| hint.get("kind")).and_then(Value::as_str)
+        == Some("destroy_subtype_exile") {
+        return lower_entry_destroy_or_exile(ctx, map, targets);
+    }
+
     if ctx.schema_version < 3 {
         require_exact_keys(map, &["op", "card"], "destroy")?;
         let card = req_str(map, "card", "destroy")?;
@@ -246,9 +293,11 @@ pub(crate) fn lower_destroy(
         use _np_rules_native::game::artifacts::CardType;
         require_exact_keys(map, &["op","card","followup"], "artifact destruction followup")?;
         let expected = ObjectPredicate { zones: vec![Zone::Battlefield],
-            types_any: vec![CardType::Artifact, CardType::Land], ..ObjectPredicate::default() };
+            types_any: vec![CardType::Land, CardType::Artifact], ..ObjectPredicate::default() };
         if str_field(map, "op") != Some("destroy") || str_field(map, "card") != Some("$target.0")
-            || !matches!(targets, [TargetRequirement::Object { predicate }] if predicate == &expected)
+            || !matches!(targets, [TargetRequirement::Object { predicate }]
+                if matches!(predicate.types_any.as_slice(), [CardType::Land, CardType::Artifact] | [CardType::Artifact, CardType::Land])
+                    && predicate == &ObjectPredicate { types_any:predicate.types_any.clone(), ..expected })
             || !ctx.has_capability("permanent.destroy.effect")
             || !ctx.has_capability("token.creation.fixed_definition")
             || !ctx.has_capability("target.revalidate_resolution")
@@ -668,6 +717,21 @@ fn lower_destroy_all_with_followup(
 /// Lowers closed battlefield `set` selectors (including V6+ `mana_value_filter` and
 /// `counter_absence` sweeps when capability-gated) into `Operation::DestructionBatch`,
 /// and V6+ `followup` selectors into `Operation::DestroyAllWithFollowup`.
+/// The destroy clause is independent of the subsequent controller untap restriction.
+pub(crate) fn is_all_creature_destroy_clause(ctx: &LoweringContext<'_>, value: &Value) -> bool {
+    use _np_rules_native::game::artifacts::CardType;
+    let Some(map) = value.as_object() else { return false; };
+    if str_field(map,"op") != Some("destroy_all") { return false; }
+    matches!(lower_destroy_all(&ctx.for_instruction(0), map, &[], &mut Vec::new()),
+        Ok(Operation::DestructionBatch { batch }) if batch == DestructionBatch {
+            recipients: RecipientRef::Battlefield { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            } },
+            regeneration: RegenerationPolicy::Allowed,
+        })
+}
+
 pub(crate) fn lower_destroy_all(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1475,7 +1539,7 @@ pub(crate) mod tests {
             }
         );
 
-        // w8_inst_destroy_regen::parse_destroy_spec: followup fails closed naming DestructionBatch gap
+        // The Demon replacement requires the source's own entry and an attacking target.
         let fu_destroy = json!({
             "op": "destroy",
             "card": "$target.0",
@@ -1492,7 +1556,43 @@ pub(crate) mod tests {
             &mut derivs,
         )
         .unwrap_err();
-        assert!(err_fu.message.contains("followup"));
+        let entry_error = "entry removal requires the exact attacking creature and Demon replacement";
+        assert_eq!(err_fu.message, entry_error);
+
+        use _np_rules_native::game::artifacts::CombatStateFilter;
+        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        let (entry_record, mut entry_program) = make_ctx_data(
+            "permanent.enter.self", "battlefield",
+            vec!["permanent.destroy.conditional_subtype_exile", "permanent.destroy.effect",
+                "permanent.exile.effect", "target.revalidate_resolution"],
+            vec![fu_destroy.clone()],
+        );
+        let ability = &mut entry_program.abilities[0];
+        ability.target_schema = Some(json!({"categories":["permanent"],"count":1,
+            "combat_state":"attacking","types_any":["creature"],"zones":["battlefield"]}));
+        let entry_ctx = LoweringContext::new(&entry_record, &entry_program, 6)
+            .for_ability(&entry_program.abilities[0]).unwrap().for_instruction(0);
+        let mut target = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            combat_state: Some(CombatStateFilter::Attacking), ..Default::default()
+        };
+        let lower_entry = |predicate: ObjectPredicate| lower_destroy(
+            &entry_ctx, as_map(&fu_destroy), &[TargetRequirement::Object { predicate }], &mut Vec::new(),
+        );
+        assert_eq!(lower_entry(target.clone()).unwrap(), Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::TargetMatches {
+                slot: 0,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], subtypes_all: vec!["demon".into()],
+                    ..Default::default()
+                },
+            }),
+            then_body: vec![Operation::Exile { target: 0 }],
+            else_body: vec![Operation::Destroy { target: 0 }],
+        });
+        target.combat_state = None;
+        assert_eq!(lower_entry(target).unwrap_err().message, entry_error);
 
         // w8_inst_destroy_regen::parse_destroy_all_spec: followup lowers into DestroyAllWithFollowup
         let da_fu = json!({

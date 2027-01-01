@@ -227,10 +227,7 @@ pub(super) fn check_state_triggers(catalog: &Catalog, state: &mut State) -> Resu
                 }
                 let mut matched = false;
                 for sub in event.subscriptions() {
-                    let Timing::StateCondition { condition } = &sub.timing else {
-                        continue;
-                    };
-                    if !public_condition_holds(state, catalog, condition, ctx, None)? {
+                    if !sub.state_condition_holds(state, catalog, ctx)? {
                         continue;
                     }
                     if let Some(inter) = &sub.intervening {
@@ -332,6 +329,9 @@ pub(super) fn eliminate_caused(
     seats: &[SeatId],
     cause: Option<events::EventId>,
 ) -> Result<bool, Error> {
+    let artifact_counts = crate::game::effects::damage_recipient_tokens::capture_departing_artifacts(
+        state, catalog, seats,
+    )?;
     let departures = events::capture_elimination_departures(state, catalog, seats)?;
     events::reveal_foretold_cards(state, Some(seats))?;
     crate::game::actions::disguise::reveal_current(state, Some(seats))?;
@@ -364,6 +364,11 @@ pub(super) fn eliminate_caused(
             None => events::emit(state, kind)?,
         };
         eliminated.push((*seat, event));
+        if let Some(count) = artifact_counts.get(seat) {
+            events::emit_caused(state, event, EventKind::DepartedPlayerArtifactCount {
+                seat: *seat, count: *count,
+            })?;
+        }
         if catalog.schema_version() >= 6 {
             super::departed_turns::retire_on_elimination(state, *seat, event)?;
         }

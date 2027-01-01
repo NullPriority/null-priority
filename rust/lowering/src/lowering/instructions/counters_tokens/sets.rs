@@ -26,6 +26,84 @@ use super::support::{
     is_permanent_target_req, req_field, req_str, require_ability, require_exact_keys,
 };
 
+pub(crate) fn has_counter_power_tax(ability: &crate::lowering::input::AbilityIR) -> bool {
+    use serde_json::json;
+    let schema = json!({"groups":[
+        {"categories":["permanent"],"controller_relation":"you","id":"clause_0","min":1,"max":1,
+         "types_any":["creature"],"zones":["battlefield"]},
+        {"categories":["spell"],"id":"clause_1","min":0,"max":1,"zones":["stack"]}
+    ]});
+    let counters = json!({
+        "op":"place_counters","source":"$source","card":"$target_group.clause_0.0","counter":"+1/+1",
+        "amount":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1},
+        "counter_power_tax_original_step":1
+    });
+    ability.event == "resolve" && ability.active_zone == "stack" && ability.modes.is_empty()
+        && ability.target_schema.as_ref() == Some(&schema)
+        && matches!(ability.effects.as_slice(), [first, second] if first == &counters
+            && second.get("op").and_then(Value::as_str) == Some("counter_unless_pay")
+            && second.get("stack").and_then(Value::as_str) == Some("$target_group.clause_1.0")
+            && second.get("player").and_then(Value::as_str) == Some("$target_group.clause_1.current_controller.0"))
+        && ["stack.counter.toll_after_announced_creature_counters", "target.revalidate_resolution",
+             "quantity_expression.declared_effect_amount"].into_iter().all(|capability| ability.has_capability(capability))
+}
+
+pub(crate) fn lower_counter_power_tax(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::BoundAmountRef;
+    let ability = require_ability(ctx)?;
+    let slot = ctx.current_instruction_index.ok_or_else(|| err("missing counter tax clause index"))?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || groups != TargetGroup::creature_and_optional_counter_spell()
+        || !has_counter_power_tax(ability) || ability.effects.get(slot) != Some(effect)
+    {
+        return Err(err("counter power tax requires its exact creature and optional spell roles"));
+    }
+    match slot {
+        0 => Ok(Operation::AddCountersAmount {
+            target: 0, kind: CounterKind::PlusOnePlusOne, amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        }),
+        1 => {
+            let mut normalized = effect.as_object().cloned().ok_or_else(|| err("missing counter tax body"))?;
+            normalized.insert("stack".into(), Value::String("$target.0".into()));
+            normalized.insert("player".into(), Value::String("$target.current_controller.0".into()));
+            let payable = crate::lowering::instructions::control_stack_turns::counterspell::lower_counter_unless_pay_dynamic_cost(
+                ctx.schema_version, &normalized,
+            )?;
+            let Operation::CounterUnlessPaidAmount { amount, result: None, .. } = payable else {
+                return Err(err("counter power tax requires an independent amount"));
+            };
+            Ok(Operation::CounterUnlessPaidAmount { target: 1, amount, result: None })
+        }
+        _ => Err(err("unexpected counter power tax clause")),
+    }
+}
+
+/// Migrate the exact legacy scaled-placement clause into the typed creature roles.
+pub(crate) fn has_three_scaled_creature_roles(ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR) -> bool {
+    const CLAUSE: &str = "Put a +1/+1 counter on target creature, two +1/+1 counters on another target creature, and three +1/+1 counters on a third target creature.";
+    ctx.schema_version >= 6 && (ability.event.as_str(), ability.active_zone.as_str()) == ("resolve", "stack")
+        && ability.target_schema.is_none() && ability.modes.is_empty() && !ability.requires_arbiter
+        && ability.has_capability("spell.incremental_growth.three_distinct_creatures_scaled_plus_counters")
+        && ctx.face.is_some_and(|face| face.oracle_text.lines().any(|line| line == CLAUSE))
+        && ability.effects == [serde_json::json!({"op":"scaled_counters_incremental_growth","player":"$controller"})]
+}
+
+pub(crate) fn lower_three_scaled_creature_roles(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    if ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || !targets.is_empty()
+        || groups != TargetGroup::three_distinct_creature_roles()
+        || !ctx.current_ability.is_some_and(|ability|
+            has_three_scaled_creature_roles(ctx, ability) && ability.effects.first() == Some(effect))
+    {
+        return Err(err("scaled counter placement needs three distinct and ordered creature targets"));
+    }
+    Ok(Operation::PlaceScaledCountersOnThreeCreatures)
+}
+
 /// Keep mandatory spell/player slots separate from optional creature clauses.
 pub(crate) fn counter_clause_groups(
     ctx: &LoweringContext<'_>,
@@ -50,7 +128,39 @@ pub(crate) fn counter_clause_groups(
     {
         return Err(err("expected two undivided ordered counter clauses"));
     }
+    let player_draw = json!({"op":"draw","count":2,"player":"$target_group.clause_0.0","private":true});
+    let player_loss = json!({"op":"lose_life","amount":2,"player":"$target_group.clause_0.0"});
+    let one_counter = json!({
+        "op":"place_counters_on_targets","cards":"$target_group.clause_1","maximum_targets":1,
+        "counter":"+1/+1","source":"$source","amount":1
+    });
+    let player_group = json!({
+        "categories":["player"],"zones":["player"],"player_relation":"any","id":"clause_0",
+        "min":1,"max":1
+    });
+    let creature_group = json!({
+        "categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],"id":"clause_1",
+        "min":0,"max":1
+    });
+    let mut controlled = creature_group.clone();
+    controlled["controller_relation"] = json!("you");
+    let draws_to_player = raw[0] == player_group
+        && ability.has_capability("zone.draw.library_to_hand")
+        && ability.has_capability("target.revalidate_resolution")
+        && ability.has_capability("counter.producer.fixed_permanent_target_set_effect");
     match ability.effects.as_slice() {
+        [draw, counters] if draws_to_player && draw == &player_draw && counters == &one_counter
+            && raw[1] == controlled =>
+        {
+            first.count = TargetCount::Fixed(1);
+        }
+        [draw, loss, counters] if draws_to_player && draw == &player_draw
+            && loss == &player_loss && counters == &one_counter && raw[1] == creature_group
+            && ability.has_capability("life.change.effect")
+            && ability.has_capability("resolution.effect.fixed_target_player_sequence") =>
+        {
+            first.count = TargetCount::Fixed(1);
+        }
         [lead, counters] if counters.get("cards").and_then(Value::as_str) == Some("$target_group.clause_1")
             && first.count == (TargetCount::Range { minimum: 1, maximum: 1 })
             && second.count == (TargetCount::Range { minimum: 0, maximum: 1 })
@@ -113,6 +223,16 @@ pub(crate) fn lower_counter_clause(
         "gain_control" => (1, CreatureClauseAction::GainControlUntilEndOfTurn),
         "untap" => (1, CreatureClauseAction::Untap),
         "grant_keyword_until_end_of_turn" => (1, CreatureClauseAction::HasteUntilEndOfTurn),
+        "draw" => return Ok(Operation::DrawFor {
+            amount: 2, recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+        }),
+        "lose_life" => return Ok(Operation::LifeBatch {
+            batch: _np_rules_native::game::artifacts::recipient::LifeBatch {
+                losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                gain: _np_rules_native::game::artifacts::recipient::CompanionGain::None,
+                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(2),
+            },
+        }),
         "counter_stack_target" | "fixed_hand_inspection" => {
             return crate::lowering::instructions::lower_instruction_with_derivatives(
                 ctx, effect, std::slice::from_ref(&groups[0].requirement), derivatives,
@@ -207,6 +327,10 @@ pub(crate) fn lower_place_counters_on_set(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "place_counters_on_set")?;
     let _ = require_ability(ctx)?;
+
+    if map.contains_key("declared_attack_counter_members") {
+        return super::event_player_counters::lower_qualified_attacker_counters(ctx, map, targets);
+    }
 
     // Diagnose known specialized extensions before exact-key check for actionable errors.
     for (field, needed) in [
@@ -601,6 +725,9 @@ pub(crate) fn lower_place_player_counters(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "place_player_counters")?;
     let _ = require_ability(ctx)?;
+    if let Some(operation) = super::event_player_counters::lower(ctx, map, targets)? {
+        return Ok(operation);
+    }
 
     for (field, needed) in [
         (
@@ -1919,6 +2046,7 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
     let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
     if !is_admitted_batch_target_event(event_zone.0, event_zone.1)
         && !crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+        && !super::event_player_counters::is_cycling_counter_modifier_pair(ctx, map, group)
     {
         return Err(err(format!(
             "place_counters_on_targets lacks an admitted event/zone frame (got ({:?}, {:?}))",

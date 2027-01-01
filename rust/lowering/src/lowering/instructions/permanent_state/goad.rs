@@ -18,14 +18,20 @@ fn lower_creature_set(
 ) -> LoweringResult<Operation> {
     use serde_json::json;
     let ab = ctx.current_ability.ok_or_else(|| err("set goad needs its resolving ability"))?;
+    let modal_player = ctx.current_mode.is_some()
+        && ab.event == "resolve" && ab.active_zone == "stack"
+        && targets == [TargetRequirement::Player] && ctx.current_instruction_index == Some(0)
+        && !ctx.has_instruction_children()
+        && ab.has_capability("target.revalidate_resolution");
     if ctx.schema_version != 6 || map.len() != 3 || str_field(map, "op") != Some("goad")
         || map.get("schema_version").and_then(Value::as_u64) != Some(2)
         || !ab.has_capability("combat.goad.fixed_instruction")
-        || ab.effects.len() != 1 || !ab.modes.is_empty()
+        || (!modal_player && (ab.effects.len() != 1 || !ab.modes.is_empty()))
     {
         return Err(err("set goad requires the complete schema-v6 fixed goad instruction"));
     }
     let (scope, controller) = match (ab.event.as_str(), ab.active_zone.as_str()) {
+        ("resolve", "stack") if modal_player => (GoadCreatureScope::TargetPlayer, json!("$target.0")),
         ("resolve", "stack") if targets.is_empty() => (GoadCreatureScope::Opponents, Value::Null),
         ("land.enter", "battlefield") if targets == [TargetRequirement::Player]
             && ab.has_capability("target.revalidate_resolution") =>
@@ -183,6 +189,27 @@ mod tests {
             ..Default::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn modal_goad_keeps_the_selected_player_role_without_reusing_a_spell_target() {
+        let effect = json!({"op":"goad","schema_version":2,"predicate":{
+            "colors_all":[],"colors_any":[],"controller":"$target.0","exclude_ref":null,
+            "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+            "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+            "types_all":["creature"],"types_any":[],"zones":["battlefield"]
+        }});
+        let (record,mut program) = make_ctx_data("resolve","stack",vec![]);
+        program.abilities[0].capability_dependencies = [
+            "combat.goad.fixed_instruction","target.revalidate_resolution",
+        ].into_iter().map(String::from).collect();
+        let mut ctx = LoweringContext::new(&record,&program,6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_goad(&ctx,effect.as_object().unwrap(),&[TargetRequirement::Player],&mut vec![]).is_err());
+        ctx.current_mode = Some(2);
+        assert_eq!(lower_goad(&ctx,effect.as_object().unwrap(),&[TargetRequirement::Player],&mut vec![]).unwrap(),
+            Operation::GoadCreatures { scope: GoadCreatureScope::TargetPlayer });
+        assert!(lower_goad(&ctx,effect.as_object().unwrap(),&[TargetRequirement::Creature],&mut vec![]).is_err());
     }
 
     type Handler = fn(

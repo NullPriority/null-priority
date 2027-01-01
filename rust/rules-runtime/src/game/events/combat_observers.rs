@@ -83,6 +83,28 @@ pub(super) fn publish_blocks(
     enqueue_discoveries(state, event, pending)
 }
 
+/// The batch trigger watches qualifying creatures, with one occurrence per
+/// actual player recipient in a committed combat damage step.
+pub(crate) fn is_trample_damage_cohort(event: &TriggerEvent) -> bool {
+    use crate::game::artifacts::damage_filter::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+    use crate::game::artifacts::{CardType, Keyword, ObjectPredicate};
+
+    matches!(event, TriggerEvent::DamageDealtFiltered {
+        filter, batch: true, limit: None, intervening: None,
+    } if *filter == (DamageDealtFilter {
+        combat_only: Some(true),
+        recipient: DamageRecipientFilter::Player,
+        source_relation: DamageSourceRelation::ControlledBySourceController,
+        source_predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            keywords_all: vec![Keyword::Trample],
+            ..ObjectPredicate::default()
+        }),
+        ..DamageDealtFilter::default()
+    }))
+}
+
 struct PlayerHit<'a> {
     goaded: bool,
     controller: SeatId,
@@ -99,6 +121,7 @@ struct CommittedHit<'a> {
     affected: Option<SeatId>,
     dealt: u32,
     creature: bool,
+    trample: bool,
     subtypes: &'a [String],
 }
 
@@ -180,10 +203,35 @@ fn committed_hits(state: &State, event: EventId) -> Result<Vec<CommittedHit<'_>>
             affected: *affected,
             dealt: *dealt,
             creature: facts.creature,
+            trample: facts.trample,
             subtypes: &facts.subtypes,
         });
     }
     Ok(result)
+}
+
+fn trample_player_hits<'a>(
+    rows: &'a [CommittedHit<'_>],
+    controller: SeatId,
+) -> impl Iterator<Item = (SeatId, u32)> + 'a {
+    rows.iter().filter_map(move |row| match row.target {
+        DamageTarget::Player(recipient) if row.creature && row.trample && row.controller == controller =>
+            Some((recipient, row.dealt)),
+        _ => None,
+    })
+}
+
+pub(crate) fn controlled_trample_damage_total(
+    state: &State,
+    event: EventId,
+    controller: SeatId,
+    recipient: SeatId,
+) -> Result<u32, EventError> {
+    let rows = committed_hits(state, event)?;
+    trample_player_hits(&rows, controller).filter_map(|(seat, amount)|
+        (seat == recipient).then_some(amount))
+        .try_fold(0u32, |total, amount| total.checked_add(amount)
+            .ok_or(EventError::Invalid("committed trample damage exceeds supported amount")))
 }
 
 /// Keep only successfully dealt combat damage to players, after redirection
@@ -263,6 +311,33 @@ pub(crate) fn source_hits(
         opponents_only,
         include_object_targets,
     ))
+}
+
+/// Received combat amount and the player who attacked in that committed combat.
+pub(crate) fn received_combat_damage(
+    state:&State,event:EventId,source:ObjectRef,
+)->Result<(SeatId,u32),EventError>{
+    use crate::game::scheduler::SchedulerEvent;
+    let row=super::event_at(state,event).ok_or(EventError::Invalid("received combat lacks its damage step"))?;
+    let EventKind::Combat(CombatEvent::DamageCommitted{turn,..})=&row.kind else {
+        return Err(EventError::Invalid("received combat requires the terminal damage event"));
+    };
+    let attacker=row.cause.and_then(|cause|event_kind_at(state,cause)).and_then(|kind| match kind {
+        EventKind::Combat(CombatEvent::AttackersDeclared {player,..})=>Some(*player),
+        _=>None,
+    }).or_else(|| super::event_time(state,event).and_then(|stamp|{
+        (stamp.turn_sequence==*turn).then_some(stamp.active_player).flatten()
+    })).or_else(||super::journal(state).iter().rev().find_map(|prior|match prior.kind {
+        EventKind::Scheduler(SchedulerEvent::TurnBegan{active,number}) if prior.id<event && number==*turn=>Some(active),
+        _=>None,
+    })).ok_or(EventError::Invalid("received combat lacks its attacking player"))?;
+    state.player(attacker)?;
+    Ok((attacker,damage_dealt_to_target_in_step(state,event,DamageTarget::Object(source))?))
+}
+
+/// Positive combat damage to one player by creatures controlled by the trigger controller.
+pub(crate) fn controlled_player_hit(state:&State,event:EventId,controller:SeatId,recipient:SeatId)->Result<bool,EventError>{
+    Ok(hits(state,event)?.iter().any(|hit|hit.controller==controller&&hit.recipient==recipient))
 }
 
 /// Total combat damage actually dealt by `source` to `recipient` in one step.
@@ -524,9 +599,7 @@ pub fn publish_damage(
     let mut pending = Vec::new();
     {
         let rows = hits(state, event)?;
-        if rows.is_empty() {
-            return Ok(());
-        }
+        let mut committed = None;
         let read = CharacteristicRead::new(state, catalog);
         for card in state.battlefield() {
             let controller = card.controller;
@@ -543,7 +616,21 @@ pub fn publish_damage(
                 else {
                     continue;
                 };
-                let Some(recipients) = trigger_event.subscriptions().iter().find_map(|sub| {
+                let mut received = None;
+                if is_trample_damage_cohort(trigger_event) {
+                    if committed.is_none() {
+                        committed = Some(committed_hits(state, event)?);
+                    }
+                    received = Some(trample_player_hits(committed.as_deref().unwrap_or_default(), controller)
+                        .map(|(recipient, _)| recipient).collect());
+                }
+                if trigger_event.subscriptions().iter().any(|sub|
+                    matches!(sub.timing,Timing::SourceReceivesCombatDamage))
+                {
+                    let (attacker,amount)=received_combat_damage(state,event,card.reference())?;
+                    if amount>0 { received=Some(BTreeSet::from([attacker])); }
+                }
+                let Some(recipients) = received.or_else(||trigger_event.subscriptions().iter().find_map(|sub| {
                     match &sub.timing {
                         Timing::ControlledCombatDamageToPlayer { excluded_subtype, required_subtype } => {
                             Some(controller_player_hits(
@@ -553,7 +640,7 @@ pub fn publish_damage(
                         Timing::GoadedCombatDamageToOpponent => Some(goaded_opponent_hits(&rows, controller)),
                         _ => None,
                     }
-                }) else {
+                })) else {
                     continue;
                 };
                 let source = card.reference();
@@ -591,6 +678,12 @@ pub(super) fn matches_receipt(
     source: ObjectRef,
 ) -> Result<bool, EventError> {
     match (&subscription.timing, trigger.context) {
+        (Timing::SourceReceivesCombatDamage,TriggerContext::CombatHits {event,recipient})
+            if event==trigger.cause =>
+        {
+            let (attacker,amount)=received_combat_damage(state,event,source)?;
+            Ok(attacker==recipient && amount>0)
+        }
         (Timing::EquippedBlockedByCreature, TriggerContext::BlockPair { event, pair })
             if event == trigger.cause =>
         {
@@ -702,6 +795,7 @@ mod tests {
             CommittedHit {
                 goaded: false,
                 event: EventId(1),
+                trample: false,
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Player(a),
@@ -713,6 +807,7 @@ mod tests {
             CommittedHit {
                 goaded: false,
                 event: EventId(2),
+                trample: true,
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Player(b),
@@ -724,6 +819,7 @@ mod tests {
             CommittedHit {
                 goaded: false,
                 event: EventId(3),
+                trample: true,
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Object(walker),
@@ -735,6 +831,7 @@ mod tests {
             CommittedHit {
                 goaded: false,
                 event: EventId(4),
+                trample: false,
                 source: Some(other),
                 controller: a,
                 target: DamageTarget::Player(b),
@@ -746,6 +843,7 @@ mod tests {
             CommittedHit {
                 goaded: false,
                 event: EventId(5),
+                trample: false,
                 source: Some(source),
                 controller: a,
                 target: DamageTarget::Object(walker),
@@ -755,6 +853,9 @@ mod tests {
                 subtypes: &empty,
             },
         ];
+
+        assert_eq!(trample_player_hits(&rows, a).collect::<Vec<_>>(), vec![(b, 4)]);
+        assert_eq!(trample_player_hits(&rows, b).count(), 0);
 
         let opponents_only = filter_source_hits(&rows, source, true, false);
         assert_eq!(opponents_only.len(), 1);

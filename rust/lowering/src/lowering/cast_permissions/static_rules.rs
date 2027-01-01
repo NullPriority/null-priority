@@ -403,9 +403,7 @@ fn parse_player_restriction(
                 &format!("{label}.requires_source_attached_creature"),
             )?;
             if kind == "source_turn_opponents" && requires_attached {
-                return Err(err(
-                    "cast.static.rule player_restriction \"source_turn_opponents\" v2 (requires_source_attached_creature) is not yet representable on StaticPlayerRestrictionKind",
-                ));
+                return Ok(StaticPlayerRestrictionKind::SourceTurnOpponentsWhileAttachedToCreature);
             }
             Err(err(format!(
                 "unsupported {label} v2 shape (kind={kind:?}, requires_source_attached_creature={requires_attached})"
@@ -1483,7 +1481,12 @@ mod tests {
                 "tapped": null, "token": null, "types_all": [], "types_any": [], "zones": []
             }]
         });
-        assert!(lower_cast_static_rule_handler(&flail, 6).is_err());
+        let rule = lower_cast_static_rule_handler(&flail, 6).unwrap();
+        assert_eq!(rule.player_restriction,
+            Some(StaticPlayerRestrictionKind::SourceTurnOpponentsWhileAttachedToCreature));
+        let mut changed = flail.clone();
+        changed["affects_abilities"] = json!(true);
+        assert!(lower_cast_static_rule_handler(&changed, 6).is_err());
 
         // Schema v5 rejected
         let valid_timing = json!({

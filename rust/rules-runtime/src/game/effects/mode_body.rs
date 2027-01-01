@@ -410,6 +410,13 @@ pub(crate) fn at<'body>(
     stack_instruction: usize,
 ) -> Result<Option<AdmittedInstruction<'body>>, Error> {
     validate_unique_modes(bodies)?;
+    at_checked_occurrence(bodies, stack_instruction)
+}
+
+/// The action declaration already checked the complete, printed-order repeated roster.
+pub(super) fn at_checked_occurrence<'body>(
+    bodies: &[AdmittedModeBody<'body>], stack_instruction: usize,
+) -> Result<Option<AdmittedInstruction<'body>>, Error> {
     let mut root = stack_instruction;
     for body in bodies {
         if let Some(operation) = body.instructions.get(root) {

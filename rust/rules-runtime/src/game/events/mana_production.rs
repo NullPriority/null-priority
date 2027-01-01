@@ -66,7 +66,7 @@ pub struct PreparedManaProduction {
     paid_objects: Vec<PaidObjectCost>,
     counter_payment: Option<super::PaidCounterRemoval>,
     tap_free_gold_sacrifice: bool,
-    tap_free_non_token_sacrifice: bool,
+    tap_free_other_sacrifice: bool,
     may_produce_zero_after_sacrifice: bool,
     self_damage: Option<u32>,
     life_gain: Option<crate::game::artifacts::activation_requirements::ManaLifeGain>,
@@ -1041,8 +1041,10 @@ fn prepare_mana_production_inner(
             "departed mana source must be paid solely by its supplemental sacrifice cost",
         ));
     }
-    if matches!(output, ManaOutput::StorageSplit { .. }) && spec.spend_restriction.is_some() {
-        return Err(EventError::Unsupported("restricted storage split lacks a payable choice"));
+    if matches!(output, ManaOutput::StorageSplit { .. }) && spec.spend_restriction.is_some()
+        && (catalog.schema_version()<6 || ability_costs.is_some() || !spec.is_dragon_storage())
+    {
+        return Err(EventError::Unsupported("restricted storage split lacks an exact allocation and payment"));
     }
     validate_paid_supplemental_costs(state, proposal, ability_costs, paid_objects)?;
     if spec.cost.tap_source != proposal.paid_tap {
@@ -1050,7 +1052,7 @@ fn prepare_mana_production_inner(
             "mana cost needs its admitted tap or retained paid-source facts",
         ));
     }
-    let (sacrifice, tap_free_gold_sacrifice, tap_free_non_token_sacrifice) =
+    let (sacrifice, tap_free_gold_sacrifice, tap_free_other_sacrifice) =
         if spec.cost.sacrifice_source {
             let card = live_card.ok_or(EventError::Invalid(
                 "mana producer is not currently controlled and present",
@@ -1069,8 +1071,30 @@ fn prepare_mana_production_inner(
                     .subtypes
                     .iter()
                     .any(|subtype| subtype.eq_ignore_ascii_case("gold"));
-            let valid_token_sacrifice =
-                is_five_color_artifact_token && (proposal.paid_tap || valid_gold_sacrifice);
+            let is_subtypeless_mana_life_token = catalog.schema_version() >= 6
+                && card.kind == ObjectKind::Token
+                && definition.subtypes.is_empty()
+                && proposal.paid_tap
+                && proposal.restriction.is_none()
+                && ability_costs.is_none()
+                && spec.is_tap_sacrifice_mana_life(output)
+                && crate::game::artifacts::token::is_exact_ability_token_for_pack(
+                    definition, catalog.schema_version(),
+                );
+            let colorless_creature_sacrifice = catalog.schema_version() >= 6
+                && card.kind == ObjectKind::Token
+                && definition.token
+                && !proposal.paid_tap
+                && proposal.restriction.is_none()
+                && ability_costs.is_none()
+                && matches!(definition.abilities.as_slice(), [child]
+                    if child.id == proposal.ability
+                        && crate::game::artifacts::token::is_sacrifice_for_colorless(
+                            &definition.id, &definition.card_types, child,
+                        ));
+            let valid_token_sacrifice = colorless_creature_sacrifice
+                || is_subtypeless_mana_life_token
+                || (is_five_color_artifact_token && (proposal.paid_tap || valid_gold_sacrifice));
 
             // Schema-v6 priced-sacrifice mana rocks (Golden Egg, Kaleidostone,
             // Omni-Cheese Pizza, Chromatic Star) and non-token sacrifice_source
@@ -1093,8 +1117,8 @@ fn prepare_mana_production_inner(
                     .any(|kind| matches!(kind, CardType::Artifact | CardType::Creature))
                 && (is_admitted_sacrifice_output(output)
                     || (proposal.paid_tap && !spec.cost.costs_mana()
-                        && output.is_source_stash_sacrifice_output()));
-            let valid_tap_free_non_token_sacrifice =
+                        && output.is_source_counter_sacrifice_output()));
+            let valid_tap_free_other_sacrifice =
                 is_v6_non_token_sacrifice && !spec.cost.tap_source && !proposal.paid_tap;
 
             let granted_treasure = catalog.schema_version() >= 6
@@ -1141,7 +1165,7 @@ fn prepare_mana_production_inner(
                     None,
                 )?),
                 valid_gold_sacrifice,
-                valid_tap_free_non_token_sacrifice || granted_land_sacrifice,
+                valid_tap_free_other_sacrifice || granted_land_sacrifice || colorless_creature_sacrifice,
             )
         } else {
             (None, false, false)
@@ -1170,19 +1194,23 @@ fn prepare_mana_production_inner(
         }
     }
     let mut counter_payment = None;
-    let offered_modes = if let Some(pair) = output.storage_pair() {
+    let offered_modes = if let Some(colors) = spec.allocated_storage_colors() {
         let price = crate::game::actions::activation::apply_global_activation_cost_modifiers(
             state, catalog, proposal.actor, proposal.source, spec, spec.cost.mana, None,
         ).map_err(EventError::Dependency)?;
-        if catalog.schema_version() < 6
-            || !proposal.input_spent.is_some_and(|spent| exact_mana_cost_payment(&spent, &price))
-            || ManaColor::ALL.into_iter().any(|color| !pair.contains(&color)
+        let payment_ok=if spec.is_dragon_storage() {
+            proposal.input_spent.is_none() && price.generic==0 && price.colored==[0;6]
+        } else {
+            proposal.input_spent.is_some_and(|spent| exact_mana_cost_payment(&spent,&price))
+        };
+        if catalog.schema_version() < 6 || !payment_ok
+            || ManaColor::ALL.into_iter().any(|color| !colors.contains(&color)
                 && proposal.replaced_bundle[color.index()] != 0)
         {
             return Err(EventError::Invalid("invalid storage price or output color"));
         }
-        let amount = proposal.replaced_bundle[pair[0].index()]
-            .checked_add(proposal.replaced_bundle[pair[1].index()])
+        let amount=colors.iter().try_fold(0u32,|total,color|
+            total.checked_add(proposal.replaced_bundle[color.index()]))
             .ok_or(EventError::Invalid("storage output overflow"))?;
         if amount > 0 {
             let payment = super::PaidCounterRemoval {
@@ -1397,8 +1425,8 @@ fn prepare_mana_production_inner(
         paid_objects: paid_objects.to_vec(),
         counter_payment,
         tap_free_gold_sacrifice,
-        tap_free_non_token_sacrifice,
-        may_produce_zero_after_sacrifice: output.is_source_stash_sacrifice_output(),
+        tap_free_other_sacrifice,
+        may_produce_zero_after_sacrifice: output.is_source_counter_sacrifice_output(),
         self_damage,
         life_gain,
         aftermath,
@@ -2043,7 +2071,7 @@ pub fn commit_mana_production_with_undo(
                 let observed = publish_tap_observers(state, catalog, tap, plan, tap_cause)?;
                 (Some(tap), observed)
             }
-            None if (prepared.tap_free_gold_sacrifice || prepared.tap_free_non_token_sacrifice)
+            None if (prepared.tap_free_gold_sacrifice || prepared.tap_free_other_sacrifice)
                 && !production.paid_tap =>
             {
                 state.mark_permanent_activation(production.source)?;
@@ -2065,7 +2093,9 @@ pub fn commit_mana_production_with_undo(
                 cost_slot: CostSlotId::SOURCE,
                 operation: PaidDepartureKind::Sacrifice,
             },
-            DepartureDemand::default(),
+            DepartureDemand { damage: prepared.life_gain == Some(
+                crate::game::artifacts::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice),
+                ..DepartureDemand::default() },
         )?;
         if prepared.may_produce_zero_after_sacrifice && lots.is_empty() {
             let paid = super::paid_departure(
@@ -2105,6 +2135,11 @@ pub fn commit_mana_production_with_undo(
             .transpose()?;
         (tap, None, false)
     };
+    if prepared.aftermath == Some(crate::game::artifacts::activation_requirements::ManaAftermath::ExertSource) {
+        state.exert_permanent(production.source)?;
+        super::occurrences::publish_exerted(state, catalog, production.source, &production.ability)?
+            .ok_or(EventError::Invalid("exerted mana source lost its exact payment"))?;
+    }
     let base = EventKind::ManaProduced {
         seat: production.actor,
         source: production.source,
@@ -2151,7 +2186,7 @@ pub fn commit_mana_production_with_undo(
         use crate::game::artifacts::activation_requirements::ManaLifeGain;
         let amount = match rider {
             ManaLifeGain::One => 1,
-            ManaLifeGain::Two => 2,
+            ManaLifeGain::Two | ManaLifeGain::TwoAfterSourceSacrifice => 2,
             ManaLifeGain::AnotherMutant | ManaLifeGain::NissaPlaneswalker => {
                 let mutant = rider == ManaLifeGain::AnotherMutant;
                 let predicate = ObjectPredicate {
@@ -2169,8 +2204,14 @@ pub fn commit_mana_production_with_undo(
             }
         };
         if amount > 0 {
-            let source = super::occurrences::damage_source_for_object(state, catalog, production.source)?
-                .ok_or(EventError::Invalid("life-gain mana lost its source"))?;
+            let source = if rider == ManaLifeGain::TwoAfterSourceSacrifice {
+                let departure = sacrifice.ok_or(EventError::Invalid("mana life gain requires its paid source departure"))?;
+                let receipt = super::paid_departure(state, production.source, departure, production.actor,
+                    &production.ability, CostSlotId::SOURCE, PaidDepartureKind::Sacrifice)?;
+                receipt.damage_source()
+            } else {
+                super::occurrences::damage_source_for_object(state, catalog, production.source)?
+            }.ok_or(EventError::Invalid("life-gain mana lost its source"))?;
             super::life::apply_life_gain(state, catalog, production.actor, amount, Some(source))?;
         }
     }
@@ -2211,6 +2252,7 @@ fn commit_mana_aftermath(
 ) -> Result<(), EventError> {
     use crate::game::artifacts::activation_requirements::ManaAftermath;
     match aftermath {
+        ManaAftermath::ExertSource => {} // The payment was committed before mana production.
         ManaAftermath::PlaceCounter(counter) => {
             let legs = vec![super::ResolvedCounterLeg {
                 object: production.source,
@@ -4052,6 +4094,76 @@ mod tests {
     }
 
     #[test]
+    fn dragon_storage_removes_the_allocated_counters_and_restores_restricted_mana() {
+        use crate::game::artifacts::{CounterKind, ManaCost, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        let id = "00000000-0000-0000-0000-000000000101";
+        let colors = ManaColor::ALL[..5].to_vec();
+        let restriction = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".into()]),
+            ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()]),
+        ]);
+        let mut def = sacrifice_mana_card(
+            id, "Dragon storage land", vec![CardType::Land], vec![], None, None,
+            vec![], colors.clone(), None, ManaCost { generic: 0, colored: [0; 6] },
+            true, 0, ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(colors), counter: CounterKind::Storage, base_amount: 0,
+            },
+        );
+        let AbilityKind::Activated { activation } = &mut def.abilities[0].kind else { unreachable!() };
+        activation.cost.sacrifice_source = false;
+        activation.spend_restriction = Some(restriction.clone());
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "dragon-storage".into(),
+            seed: 1,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: ["a", "b"].into_iter().map(|label| FixturePlayer {
+                label: label.into(), life: 20,
+            }).collect(),
+            cards: vec![FixtureCard {
+                definition: id.into(), owner: SeatId(0), controller: SeatId(0),
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }],
+        }).unwrap();
+        // This event-owner fixture bypasses Game::initialize and its V6 journal setup.
+        crate::game::events::enable_event_time(&mut state).unwrap();
+        let source = state.battlefield().next().unwrap().reference();
+        state.add_counters(source, "storage", 4).unwrap();
+        let proposal = ManaProductionProposal {
+            actor: SeatId(0), source, ability: format!("{id}:mana"), paid_tap: true,
+            replaced_bundle: [1, 0, 1, 0, 1, 0], input_spent: None, restriction: Some(restriction.clone()),
+        };
+        let prepare = |state: &State, request: &ManaProductionProposal| prepare_mana_production(
+            state, &catalog, request, &BTreeSet::new());
+        for invalid in [
+            ManaProductionProposal { restriction: None, ..proposal.clone() },
+            ManaProductionProposal { paid_tap: false, ..proposal.clone() },
+            ManaProductionProposal { input_spent: Some([1,0,0,0,0,0]), ..proposal.clone() },
+            ManaProductionProposal { replaced_bundle: [0,0,0,0,0,1], ..proposal.clone() },
+            ManaProductionProposal { replaced_bundle: [1,1,1,1,1,0], ..proposal.clone() },
+        ] {
+            assert!(prepare(&state, &invalid).is_err());
+        }
+        let prepared = prepare(&state, &proposal).unwrap();
+        assert_eq!(prepared.counter_payment.as_ref().unwrap().amount, 3);
+        let receipt = commit_mana_production(&mut state, &catalog, prepared.clone()).unwrap();
+        assert!(!receipt.reversible);
+        assert!(commit_mana_production(&mut state, &catalog, prepared).is_err());
+        let event_time = crate::game::events::event_time(&state, receipt.base)
+            .expect("production receipt must have V6 event-time authority");
+        let restored = state.snapshot(catalog.fingerprint()).restore(&catalog).unwrap();
+        assert_eq!(crate::game::events::event_time(&restored, receipt.base), Some(event_time));
+        assert!(restored.object(source).unwrap().tapped);
+        assert_eq!(restored.counter_kind_count(source, CounterKind::Storage).unwrap(), 1);
+        let lots = restored.mana_source_lots(SeatId(0)).unwrap();
+        assert_eq!(lots.len(), 1);
+        assert_eq!(lots[0].bundle, proposal.replaced_bundle);
+        assert_eq!(lots[0].restriction.as_ref(), Some(&restriction));
+    }
+
+    #[test]
     fn priced_sacrifice_mana_rocks_commit_with_tap_and_strict_payment() {
         use crate::game::artifacts::{ManaCost, fixture_catalog_v6};
         use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
@@ -4204,7 +4316,7 @@ mod tests {
             assert!(prepared.tap.is_some());
             assert!(prepared.sacrifice.is_some());
             assert!(!prepared.tap_free_gold_sacrifice);
-            assert!(!prepared.tap_free_non_token_sacrifice);
+            assert!(!prepared.tap_free_other_sacrifice);
             assert!(!prepared.can_ignore_in_priority());
 
             let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
@@ -4378,12 +4490,12 @@ mod tests {
             assert!(prepared.tap.is_none());
             assert!(prepared.sacrifice.is_some());
             assert!(!prepared.tap_free_gold_sacrifice);
-            assert!(prepared.tap_free_non_token_sacrifice);
+            assert!(prepared.tap_free_other_sacrifice);
 
             // Tampering with the validated tap-free flag fails closed.
             if idx == 0 {
                 let mut unvalidated = prepared.clone();
-                unvalidated.tap_free_non_token_sacrifice = false;
+                unvalidated.tap_free_other_sacrifice = false;
                 let err = commit_mana_production(&mut state, &catalog, unvalidated).unwrap_err();
                 assert!(matches!(
                     err,

@@ -28,29 +28,17 @@ pub fn validate_basic_land_type_set(basic_types: &[BasicLandType]) -> Result<(),
     Ok(())
 }
 
+/// Closed nonbasic land types from CR 205.3i.
+pub(crate) const NONBASIC_LAND_SUBTYPES: &[&str] = &[
+    "cave", "desert", "gate", "lair", "locus", "mine", "planet", "power-plant", "sphere",
+    "town", "tower", "urza's",
+];
+
 /// True for closed CR 205.3i land subtypes (basic and nonbasic).
 pub fn is_land_subtype_token(subtype: &str) -> bool {
     let lower = subtype.trim().to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "plains"
-            | "island"
-            | "swamp"
-            | "mountain"
-            | "forest"
-            | "desert"
-            | "gate"
-            | "lair"
-            | "locus"
-            | "mine"
-            | "power-plant"
-            | "sphere"
-            | "tower"
-            | "urza's"
-            | "cave"
-            | "town"
-            | "planet"
-    )
+    matches!(lower.as_str(), "plains" | "island" | "swamp" | "mountain" | "forest")
+        || NONBASIC_LAND_SUBTYPES.contains(&lower.as_str())
 }
 
 /// CR 305.7: replaces all existing land subtypes with `basic_types` while preserving

@@ -21,7 +21,7 @@ pub(crate) fn fixed_graveyard_entry_counter(
     let counter = map.get("self_entry_counter")?;
     let tapped = map.get("tapped")?.as_bool()?;
     if ability.event != "activate" || ability.active_zone != "graveyard"
-        || ability.template_id() != Some("activated-self-zone-move-v1")
+        || !matches!(ability.template_id(), Some("activated-self-zone-move-v1" | "activated-self-zone-entry-counter-v3"))
         || !["zone.self_move.activated", "zone.self_move.fixed_entry_counter",
             "counter.producer.effect_entry"].iter().all(|cap| ability.has_capability(cap))
         || ability.effects.as_slice() != [effect.clone()]
@@ -79,7 +79,7 @@ pub(crate) fn graveyard_return_has_fixed_followup(ability: &AbilityIR, first: &V
         return false;
     };
     if ability.event != "activate" || ability.active_zone != "graveyard"
-        || ability.template_id() != Some("activated-self-zone-move-v1")
+        || !matches!(ability.template_id(), Some("activated-self-zone-move-v1" | "activated-self-zone-move-followup-v2"))
         || !ability.has_capability("zone.self_move.activated")
         || !ability.has_capability("zone.self_move.fixed_player_followup")
         || first != departure
@@ -178,7 +178,8 @@ pub(super) fn own_graveyard_return(
     if !descriptor_ok
         || ability.event != "activate"
         || ability.active_zone != "graveyard"
-        || ability.template_id() != Some("activated-self-zone-move-v1")
+        || !(ability.template_id() == Some("activated-self-zone-move-v1")
+            || fixed_counter_bound || fixed_followup_bound)
         || raw.get("zones") != Some(&json!(["graveyard"]))
         || raw.get("mana_ability") != Some(&json!(false))
         || !sorcery_ok
@@ -440,4 +441,57 @@ pub(super) fn is_aura_self_bounce_return(
         },
     });
     descriptor == &expected
+}
+
+#[cfg(test)]
+mod exact_return_carrier_tests {
+    use super::*;
+
+    #[test]
+    fn owned_graveyard_activation_keeps_versioned_entry_and_followup_authority() {
+        let stock = json!({"builtin_semantic_key":null,"zones":["graveyard"],
+            "mana_ability":false,"sorcery_speed":false,"tap_source":false,
+            "sacrifice_source":false,"discard_source":false,"target_schema":null});
+        let mana = ManaCost { generic: 3, colored: [0, 0, 1, 0, 0, 0] };
+        for with_counter in [false, true] {
+            let (effect, extra, template, capability, version) = if with_counter {
+                let counter = json!({"amount":2,"counter_name":"+1/+1","version":1});
+                (json!({"self_entry_counter":counter}), json!({"entry_counter":counter}),
+                    "activated-self-zone-entry-counter-v3", "zone.self_move.fixed_entry_counter", 3)
+            } else {
+                (json!({"self_entry_followup":{"kind":"skip_next_turn","version":1}}),
+                    json!({"followup":"skip_next_turn"}), "activated-self-zone-move-followup-v2",
+                    "zone.self_move.fixed_player_followup", 2)
+            };
+            let mut body = json!({"op":"self_zone_move","origin":"graveyard","destination":"battlefield",
+                "source_form":"card","tapped":true});
+            body.as_object_mut().unwrap().extend(effect.as_object().unwrap().clone());
+            let mut authority = json!({"ability":stock,"origin":"graveyard","destination":"battlefield",
+                "requires_complete_card_program":true,"schema_version":version,"source_form":"card","tapped":true});
+            authority.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let handler = json!({"event":"activate","handler_id":SELF_ZONE_MOVE,
+                "requires_complete_card_program":true,"schema_version":1,"move":authority});
+            let mut ability = AbilityIR {
+                event:"activate".into(), active_zone:"graveyard".into(),
+                provenance:json!({"template_id":template}),
+                capability_dependencies:vec!["zone.self_move.activated".into(),capability.into(),
+                    "counter.producer.effect_entry".into(),"turn.boundary.scheduled_skip".into()],
+                effects:vec![body], handlers:vec![handler.clone()], ..Default::default()
+            };
+            if !with_counter {
+                ability.effects.push(json!({"op":"schedule_turn_skip","player":"$controller","spec":{
+                    "boundary":"turn","count":1,"scope":"next"
+                }}));
+            }
+            let check = |ability: &AbilityIR, handler: &Value| own_graveyard_return(
+                ability,handler,stock.as_object().unwrap(),mana,6,false,false,0,false,
+            );
+            assert_eq!(check(&ability,&handler).unwrap(),ActivationAccess::OwnGraveyard);
+            let mut wrong = handler.clone();
+            wrong["move"]["ability"]["sorcery_speed"] = json!(true);
+            assert!(check(&ability,&wrong).is_err());
+            ability.provenance["template_id"] = json!("unrelated");
+            assert!(check(&ability,&handler).is_err());
+        }
+    }
 }

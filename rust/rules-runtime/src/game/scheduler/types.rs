@@ -232,6 +232,14 @@ pub struct StackConclusion {
     pub effect_cause: Option<EventId>,
 }
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LibraryPileReply {
+    Opponent { seat: SeatId },
+    Divide { first: Vec<crate::game::state::ObjectRef> },
+    Take { first_pile: bool },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SchedulerEvent {
     WardAnswered {
@@ -416,6 +424,11 @@ pub enum SchedulerEvent {
         count: u64,
         source: super::turn_agenda::TurnGrantSource,
     },
+    AwakenCopyDeclared {
+        stack: StackId,
+        controller: SeatId,
+        targets: Vec<Target>,
+    },
     TriggerCopyDeclared {
         stack: StackId,
         original: StackId,
@@ -464,6 +477,12 @@ pub enum SchedulerEvent {
     HandSurplusChosen {
         actor: SeatId, stack: StackId, opponent: SeatId, amount: u32,
     },
+    LibraryPileReply {
+        actor: SeatId,
+        stack: StackId,
+        path: crate::game::artifacts::InstructionPath,
+        reply: LibraryPileReply,
+    },
     CollectiveDamageReply {
         actor: SeatId,
         stack: StackId,
@@ -484,6 +503,10 @@ pub enum SchedulerEvent {
         stack: StackId,
         path: crate::game::artifacts::InstructionPath,
         objects: Vec<ObjectRef>,
+    },
+    LibrarySearchPlacementAccepted {
+        object: ObjectRef,
+        destination: crate::game::state::Zone,
     },
     StepBegan {
         active: SeatId,
@@ -518,11 +541,20 @@ pub enum SchedulerEvent {
         previous: Target,
         replacement: Target,
     },
+    StackTargetsChanged {
+        actor: SeatId,
+        resolver: StackId,
+        stack: StackId,
+        previous: Vec<Target>,
+        replacements: Vec<Target>,
+    },
     /// Internal exact land play committed during a Runestone room.
     RunestoneLandPlayed {
         exposure: crate::game::events::EventId,
         source: ObjectRef,
         parent: StackId,
+        #[serde(default, skip_serializing_if = "crate::game::state::FaceState::is_default")]
+        face: crate::game::state::FaceState,
         quota_before: u32,
         quota_after: u32,
     },
@@ -703,6 +735,7 @@ pub(crate) enum PendingKind {
     CombatReplacement(Box<DamageContinuation>),
     Effect(Box<EffectContinuation>),
     SuspendCast { parent: StackId },
+    SiegeDefeat(Box<super::siege::Decision>),
     Runestone(Box<super::runestone::Window>),
     CascadeCast { parent: StackId, scan: crate::game::events::EventId },
     MiracleReveal(super::miracle::TurnReveal),
@@ -758,6 +791,7 @@ impl PendingKind {
             | Self::CombatReplacement(_)
             | Self::Effect(_)
             | Self::SuspendCast { .. }
+            | Self::SiegeDefeat(_)
             | Self::Runestone(_)
             | Self::CascadeCast { .. }
             | Self::MiracleReveal(_)

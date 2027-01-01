@@ -32,11 +32,42 @@ pub(super) struct CastQuote<'a> {
     pub price: Price,
     pub before_reduction: Price,
     pub reduction: i64,
+    pub minimum_mana_floor: u16,
     pub spend_scope: SpendScope,
     pub default_destination: Zone,
     pub path: CastPath<'a>,
+    pub printed_symbol: Option<crate::game::artifacts::cost::PrintedSymbolPayment>,
     pub offering: Option<super::offering::Choice>,
     pub harmonize: Option<super::harmonize::Choice>,
+    pub colored_life_sources: Vec<super::colored_life::Authority>,
+    pub static_payments: Vec<crate::game::artifacts::static_payment::StaticCastPaymentSource>,
+}
+
+impl CastQuote<'_> {
+    /// All mana additions supplied to this quote precede the fixed source floor.
+    pub(super) fn adjust_total(&self, base: Price) -> Price {
+        self.adjust_total_with_life_reductions(base, [0; 5])
+    }
+
+    pub(super) fn adjust_total_with_life_reductions(&self, base: Price, reductions: [i64; 5]) -> Price {
+        let base = base.adjust_colors(reductions.map(|amount| -amount));
+        let reduced = apply_generic_reduction(base, self.reduction);
+        let reduced = self.offering.map_or(reduced, |payment| reduced.reduce_offering(payment.credit));
+        apply_total_floor(reduced, i64::from(self.minimum_mana_floor))
+    }
+
+    pub(super) fn payment_modifiers(&self, state: &State, actor: SeatId) -> Vec<CostPaymentModifier> {
+        let mut modifiers = crate::game::effects::spell_grants::payment_modifiers(
+            state, actor, self.ability.costs.as_ref(),
+        );
+        for source in &self.static_payments {
+            let modifier = source.grant.modifier();
+            if !modifiers.contains(&modifier) {
+                modifiers.push(modifier);
+            }
+        }
+        modifiers
+    }
 }
 
 /// Preserve increases when declaration terms are recomputed for a payment
@@ -91,6 +122,7 @@ pub(super) fn quotes_for_window<'a>(
     targets: &[Target],
     resolving: Option<crate::game::scheduler::child_cast::ChildMana>,
 ) -> Result<Vec<CastQuote<'a>>, Error> {
+    let floor = active_mana_floor(state, catalog)?;
     let paths = if resolving.is_some() {
         super::cast_paths::paths_for_window(state, catalog, player, context, card, printed, resolving)?
     } else {
@@ -110,14 +142,14 @@ pub(super) fn quotes_for_window<'a>(
         let bestow = path.method == super::CastMethod::Bestow;
         let face_down = path.method == disguise;
         let key = (path.face, bestow, face_down);
-        if previous_face_quote.is_none_or(|(previous, _)| previous != key) {
+        if previous_face_quote.as_ref().is_none_or(|(previous, _)| *previous != key) {
             let computed = generic_reduction(
                 state, catalog, card, player, targets, path.face, bestow, face_down,
             )?;
             previous_face_quote = Some((key, computed));
         }
-        let (_, (increase, reduction, colors, spend_scope, default_destination)) =
-            previous_face_quote.expect("active path has its face and method quote");
+        let (_, (increase, reduction, colors, spend_scope, default_destination, ref colored_life_sources)) =
+            *previous_face_quote.as_ref().expect("active path has its face and method quote");
         let secondary = match path.face {
             FaceState::Front => None,
             FaceState::Back => printed.secondary_face.as_ref(),
@@ -170,6 +202,7 @@ pub(super) fn quotes_for_window<'a>(
                         && matches!(
                             program.kind,
                             AbilityKind::OverloadedSpell { .. } | AbilityKind::CleavedSpell { .. }
+                                | AbilityKind::AwakenedSpell { .. }
                         )
                 })
                 .ok_or_else(|| {
@@ -177,6 +210,8 @@ pub(super) fn quotes_for_window<'a>(
                         ErrorCode::InvalidArtifact,
                         if path.method == crate::game::artifacts::cast_permissions::CastMethod::Cleave {
                             "Missing bound cleaved spell program"
+                        } else if path.method == crate::game::artifacts::cast_permissions::CastMethod::Awaken {
+                            "Missing bound Awaken spell program"
                         } else {
                             "Missing bound overloaded spell program"
                         },
@@ -208,7 +243,8 @@ pub(super) fn quotes_for_window<'a>(
             Some(fee) => before_reduction.add_repetitions(&fee.mana, fee.charged_targets(targets.len())?),
             None => before_reduction,
         };
-        let price = apply_generic_reduction(before_reduction, reduction);
+        let raw_price = apply_generic_reduction(before_reduction, reduction);
+        let price = apply_total_floor(raw_price, i64::from(floor));
         let mut priced = crate::game::artifacts::cast_permissions::priced_spell(printed, ability, path.method)?;
         if let Some(crate::game::scheduler::child_cast::ChildMana::Alternative { x_units, .. }) = resolving {
             let costs = priced.to_mut().costs.get_or_insert_with(Default::default);
@@ -219,46 +255,85 @@ pub(super) fn quotes_for_window<'a>(
             // The closed alternative base is the complete mana price.
             costs.extended_mana = None;
         }
+        let static_payments = crate::game::effects::static_payment::active_grants(
+            state, catalog, player.id, card, path.face, path.method,
+        )?;
         if path.method == crate::game::artifacts::CastMethod::Harmonize {
             let with_tap = super::harmonize::priced_spell(printed, ability, true)?;
             for tap in super::harmonize::choices(state, catalog, player.id, card.reference(), &with_tap)? {
                 let reduced = reduction.saturating_add(i64::from(tap.power.max(0)));
                 quotes.push(CastQuote {
                     ability: with_tap.clone(),
-                    price: apply_generic_reduction(before_reduction, reduced),
+                    price: apply_total_floor(apply_generic_reduction(before_reduction, reduced), i64::from(floor)),
                     before_reduction,
                     reduction: reduced,
+                    minimum_mana_floor: floor,
                     spend_scope,
                     default_destination,
                     path,
+                    printed_symbol: None,
                     offering: None,
                     harmonize: Some(tap),
+                    colored_life_sources: colored_life_sources.clone(),
+                    static_payments: static_payments.clone(),
                 });
             }
             quotes.push(CastQuote {
-                ability: priced, price, before_reduction, reduction, spend_scope, default_destination, path,
-                offering: None, harmonize: None,
+                ability: priced, price, before_reduction, reduction, minimum_mana_floor: floor,
+                spend_scope, default_destination, path,
+                printed_symbol: None,
+                offering: None, harmonize: None, static_payments,
+                colored_life_sources: colored_life_sources.clone(),
             });
         } else if path.method == crate::game::artifacts::CastMethod::Offering {
             for offering in super::offering::choices(state, catalog, player.id, card.reference(), &priced)? {
                 quotes.push(CastQuote {
                     ability: priced.clone(),
-                    price: price.reduce_offering(offering.credit),
+                    price: apply_total_floor(raw_price.reduce_offering(offering.credit), i64::from(floor)),
                     before_reduction,
                     reduction,
+                    minimum_mana_floor: floor,
                     spend_scope,
                     default_destination,
                     path,
+                    printed_symbol: None,
                     offering: Some(offering),
                     harmonize: None,
+                    colored_life_sources: colored_life_sources.clone(),
+                    static_payments: static_payments.clone(),
                 });
             }
         } else {
-            quotes.push(CastQuote {
-                ability: priced, price, before_reduction, reduction, spend_scope, default_destination, path,
+            let quote = CastQuote {
+                ability: priced, price, before_reduction, reduction, minimum_mana_floor: floor,
+                spend_scope, default_destination, path,
                 offering: None,
                 harmonize: None,
-            });
+                colored_life_sources: colored_life_sources.clone(),
+                static_payments,
+                printed_symbol: None,
+            };
+            if resolving.is_none() && !path.prepared()
+                && path.method == crate::game::artifacts::CastMethod::Printed
+                && catalog.schema_version() >= 6
+                && super::uses_native_prepayment_placement(state)
+                && let Some(payments) = super::printed_symbol::branches(quote.ability.costs.as_ref())
+            {
+                for payment in payments {
+                    if !crate::game::events::can_pay_life_with_catalog(
+                        state, catalog, player.id, super::printed_symbol::life_cost(Some(payment)),
+                    )? {
+                        continue;
+                    }
+                    let mut branch = quote.clone();
+                    branch.printed_symbol = Some(payment);
+                    branch.before_reduction = super::printed_symbol::add_mana(before_reduction, payment);
+                    branch.price = branch.adjust_total(branch.before_reduction);
+                    quotes.push(branch);
+                }
+            } else {
+                quotes.push(quote);
+            }
         }
     }
     Ok(quotes)
@@ -289,7 +364,8 @@ pub(super) fn offered_quote<'a>(
         && quote.offering.is_none_or(|offering| super::offering::matches_offer(offer, offering.subject))
         && (quote.path.method != crate::game::artifacts::CastMethod::Harmonize
             || super::harmonize::matches_offer(offer, quote.harmonize))
-        && super::prepared_cast::matches_offer(offer, quote.path.prepared_hybrid())))
+        && super::prepared_cast::matches_offer(offer, quote.path.prepared_hybrid())
+        && super::printed_symbol::matches_offer(offer, quote.printed_symbol)))
 }
 
 pub(super) fn has_commander_flashback(card: &CardDefinition, face: FaceState) -> bool {
@@ -330,19 +406,34 @@ pub(super) fn ordered_total_mana_price_with_additional(
     price = price.add_generic(additional_generic.max(0));
     let current_generic = i64::try_from(price.advice().1).unwrap_or(i64::MAX);
     price = price.reduce_generic(reduction.max(0).min(current_generic));
-    if let Some(floor) = minimum_total_floor {
-        let clamped_floor = floor.max(0);
-        let current = price.advice();
-        let colored_sum = current
-            .0
-            .iter()
-            .fold(0i64, |sum, &v| sum.saturating_add(i64::from(v)));
-        let total = colored_sum.saturating_add(i64::try_from(current.1).unwrap_or(i64::MAX));
-        if total < clamped_floor {
-            price = price.add_generic(clamped_floor.saturating_sub(total));
+    apply_total_floor(price, minimum_total_floor.unwrap_or_default())
+}
+
+fn apply_total_floor(price: Price, floor: i64) -> Price {
+    let (colored, generic) = price.advice();
+    let total = colored.into_iter().map(i64::from).fold(
+        i64::try_from(generic).unwrap_or(i64::MAX), i64::saturating_add,
+    );
+    price.add_generic(floor.saturating_sub(total).max(0))
+}
+
+fn active_mana_floor(state: &State, catalog: &Catalog) -> Result<u16, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(0);
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut floor = 0;
+    for source in state.battlefield().filter(|card| !card.tapped && !card.phased_out) {
+        let Some(active) = crate::game::layers::active_source_abilities(&frame, source.reference())? else { continue; };
+        for ability in active.programs {
+            if let AbilityKind::UntappedSpellManaFloor { minimum } = ability.kind
+                && crate::game::layers::component_ability_active(state, source, active.registry_owner, &ability.id)
+            {
+                floor = floor.max(minimum);
+            }
         }
     }
-    price
+    Ok(floor)
 }
 
 /// CR 601.2f total-cost ordering helper: base/alternate cost -> commander tax &
@@ -531,6 +622,15 @@ fn is_first_own_x_spell(state: &State, catalog: &Catalog, actor: SeatId) -> Resu
     Ok(true)
 }
 
+fn is_first_face_down_creature_cast(state: &State, caster: SeatId) -> Result<bool, Error> {
+    let concealed_ability = &super::disguise::spell_program().id;
+    let already_cast = crate::game::layers::current_turn_events(state)?.iter().any(|event| {
+        matches!(&event.kind, EventKind::SpellCast { seat, ability, facts: Some(facts), .. }
+            if *seat == caster && ability == concealed_ability && facts.has_type(CardType::Creature))
+    });
+    Ok(!already_cast)
+}
+
 fn is_first_matching_spell(
     state: &State, caster: SeatId, predicate: &ObjectPredicate, context: MatchContext,
 ) -> Result<bool, Error> {
@@ -580,7 +680,7 @@ fn generic_reduction(
     face: FaceState,
     bestow: bool,
     face_down: bool,
-) -> Result<(i64, i64, [i64; 5], SpendScope, Zone), Error> {
+) -> Result<(i64, i64, [i64; 5], SpendScope, Zone, Vec<super::colored_life::Authority>), Error> {
     let casting = || {
         let subject = CastingSubject {
             source: card.reference(),
@@ -629,12 +729,14 @@ fn generic_reduction(
             )
             .with_subtypes(facts.subtypes.iter().map(String::as_str))
             .with_all_creature_types(facts.all_creature_types)
-            .with_prospective_cast(face_down, facts.mana_value, printed_cost_has_x),
+            .with_prospective_cast(face_down, facts.mana_value, printed_cost_has_x)
+            .with_own_commander(!preparing_inset && card.owner == player.id && card.commander.is_some()),
         ),
         None => SpendScope::Other,
     };
     let mut colors = [0i64; 5];
     let mut total_increase = 0i64;
+    let mut colored_life_sources = Vec::new();
     let mut total_reduction = 0i64;
     let ambient = state
         .battlefield()
@@ -677,7 +779,9 @@ fn generic_reduction(
                     },
                     source: Some(source.reference()),
                 };
-                if !public_condition_holds(state, catalog, condition, condition_context, None)? {
+                if !crate::game::layers::public_effect_condition_holds(
+                    state, catalog, condition, condition_context, None,
+                )? {
                     continue;
                 }
             }
@@ -725,6 +829,12 @@ fn generic_reduction(
                     continue;
                 }
                 match &modifier.rule {
+                    Some(CastPriceRule::OptionalLifeColoredReduction { color }) => {
+                        colored_life_sources.push(super::colored_life::Authority {
+                            source: source.reference(), ability: ability.id.clone(), color: *color,
+                        });
+                        continue;
+                    }
                     Some(CastPriceRule::AuraOnAttachedObject) => {
                         if !declared_targets::includes_attached_object(state, source, targets) {
                             continue;
@@ -755,6 +865,19 @@ fn generic_reduction(
                         for (total, reduction) in colors.iter_mut().zip(colored_reduction) {
                             *total = total.saturating_sub(i64::from(*reduction));
                         }
+                    }
+                    Some(CastPriceRule::OpponentColorlessLandCount) => {
+                        let count = crate::game::events::opponent_colorless_land_count(
+                            state, catalog, player.id,
+                        )?;
+                        total_reduction = total_reduction.saturating_add(i64::from(count));
+                        continue;
+                    }
+                    Some(CastPriceRule::ControllerCommanderCasts) => {
+                        let count = player.commander_casts.values()
+                            .fold(0i64, |total, &casts| total.saturating_add(i64::from(casts)));
+                        total_reduction = total_reduction.saturating_add(count);
+                        continue;
                     }
                     Some(CastPriceRule::ControllerLifeBelowStart) => {
                         let missing = i64::from(state.config().starting_life) - i64::from(player.life);
@@ -846,6 +969,11 @@ fn generic_reduction(
                         colors[color.index()] = colors[color.index()].saturating_sub(units.max(0));
                         continue;
                     }
+                    Some(CastPriceRule::FirstFaceDownCreature) => {
+                        if !face_down || !is_first_face_down_creature_cast(state, player.id)? {
+                            continue;
+                        }
+                    }
                     Some(CastPriceRule::FirstOwnXSpell) => {
                         let printed = definition(catalog, card)?;
                         let subject = match face {
@@ -882,6 +1010,17 @@ fn generic_reduction(
                     }
                     Some(CastPriceRule::FromGraveyard) if card.zone != Zone::Graveyard => continue,
                     Some(CastPriceRule::OutsideHand) if card.zone == Zone::Hand => continue,
+                    Some(CastPriceRule::AdventurePermanent) => {
+                        let definition = definition(catalog, card)?;
+                        if face != FaceState::Front || face_down
+                            || definition.layout != crate::game::artifacts::CardLayout::Adventure
+                            || !definition.secondary_face.as_ref().is_some_and(|adventure|
+                                adventure.card_types.iter().any(|kind|
+                                    matches!(kind, CardType::Instant | CardType::Sorcery)))
+                        {
+                            continue;
+                        }
+                    }
                     Some(CastPriceRule::Colored { adjustment }) => {
                         for (total, delta) in colors.iter_mut().zip(adjustment) {
                             *total = total.saturating_add(i64::from(*delta));
@@ -954,7 +1093,8 @@ fn generic_reduction(
         let granted = state.next_spell_cost_reduction(player.id, facts, face_down);
         total_reduction = total_reduction.saturating_add(granted);
     }
-    Ok((total_increase, total_reduction, colors, spend_scope, default_destination))
+    colored_life_sources.sort();
+    Ok((total_increase, total_reduction, colors, spend_scope, default_destination, colored_life_sources))
 }
 
 fn public_battlefield_count_pair(
@@ -1249,8 +1389,9 @@ mod tests {
             let (before_reduction, price) = quoted_prices(&base, 0, 2, 1, permission);
             let quote = CastQuote {
                 offering: None,
-                harmonize: None,
-                ability: std::borrow::Cow::Borrowed(&ability), price, before_reduction, reduction: 1,
+                harmonize: None, printed_symbol: None, colored_life_sources: Vec::new(),
+                static_payments: vec![],
+                ability: std::borrow::Cow::Borrowed(&ability), price, before_reduction, reduction: 1, minimum_mana_floor: 0,
                 spend_scope: SpendScope::Other, default_destination: Zone::Graveyard,
                 path: CastPath {
                     method: CastMethod::Cleave, authority: OriginAuthority::Ordinary, base,

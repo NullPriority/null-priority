@@ -61,6 +61,46 @@ mod tests {
     }
 }
 
+pub(crate) fn is_modal_twice_x_graveyard_exile(node: &Value) -> bool {
+    *node == json!({"op":"exile_public_graveyard_targets","cards":"$targets",
+        "announced_target_count":true,
+        "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":2,"schema_version":2}})
+}
+
+pub(crate) fn lower_modal_twice_x_graveyard_exile(
+    ctx: &LoweringContext<'_>, node: &Value, flat: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    let bad = || err("modal graveyard exile needs its exact twice-X group and price");
+    let (Some(ability), Some(mode)) = (ctx.current_ability, ctx.current_mode) else { return Err(bad()); };
+    let [group] = groups else { return Err(bad()); };
+    let schema = ability.target_schema.as_ref().ok_or_else(bad)?;
+    let modes = crate::lowering::targets::lower_mode_schema(ctx, schema)?;
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || !flat.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || !ability.effects.is_empty() || !is_modal_twice_x_graveyard_exile(node)
+        || modes.mode_count != 1 || modes.min_modes != 1 || modes.max_modes != 1 || modes.allow_repeat_modes
+        || !["card.exile.public_graveyard", "target.cardinality.mana_announced_x",
+            "resolution.effect.fixed_homogeneous_target_set", "target.revalidate_resolution"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+        || group.count != (TargetCount::AnnouncedX { minimum: 0, coefficient: 2, up_to: true })
+        || !matches!(&group.requirement, TargetRequirement::AnyGraveyard {
+            predicate, maximum_mana_value: None
+        } if *predicate == (_np_rules_native::game::artifacts::ObjectPredicate {
+            zones: vec![_np_rules_native::game::state::Zone::Graveyard],
+            ..Default::default()
+        }))
+        || group != &TargetGroup::new(
+            _np_rules_native::game::artifacts::action_targets::TargetGroupId(0), group.requirement.clone(), group.count)
+        || !modes.branches.iter().any(|branch| branch.mode_id == u16::from(mode)
+            && branch.targets.is_empty() && branch.target_groups == [group.clone()]
+            && branch.effects == std::slice::from_ref(node))
+        || !crate::lowering::costs::lower_spell_cost(ctx, ability)?.is_some_and(|cost| cost.x_units == 1)
+    {
+        return Err(bad());
+    }
+    Ok(Operation::MoveAnnouncedTargets { movement: AnnouncedTargetMove::GraveyardToExile })
+}
+
 pub(crate) fn lower(
     ctx: &LoweringContext<'_>,
     node: &Value,
@@ -141,7 +181,8 @@ pub(crate) fn lower(
         "exile_public_graveyard_targets"
             if group.same_owner
                 && price.x_units > 0
-                && matches!(group.requirement, TargetRequirement::AnyGraveyard { .. })
+                && (matches!(group.requirement, TargetRequirement::AnyGraveyard { .. })
+                    || group.is_exact_x_single_graveyard())
                 && ability.has_capability("card.exile.public_graveyard") =>
         {
             AnnouncedTargetMove::GraveyardToExile

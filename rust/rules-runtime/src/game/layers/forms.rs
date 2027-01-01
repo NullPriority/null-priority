@@ -37,6 +37,7 @@ pub(super) struct EarlyFacts<'a> {
     pub basic: bool,
     pub all_creature_types: bool,
     pub base_override: Option<(i32, i32)>,
+    pub base_toughness_override: Option<(u64, i32)>,
     pub ability_loss_at: Option<u64>,
     pub basic_land_type_override_at: Option<u64>,
     pub removed_keywords: Vec<(u64, &'a [Keyword])>,
@@ -214,17 +215,47 @@ pub(crate) fn is_non_creature_subtype(subtype: &str) -> bool {
     )
 }
 
+fn apply_printed_subtype_definitions(facts: &mut EarlyFacts<'_>, abilities: &[AbilityDefinition]) {
+    use crate::game::artifacts::CharacteristicDefinition;
+    for ability in abilities {
+        let AbilityKind::CharacteristicDefinition { definition } = ability.kind else { continue };
+        let types: &[&str] = match definition {
+            CharacteristicDefinition::AllColors | CharacteristicDefinition::Colorless => continue,
+            CharacteristicDefinition::AdditionalPartyTypes => &["cleric", "rogue", "warrior", "wizard"],
+            CharacteristicDefinition::AllNonbasicLandTypes =>
+                crate::game::artifacts::land_type_override::NONBASIC_LAND_SUBTYPES,
+        };
+        for subtype in types {
+            if !facts.subtypes.iter().any(|old| old.eq_ignore_ascii_case(subtype)) {
+                facts.subtypes.to_mut().push((*subtype).to_owned());
+            }
+        }
+    }
+}
+
+fn intrinsic_face_colors<'a>(
+    printed: &'a [ManaColor], keywords: &[Keyword], abilities: &[AbilityDefinition],
+) -> &'a [ManaColor] {
+    const ALL: &[ManaColor] = &[
+        ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green,
+    ];
+    if keywords.contains(&Keyword::Devoid) {
+        return &[];
+    }
+    use crate::game::artifacts::CharacteristicDefinition;
+    abilities.iter().find_map(|ability| match ability.kind {
+        AbilityKind::CharacteristicDefinition { definition: CharacteristicDefinition::AllColors } => Some(ALL),
+        AbilityKind::CharacteristicDefinition { definition: CharacteristicDefinition::Colorless } => Some(&[][..]),
+        _ => None,
+    }).unwrap_or(printed)
+}
+
 impl<'a> EarlyFacts<'a> {
     pub(super) fn printed(printed: &'a CardDefinition) -> Self {
-        // CR 702.114a: Devoid is a Layer 5 CDA making the object colorless in all zones.
-        let colors = if printed.keywords.contains(&Keyword::Devoid) {
-            Cow::Borrowed(&[][..])
-        } else {
-            Cow::Borrowed(printed.colors.as_slice())
-        };
+        let colors = Cow::Borrowed(intrinsic_face_colors(&printed.colors, &printed.keywords, &printed.abilities));
         // CR 702.73a: Changeling and SourceAllZones all-creature-types CDAs apply in all zones.
         let all_creature_types = has_all_creature_types_cda(printed, false);
-        Self {
+        let mut facts = Self {
             printed: Some(printed),
             face_name: None,
             printed_mana_value_override: None,
@@ -238,10 +269,13 @@ impl<'a> EarlyFacts<'a> {
             basic: printed.basic,
             all_creature_types,
             base_override: None,
+            base_toughness_override: None,
             ability_loss_at: None,
             basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
-        }
+        };
+        apply_printed_subtype_definitions(&mut facts, &printed.abilities);
+        facts
     }
 
     pub(super) fn printed_secondary(
@@ -249,14 +283,8 @@ impl<'a> EarlyFacts<'a> {
         secondary: &'a CardFaceDefinition,
         card: &Card,
     ) -> Self {
-        // CR 702.114a: Devoid is a Layer 5 CDA making the object colorless in all zones.
-        let colors = if secondary.keywords.contains(&Keyword::Devoid) {
-            Cow::Borrowed(&[][..])
-        } else if printed.layout == CardLayout::Flip {
-            Cow::Borrowed(printed.colors.as_slice())
-        } else {
-            Cow::Borrowed(secondary.colors.as_slice())
-        };
+        let printed_colors = if printed.layout == CardLayout::Flip { &printed.colors } else { &secondary.colors };
+        let colors = Cow::Borrowed(intrinsic_face_colors(printed_colors, &secondary.keywords, &secondary.abilities));
         // CR 702.73a: Changeling and SourceAllZones all-creature-types CDAs apply in all zones.
         let all_creature_types =
             has_all_creature_types_in_face(&secondary.keywords, &secondary.abilities, false);
@@ -279,6 +307,7 @@ impl<'a> EarlyFacts<'a> {
             basic: secondary.basic,
             all_creature_types,
             base_override: secondary.power.zip(secondary.toughness),
+            base_toughness_override: None,
             ability_loss_at: None,
             basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
@@ -313,8 +342,8 @@ impl<'a> EarlyFacts<'a> {
         {
             Cow::Borrowed(&[][..])
         } else {
-            let mut combined = Cow::Borrowed(printed.colors.as_slice());
-            for &color in &secondary.colors {
+            let mut combined = Cow::Borrowed(intrinsic_face_colors(&printed.colors, &printed.keywords, &printed.abilities));
+            for &color in intrinsic_face_colors(&secondary.colors, &secondary.keywords, &secondary.abilities) {
                 if !combined.contains(&color) {
                     combined.to_mut().push(color);
                 }
@@ -342,6 +371,7 @@ impl<'a> EarlyFacts<'a> {
             basic: printed.basic || secondary.basic,
             all_creature_types,
             base_override: None,
+            base_toughness_override: None,
             ability_loss_at: None,
             basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
@@ -445,6 +475,7 @@ impl<'a> EarlyFacts<'a> {
             basic: false,
             all_creature_types: false,
             base_override: Some(form.base_power_toughness()),
+            base_toughness_override: None,
             ability_loss_at: None,
             basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
@@ -466,6 +497,7 @@ impl<'a> EarlyFacts<'a> {
             basic: false,
             all_creature_types: false,
             base_override: form.face_base_power_toughness(face),
+            base_toughness_override: None,
             ability_loss_at: None,
             basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
@@ -657,8 +689,10 @@ fn apply_cross_zone_type(
         }
         ArtifactOnCreatures if creature => apply_type_add(facts.types.to_mut(), &[CardType::Artifact]),
         AllCreatureTypes if creature => facts.all_creature_types = true,
-        ChosenCreatureType | ChosenTypeOnSliversOrNontokenCreatures => {
-            let eligible = if battlefield && addition == ChosenTypeOnSliversOrNontokenCreatures {
+        ChosenCreatureType | ChosenTypeOnSliversOrNontokenCreatures | ChosenTypeOnBattlefieldCreatures => {
+            let eligible = if addition == ChosenTypeOnBattlefieldCreatures {
+                battlefield && creature
+            } else if battlefield && addition == ChosenTypeOnSliversOrNontokenCreatures {
                 (creature && !target.kind.is_token()) || facts.matches_creature_type("sliver", true)
             } else { creature };
             if eligible {
@@ -734,6 +768,7 @@ fn is_global_form_change(change: &AttachedFormChange) -> bool {
             | AttachedFormChange::SetCreatureSubtypes { .. }
             | AttachedFormChange::RemoveCreatureSubtypes { .. }
             | AttachedFormChange::AddSupertype { .. }
+            | AttachedFormChange::SetBaseToughness { .. }
     )
 }
 
@@ -773,7 +808,8 @@ fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool 
         (
             7,
             AttachedFormChange::CreatureForm { .. }
-            | AttachedFormChange::SetBasePowerToughness { .. },
+            | AttachedFormChange::SetBasePowerToughness { .. }
+            | AttachedFormChange::SetBaseToughness { .. },
         ) => true,
         _ => false,
     }
@@ -945,6 +981,10 @@ fn apply_attached_form_change_in_layer<'a>(
             },
         ) => {
             facts.base_override = Some((*base_power, *base_toughness));
+            facts.base_toughness_override = None;
+        }
+        (7, AttachedFormChange::SetBaseToughness { base_toughness }) => {
+            facts.base_toughness_override = Some((timestamp, *base_toughness));
         }
         _ => {}
     }
@@ -1341,6 +1381,23 @@ fn early_facts_with_animation<'a>(
     }
     let mut edits = Vec::new();
     if card.zone == Zone::Battlefield && !card.face_down && !card.phased_out
+        && let Some(owner) = facts.printed
+    {
+        let graveyard_count = state.objects_in(card.controller, Zone::Graveyard).iter()
+            .filter(|id| state.card(**id).is_some_and(|member|
+                member.kind != crate::game::state::ObjectKind::Token))
+            .count();
+        for ability in owner.live_programs(card) {
+            let AbilityKind::QualifiedContinuous { modifier } = &ability.kind else { continue };
+            let Some(floor) = modifier.source_graveyard_color_floor() else { continue };
+            if graveyard_count >= floor as usize {
+                for change in &modifier.form_changes {
+                    edits.push((card.timestamp, FormEdit::Attached(change)));
+                }
+            }
+        }
+    }
+    if card.zone == Zone::Battlefield && !card.face_down && !card.phased_out
         && facts.printed.is_some_and(|owner| owner.live_programs(card).iter().any(|ability|
             matches!(ability.kind, AbilityKind::AddChosenCreatureTypeToSource)))
     {
@@ -1591,6 +1648,7 @@ fn early_facts_with_animation<'a>(
                     if layer == 7 {
                         let life = state.player(controller)?.life;
                         facts.base_override = Some((life, life));
+                        facts.base_toughness_override = None;
                     }
                 }
                 FormEdit::Attached(change) => {
@@ -1641,6 +1699,7 @@ fn early_facts_with_animation<'a>(
                         let value = i32::try_from(facts.mana_value())
                             .map_err(|_| Error::new(ErrorCode::InvalidState, "animation mana value overflow"))?;
                         facts.base_override = Some((value, value));
+                        facts.base_toughness_override = None;
                     }
                 }
                 FormEdit::Bestow => {
@@ -2370,6 +2429,52 @@ mod tests {
         assert_eq!(colors, vec![ManaColor::Blue]);
         apply_color_set(&mut colors, &[ManaColor::Red, ManaColor::Red]).unwrap();
         assert_eq!(colors, vec![ManaColor::Red]);
+    }
+
+    #[test]
+    fn opponent_base_toughness_preserves_power_counters_and_later_setting() {
+        use crate::game::artifacts::{ControllerRelation, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        let mut source = copy_test_def(
+            "94000000-0000-0000-0000-000000000081", "Opposing Toughness",
+            vec![CardType::Creature], false, vec![], vec![], Some(4), Some(4),
+        );
+        source.abilities.push(test_global_form_ability(
+            &format!("{}:static:front:n1", source.id),
+            ObjectPredicate { controller: ControllerRelation::Opponent, ..test_creature_predicate() },
+            vec![AttachedFormChange::SetBaseToughness { base_toughness: 1 }], None,
+        ));
+        let beast = copy_test_def(
+            "94000000-0000-0000-0000-000000000082", "Unmodified Beast",
+            vec![CardType::Creature], false, vec![], vec![], Some(4), Some(6),
+        );
+        let catalog = fixture_catalog_v6(vec![source.clone(), beast.clone()]).unwrap();
+        let (a,b) = (SeatId(0),SeatId(1));
+        let card = |definition:&str,owner,zone| FixtureCard {
+            definition:definition.into(), owner, controller:owner,zone,tapped:false,commander:false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"opposing-toughness".into(),seed:14,first_player:a,config:GameConfig::default(),
+            players:["A","B"].into_iter().map(|label| FixturePlayer {label:label.into(),life:40}).collect(),
+            cards:vec![card(&source.id,a,Zone::Hand),card(&beast.id,a,Zone::Battlefield),
+                card(&beast.id,b,Zone::Battlefield)],
+        }).unwrap();
+        let mine = state.card(state.objects_in(a,Zone::Battlefield)[0]).unwrap().reference();
+        let theirs = state.card(state.objects_in(b,Zone::Battlefield)[0]).unwrap().reference();
+        let hand = state.card(state.objects_in(a,Zone::Hand)[0]).unwrap().reference();
+        let stats = |state:&State,object| {
+            let value = crate::game::layers::current_characteristics(state,&catalog,object).unwrap().unwrap();
+            (value.power,value.toughness)
+        };
+        super::super::modifiers::set_base_pt_persistent(&mut state,&catalog,theirs,7,4).unwrap();
+        let source = state.move_object(hand,Zone::Battlefield,Some(a)).unwrap();
+        state.add_counters(theirs,"+1/+1",1).unwrap();
+        assert_eq!(stats(&state,mine),(Some(4),Some(6)));
+        assert_eq!(stats(&state,theirs),(Some(8),Some(2)));
+        super::super::modifiers::set_base_pt_persistent(&mut state,&catalog,theirs,3,5).unwrap();
+        assert_eq!(stats(&state,theirs),(Some(4),Some(6)));
+        state.move_object(source,Zone::Graveyard,None).unwrap();
+        assert_eq!(stats(&state,theirs),(Some(4),Some(6)));
     }
 
     fn copy_test_def(
@@ -3113,6 +3218,57 @@ mod tests {
     }
 
     #[test]
+    fn conditional_source_color_and_stats_follow_only_its_controllers_graveyard() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::quantity::{
+            ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
+        };
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+        let mut host = copy_test_def(
+            "94000000-0000-0000-0000-000000000098", "Threshold creature", vec![CardType::Creature],
+            false, vec!["human"], vec![ManaColor::Blue], Some(2), Some(3),
+        );
+        let predicate = ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() };
+        let mut rule = test_global_form_ability(
+            &format!("{}:static:front:n2",host.id), predicate.clone(),
+            vec![AttachedFormChange::SetColors { colors:vec![ManaColor::Black] }],
+            Some(PublicCondition::QuantityAtLeast {
+                subject:ConditionSubject::Source, minimum:7,
+                quantity:QueryQuantity { domain:QueryDomain::Graveyard { scope:ZoneScope::Controller },
+                    predicate:ObjectPredicate { zones:vec![Zone::Graveyard], token:Some(false),
+                        ..Default::default() }, reduction:QueryReduction::Count },
+            }),
+        );
+        let AbilityKind::QualifiedContinuous { modifier } = &mut rule.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::SourceObject { predicate };
+        modifier.base.modifier.power = 1;
+        modifier.base.modifier.toughness = 1;
+        host.abilities.push(rule);
+        let catalog = fixture_catalog_v6(vec![host.clone()]).unwrap();
+        let mut state = State::empty("conditional-layer-color".into(),1,SeatId(0),GameConfig::default(),
+            [(String::from("A"),40),(String::from("B"),40)]).unwrap();
+        let source = insert_bf_card(&mut state,&host.id,SeatId(0));
+        let insert = |state: &mut State, owner| state.insert_card(FixtureCard {
+            definition:host.id.clone(),owner,controller:owner,zone:Zone::Graveyard,
+            tapped:false,commander:false,
+        },ObjectKind::Card).unwrap();
+        for _ in 0..6 { insert(&mut state,SeatId(0)); }
+        insert(&mut state,SeatId(1));
+        let ordinary = current_characteristics(&state,&catalog,source).unwrap().unwrap();
+        assert_eq!(ordinary.colors,vec![ManaColor::Blue]);
+        assert_eq!((ordinary.power,ordinary.toughness),(Some(2),Some(3)));
+        let seventh = insert(&mut state,SeatId(0));
+        let active = current_characteristics(&state,&catalog,source).unwrap().unwrap();
+        assert_eq!(active.colors,vec![ManaColor::Black]);
+        assert_eq!((active.power,active.toughness),(Some(3),Some(4)));
+        state.move_object(seventh,Zone::Exile,None).unwrap();
+        let reverted = current_characteristics(&state,&catalog,source).unwrap().unwrap();
+        assert_eq!(reverted.colors,ordinary.colors);
+        assert_eq!((reverted.power,reverted.toughness),(ordinary.power,ordinary.toughness));
+    }
+
+    #[test]
     fn aura_all_types_reach_and_stats_move_together_on_reattachment() {
         use crate::game::artifacts::{AuraEnchant, fixture_catalog_v6};
         use crate::game::layers::current_characteristics;
@@ -3772,6 +3928,7 @@ mod tests {
             CrossZoneTypeAddition::AllCreatureTypes,
             CrossZoneTypeAddition::ChosenCreatureType,
             CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures,
+            CrossZoneTypeAddition::ChosenTypeOnBattlefieldCreatures,
         ] {
             let mut source = copy_test_def(source_id, "Source", vec![CardType::Enchantment],
                 false, vec![], vec![], None, None);
@@ -3786,7 +3943,8 @@ mod tests {
                 vec![AttachedFormChange::CrossZoneType { addition }], None,
             ));
             let chosen = matches!(addition, CrossZoneTypeAddition::ChosenCreatureType
-                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures);
+                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures
+                | CrossZoneTypeAddition::ChosenTypeOnBattlefieldCreatures);
             if chosen {
                 assert!(fixture_catalog_v6(vec![source.clone(), body.clone()]).is_err());
                 source.abilities.push(fixture_ability(
@@ -3824,13 +3982,14 @@ mod tests {
             state.change_control(own, b).unwrap();
             assert!(!read(&state, own));
             let graveyard = state.move_object(own, Zone::Graveyard, None).unwrap();
-            assert!(read(&state, graveyard));
+            let reaches_other_zones = addition != CrossZoneTypeAddition::ChosenTypeOnBattlefieldCreatures;
+            assert_eq!(read(&state, graveyard), reaches_other_zones);
             let foreign_hand = state.move_object(foreign, Zone::Hand, None).unwrap();
             assert!(!read(&state, foreign_hand));
             let prospective = casting_characteristics(&state, &catalog, CastingSubject {
                 source: foreign_hand, actor: a, origin: Zone::Hand,
             }).unwrap();
-            assert!(has_bonus(&prospective));
+            assert_eq!(has_bonus(&prospective), reaches_other_zones);
             assert!(state.move_object(foreign_hand, Zone::Stack, Some(a)).is_err());
 
             let library = state.move_object(foreign_hand, Zone::Library, None).unwrap();
@@ -3860,7 +4019,7 @@ mod tests {
             let consumed = state.consume_play_permission(prepared).unwrap();
             let spell = events::commit_permitted_zone_change(&mut state, &catalog, draft, consumed)
                 .unwrap()[0].object;
-            assert!(read(&state, spell));
+            assert_eq!(read(&state, spell), reaches_other_zones);
             state.object_mut(src).unwrap().phased_out = true;
             assert!(!read(&state, spell));
             assert!(!read(&state, graveyard));

@@ -1,4 +1,10 @@
+mod airbend;
 mod captions;
+mod executable_witnesses;
+mod execution_labels;
+mod token_results;
+
+pub(super) use token_results::permanent_token_gift;
 
 use super::{AbilityIR, heading_face_oracle_text, resolved_heading_face_id};
 use super::{CardProgram, CardRecord};
@@ -46,7 +52,10 @@ pub(super) fn reconcile(
         let Some((source, line)) = bound(ability) else {
             continue;
         };
-        if expected.contains("airbend") && closes_airbend_draw(record, program, ability, source) {
+        if expected.contains("airbend")
+            && (closes_airbend_draw(record, program, ability, source)
+                || airbend::closes_bound_airbend(record, program, ability, source))
+        {
             actual.insert("airbend".to_owned());
         }
         if expected.contains("vanishing")
@@ -89,6 +98,13 @@ pub(super) fn reconcile(
         {
             reconcile_trigger_captions(text, line, ability, source, expected, actual);
             captions::reconcile(text, line, ability, source, expected, actual);
+            executable_witnesses::reconcile(text, line, ability, source, expected, actual);
+            execution_labels::reconcile(text, line, ability, source, abilities, expected, actual);
+            token_results::reconcile_saga_token(record, text, line, ability, source, derivatives, expected, actual);
+            if expected.contains("escalate") && executable_witnesses::tap_escalate(text, ability, source) {
+                actual.insert("escalate".into());
+            }
+
         }
         if expected.contains("manifest dread")
             && room_manifest_dread(record, program, ability, source, line)
@@ -391,7 +407,11 @@ fn closes_counted_hold_vanishing<'a>(
         "Vanishing (At the beginning of your upkeep, remove a time counter from this enchantment. ",
         "When the last is removed, sacrifice it.)",
     );
-    if !matches!(line, "Vanishing" | REMINDER)
+    let numberless_creature = line == concat!(
+        "Vanishing (At the beginning of your upkeep, remove a time counter from this creature. ",
+        "When the last is removed, sacrifice it.)",
+    );
+    if !(matches!(line, "Vanishing" | REMINDER) || numberless_creature)
         || source.ability_id != format!("trigger:front:n{line_no}")
         || !action(source, "vanishing_upkeep", "step.begin")
         || !untargeted(ability)
@@ -436,6 +456,23 @@ fn closes_counted_hold_vanishing<'a>(
                 zones: vec![Zone::Battlefield], ..ObjectPredicate::default()
             })
     });
+    if numberless_creature {
+        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction};
+        return has_sacrifice && abilities.iter().any(|producer| {
+            let Some((entry_source, entry_line)) = bound(producer) else { return false };
+            entry_line == "This creature enters with a time counter on it for each Island you control."
+                && entry_source.has_capability("counter.producer.dynamic_self_entry")
+                && matches!(&producer.kind, AbilityKind::Entry { rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::Time,
+                    amount: AmountExpr::PublicQuery { quantity, .. },
+                    coefficient: 1, offset: 0,
+                }} if quantity.domain == QueryDomain::Battlefield
+                    && quantity.reduction == QueryReduction::Count
+                    && quantity.predicate.controller == _np_rules_native::game::artifacts::ControllerRelation::ContextController
+                    && quantity.predicate.types_all == [super::CardType::Land]
+                    && quantity.predicate.subtypes_all == ["island"])
+        });
+    }
     has_sacrifice
         && abilities.iter().any(|producer| {
             let Some((original, _)) = bound(producer) else {
@@ -1157,6 +1194,50 @@ mod tests {
             actual.contains("vanishing")
         };
         assert!(supports(&program, &abilities));
+        // A separate dynamic entry rule supplies time counters for a creature
+        // with the two printed numberless Vanishing triggers.
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+        use _np_rules_native::game::state::Zone;
+        let mut island_record = record.clone();
+        island_record.type_line = "Creature — Illusion".into();
+        island_record.oracle_text = concat!(
+            "This creature enters with a time counter on it for each Island you control.\n",
+            "Vanishing (At the beginning of your upkeep, remove a time counter from this creature. ",
+            "When the last is removed, sacrifice it.)",
+        ).into();
+        let mut island_program = program.clone();
+        island_program.faces[0].oracle_text.clone_from(&island_record.oracle_text);
+        island_program.abilities[0].capability_dependencies =
+            vec!["counter.producer.dynamic_self_entry".into()];
+        let mut island_abilities = abilities.clone();
+        let quantity = |controller| AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller,
+                    types_all: vec![CardType::Land], subtypes_all: vec!["island".into()],
+                    ..Default::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        };
+        let entry = |controller| AbilityKind::Entry { rule: EntryRule::DynamicCounters {
+            counter: CounterKind::Time, amount: quantity(controller), coefficient: 1, offset: 0,
+        }};
+        island_abilities[0].kind = entry(ControllerRelation::ContextController);
+        island_abilities[0].instructions.clear();
+        let check_islands = |abilities: &[AbilityDefinition]| {
+            let mut actual = BTreeSet::new();
+            reconcile(&island_record, &island_program, "front", "front", abilities, &[],
+                &BTreeSet::from(["vanishing".into()]), &mut actual);
+            actual.contains("vanishing")
+        };
+        assert!(check_islands(&island_abilities));
+        island_abilities[0].kind = entry(ControllerRelation::Any);
+        assert!(!check_islands(&island_abilities));
+
         assert!(!supports(&program, &abilities[1..]));
         assert!(!supports(&program, &abilities[..2]));
         let mut wrong_line = program.clone();

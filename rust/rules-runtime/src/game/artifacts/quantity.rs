@@ -150,6 +150,7 @@ pub enum TurnMetric {
     CardsDrawn { scope: ZoneScope },
     LifeGained { scope: ZoneScope },
     LifeLost { scope: ZoneScope },
+    ControllerDamageReceived,
     MaxPlayerLifeLost { scope: ZoneScope },
     NontokenCreaturesDied,
     NontokenCreaturesDiedIntoOwnGraveyard,
@@ -252,6 +253,7 @@ impl LinkedOpponentMetric {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueryDomain {
+    OpponentCharacteristicValue(OpponentCharacteristicMetric),
     Battlefield,
     AttachedToSource,
     ControllerHandCount,
@@ -267,6 +269,7 @@ pub enum QueryDomain {
     SourceTotalCounters,
     SourceStat { characteristic: EffectiveStat },
     ControllerExperienceCounters,
+    ControllerLargestCreatureTypeGroup,
     ControllerSpeed,
     OpponentCount,
     PartySize,
@@ -291,6 +294,15 @@ pub enum QueryDomain {
     Sum { terms: Vec<QueryQuantity> },
 }
 
+/// Closed public values for opponent-based characteristic definitions.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpponentCharacteristicMetric {
+    LargestHand,
+    HalfHighestLifeRoundedUp,
+    PermanentsOfSourceChosenColor,
+}
+
 impl QueryDomain {
     pub const fn expected_zone(&self) -> Option<Zone> {
         match self {
@@ -308,11 +320,13 @@ impl QueryDomain {
             | Self::SourceTotalCounters
             | Self::SourceStat { .. }
             | Self::ControllerExperienceCounters
+            | Self::ControllerLargestCreatureTypeGroup
             | Self::ControllerSpeed
             | Self::OpponentCount
             | Self::PartySize
             | Self::OpponentPoisonCounters
             | Self::ControllerLifeTotal
+            | Self::OpponentCharacteristicValue(_)
             | Self::ControllerCommanderCastCount
             | Self::PlayersAtOrBelowHalfStartingLife
             | Self::OpponentsWithMoreLands
@@ -454,6 +468,7 @@ impl QueryQuantity {
                 | QueryDomain::SourceTotalCounters
                 | QueryDomain::SourceStat { .. }
                 | QueryDomain::ControllerExperienceCounters
+                | QueryDomain::ControllerLargestCreatureTypeGroup
         ) {
             return if self.reduction == QueryReduction::Count
                 && self.predicate == ObjectPredicate::default()
@@ -472,6 +487,7 @@ impl QueryQuantity {
                 | QueryDomain::PartySize
                 | QueryDomain::OpponentPoisonCounters
                 | QueryDomain::ControllerLifeTotal
+                | QueryDomain::OpponentCharacteristicValue(_)
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
                 | QueryDomain::OpponentsWithMoreLands
@@ -489,13 +505,17 @@ impl QueryQuantity {
                 | QueryDomain::LinkedOpponentDefinition(_)
                 | QueryDomain::LinkedOpponentHand
         ) {
+            let mana_color = self.domain == QueryDomain::ControllerUnspentMana
+                && self.predicate == (ObjectPredicate {
+                    colors_all: vec![ManaColor::Green], ..ObjectPredicate::default()
+                });
             return if self.reduction == QueryReduction::Count
-                && self.predicate == ObjectPredicate::default()
+                && (self.predicate == ObjectPredicate::default() || mana_color)
             {
                 Ok(())
             } else {
                 Err(unsupported(
-                    "player scalar quantity domain requires a plain count and empty predicate",
+                    "player scalar quantity domain requires a plain count and its exact filter",
                 ))
             };
         }
@@ -647,11 +667,13 @@ impl QueryQuantity {
             | QueryDomain::SourceTotalCounters
             | QueryDomain::SourceStat { .. }
             | QueryDomain::ControllerExperienceCounters
+            | QueryDomain::ControllerLargestCreatureTypeGroup
             | QueryDomain::ControllerSpeed
             | QueryDomain::OpponentCount
             | QueryDomain::PartySize
             | QueryDomain::OpponentPoisonCounters
             | QueryDomain::ControllerLifeTotal
+                | QueryDomain::OpponentCharacteristicValue(_)
             | QueryDomain::ControllerCommanderCastCount
             | QueryDomain::PlayersAtOrBelowHalfStartingLife
             | QueryDomain::OpponentsWithMoreLands
@@ -743,6 +765,10 @@ impl QueryQuantity {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BoundAmountRef {
     PaidObject {
+        slot: CostSlotId,
+        characteristic: PaidObjectCharacteristic,
+    },
+    PaidRevealedCreature {
         slot: CostSlotId,
         characteristic: PaidObjectCharacteristic,
     },
@@ -1049,6 +1075,7 @@ impl AmountExpr {
                 | BoundAmountRef::ContextPlayerNoncreatureSpellsCastThisTurn
                 | BoundAmountRef::ContextPlayerNonattackingCreatures
                 | BoundAmountRef::EventObjectCharacteristic { .. }
+                | BoundAmountRef::PaidRevealedCreature { .. }
                 | BoundAmountRef::PaidObject {
                     characteristic: PaidObjectCharacteristic::ManaValue,
                     ..
@@ -1154,6 +1181,7 @@ impl AmountExpr {
 pub enum ConditionSubject {
     Source,
     Recipient,
+    SourceAttachment,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1236,14 +1264,21 @@ pub enum PublicCondition {
     ControllerCreatedTokenThisTurn,
     ControllerCompletedDungeon,
     ControllerAttackedWithTwoDistinctCreatures,
+    CurrentCombatAfterBlockers,
+    FirstCombatBeforeDamage,
+    ControlledCreatureCounterTotalAtLeast { minimum: u32 },
+    OpponentHasEmptyHand,
+    ControllerUnlockedRoomDoorsAtLeast { minimum: u32 },
     OpponentHasLargerHand,
     AnyLibraryCountAtMost { maximum: u16 },
     AnyGraveyardCountAtLeast { minimum: u16 },
     AnyHandCountAtMost { maximum: u16 },
     OpponentGraveyardCountAtLeast { minimum: u16 },
+    OpponentLandCountAtLeast { minimum: u16 },
     Not { condition: Box<PublicCondition> },
     ControllerAttackedThisTurn,
     ControllerHasLargestHand,
+    ControllerPutPlusOneOnRecipientThisTurn,
     ControllerPutPlusOneOnSourceThisTurn,
     ControlledSubtypeEnteredThisTurn { subtype: String },
     ObjectMatches {
@@ -1347,6 +1382,9 @@ pub enum PublicCondition {
         minimum: i32,
     },
     SourceAttackedThisTurn,
+    SourceAttackedBattleThisTurn,
+    ControllerAttackedWithDistinctCreaturesAtLeast { minimum: u32 },
+    ControllerAttackedWithSubtypeAtLeast { subtype: String, minimum: u32 },
     PermanentColorIsMostCommon {
         color: ManaColor,
     },
@@ -1431,16 +1469,45 @@ pub enum PublicCondition {
 }
 
 impl PublicCondition {
+    pub(crate) fn validate_for_effect(&self) -> Result<(), Error> {
+        if self.is_controlled_flying_creature_threshold()
+            && let Self::QuantityAtLeast { quantity, .. } = self
+        {
+            return quantity.validate();
+        }
+        self.validate()
+    }
+
+    pub fn is_controlled_flying_creature_threshold(&self) -> bool {
+        use super::{ControllerRelation, Keyword};
+        matches!(self, Self::QuantityAtLeast {
+            subject: ConditionSubject::Source, quantity, minimum: 1,
+        } if *quantity == QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController,
+                keywords_all: vec![Keyword::Flying], ..ObjectPredicate::default()
+            },
+        })
+    }
+
     pub fn requires_v6(&self) -> bool {
         match self {
             Self::ControllerPutPlusOneOnCreatureThisTurn => true,
             Self::ControllerCompletedDungeon
             | Self::ControllerAttackedWithTwoDistinctCreatures
+            | Self::CurrentCombatAfterBlockers
+            | Self::FirstCombatBeforeDamage
+            | Self::ControlledCreatureCounterTotalAtLeast { .. }
+            | Self::OpponentHasEmptyHand
+            | Self::ControllerUnlockedRoomDoorsAtLeast { .. }
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
             | Self::AnyGraveyardCountAtLeast { .. }
             | Self::AnyHandCountAtMost { .. }
-            | Self::OpponentGraveyardCountAtLeast { .. } | Self::Not { .. } => true,
+            | Self::OpponentGraveyardCountAtLeast { .. }
+            | Self::OpponentLandCountAtLeast { .. } | Self::Not { .. } => true,
             Self::QuantityAtLeast { quantity, .. } => quantity.requires_v6(),
             Self::SourceCounterAtLeast { counter, .. } => counter_requires_v6(*counter),
             Self::ObjectMatches { predicate, .. } => predicate.requires_v6(),
@@ -1465,6 +1532,7 @@ impl PublicCondition {
             | Self::ControllerAttackedThisTurn
             | Self::ControllerHasLargestHand
             | Self::ControllerPutPlusOneOnSourceThisTurn
+            | Self::ControllerPutPlusOneOnRecipientThisTurn
             | Self::ControlledSubtypeEnteredThisTurn { .. }
             | Self::SourceTotalCountersAtLeast { .. }
             | Self::UpkeepParticipantHandCount { .. }
@@ -1480,6 +1548,9 @@ impl PublicCondition {
             | Self::ControllerCreatureNumericExists { .. }
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
+            | Self::SourceAttackedBattleThisTurn
+            | Self::ControllerAttackedWithDistinctCreaturesAtLeast { .. }
+            | Self::ControllerAttackedWithSubtypeAtLeast { .. }
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
             | Self::UniquePlayerMaximum { .. }
@@ -1522,11 +1593,17 @@ impl PublicCondition {
             Self::ControllerPutPlusOneOnCreatureThisTurn => false,
             Self::ControllerCompletedDungeon
             | Self::ControllerAttackedWithTwoDistinctCreatures
+            | Self::CurrentCombatAfterBlockers
+            | Self::FirstCombatBeforeDamage
+            | Self::ControlledCreatureCounterTotalAtLeast { .. }
+            | Self::OpponentHasEmptyHand
+            | Self::ControllerUnlockedRoomDoorsAtLeast { .. }
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
             | Self::AnyGraveyardCountAtLeast { .. }
             | Self::AnyHandCountAtMost { .. }
             | Self::OpponentGraveyardCountAtLeast { .. }
+            | Self::OpponentLandCountAtLeast { .. }
                 => false,
             Self::Not { condition } => condition.requires_v4(),
             Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,
@@ -1541,6 +1618,7 @@ impl PublicCondition {
             | Self::ControllerAttackedThisTurn
             | Self::ControllerHasLargestHand
             | Self::ControllerPutPlusOneOnSourceThisTurn
+            | Self::ControllerPutPlusOneOnRecipientThisTurn
             | Self::ControlledSubtypeEnteredThisTurn { .. }
             | Self::ControllerTurn
             | Self::OtherTurn
@@ -1570,6 +1648,9 @@ impl PublicCondition {
             | Self::ControllerCreatureNumericExists { .. }
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
+            | Self::SourceAttackedBattleThisTurn
+            | Self::ControllerAttackedWithDistinctCreaturesAtLeast { .. }
+            | Self::ControllerAttackedWithSubtypeAtLeast { .. }
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
             | Self::UniquePlayerMaximum { .. }
@@ -1612,11 +1693,17 @@ impl PublicCondition {
             Self::ControllerPutPlusOneOnCreatureThisTurn => false,
             Self::ControllerCompletedDungeon
             | Self::ControllerAttackedWithTwoDistinctCreatures
+            | Self::CurrentCombatAfterBlockers
+            | Self::FirstCombatBeforeDamage
+            | Self::ControlledCreatureCounterTotalAtLeast { .. }
+            | Self::OpponentHasEmptyHand
+            | Self::ControllerUnlockedRoomDoorsAtLeast { .. }
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
             | Self::AnyGraveyardCountAtLeast { .. }
             | Self::AnyHandCountAtMost { .. }
             | Self::OpponentGraveyardCountAtLeast { .. }
+            | Self::OpponentLandCountAtLeast { .. }
                 => false,
             Self::Not { condition } => condition.requires_v5(),
             Self::ControllerCreatedTokenThisTurn => true,
@@ -1632,6 +1719,7 @@ impl PublicCondition {
             | Self::ControllerAttackedThisTurn
             | Self::ControllerHasLargestHand
             | Self::ControllerPutPlusOneOnSourceThisTurn
+            | Self::ControllerPutPlusOneOnRecipientThisTurn
             | Self::ControlledSubtypeEnteredThisTurn { .. }
             | Self::ControllerTurn
             | Self::OtherTurn
@@ -1661,6 +1749,9 @@ impl PublicCondition {
             | Self::ControllerCreatureNumericExists { .. }
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
+            | Self::SourceAttackedBattleThisTurn
+            | Self::ControllerAttackedWithDistinctCreaturesAtLeast { .. }
+            | Self::ControllerAttackedWithSubtypeAtLeast { .. }
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
             | Self::UniquePlayerMaximum { .. }
@@ -1705,14 +1796,31 @@ impl PublicCondition {
             ));
         }
         match self {
+            Self::ControllerAttackedWithSubtypeAtLeast { subtype, minimum }
+                if *minimum == 0 || !is_valid_player_maximum_subtype(subtype)
+                    || crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_err() =>
+            {
+                return Err(unsupported("declared subtype attack history requires a creature type and positive threshold"));
+            }
+            Self::ControllerUnlockedRoomDoorsAtLeast { minimum: 0 }
+            | Self::ControllerAttackedWithDistinctCreaturesAtLeast { minimum: 0 }
+            | Self::ControlledCreatureCounterTotalAtLeast { minimum: 0 } => {
+                return Err(unsupported("public count threshold must be positive"));
+            }
             Self::ControllerPutPlusOneOnCreatureThisTurn => {},
             Self::ControllerCompletedDungeon
             | Self::ControllerAttackedWithTwoDistinctCreatures
+            | Self::CurrentCombatAfterBlockers
+            | Self::FirstCombatBeforeDamage
+            | Self::ControlledCreatureCounterTotalAtLeast { .. }
+            | Self::OpponentHasEmptyHand
+            | Self::ControllerUnlockedRoomDoorsAtLeast { .. }
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
             | Self::AnyGraveyardCountAtLeast { .. }
             | Self::AnyHandCountAtMost { .. }
-            | Self::OpponentGraveyardCountAtLeast { .. } => {},
+            | Self::OpponentGraveyardCountAtLeast { .. }
+            | Self::OpponentLandCountAtLeast { .. } => {},
             Self::Not { condition } => condition.validate_depth(depth + 1)?,
             Self::ObjectMatches { predicate, .. } => {
                 validate_stable_battlefield_predicate(predicate)?;
@@ -1726,6 +1834,7 @@ impl PublicCondition {
                 if *minimum < 0
                     || (*subject == ConditionSubject::Recipient
                         && quantity.domain != QueryDomain::AttachedToSource)
+                    || *subject == ConditionSubject::SourceAttachment
                 {
                     return Err(unsupported("unrepresented public quantity condition"));
                 }
@@ -1832,6 +1941,7 @@ impl PublicCondition {
             | Self::ControllerAttackedThisTurn
             | Self::ControllerHasLargestHand
             | Self::ControllerPutPlusOneOnSourceThisTurn
+            | Self::ControllerPutPlusOneOnRecipientThisTurn
             | Self::ControlledSubtypeEnteredThisTurn { .. }
             | Self::ControllerTurn
             | Self::OtherTurn
@@ -1860,6 +1970,9 @@ impl PublicCondition {
             | Self::ControllerCreatureNumericExists { .. }
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
+            | Self::SourceAttackedBattleThisTurn
+            | Self::ControllerAttackedWithDistinctCreaturesAtLeast { .. }
+            | Self::ControllerAttackedWithSubtypeAtLeast { .. }
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
             | Self::UniquePlayerMaximum { .. }
@@ -2005,7 +2118,15 @@ impl DefinedStat {
         }
         self.quantity.validate_stable()?;
         if let QueryDomain::Sum { terms } = &self.quantity.domain {
-            return if Self::valid_definition_sum(terms, self.offset) {
+            let spell_zones = self.offset == 0
+                && matches!(terms.as_slice(), [exile, graveyard]
+                    if Self::doubled_spell_graveyard_count(graveyard)
+                        && exile.domain == (QueryDomain::Exile { scope: ZoneScope::Controller })
+                        && exile.reduction == QueryReduction::Count
+                        && exile.predicate == ObjectPredicate {
+                            zones: vec![Zone::Exile], ..graveyard.predicate.clone()
+                        });
+            return if spell_zones || Self::valid_definition_sum(terms, self.offset) {
                 Ok(())
             } else {
                 Err(unsupported("unsupported additive characteristic definition"))
@@ -2016,7 +2137,10 @@ impl DefinedStat {
         }) && self.offset == 0 {
             return Ok(());
         }
-        if self.quantity.domain == QueryDomain::ControllerLifeTotal && self.offset == 0 {
+        if matches!(self.quantity.domain,
+            QueryDomain::ControllerLifeTotal | QueryDomain::OpponentCharacteristicValue(_))
+            && self.offset == 0
+        {
             return Ok(());
         }
         if !matches!(

@@ -175,7 +175,7 @@ fn selection_x(selection: &Selection) -> Result<Option<u32>, Error> {
 }
 
 /// The target's own printed X symbols count while that spell is on the stack.
-fn stack_spell_mana_value(
+pub(crate) fn stack_spell_mana_value(
     frame: &CharacteristicRead<'_>,
     entry: &crate::game::scheduler::StackEntry,
 ) -> Result<Option<u32>, Error> {
@@ -799,6 +799,16 @@ fn stack_item_filter_matches(
     if kind != StackKind::Spell {
         return Ok(false);
     }
+    if filter == NotCastFromOwnersHand {
+        if entry.is_copy {
+            return Ok(true);
+        }
+        let actual = entry.action_announcement
+            .and_then(|event| crate::game::events::event_at(frame.state(), event));
+        return Ok(matches!(actual.map(|row| &row.kind),
+            Some(EventKind::SpellCast { source: announced, origin, .. })
+                if *announced == source && *origin != Zone::Hand));
+    }
     if filter == CastFromGraveyard {
         return Ok(entry.action_announcement
             .and_then(|event| crate::game::events::event_at(frame.state(), event))
@@ -1222,6 +1232,9 @@ fn target_is_legal_in(
             ) && *seat != context.actor
                 || matches!(requirement, TargetRequirement::DamageableOrPlayer { predicate }
                     if predicate.controller.matches(context.actor, *seat))
+                || matches!(requirement, TargetRequirement::PlayerOtherThanCastActor)
+                    && matches!(query.triggered(state), Some(TriggerContext::Cast { caster, .. })
+                        if *seat != caster)
                 || matches!(requirement, TargetRequirement::ActiveOpponent)
                     && *seat != context.actor && state.turn_sequence() > 0 && state.active_player() == *seat
                 || matches!(requirement, TargetRequirement::PlayerLostLifeThisTurn
@@ -2083,6 +2096,7 @@ impl DynamicSeatBindings {
         let context_player = match trigger {
             TriggerContext::None | TriggerContext::BlockPair { .. } | TriggerContext::Ward { .. }
             | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+            | TriggerContext::DayNightChanged { .. }
             | TriggerContext::Initiative { .. } => None,
             TriggerContext::Cast { caster, .. } => Some(caster),
             TriggerContext::Entry { permanent } => state
@@ -2219,6 +2233,7 @@ fn candidates<'a>(
             .filter(|card| matches!(card.zone, Zone::Battlefield | Zone::Exile))
             .map(|card| Target::Object { object: card.reference() })),
         TargetRequirement::PlayerLostLifeThisTurn | TargetRequirement::PlayerDamagedBySourceThisTurn
+        | TargetRequirement::PlayerOtherThanCastActor
         | TargetRequirement::ActiveOpponent => Box::new(players()),
         TargetRequirement::Player | TargetRequirement::TargetController => Box::new(players()),
         TargetRequirement::OpponentPlayer => Box::new(
@@ -5303,6 +5318,7 @@ mod tests {
         };
         let demand = DepartureDemand {
             modified: false,
+            attacking: false,
             offering_cost: false,
             effective: true,
             damage: false,
@@ -5805,6 +5821,7 @@ mod tests {
         };
         let demand = DepartureDemand {
             modified: false,
+            attacking: false,
             offering_cost: false,
             effective: true,
             damage: false,

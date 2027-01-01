@@ -376,8 +376,24 @@ fn lower_quantity_rule(
     };
     let additional_val = modification.get("additional").unwrap_or(&Value::Null);
     if additional_val.is_object() {
+        if ctx.schema_version == 6 && is_v2 && multiplier_i32 == 1
+            && ctx.has_capability("damage.replacement.static_quantity")
+            && *additional_val == serde_json::json!({
+                "kind":"source_named_counter_damage_bonus","name":"fire","schema_version":1
+            })
+        {
+            let (source, recipient, combat) = parse_damage_source_and_recipient(condition, true)?;
+            if source == (ObjectPredicate {
+                controller: ControllerRelation::ContextController, ..Default::default()
+            }) && recipient == DamageRecipientPredicate::OpponentOrOpponentPermanent && combat.is_none()
+            {
+                return finish_rule(ctx, DamageRule::AddProviderCounterToOpponentDamage {
+                    counter: _np_rules_native::game::artifacts::CounterKind::Fire,
+                });
+            }
+        }
         return Err(LoweringError::native(
-            "dynamic damage quantity bonus (e.g. counter-based) is outside the closed static DamageRule domain",
+            "dynamic damage quantity bonus lacks its exact provider and opponent scope",
         ));
     }
     let additional_i32 = if additional_val.is_null() {
@@ -856,15 +872,30 @@ fn lower_prevent_all_rule(
             scope.get("target_characteristics_all"),
         )?,
     };
-    let types_all = parse_sorted_card_types(
-        scope.get("source_characteristics_all"),
-        "source_characteristics_all",
-    )?;
+    let raw_source = scope.get("source_characteristics_all");
+    let creature_with_first_strike = ctx.schema_version == 6
+        && recipient == DamageRecipientPredicate::SelfSource
+        && raw_source == Some(&serde_json::json!(["creature","first strike"]));
+    let enchanted_creature = ctx.schema_version == 6
+        && recipient == DamageRecipientPredicate::SelfSource
+        && raw_source == Some(&serde_json::json!(["creature","enchanted"]));
+    let types_all = if creature_with_first_strike || enchanted_creature {
+        vec![CardType::Creature]
+    } else {
+        parse_sorted_card_types(raw_source, "source_characteristics_all")?
+    };
     let (types_any, subtypes_any) = parse_source_types_or_subtypes(
         scope.get("source_characteristics_any"),
         "source_characteristics_any",
     )?;
     let colors_any = parse_sorted_colors(scope.get("source_colors_any"), "source_colors_any")?;
+    if (enchanted_creature || creature_with_first_strike)
+        && (source_rel != ControllerRelation::Any || exclude_source || !types_any.is_empty()
+            || !subtypes_any.is_empty() || !colors_any.is_empty() || source_controller_turn_only
+            || application_group.is_some())
+    {
+        return Err(LoweringError::native("qualified prevention needs its unmodified source-creature scope"));
+    }
     if colors_any.len() > 1 {
         return Err(LoweringError::native(
             "multiple source_colors_any entries cannot be lowered to a single ObjectPredicate::colors_all",
@@ -878,6 +909,13 @@ fn lower_prevent_all_rule(
         subtypes_any,
         colors_all: colors_any,
         exclude_source,
+        keywords_all: if creature_with_first_strike { vec![_np_rules_native::game::artifacts::Keyword::FirstStrike] }
+            else { vec![] },
+        state_predicate: enchanted_creature.then_some(ObjectStatePredicate {
+            enchanted: Some(true), ..Default::default()
+        }),
+        zones: if enchanted_creature || creature_with_first_strike { vec![Zone::Battlefield] }
+            else { ObjectPredicate::default().zones },
         ..ObjectPredicate::default()
     };
     finish_rule(
@@ -1046,6 +1084,14 @@ fn lower_source_qualified_double(
         return Err(LoweringError::native(format!(
             "unsupported source_qualified_double modification (multiplier={multiplier}, additional={additional})"
         )));
+    }
+    if scope == "source_chosen_creature_type" {
+        if ctx.schema_version != 6 || multiplier != 2
+            || !ctx.has_capability("damage.replacement.source_qualified_double")
+        {
+            return Err(LoweringError::native("chosen creature type damage requires its exact double modifier"));
+        }
+        return finish_rule(ctx, DamageRule::DoubleControlledChosenTypeDamage);
     }
     if scope == "self_combat_damage_to_player" {
         if multiplier != 2 {
@@ -1906,10 +1952,15 @@ fn lower_self_combat_counters_mill_rule(
 /// `PreventAndRemoveCounter`, `RedirectToSource`) and `damage.permission`
 /// (`ProhibitPrevention`, `ProhibitPreventionScoped`) abilities into
 /// `AbilityKind::DamageRule`.
+mod damage_result;
+
 pub fn lower_damage_rule(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event == "damage.results" {
+        return damage_result::lower_controller_life_floor(ctx, ability).map(Some);
+    }
     if ability.event == EVENT_DAMAGE {
         if !has_static_battlefield_shell(ability, EVENT_DAMAGE) {
             return Ok(None);

@@ -1,6 +1,7 @@
 //! Validate announced damage allocations once, then bind surviving occurrences.
 
-use super::action_targets::{DamageShare, TargetGroupId, validate_positive_u32};
+use super::action_targets::{DamageShare, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
+    TargetCount, TargetGroupId, validate_positive_u32};
 use super::cost::{CostDeclaration, CostSlotId};
 use super::instruction::{invalid_artifact, validate_positive_amount_expr};
 use super::quantity::AmountExpr;
@@ -25,6 +26,10 @@ pub enum AllocatedDamage {
         group: TargetGroupId,
         total: AmountExpr,
     },
+    SplitByAnnouncedX {
+        group: TargetGroupId,
+        total: TargetDivisionTotal,
+    },
     MultiKickerEach {
         group: TargetGroupId,
         kicker_slot: CostSlotId,
@@ -48,6 +53,7 @@ impl AllocatedDamage {
         match self {
             Self::Split { group, .. }
             | Self::SplitAmount { group, .. }
+            | Self::SplitByAnnouncedX { group, .. }
             | Self::MultiKickerEach { group, .. }
             | Self::EachTarget { group, .. } => Some(*group),
             Self::FixedTargetRoles { .. } => None,
@@ -59,7 +65,7 @@ impl AllocatedDamage {
     }
 
     pub(crate) const fn is_split(&self) -> bool {
-        matches!(self, Self::Split { .. } | Self::SplitAmount { .. })
+        matches!(self, Self::Split { .. } | Self::SplitAmount { .. } | Self::SplitByAnnouncedX { .. })
     }
 
     pub(crate) const fn is_uniform(&self) -> bool {
@@ -129,7 +135,7 @@ impl AllocatedDamage {
 
     pub(crate) fn amount_operand(&self) -> Option<&AmountExpr> {
         match self {
-            Self::Split { .. } | Self::FixedTargetRoles { .. } => None,
+            Self::Split { .. } | Self::SplitByAnnouncedX { .. } | Self::FixedTargetRoles { .. } => None,
             Self::SplitAmount { total, .. } => Some(total),
             Self::MultiKickerEach { amount, .. } | Self::EachTarget { amount, .. } => Some(amount),
         }
@@ -143,6 +149,17 @@ impl AllocatedDamage {
             }
             Self::SplitAmount { total, .. } => {
                 validate_positive_amount_expr(total, "allocated damage total must be positive")
+            }
+            Self::SplitByAnnouncedX { total, .. } => {
+                if !matches!(total, TargetDivisionTotal::AnnouncedX {
+                    increment: 1.., double_from: None,
+                } | TargetDivisionTotal::AnnouncedX {
+                    increment: 0, double_from: Some(1..),
+                }) {
+                    return Err(invalid_artifact("scaled damage requires its positive X increment or doubling threshold"));
+                }
+                TargetDivision { kind: TargetDivisionKind::Damage, total: total.clone(), min_per_target: 1 }
+                    .validate(TargetCount::AnyNumber { minimum: 0 }).map_err(invalid_artifact)
             }
             Self::MultiKickerEach {
                 kicker_slot,
@@ -223,6 +240,11 @@ impl AllocatedDamage {
             }
             Self::SplitAmount { group, total } => {
                 let expected = resolve_amount(total)?;
+                Self::validate_split_shares(*group, count, expected, &declaration.damage_shares)
+            }
+            Self::SplitByAnnouncedX { group, total } => {
+                let division = TargetDivision { kind: TargetDivisionKind::Damage, total: total.clone(), min_per_target: 1 };
+                let expected = division.eval_total(declaration.announced_x).map_err(invalid_selection)?;
                 Self::validate_split_shares(*group, count, expected, &declaration.damage_shares)
             }
             Self::MultiKickerEach {

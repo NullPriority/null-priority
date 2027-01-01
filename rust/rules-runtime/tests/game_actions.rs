@@ -4795,6 +4795,151 @@ mod v6_actions_tests {
         restore_eq(catalog, &game);
     }
 
+    #[test]
+    fn outside_owners_hand_counter_offers_only_the_committed_outside_cast() {
+        use _np_rules_native::game::artifacts::object_predicate::{StackItemFilter, TargetPredicateFilter};
+        let mountain = mountain(6761);
+        let mut original = base_card(uuid(6762), "Origin fixture", vec![CardType::Instant]);
+        original.abilities = vec![
+            spell_ab(&format!("{}:spell:front", original.id), vec![], vec![Operation::GainLife { amount: 1 }]),
+            perm_ab(&format!("{}:perm:flashback", original.id),
+                CastPermission::Flashback { mana: mana(0, Some((ManaColor::Red, 1))), life_payment: 0 }),
+        ];
+        let mut counter = base_card(uuid(6763), "Origin-bound counter fixture", vec![CardType::Instant]);
+        counter.abilities.push(spell_ab(&format!("{}:spell:front", counter.id),
+            vec![TargetRequirement::StackSpell { exclude_self: true, predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                target_predicate: Some(TargetPredicateFilter::StackItem(StackItemFilter::NotCastFromOwnersHand)),
+                ..ObjectPredicate::default()
+            }) }], vec![Operation::CounterStackTarget {
+                target: 0, destination: _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+            }]));
+        let catalog = build_v6_catalog(&[mountain.clone(), original.clone(), counter.clone()]);
+        for origin in [Zone::Hand, Zone::Graveyard] {
+            let mut game = start_game(catalog.clone(), "stack-origin-condition", vec![
+                fc(&mountain, A, Zone::Battlefield), fc(&original, A, origin), fc(&counter, B, Zone::Hand),
+            ]);
+            let initial = game.snapshot();
+            let original_ref = source(&game,&original.id);
+            let counter_ref = source(&game,&counter.id);
+            let mut tape = Vec::new();
+            let cast = if origin == Zone::Graveyard {
+                tap_all_mountains(&mut game, &mut tape, &mountain.id, A);
+                command_route(&game,A,OfferedCastRoute::Flashback,original_ref,vec![])
+            } else {
+                command(&game,A,|action| matches!(action,Action::Cast {source,..} if *source==original_ref),vec![])
+            };
+            apply(&mut game, &mut tape, cast);
+            pass(&mut game, &mut tape, A);
+            let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+            let available = decision.offers.iter().any(|offer|
+                matches!(offer.action,Action::Cast{source,..} if source==counter_ref));
+            assert_eq!(available,origin==Zone::Graveyard);
+            if available {
+                let held=game.snapshot();
+                let target=stack(held.state())[0].id;
+                let reply=command(&game,B,|action|matches!(action,Action::Cast{source,..} if *source==counter_ref),
+                    vec![choose("target_0",ChoiceValue::Target{target:Target::Stack{stack:target}})]);
+                apply(&mut game,&mut tape,reply);
+                pass(&mut game,&mut tape,B);
+                pass(&mut game,&mut tape,A);
+                assert_eq!(game.snapshot().state().card(original_ref.id).unwrap().zone,Zone::Exile);
+                assert_eq!(game.snapshot().state().player(A).unwrap().life,40);
+                let mut replay=Game::restore(catalog.clone(),initial).unwrap();
+                for cmd in tape { replay.submit(&cmd).unwrap(); }
+                assert_eq!(snapshot_bytes(&replay),snapshot_bytes(&game));
+            }
+            restore_eq(catalog.clone(),&game);
+        }
+    }
+
+    #[test]
+    fn counter_controller_cast_lock_runs_when_the_legal_spell_cannot_be_countered() {
+        use _np_rules_native::game::artifacts::instruction::{CastPermissionGrant, CounterTargetDestination};
+        let mut original=base_card(uuid(6770),"Uncounterable fixture",vec![CardType::Instant]);
+        original.abilities=vec![
+            spell_ab(&format!("{}:spell:front",original.id),vec![],vec![Operation::GainLife {amount:1}]),
+            perm_ab(&format!("{}:perm:uncounterable",original.id),CastPermission::CannotBeCountered)
+        ];
+        let mut response=base_card(uuid(6771),"Counter with controller rider",vec![CardType::Instant]);
+        response.abilities.push(spell_ab(&format!("{}:spell:front",response.id),
+            vec![TargetRequirement::StackSpell {exclude_self:true,predicate:None}],
+            vec![Operation::CounterStackFollowup {target:0,destination:CounterTargetDestination::Graveyard,
+                guard:None,follow_if_uncounterable:true,body:vec![Operation::GrantCastPermission {
+                    grant:CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn
+                }]}]));
+        let mut other=base_card(uuid(6772),"Controller's other instant",vec![CardType::Instant]);
+        other.abilities.push(spell_ab(&format!("{}:spell:front",other.id),vec![],vec![Operation::GainLife{amount:1}]));
+        let catalog=build_v6_catalog(&[original.clone(),response.clone(),other.clone()]);
+        let mut game=start_game(catalog.clone(),"counter-legal-uncounterable-lock",vec![
+            fc(&original,A,Zone::Hand),fc(&response,B,Zone::Hand),fc(&other,A,Zone::Hand),
+        ]);
+        let initial=game.snapshot();
+        let original_ref=source(&game,&original.id);
+        let response_ref=source(&game,&response.id);
+        let other_ref=source(&game,&other.id);
+        let mut tape=Vec::new();
+        let cast=command(&game,A,|act|matches!(act,Action::Cast{source,..} if *source==original_ref),vec![]);
+        apply(&mut game,&mut tape,cast);
+        pass(&mut game,&mut tape,A);
+        let held=game.snapshot();
+        let stack_id=stack(held.state())[0].id;
+        let cast=command(&game,B,|act|matches!(act,Action::Cast{source,..} if *source==response_ref),
+            vec![choose("target_0",ChoiceValue::Target{target:Target::Stack{stack:stack_id}})]);
+        apply(&mut game,&mut tape,cast);
+        pass(&mut game,&mut tape,B);
+        pass(&mut game,&mut tape,A);
+        let live=game.snapshot();
+        assert_eq!(stack(live.state()).len(),1);
+        assert_eq!(stack(live.state())[0].id,stack_id);
+        let decision=game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        assert!(!decision.offers.iter().any(|offer|matches!(offer.action,Action::Cast{source,..} if source==other_ref)));
+        restore_eq(catalog.clone(),&game);
+        let mut replay=Game::restore(catalog,initial).unwrap();
+        for cmd in tape { replay.submit(&cmd).unwrap(); }
+        assert_eq!(snapshot_bytes(&replay),snapshot_bytes(&game));
+    }
+
+    #[test]
+    fn declared_player_creature_cast_lock_leaves_noncreature_cast_available() {
+        use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+        let mut lock=base_card(uuid(6764),"Creature cast lock fixture",vec![CardType::Instant]);
+        lock.abilities.push(spell_ab(&format!("{}:spell:front",lock.id),vec![TargetRequirement::Player],
+            vec![Operation::GrantCastPermission { grant: CastPermissionGrant::ProhibitTargetPlayerSpellsThisTurn {
+                creature_only:true
+            } }]));
+        let creature=creature_def(6765,"Creature fixture",2,2);
+        let mut other=base_card(uuid(6766),"Other spell fixture",vec![CardType::Instant]);
+        other.abilities.push(spell_ab(&format!("{}:spell:front",other.id),vec![],vec![Operation::GainLife {amount:1}]));
+        let mountain = mountain(6767);
+        let catalog=build_v6_catalog(&[lock.clone(),creature.clone(),other.clone(),mountain.clone()]);
+        let mut game=start_game(catalog.clone(),"targeted-creature-cast-lock",vec![
+            fc(&lock,A,Zone::Hand),fc(&creature,A,Zone::Hand),fc(&other,A,Zone::Hand),
+            fc(&mountain,A,Zone::Battlefield),
+        ]);
+        let initial=game.snapshot();
+        let mut tape=Vec::new();
+        tap_all_mountains(&mut game, &mut tape, &mountain.id, A);
+        let lock_ref=source(&game,&lock.id);
+        let creature_ref=source(&game,&creature.id);
+        let other_ref=source(&game,&other.id);
+        let selectable=|game:&Game,expected| game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers.iter()
+            .any(|offer|matches!(offer.action,Action::Cast{source,..} if source==expected));
+        assert!(selectable(&game,creature_ref));
+        let reply=command(&game,A,|action|matches!(action,Action::Cast{source,..} if *source==lock_ref),
+            vec![choose("target_0",ChoiceValue::Target{target:Target::Player{seat:A}})]);
+        apply(&mut game,&mut tape,reply);
+        pass(&mut game,&mut tape,A);
+        pass(&mut game,&mut tape,B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().mana[ManaColor::Red.index()], 1);
+        assert!(!selectable(&game,creature_ref));
+        assert!(selectable(&game,other_ref));
+        restore_eq(catalog.clone(),&game);
+        let mut replay=Game::restore(catalog,initial).unwrap();
+        for cmd in tape { replay.submit(&cmd).unwrap(); }
+        assert_eq!(snapshot_bytes(&replay),snapshot_bytes(&game));
+    }
+
     fn snapshot_bytes(game: &Game) -> Vec<u8> {
         serde_json::to_vec(&game.snapshot()).unwrap()
     }

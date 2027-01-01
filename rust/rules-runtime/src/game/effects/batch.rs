@@ -524,7 +524,26 @@ impl<'a> Binding<'a> {
                 }
             }
             TriggerContext::Discard { event } => {
-                if let Some(owner) = events::hand_change_owner(self.state, *event) {
+                let caused_discard = super::resolution_ability(self.catalog, self.entry)?
+                    .is_some_and(|ability| matches!(&ability.kind,
+                        crate::game::artifacts::AbilityKind::Triggered {
+                            event: crate::game::artifacts::TriggerEvent::SelfDiscardedByOpponentEffect,
+                        }));
+                if caused_discard {
+                    let Some(EventKind::EffectDiscarded { actor, owner, .. }) =
+                        events::event_at(self.state, *event).map(|row| &row.kind)
+                    else {
+                        return Err(invalid_state("opponent-effect discard lost its causing actor"));
+                    };
+                    if !self.entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event)
+                        || *owner != self.entry.object.controller || actor == owner
+                        || !events::discard_receipt(self.state, *event).is_some_and(|(seat, arrivals)|
+                            seat == *owner && self.entry.object.source.is_some_and(|source| arrivals.contains(&source)))
+                    {
+                        return Err(invalid_state("opponent-effect discard changed its original occurrence"));
+                    }
+                    *actor
+                } else if let Some(owner) = events::hand_change_owner(self.state, *event) {
                     owner
                 } else {
                     let recorded = events::event_at(self.state, *event).ok_or_else(|| {
@@ -634,6 +653,7 @@ impl<'a> Binding<'a> {
             }
             TriggerContext::Entry { .. }
             | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+            | TriggerContext::DayNightChanged { .. }
             | TriggerContext::Initiative { .. }
             | TriggerContext::BlockPair { .. }
             | TriggerContext::CounterPlaced { .. }

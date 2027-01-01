@@ -117,6 +117,16 @@ def _grant_shell(material_line, source_name):
     if spec is None:
         return None
     synthetic = material_line[:match.start()] + '"' + keyword + '"' + material_line[match.end():]
+    if isinstance(spec, DeathReturnSpec):
+        # The distributive singular names the same live set as the existing
+        # plural grant. Keep the original text and span on both program nodes.
+        synthetic = re.sub(
+            r'^Each other nontoken creature you control has (?=")',
+            'Other nontoken creatures you control have ',
+            synthetic,
+            count=1,
+            flags=re.I,
+        )
     if attached_quoted_ability_text(synthetic, source_name=source_name) == keyword:
         compile_shell = lambda fragment, caps: attached_quoted_ability_handler(synthetic,
             source_name=source_name, fragment=fragment, fragment_capabilities=caps)

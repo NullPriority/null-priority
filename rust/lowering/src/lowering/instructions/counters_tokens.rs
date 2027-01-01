@@ -4,6 +4,7 @@
 mod derived_counter_amounts;
 pub(crate) mod endure;
 pub(crate) mod event_binding;
+mod event_player_counters;
 pub(crate) mod fabricate;
 pub(crate) mod placement;
 pub(crate) mod placement_counters;
@@ -17,12 +18,43 @@ pub(crate) mod transfer_s01_remaining;
 pub(crate) mod adapt;
 pub(crate) mod amass;
 pub(crate) mod bolster;
+pub(super) mod declared_attack_tokens;
 pub(crate) mod sets;
 pub(crate) mod support;
 pub(crate) mod token_batch;
 pub(crate) mod transfer;
 
+mod damage_recipient_tokens;
+
 use serde_json::{Map, Value};
+
+pub(super) fn lower_adjust_target_counter_kinds(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let ability = require_ability(ctx)?;
+    let schema = serde_json::json!({"categories":["permanent"],"count":1,"zones":["battlefield"]});
+    if ctx.schema_version != 6
+        || !is_event_zone(ctx, "permanent.enter", "battlefield")
+        || ability.target_schema.as_ref() != Some(&schema)
+        || targets.len() != 1 || !targets[0].is_battlefield_object()
+        || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || !ability.has_capability("target.revalidate_resolution")
+        || !has_all_caps(ctx, &["counter.producer.target_each_kind_increment",
+            "counter.removal.fixed_effect", "counter.placement.quantity_replacement",
+            "trigger.effect.fixed_event"])
+        || *map != serde_json::json!({
+            "op":"adjust_each_counter_kind_on_target", "schema_version":1,
+            "source":"$source", "target":"$target.0",
+        }).as_object().expect("fixed descriptor").clone()
+    {
+        return Err(err("each-kind counter adjustment requires its exact targeted entry trigger"));
+    }
+    Ok(Operation::AdjustTargetCounterKinds)
+}
+
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{InvestigateCount, Operation, RecipientRef};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
@@ -207,6 +239,9 @@ pub(super) fn lower_populate(
         && !ctx.current_ability.is_some_and(|ability| ability.target_schema.is_some())
     {
         return Err(err("populate cannot introduce ability targets"));
+    }
+    if map.get("schema_version").and_then(Value::as_u64) == Some(3) {
+        return crate::lowering::tokens::populate::lower_populate_with_cleanup(ctx, map, targets);
     }
     require_exact_keys(map, &["op"])?;
     Ok(Operation::Populate)
@@ -417,6 +452,15 @@ pub(super) fn lower_captured_counter_set(
     let followup = match map["schema_version"].as_u64() {
         Some(1) if has_all_caps(ctx, &["combat.attack.vigilance",
             "continuous.resolution.fixed_characteristics_until_end_of_turn"]) => CounterSetFollowup::Vigilance,
+        Some(2) if is_event_zone(ctx, "activate", "battlefield")
+            && ctx.current_ability.is_some_and(|ability|
+                ability.template_id() == Some("loyalty-captured-counter-flying-v1")
+                    && ability.effects.len() == 1 && ability.target_schema.is_none()
+                    && ability.cost_schema.as_ref().is_some_and(|cost| cost["loyalty_delta"].as_i64() == Some(0)))
+            && has_all_caps(ctx, &["activation.loyalty.fixed_spell_results", "combat.block.flying",
+                "continuous.resolution.until_controller_next_turn",
+                "resolution.effect_program.captured_counter_flying_until_next_turn"]) =>
+            CounterSetFollowup::FlyingUntilNextTurn,
         Some(4) if has_all_caps(ctx, &["resolution.effect_program.captured_counter_untap",
             "permanent.tap_state.fixed_set","permanent.untap.effect","trigger.placement.apnap"]) =>
             CounterSetFollowup::Untap,
@@ -427,6 +471,28 @@ pub(super) fn lower_captured_counter_set(
     Ok(Operation::PlaceCountersThenFollowup { followup })
 }
 
+pub(super) fn lower_entered_creature_counter_draw(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CounterSetFollowup;
+    use serde_json::json;
+    let ability = ctx.current_ability.ok_or_else(|| err("entered creatures need an activation"))?;
+    let node = json!({"op":"entered_this_turn_counters_draw"});
+    if ctx.schema_version < 6 || !targets.is_empty() || ability.target_schema.is_some()
+        || ability.template_id() != Some("entered-this-turn-counters-draw-v1")
+        || !is_event_zone(ctx, "activate", "battlefield") || ability.effects != [node.clone()]
+        || map != node.as_object().unwrap()
+        || !ability.cost_schema.as_ref().is_some_and(|price| price["tap_source"] == true
+            && price["mana"] == json!({"GENERIC":1,"W":0,"U":0,"B":0,"R":0,"G":0,"C":0}))
+        || !has_all_caps(ctx, &["activation.counters.entered_this_turn_threshold_draw",
+            "counter.placement.mixed_controlled_recipients_plus_one", "zone.draw.library_to_hand"])
+    {
+        return Err(err("entered creature counter draw requires one exact paid source activation"));
+    }
+    Ok(Operation::PlaceCountersThenFollowup { followup: CounterSetFollowup::EnteredCreaturesDrawAtTwo })
+}
+
 /// Each clause owns a separate target group. Empty groups never compact
 /// the following clause, and two clauses may name the same creature.
 pub(crate) fn counter_group_pair(
@@ -434,9 +500,7 @@ pub(crate) fn counter_group_pair(
     ab: &crate::lowering::input::AbilityIR,
 ) -> Option<Operation> {
     use _np_rules_native::game::artifacts::CounterKind::{PlusOnePlusOne, Charge};
-    if ctx.schema_version < 6 || !ab.has_capability("counter.producer.fixed_effect")
-        || !ab.has_capability("target.revalidate_resolution")
-    {
+    if ctx.schema_version < 6 || !ab.modes.is_empty() {
         return None;
     }
     let schema = ab.target_schema.as_ref()?;
@@ -444,6 +508,7 @@ pub(crate) fn counter_group_pair(
         "op":"place_counters","card":card,"counter":counter,"amount":amount,"source":"$source"
     });
     if ab.event == "resolve" && ab.active_zone == "stack"
+        && ab.has_capability("counter.producer.fixed_effect") && ab.has_capability("target.revalidate_resolution")
         && schema == &serde_json::json!({"groups":[
             {"id":"clause_0","categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],"min":1,"max":1},
             {"id":"clause_1","categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],"min":1,"max":1}
@@ -457,6 +522,9 @@ pub(crate) fn counter_group_pair(
     }
     if ab.event == "card.second_draw" && ab.active_zone == "battlefield" && ab.event_condition.is_none()
         && ab.has_capability("trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft")
+        && ab.has_capability("trigger.event.normalized_card_draw")
+        && ab.has_capability("trigger.placement.apnap")
+        && ab.has_capability("target.permanent.characteristic_predicate")
         && schema == &serde_json::json!({"groups":[
             {"id":"target_0","categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],"source_exclusion":true,"up_to":1},
             {"id":"target_1","categories":["permanent"],"zones":["battlefield"],"subtypes_any":["spacecraft"],"up_to":1}
@@ -477,6 +545,15 @@ pub(super) fn lower_place_counters(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(operation) =
+        crate::lowering::triggers::combat::attached_attack_counters::lower_counter(ctx, map, targets)?
+    {
+        return Ok(operation);
+    }
+
+    if let Some(operation) = placement_counters::lower_committed_growth_counter(ctx,map,targets)? {
+        return Ok(operation);
+    }
     if is_event_zone(ctx, "spell.mana_paid", "battlefield") {
         require_exact_keys(map, &["op", "card", "counter", "amount", "source"])?;
         if str_field(map, "card") != Some("$source.zone_object")
@@ -725,6 +802,9 @@ fn try_lower_event_object_counters(
     if ab.active_zone != "battlefield" {
         return Ok(None);
     }
+    if let Some(operation) = placement_counters::lower_event_plus_one_amount(ctx, map)? {
+        return Ok(Some(operation));
+    }
     let binding = match (str_field(map, "card"), ab.event.as_str()) {
         (Some("$event.entry_object"), "creature.enter" | "permanent.enter") => {
             EventCounterBinding::EntryObject
@@ -844,6 +924,44 @@ fn lower_place_counters_base(
         return Ok(Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count });
     }
 
+    if ctx.schema_version >= 6
+        && is_event_zone(ctx, "combat.player_attacked", "battlefield")
+        && ctx.instruction_child_depth == 0
+        && ctx.current_instruction_index == Some(0)
+        && count == 1
+        && has_all_caps(ctx, &["counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
+            "trigger.event.direct_player_attack", "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"])
+    {
+        use _np_rules_native::game::artifacts::CombatStateFilter;
+        let ability = require_ability(ctx)?;
+        if ability.effects.as_slice().first().and_then(Value::as_object) == Some(map)
+            && ability.effects.len() == 1
+        {
+            if card == "$source.zone_object" && counter_name == "charge" && targets.is_empty()
+                && ctx.has_capability("counter.producer.fixed_public_source_event")
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field":"player","op":"eq","value":"$source.controller",
+                }))
+            {
+                return Ok(Operation::AddSourceCounters { kind: CounterKind::Charge, count });
+            }
+            if card == "$target.0" && counter_name == "stun"
+                && matches!(targets, [TargetRequirement::Object { predicate }]
+                    if *predicate == (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                        combat_state: Some(CombatStateFilter::AttackingActor), ..Default::default()
+                    }))
+                && has_all_caps(ctx, &["counter.producer.fixed_public_target_event", "target.revalidate_resolution"])
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field":"defender","op":"eq","value":"$source.controller",
+                }))
+            {
+                return Ok(Operation::AddCounters { target: 0, kind: CounterKind::Stun, count });
+            }
+        }
+    }
+
     // General V6 path covering all 21 fixed + 12 keyword counters.
     if ctx.schema_version < 6 {
         return Err(err(format!(
@@ -854,9 +972,13 @@ fn lower_place_counters_base(
     let kind = lower_counter_kind(counter_name, ctx.schema_version)?;
     let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
     let is_saga_chapter = ab.active_zone == "battlefield" && ab.event.starts_with("saga.chapter.");
+    let day_night_counter = card == "$source.zone_object" && count == 1
+        && kind == CounterKind::PlusOnePlusOne && ab.event == "game.day_night.changed"
+        && ab.has_capability("counter.producer.day_night_toggle")
+        && crate::lowering::triggers::steps_and_draw::lower_day_night_toggle(ctx, ab).is_ok();
     if (card == "$source.zone_object" || card == "$source")
         && targets.is_empty()
-        && (SOURCE_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter)
+        && (SOURCE_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter || day_night_counter)
     {
         return Ok(Operation::AddSourceCounters { kind, count });
     }
@@ -1310,6 +1432,33 @@ pub(super) fn lower_remove_chosen_counter(
     Ok(Operation::RemoveChosenCounters { target: 0, up_to_three })
 }
 
+pub(in crate::lowering) fn has_optional_creature_counter_removal(ability: &crate::lowering::input::AbilityIR) -> bool {
+    use serde_json::json;
+    (ability.event.as_str(), ability.active_zone.as_str()) == ("permanent.enter.self", "battlefield")
+        && ability.target_schema.as_ref() == Some(&json!({
+            "categories":["permanent"],"types_any":["creature"],"zones":["battlefield"],"up_to":1
+        }))
+        && ability.effects == [json!({"op":"remove_all_counters","source":"$source","card":"$target.0"})]
+        && ["counter.removal.all_effect","counter.removal.optional_target_all_effect","target.revalidate_resolution"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+}
+
+pub(super) fn lower_optional_creature_counter_removal(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || groups != [TargetGroup::optional_creature_counter_removal()]
+        || !ctx.current_ability.is_some_and(|ability|
+            has_optional_creature_counter_removal(ability) && ability.effects.first() == Some(effect))
+    {
+        return Err(err("optional counter removal requires its exact entry creature group"));
+    }
+    Ok(Operation::RemoveAllTargetCounters { target: 0, counter: None })
+}
+
 pub(super) fn lower_remove_all_counters(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1506,6 +1655,9 @@ pub(super) fn lower_exile_time_counter_token(
     normalized.remove("p2_b2_23_version");
     normalized.insert("op".into(), serde_json::json!("create_token"));
     normalized.insert("controller".into(), serde_json::json!("$controller"));
+    normalized.get_mut("characteristics").and_then(Value::as_object_mut)
+        .ok_or_else(|| err("exile time-counter token lacks its fixed characteristics"))?
+        .insert("literal_token_name_version".into(), Value::from(1));
     lower_create_token(ctx, &normalized, targets, derivatives)
 }
 
@@ -1552,12 +1704,49 @@ pub(super) fn lower_announced_opponent_count_tokens(
 
 mod experience_tokens;
 
+fn lower_token_stat_with_paired_death_history(
+    ctx: &LoweringContext<'_>,
+    targets: &[TargetRequirement],
+    raw: &Value,
+    paired: Option<&Value>,
+    label: &str,
+) -> LoweringResult<AmountExpr> {
+    if ctx.schema_version >= 6 && is_spell_source(ctx) && targets.is_empty()
+        && paired == Some(raw) && ctx.has_capability("quantity_expression.declared_effect_amount")
+        && raw.get("history_fact").and_then(Value::as_str) == Some("creatures_died")
+        && let Some(ability) = ctx.current_ability && let Some(line) = ability.source_line()
+        && let Some(face) = ctx.face
+        && let Some(binding) = crate::lowering::quantities::amount_binding_id(raw)?
+        && let Some(hash) = binding.strip_prefix(&format!("{}:{}:n{line}:scalar:x:", face.face_id, face.face_id))
+        && hash.len() == 24 && hash.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        && let Some(printed) = face.oracle_text.lines().nth(line.saturating_sub(1) as usize)
+        && printed.contains("where X is the number of creatures that died this turn")
+    {
+        // Both stats consume the one checked local X identity. The history
+        // reader itself receives an unbound scalar query.
+        let mut quantity = raw.clone();
+        quantity["binding_id"] = Value::Null;
+        return crate::lowering::quantities::lower_amount(&quantity, ctx.schema_version);
+    }
+    super::damage_life::life_changes::lower_dynamic_amount(ctx, targets, raw, label)
+}
+
 pub(super) fn lower_create_token(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("quantity").and_then(|quantity| quantity.get("kind")).and_then(Value::as_str)
+        == Some("paid_creature_toughness_food_quantity")
+    {
+        return token_batch::lower_paid_creature_food(ctx, map, targets, derivatives);
+    }
+    if map.get("quantity").and_then(|quantity| quantity.get("kind")).and_then(Value::as_str)
+        == Some("damaged_player_artifact_treasures")
+    {
+        return damage_recipient_tokens::lower_artifact_treasures(ctx, map, targets, derivatives);
+    }
     if map.contains_key("controller_experience_token_quantity") {
         return experience_tokens::lower(ctx, map, targets, derivatives);
     }
@@ -1588,6 +1777,9 @@ pub(super) fn lower_create_token(
         return Ok(Operation::CreateTokenIfCastSpellAllColors {
             token: register_token(derivatives, token),
         });
+    }
+    if map.contains_key("attacker_declared_defender_token_version") {
+        return declared_attack_tokens::mandatory(ctx, map, targets, derivatives);
     }
     if map.contains_key("attacking_opponent_token_version") {
         use serde_json::json;
@@ -1876,16 +2068,31 @@ pub(super) fn lower_create_token(
         let idx = ctx
             .current_instruction_index
             .ok_or_else(|| err("target-controller token requires an instruction index"))?;
-        if idx == 0 || idx >= ability.effects.len() {
+        // The target-controller clause belongs to the selected mode. A sibling
+        // mode cannot provide the departure operand.
+        let effects = if let Some(mode) = ctx.current_mode {
+            let mode_key = format!("mode_{}", usize::from(mode) + 1);
+            ability.target_schema.as_ref()
+                .and_then(|schema| schema.get("modes"))
+                .and_then(|modes| modes.get(&mode_key))
+                .and_then(|mode| mode.get("effects"))
+                .and_then(Value::as_array)
+                .ok_or_else(|| err("target-controller token lacks its authored mode"))?
+        } else {
+            &ability.effects
+        };
+        if idx == 0 || idx >= effects.len()
+            || (ctx.current_mode.is_some() && effects[idx].as_object() != Some(map))
+        {
             return Err(err("target-controller token lacks preceding removal"));
         }
-        let prefix = ability.effects[idx - 1]
+        let prefix = effects[idx - 1]
             .as_object()
             .ok_or_else(|| err("preceding instruction must be an object"))?;
         let after_destroy = str_field(prefix, "op") == Some("destroy")
             && str_field(prefix, "card") == Some("$target.0");
         let after_exile =
-            ctx.schema_version >= 6 && is_exile_permanent_target0(&ability.effects[idx - 1]);
+            ctx.schema_version >= 6 && is_exile_permanent_target0(&effects[idx - 1]);
         if !after_destroy && !after_exile {
             return Err(err(
                 "target-controller token lacks preceding destroy or V6 exile_permanent on `$target.0`",
@@ -2124,6 +2331,42 @@ pub(super) fn lower_create_token(
         });
     }
 
+    if map.get("characteristics").is_some_and(|chars| {
+        chars["power"] == "$context.amount" || chars["toughness"] == "$context.amount"
+    }) {
+        let ability = require_ability(ctx)?;
+        let condition = serde_json::json!({"all":[
+            {"field":"source_controller","op":"eq","value":"$source.controller"},
+            {"field":"target_kind","op":"eq","value":"player"},
+            {"field":"combat","op":"truthy","value":true}
+        ]});
+        if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+            || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+            || ability.event != "damage.dealt.controlled_trample_combat_player"
+            || ability.active_zone != "battlefield" || ability.event_condition.as_ref() != Some(&condition)
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            || !has_all_caps(ctx, &["combat.damage.assignment.trample", "token.creation.fixed_definition",
+                "trigger.event.controlled_trample_combat_damage_player_total"])
+            || map["characteristics"]["power"] != "$context.amount"
+            || map["characteristics"]["toughness"] != "$context.amount"
+            || map["quantity"].as_u64() != Some(1)
+            || str_field(map, "controller") != Some("$controller")
+            || recipient.is_some() || tapped || attacking || cleanup.is_some()
+        {
+            return Err(err("damage-sized token needs the committed trample combat damage to one player"));
+        }
+        let mut raw = Value::Object(normalized);
+        raw["characteristics"]["power"] = Value::String("0".into());
+        raw["characteristics"]["toughness"] = Value::String("0".into());
+        let token = lower_fixed_token(ctx, &raw)?;
+        let amount = AmountExpr::Captured(BoundAmountRef::CommittedEventAmount);
+        return Ok(Operation::CreateTokenDynamicPT {
+            token: register_token(derivatives, token), amount: AmountExpr::Fixed(1),
+            power_expr: Some(amount.clone()), toughness_expr: Some(amount),
+            recipient: None, tapped: false, attacking: false, cleanup: None,
+        });
+    }
+
     // Dynamic power/toughness AmountExpr objects (V6+) lowered onto
     // `Operation::CreateTokenDynamicPT`, using placeholder "0" on TokenDefinition.
     let mut power_expr = None;
@@ -2136,11 +2379,8 @@ pub(super) fn lower_create_token(
             if ctx.schema_version < 6 {
                 return Err(err("dynamic token power requires schema version 6+"));
             }
-            power_expr = Some(super::damage_life::life_changes::lower_dynamic_amount(
-                ctx,
-                targets,
-                &val,
-                "token.characteristics.power",
+            power_expr = Some(lower_token_stat_with_paired_death_history(
+                ctx, targets, &val, chars.get("toughness"), "token.characteristics.power",
             )?);
             chars.insert("power".to_owned(), Value::String("0".to_owned()));
         }
@@ -2148,11 +2388,9 @@ pub(super) fn lower_create_token(
             if ctx.schema_version < 6 {
                 return Err(err("dynamic token toughness requires schema version 6+"));
             }
-            toughness_expr = Some(super::damage_life::life_changes::lower_dynamic_amount(
-                ctx,
-                targets,
-                &val,
-                "token.characteristics.toughness",
+            let printed_power = map.get("characteristics").and_then(|chars| chars.get("power"));
+            toughness_expr = Some(lower_token_stat_with_paired_death_history(
+                ctx, targets, &val, printed_power, "token.characteristics.toughness",
             )?);
             chars.insert("toughness".to_owned(), Value::String("0".to_owned()));
         }
@@ -2173,17 +2411,20 @@ pub(super) fn lower_create_token(
         let amount = if discarded {
             AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)
         } else if activated_x_amount(ctx, quantity_val)? {
+            let price = require_ability(ctx)?.cost_schema.as_ref()
+                .ok_or_else(|| err("activated token X lacks its declared price"))?;
+            let sacrifice = price.get("sacrifice_source").and_then(Value::as_bool) == Some(true)
+                && ctx.has_capability("activation.mana_cost.announced_x_source_sacrifice");
+            let exile = price.get("exile_source").and_then(Value::as_bool) == Some(true)
+                && price.get("announced_x_symbols").and_then(Value::as_u64) == Some(1)
+                && ctx.has_capability("activation.mana_cost.announced_x_source_exile");
             if !targets.is_empty() || recipient.is_some() || power_expr.is_some() || toughness_expr.is_some()
-                || tapped || attacking || cleanup.is_some()
+                || tapped || attacking || cleanup.is_some() || sacrifice == exile
                 || !has_all_caps(ctx, &[
-                    "activation.mana_cost.announced_x_source_sacrifice",
-                    "activation.source_zone_change.fixed",
-                    "token.creation.fixed_definition",
+                    "activation.source_zone_change.fixed", "token.creation.fixed_definition",
                 ])
-                || require_ability(ctx)?.cost_schema.as_ref()
-                    .and_then(|cost| cost.get("sacrifice_source")).and_then(Value::as_bool) != Some(true)
             {
-                return Err(err("activated token X requires an untargeted source sacrifice"));
+                return Err(err("activated token X requires an untargeted and exact source payment"));
             }
             AmountExpr::Captured(BoundAmountRef::AnnouncedX)
         } else if quantity_val.get("origin").and_then(Value::as_str)
@@ -2563,6 +2804,51 @@ pub(super) fn lower_create_token_then_counters(
 mod damage_counter_tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn exile_time_counter_result_derives_the_exact_creature_token() {
+        use _np_rules_native::game::artifacts::Keyword;
+        let raw = json!({
+            "op":"p2_b2_23_dinosaurs_token","p2_b2_23_version":1,"name":"Dinosaur Token","quantity":1,
+            "characteristics":{"colors":["R","W"],"keywords":["Flying","Haste"],"power":"2","toughness":"2",
+                "type_line":"Token Creature — Dinosaur"}
+        });
+        let (record, mut program) =
+            super::support::make_ctx_data("counter.removed", "exile", None, vec![raw.clone()]);
+        let ability = &mut program.abilities[0];
+        ability.event_condition = Some(json!({"all":[
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"zone","op":"eq","value":"exile"},
+            {"field":"counter","op":"eq","value":"time"}
+        ]}));
+        ability.capability_dependencies = [
+            "trigger.event.normalized_counter_removal", "trigger.placement.apnap",
+            "trigger.exile_time_removed.create_dinosaur_token", "token.creation.fixed_definition",
+        ].into_iter().map(str::to_owned).collect();
+        let lower = |program: &crate::lowering::input::CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            let mut tokens = Vec::new();
+            let result = lower_exile_time_counter_token(&ctx, ability.effects[0].as_object().unwrap(),
+                &[], &mut tokens);
+            (result, tokens)
+        };
+        let (result, tokens) = lower(&program);
+        assert!(matches!(result, Ok(Operation::CreateToken { count: 1, .. })));
+        let [token] = tokens.as_slice() else { panic!("expected exactly one derivative") };
+        assert_eq!(token.subtypes.as_slice(), ["dinosaur"]);
+        assert_eq!((token.power, token.toughness), (Some(2), Some(2)));
+        assert!(token.keywords.contains(&Keyword::Flying) && token.keywords.contains(&Keyword::Haste));
+        assert!(token.validate_for_pack(6));
+        program.abilities[0].effects[0]["characteristics"]["literal_token_name_version"] = json!(2);
+        let (denied, tokens) = lower(&program);
+        assert!(denied.is_err() && tokens.is_empty());
+        program.abilities[0].effects[0] = raw;
+        program.abilities[0].event_condition.as_mut().unwrap()["all"][2]["value"] = json!("lore");
+        let (denied, tokens) = lower(&program);
+        assert!(denied.is_err() && tokens.is_empty());
+    }
+
     #[test]
     fn end_step_damage_counter_must_match_trigger_scope() {
         let effect = json!({"end_step_damaged_opponent_counter":{"amount":1,"controller":"$controller","counter_name":"+1/+1","require_combat":false},"end_step_damaged_opponent_counter_version":1,"op":"put_self_counter_if_damaged_opponent_this_turn"});
@@ -3066,8 +3352,9 @@ mod targeted_removal_and_haste_tests {
         ];
         let (record,mut prog) = make_ctx_data("card.second_draw","battlefield",Some(schema.clone()),effects);
         prog.abilities[0].capability_dependencies = [
-            "counter.producer.fixed_effect","target.revalidate_resolution",
+            "counter.placement.quantity_replacement","counter.producer.fixed_effect",
             "target.permanent.characteristic_predicate","trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft",
+            "trigger.event.normalized_card_draw","trigger.placement.apnap",
         ].into_iter().map(str::to_owned).collect();
         let ctx = LoweringContext::new(&record,&prog,6).for_ability(&prog.abilities[0]).unwrap();
         let mut ab = prog.abilities[0].clone();
@@ -3172,6 +3459,64 @@ mod targeted_removal_and_haste_tests {
         let mut wrong=raw.clone();
         wrong["characteristics"]["toughness"]=json!("2");
         assert!(lower(&wrong).is_err());
+    }
+
+    #[test]
+    fn source_exile_token_quantity_uses_one_paid_activation_x() {
+        let node = json!({
+            "op":"create_token","controller":"$controller","name":"Warrior Token",
+            "quantity":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1},
+            "characteristics":{"type_line":"Token Creature — Warrior","literal_token_name_version":1,
+                "colors":["W"],"power":"2","toughness":"2","keywords":["Vigilance"]}
+        });
+        let (record, mut program) = make_ctx_data("activate", "battlefield", None, vec![node.clone()]);
+        program.abilities[0].capability_dependencies = [
+            "activation.mana_cost.announced_x","quantity_expression.declared_effect_amount",
+            "activation.mana_cost.announced_x_source_exile","activation.source_zone_change.fixed",
+            "token.creation.fixed_definition",
+        ].into_iter().map(str::to_owned).collect();
+        program.abilities[0].cost_schema = Some(json!({
+            "announced_x_symbols":1,"exile_source":true,"sacrifice_source":false
+        }));
+        let lower = |program: &crate::lowering::input::CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_create_token(&ctx, as_map(&node), &[], &mut Vec::new())
+        };
+        assert!(matches!(lower(&program), Ok(Operation::CreateTokenAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), recipient: None, ..
+        })));
+        program.abilities[0].cost_schema.as_mut().unwrap()["exile_source"] = json!(false);
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn target_controller_token_mode_requires_its_own_preceding_destroy() {
+        let token = json!({
+            "op":"create_token","name":"Officer Token","quantity":2,
+            "controller":{"kind":"target_controller_information","index":0,"schema_version":1},
+            "characteristics":{"type_line":"Token Creature — Officer","literal_token_name_version":1,
+                "colors":["R"],"power":"1","toughness":"1"}
+        });
+        let (record, mut program) = make_ctx_data("resolve", "stack", None, vec![]);
+        program.abilities[0].capability_dependencies = [
+            "resolution.target_controller_information","token.creation.fixed_definition",
+        ].into_iter().map(str::to_owned).collect();
+        let destroy = json!({"op":"destroy","card":"$target.0"});
+        program.abilities[0].target_schema = Some(json!({"modes":{
+            "mode_1":{"effects":[destroy.clone(),token.clone()]},
+            "mode_2":{"effects":[{"op":"draw","count":1,"player":"$controller"},token.clone()]}
+        }}));
+        let lower = |mode| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0])
+                .unwrap().for_instruction(1);
+            ctx.current_mode = Some(mode);
+            lower_create_token(&ctx, as_map(&token), &[TargetRequirement::Creature], &mut Vec::new())
+        };
+        assert!(matches!(lower(0), Ok(Operation::CreateToken {
+            count: 2, recipient: Some(RecipientRef::TargetController { slot: 0 }), ..
+        })));
+        assert!(lower(1).is_err());
     }
 
     #[test]
@@ -3417,5 +3762,49 @@ mod counter_recipient_tests {
         assert!(lower_fixed_counter_groups(&ctx,as_map(&raw),&[],&groups[..1]).is_err());
         raw["cards"] = json!(["$target.1","$target.0"]);
         assert!(lower_fixed_counter_groups(&ctx,as_map(&raw),&[],&groups).is_err());
+    }
+}
+
+#[cfg(test)]
+mod attack_counter_carrier_tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::{CombatStateFilter, CounterKind};
+    use serde_json::json;
+
+    #[test]
+    fn direct_attack_counters_distinguish_attacker_and_defender_roles() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut ability = AbilityIR {
+            event: "combat.player_attacked".into(), active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
+                "counter.producer.fixed_public_source_event", "counter.producer.fixed_public_target_event",
+                "trigger.event.direct_player_attack", "trigger.event.normalized_public_action",
+                "trigger.placement.apnap", "target.revalidate_resolution",
+            ].into_iter().map(str::to_owned).collect(),
+            ..Default::default()
+        };
+        let check = |ability: &AbilityIR, targets: &[TargetRequirement]| {
+            let mut context = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            context.current_ability = Some(ability);
+            lower_place_counters(&context, ability.effects[0].as_object().unwrap(), targets, &mut vec![])
+        };
+        ability.effects = vec![json!({"op":"place_counters","source":"$source",
+            "card":"$source.zone_object","counter":"charge","amount":1})];
+        ability.event_condition = Some(json!({"field":"player","op":"eq","value":"$source.controller"}));
+        assert_eq!(check(&ability,&[]).unwrap(), Operation::AddSourceCounters { kind: CounterKind::Charge, count:1 });
+        ability.event_condition = Some(json!({"field":"defender","op":"eq","value":"$source.controller"}));
+        assert!(check(&ability,&[]).is_err());
+        ability.effects[0]["card"] = json!("$target.0");
+        ability.effects[0]["counter"] = json!("stun");
+        let attacking_actor = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            combat_state: Some(CombatStateFilter::AttackingActor), ..Default::default()
+        }};
+        assert_eq!(check(&ability,&[attacking_actor]).unwrap(),
+            Operation::AddCounters { target:0, kind:CounterKind::Stun, count:1 });
+        assert!(check(&ability,&[TargetRequirement::Creature]).is_err());
     }
 }

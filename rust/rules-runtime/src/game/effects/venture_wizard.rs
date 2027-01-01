@@ -8,9 +8,9 @@ use super::{
 };
 use crate::game::artifacts::{Catalog, Operation};
 use crate::game::events::{self, DrawReason, EventId, EventKind, ExileFace};
-use crate::game::scheduler::{SchedulerEvent, StackEntry, StackKind, child_cast};
-use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target, Viewer};
+use crate::game::scheduler::{NativeDecisionReceipt, SchedulerEvent, StackEntry, StackKind, child_cast};
+use crate::game::state::{FaceState, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::wire::{Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, OfferId, Selection, Target, Viewer};
 use serde::{Deserialize, Serialize};
 
 const ROOM: DungeonRoomRef = DungeonRoomRef::new(DungeonId::MadMage, 8);
@@ -193,8 +193,11 @@ fn checked_faces(
             .map_err(|error| effect_error(entry, error))? as usize;
     let short = state.top_of_library(actor).is_none()
         && state.player(actor).is_ok_and(|p| p.attempted_empty_draw);
+    let prohibited = attempts < expected && !short
+        && matches!(events::prepare_draw_one(state, catalog, actor, Some(cause))
+            .map_err(|error| effect_error(entry, error))?, events::DrawProgress::Prohibited);
     if attempts > expected
-        || (attempts < expected && !short)
+        || (attempts < expected && !short && !prohibited)
         || !faces.iter().all(|face| {
             state.object(face.object).is_ok_and(|card| {
                 card.zone == Zone::Hand && card.owner == actor && card.definition == face.definition
@@ -254,6 +257,34 @@ fn eligible(
     Ok(result)
 }
 
+fn child_request(source: ObjectRef, face: FaceState) -> child_cast::ChildRequest {
+    child_cast::ChildRequest {
+        source, limit: u32::MAX, origin: Zone::Hand,
+        authority: child_cast::ChildAuthority::WizardDeclaration { face },
+    }
+}
+
+fn declared_candidates(
+    state: &State, catalog: &Catalog, entry: &StackEntry, faces: &[ExileFace],
+) -> Result<Vec<Offer>, Error> {
+    let mut offers = Vec::new();
+    for card in faces {
+        let definition = catalog.card(&card.definition)
+            .ok_or_else(|| invalid_state("Mad Wizard revealed an unknown definition"))?;
+        for (face, _, _) in crate::game::actions::child_cast::resolution_spell_faces(definition) {
+            if let Some(child) = child_cast::declare(state, catalog, entry, child_request(card.object, face))? {
+                if child.actor != entry.object.controller
+                    || offers.iter().any(|offered: &Offer| offered.action == child.offer.action)
+                {
+                    return Err(invalid_state("Mad Wizard cast offer changed its owner or face"));
+                }
+                offers.push(child.offer);
+            }
+        }
+    }
+    Ok(offers)
+}
+
 pub(super) fn finish_draws(
     state: &mut State,
     catalog: &Catalog,
@@ -274,14 +305,14 @@ pub(super) fn finish_draws(
         },
     )
     .map_err(|error| effect_error(entry, error))?;
-    let candidates = eligible(state, catalog, entry, &faces)?;
-    if candidates.is_empty() {
+    let declarations = declared_candidates(state, catalog, entry, &faces)?;
+    if declarations.is_empty() {
         return Ok(completed(true));
     }
     Ok(pending_effect(
         entry,
         PendingInstruction::WizardCast {
-            request: WizardOffer { candidates },
+            request: WizardOffer { candidates: Vec::new(), declarations },
         },
     ))
 }
@@ -290,6 +321,8 @@ pub(super) fn finish_draws(
 #[serde(deny_unknown_fields)]
 pub(crate) struct WizardOffer {
     candidates: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declarations: Vec<Offer>,
 }
 
 impl WizardOffer {
@@ -300,14 +333,17 @@ impl WizardOffer {
         entry: &StackEntry,
     ) -> Result<(), Error> {
         let faces = checked_faces(state, catalog, entry)?;
-        if self.candidates.is_empty()
-            || !reveal_matches(
+        let exact_offers = if self.declarations.is_empty() {
+            !self.candidates.is_empty() && self.candidates == eligible(state, catalog, entry, &faces)?
+        } else {
+            self.candidates.is_empty() && self.declarations == declared_candidates(state, catalog, entry, &faces)?
+        };
+        if !exact_offers || !reveal_matches(
                 state,
                 entry.object.controller,
                 frame(state, catalog, entry)?,
                 &faces,
             )
-            || self.candidates != eligible(state, catalog, entry, &faces)?
         {
             return Err(invalid_state(
                 "Mad Wizard cast domain no longer matches the reveal",
@@ -315,6 +351,43 @@ impl WizardOffer {
         }
         Ok(())
     }
+    pub(super) fn declared_offers(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+    ) -> Result<Vec<Offer>, Error> {
+        self.validate(state, catalog, entry)?;
+        let mut offers = self.declarations.clone();
+        for (i, offer) in offers.iter_mut().enumerate() {
+            offer.id = OfferId(i as u32 + 1);
+        }
+        Ok(offers)
+    }
+
+    fn request_for(state: &State, catalog: &Catalog, action: &Action)
+        -> Result<child_cast::ChildRequest, Error>
+    {
+        let Action::Cast { source, ability } = action else {
+            return Err(invalid_state("Mad Wizard expects a cast of its revealed card"));
+        };
+        let definition = catalog.card(&state.object(*source)?.definition)
+            .ok_or_else(|| invalid_state("Mad Wizard lost the revealed definition"))?;
+        let mut matching = crate::game::actions::child_cast::resolution_spell_faces(definition)
+            .into_iter().filter(|(_, spell, _)| spell.id == *ability);
+        let (face, _, _) = matching.next().ok_or_else(|| invalid_state("Mad Wizard lost the selected face"))?;
+        if matching.next().is_some() {
+            return Err(invalid_state("Mad Wizard cast face is ambiguous"));
+        }
+        Ok(child_request(*source, face))
+    }
+
+    pub(super) fn quote_declared(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry, offer: &Offer, prefix: &Selection,
+    ) -> Result<crate::game::actions::PaymentQuote, Error> {
+        if !self.declared_offers(state, catalog, entry)?.contains(offer) {
+            return Err(invalid_state("Mad Wizard cast is outside its saved declaration"));
+        }
+        child_cast::quote_declared(state, catalog, entry, Self::request_for(state, catalog, &offer.action)?, prefix)
+    }
+
     pub(super) fn slot(
         &self,
         state: &State,
@@ -367,12 +440,17 @@ impl WizardOffer {
         state: &mut State,
         catalog: &Catalog,
         entry: &StackEntry,
-        actor: SeatId,
+        grant: &NativeDecisionReceipt,
         selection: &Selection,
     ) -> Result<EffectProgress, Error> {
         self.validate(state, catalog, entry)?;
-        if actor != entry.object.controller {
+        if grant.actor() != entry.object.controller {
             return Err(invalid_state("wrong revealed cast pilot"));
+        }
+        if let Some(offer) = self.declarations.iter().find(|offer| grant.matches_child_action(&offer.action)) {
+            let request = Self::request_for(state, catalog, &offer.action)?;
+            child_cast::cast_declared(state, catalog, entry, request, selection, grant)?;
+            return Ok(completed(true));
         }
         if let Some(source) = self.decode(selection)? {
             validate_free_cast(state, catalog, entry, source)?;
@@ -413,7 +491,7 @@ mod tests {
             incarnation: 0,
         };
         let offer = WizardOffer {
-            candidates: vec![one],
+            candidates: vec![one], declarations: Vec::new(),
         };
         let sealed = serde_json::to_vec(&offer).unwrap();
         let restored: WizardOffer = serde_json::from_slice(&sealed).unwrap();

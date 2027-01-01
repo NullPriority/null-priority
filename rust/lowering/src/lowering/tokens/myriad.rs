@@ -195,6 +195,18 @@ pub(crate) fn lower_choose_fixed_attacking_token_destinations(
     };
     let declared_defender_token = match map.get("declared_defender_token") {
         None => false,
+        Some(value) if value.as_u64() == Some(1)
+            && entry_ver == 3
+            && destination_scope == AttackDestinationScope::OpponentPlayer
+            && ctx.current_ability.is_some_and(|ability| {
+                ability.event == "combat.player_attacked" && ability.active_zone == "battlefield"
+                    && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                        "field":"player","op":"eq","value":"$source.controller",
+                    }))
+                    && matches!(ability.effects.as_slice(), [only] if only.as_object() == Some(map))
+                    && ["token.creation.attacking_declared_defender", "trigger.event.direct_player_attack",
+                        "token.creation.fixed_attacking_definition"].iter().all(|cap| ability.has_capability(cap))
+            }) => true,
         Some(v) => exact_bool(
             v,
             "choose_fixed_attacking_token_destinations.declared_defender_token",
@@ -297,6 +309,19 @@ pub(crate) fn lower_choose_fixed_attacking_token_destinations(
         AttackingTokenSource::Fixed { token }
     };
 
+    if map.get("declared_defender_token").and_then(Value::as_u64) == Some(1) {
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        if !declared_defender_token || player != "$controller" || !tapped
+            || cleanup.is_some() || other_attacker_token_result || amount != AmountExpr::Fixed(1)
+            || map.contains_key("token_cleanup") || map.contains_key("other_attacker_token_result")
+        {
+            return Err(err("declared defender token requires one tapped token with no extra riders"));
+        }
+        let AttackingTokenSource::Fixed { token } = source else {
+            return Err(err("declared defender token requires its fixed token definition"));
+        };
+        return Ok(Operation::CreateDeclaredAttackerToken { token, attacking: true });
+    }
     Ok(Operation::ChooseAttackingTokenDestinations {
         source,
         amount,
@@ -652,6 +677,39 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn numeric_declared_defender_marker_requires_its_direct_attack_proof() {
+        let (record, mut program) = test_record_program("combat.player_attacked", "battlefield", vec![
+            "token.creation.attacking_declared_defender", "trigger.event.direct_player_attack",
+            "token.creation.fixed_attacking_definition", "token.creation.fixed_definition",
+            "token.creation.fixed_per_opponent_attacking_definition",
+        ]);
+        let effect = json!({
+            "op":"choose_fixed_attacking_token_destinations","player":"$controller","quantity":1,"tapped":true,
+            "token_entry_version":3,"declared_defender_token":1,
+            "opponent_scope":{"destination":"opponent_player","schema_version":1},
+            "name":"Glimmer Token","characteristics":{"type_line":"Token Creature Enchantment — Glimmer",
+                "colors":["W"],"power":"1","toughness":"1","literal_token_name_version":1}
+        });
+        let ability = &mut program.abilities[0];
+        ability.effects = vec![effect];
+        ability.event_condition = Some(json!({"field":"player","op":"eq","value":"$source.controller"}));
+        let program_stub = crate::lowering::input::CardProgram::default();
+        let check = |ability:&crate::lowering::input::AbilityIR| {
+            let mut ctx = LoweringContext::new(&record,&program_stub,6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_choose_fixed_attacking_token_destinations(&ctx,ability.effects[0].as_object().unwrap(),&[],&mut vec![])
+        };
+        assert!(matches!(check(ability).unwrap(), Operation::CreateDeclaredAttackerToken {
+            attacking: true, ..
+        }));
+        let mut extra_copy = ability.clone();
+        extra_copy.effects[0]["quantity"] = json!(2);
+        assert!(check(&extra_copy).is_err());
+        ability.event_condition = None;
+        assert!(check(ability).is_err());
     }
 
     #[test]

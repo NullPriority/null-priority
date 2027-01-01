@@ -160,6 +160,8 @@ pub(crate) enum CounterEventFrame {
     CounterPut,
     SpellCast,
     CardSecondDraw,
+    TokenCreated,
+    TokensCreated,
     Activate,
     ActivateGraveyard,
     Resolve,
@@ -187,6 +189,8 @@ impl CounterEventFrame {
             Self::CounterPut => ("counter.put", "battlefield"),
             Self::SpellCast => ("spell.cast", "battlefield"),
             Self::CardSecondDraw => ("card.second_draw", "battlefield"),
+            Self::TokenCreated => ("token.created", "battlefield"),
+            Self::TokensCreated => ("tokens.created", "battlefield"),
             Self::Activate => ("activate", "battlefield"),
             Self::ActivateGraveyard => ("activate", "graveyard"),
             Self::Resolve => ("resolve", "stack"),
@@ -305,6 +309,8 @@ pub(crate) fn parse_counter_event_frame(
         ("counter.put", "battlefield") => Ok(CounterEventFrame::CounterPut),
         ("spell.cast", "battlefield") => Ok(CounterEventFrame::SpellCast),
         ("card.second_draw", "battlefield") => Ok(CounterEventFrame::CardSecondDraw),
+        ("token.created", "battlefield") => Ok(CounterEventFrame::TokenCreated),
+        ("tokens.created", "battlefield") => Ok(CounterEventFrame::TokensCreated),
         ("activate", "battlefield") => Ok(CounterEventFrame::Activate),
         ("activate", "graveyard") => Ok(CounterEventFrame::ActivateGraveyard),
         ("resolve", "stack") => Ok(CounterEventFrame::Resolve),
@@ -365,6 +371,7 @@ pub(crate) const fn is_binding_admitted_for_frame(
                 | CounterEventFrame::PermanentEnter
                 | CounterEventFrame::SpellCast
                 | CounterEventFrame::LandPlayed
+                | CounterEventFrame::TokensCreated
         ),
         CounterObjectBinding::TargetIndex { index: 0 } => matches!(
             frame,
@@ -374,6 +381,7 @@ pub(crate) const fn is_binding_admitted_for_frame(
                 | CounterEventFrame::Activate
                 | CounterEventFrame::ActivateGraveyard
                 | CounterEventFrame::LandEnter
+                | CounterEventFrame::TokenCreated
         ),
         CounterObjectBinding::TargetIndex { .. } => false,
     }

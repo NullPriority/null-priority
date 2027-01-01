@@ -1025,3 +1025,54 @@ mod tests {
     }
 
 }
+
+/// Preserve the distinction between excess on the announced creature and excess
+/// on any permanent actually dealt damage, including after redirection.
+pub(crate) fn lower_excess_treasure(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let ability = require_ability(ctx)?;
+    let invalid = || err("excess treasure needs its exact resolving spell, target, and amount");
+    let creature = map.contains_key("excess_damage_treasure");
+    let rider = if creature { "excess_damage_treasure" } else { "committed_permanent_excess_tapped_treasures_version" };
+    require_exact_keys(map, &["op","source","target","amount",rider])?;
+    if ctx.schema_version < 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || str_field(map,"op") != Some("damage") || str_field(map,"source") != Some("$source")
+        || str_field(map,"target") != Some("$target.0")
+        || !matches!(ability.effects.as_slice(), [raw] if raw.as_object() == Some(map))
+        || !has_all_caps(ctx,&["damage.amount.positive","damage.result.multitype_permanent",
+            "damage.source.stack_current_or_lki","mana.activated.fixed_output","token.creation.fixed_definition"])
+    {
+        return Err(invalid());
+    }
+    let expected_token=json!({"op":"create_token","controller":"$controller","name":"Treasure Token","quantity":1,
+        "tapped":true,"characteristics":{"type_line":"Token Artifact — Treasure","literal_token_name_version":1,
+            "activated_ability_profile":"tap_sac_any_color_mana_v1",
+            "display_text":"{T}, Sacrifice this token: Add one mana of any color."}});
+    let amount=if creature {
+        if !crate::lowering::targets::is_creature_target_list(targets)
+            || !has_all_caps(ctx,&["damage.target.excess_tapped_treasures","target.revalidate_resolution",
+                "quantity_expression.declared_effect_amount"])
+            || map["amount"] != json!({"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1})
+            || map[rider] != json!({"schema_version":1,"token":expected_token})
+        {
+            return Err(invalid());
+        }
+        AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+    } else {
+        if targets != [TargetRequirement::AnyTarget] || map[rider] != json!(1) || map["amount"] != json!(5)
+            || !has_all_caps(ctx,&["damage.result.committed_permanent_excess_tapped_treasures",
+                "damage.result.player_life","target.public.player_or_damageable_permanent"])
+        {
+            return Err(invalid());
+        }
+        AmountExpr::Fixed(5)
+    };
+    let mut token_payload=expected_token;
+    token_payload.as_object_mut().ok_or_else(invalid)?.remove("tapped");
+    let token=crate::lowering::tokens::lower_fixed_token(ctx,&token_payload)?;
+    let token=crate::lowering::tokens::register_token(derivatives,token);
+    Ok(Operation::TargetedDamageWithExcessTreasure { amount,target:0,token,announced_creature_only:creature })
+}

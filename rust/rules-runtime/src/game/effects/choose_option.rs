@@ -6,6 +6,7 @@
 //! All actor, anchor, target, and closed-domain reply checks run before any
 //! state mutation.
 
+use crate::game::wire::Target;
 use super::{
     EffectProgress, batch, bindings, completed, execute_v4_path, invalid_state, path,
 };
@@ -463,10 +464,31 @@ pub(super) fn chosen_attack(
     Ok((epoch, aim))
 }
 
+pub(super) fn draw_target_opponent_hand_surplus(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    use crate::game::{scheduler::SchedulerEvent, state::Zone};
+    let actor = entry.object.controller;
+    let Some(Target::Player { seat: opponent }) = super::bindings::current_bound_target(state, entry, 0)?
+        else { return Ok(completed(false)); };
+    if opponent == actor {
+        return Err(invalid_state("hand surplus requires the announced opponent"));
+    }
+    let amount = state.objects_in(opponent, Zone::Hand).len()
+        .saturating_sub(state.objects_in(actor, Zone::Hand).len());
+    let amount = u32::try_from(amount).map_err(|_| invalid_state("Hand count overflow"))?;
+    if amount == 0 {
+        return Ok(completed(false));
+    }
+    public_choice(state, entry, SchedulerEvent::HandSurplusChosen { actor, stack: entry.id, opponent, amount })?;
+    super::draws::start(state, catalog, entry, actor, amount)
+}
+
 pub(super) fn hand_surplus_receipt(
     state: &State,
     entry: &StackEntry,
     drawn: usize,
+    required_opponent: Option<crate::game::state::SeatId>,
 ) -> Result<u32, Error> {
     use crate::game::{
         events::{self, EventKind},
@@ -483,6 +505,7 @@ pub(super) fn hand_surplus_receipt(
             }) if actor == entry.object.controller
                 && stack == entry.id
                 && opponent != actor
+                && required_opponent.is_none_or(|seat| seat == opponent)
                 && event.cause == entry.public_announcement
                 && state.player(opponent).is_ok_and(|p| p.in_game) =>
             {
@@ -660,6 +683,15 @@ fn resolution_slot(
             "enter_attacking",
             combat::attack_choice_values(&attack_candidates(state, catalog, entry)?),
         ),
+        Operation::ChooseControlRecipient { target } => {
+            if super::gain_control::chosen_control_subject(state, catalog, entry, *target)?.is_none() {
+                return Ok(None);
+            }
+            ("control_recipient", scheduler::apnap_order(state).into_iter()
+                .filter(|seat| *seat != actor)
+                .map(|seat| ChoiceValue::Target { target: Target::Player { seat } })
+                .collect())
+        }
         Operation::DrawOpponentHandSurplus => (
             "choose_opponent",
             scheduler::apnap_order(state)
@@ -708,6 +740,7 @@ fn is_resolution_choice(op: &Operation) -> bool {
             | Operation::OfferLifeToCounterCast { .. }
             | Operation::ReanimateAttacking
             | Operation::DrawOpponentHandSurplus
+            | Operation::ChooseControlRecipient { .. }
             | Operation::SpareBeforeDestruction { .. }
     )
 }
@@ -805,6 +838,12 @@ impl ChooseOptionRequest {
                 if proposals.is_empty() { return Ok(completed(false)); }
                 let progress = events::prepare_destruction_progress(state, catalog, proposals, Vec::new())?;
                 super::finish_sweep_destruction(state, catalog, entry, &self.path, progress)
+            }
+            Operation::ChooseControlRecipient { target } => {
+                let Some(ChoiceValue::Target { target: Target::Player { seat } }) = selected
+                    else { return Err(slot_error("Missing control recipient")); };
+                super::gain_control::transfer_to_chosen_player(state, catalog, entry, *target, *seat)
+                    .map(completed)
             }
             Operation::DrawOpponentHandSurplus => {
                 let Some(ChoiceValue::Target { target: Target::Player { seat } }) = selected
@@ -1004,6 +1043,12 @@ impl ChooseOptionRequest {
             });
         }
         let op = path::operation_at(catalog, entry, &self.path)?;
+        if op.is_creature_mana_parity_choice() {
+            return Ok(ChoiceSlot {
+                id: CHOOSE_OPTION.into(), min: 1, max: 1,
+                options: ["odd", "even"].into_iter().map(|id| ChoiceValue::Option { id: id.into() }).collect(),
+            });
+        }
         if op.is_target_color_choice() {
             return Ok(ChoiceSlot {
                 id: CHOOSE_OPTION.into(), min: 1, max: 1,
@@ -1083,6 +1128,11 @@ impl ChooseOptionRequest {
             let index = decode_resolution_choice(&self.slot(state,catalog,entry)?, selection)?
                 .ok_or_else(|| slot_error("Expected one available color"))?;
             u16::try_from(index).map_err(|_| slot_error("Color index exceeds bounds"))?
+        } else if actual.is_creature_mana_parity_choice() {
+            let slot = self.slot(state, catalog, entry)?;
+            let index = decode_resolution_choice(&slot, selection)?
+                .ok_or_else(|| slot_error("Expected exactly one mana parity choice"))?;
+            u16::try_from(index).map_err(|_| slot_error("Mana parity index exceeds bounds"))?
         } else {
             let index = if is_hand_putback_choice(actual) {
                 let [choice] = selection.choices.as_slice() else { return Err(slot_error("expected hand placement")); };

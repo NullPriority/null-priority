@@ -38,7 +38,16 @@ pub(crate) fn lower_become_blocked(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>,
     targets: &[TargetRequirement], _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+    let activated = ctx.current_ability.is_some_and(|ability| {
+        ability.event == "activate" && ability.active_zone == "battlefield"
+            && ability.has_capability("activation.condition.fixed_public_state")
+            && ability.cost_schema.as_ref().and_then(|cost| cost.get("text")).and_then(Value::as_str) == Some("{T}")
+            && matches!(ability.handlers.as_slice(), [catalog] if catalog["ability"]["activation_conditions"]
+                == serde_json::json!([{"condition":{"amount":1,"counter_name":null,
+                    "fact":"current_combat_after_blockers","fact_parameter":null,"kind":"public_fact_at_least",
+                    "predicate":null,"quantity":null,"schema_version":4},"kind":"fixed_public_state","schema_version":2}]))
+    });
+    if ctx.schema_version < 6 || (!crate::lowering::context::is_spell_source(ctx) && !activated)
         || !ctx.has_capability("combat.declaration.typed_components")
         || !ctx.has_capability("target.revalidate_resolution")
         || targets.len() != 1
@@ -124,6 +133,38 @@ pub(crate) fn lower_remove_from_combat(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn activated_becomes_blocked_requires_the_exact_after_blockers_gate() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+        use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+        use _np_rules_native::game::state::Zone;
+        use serde_json::json;
+        let mut ability = AbilityIR {
+            event: "activate".into(), active_zone: "battlefield".into(),
+            cost_schema: Some(json!({"text":"{T}"})),
+            target_schema: Some(json!({"categories":["permanent"],"combat_state":"unblocked_attacking","count":1,"types_any":["creature"],"zones":["battlefield"]})),
+            handlers: vec![json!({"ability":{"activation_conditions":[{"condition":{"amount":1,"counter_name":null,"fact":"current_combat_after_blockers","fact_parameter":null,"kind":"public_fact_at_least","predicate":null,"quantity":null,"schema_version":4},"kind":"fixed_public_state","schema_version":2}]}})],
+            capability_dependencies: ["activation.condition.fixed_public_state","combat.declaration.typed_components","target.revalidate_resolution","trigger.event.normalized_public_action"].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let operation = json!({"action":"become_blocked","object":"$target.0","op":"resolve_fixed_object_action","schema_version":4});
+        let targets = [TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            combat_state: Some(CombatStateFilter::UnblockedAttacking), ..Default::default()
+        }}];
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_become_blocked(&ctx, operation.as_object().unwrap(), &targets, &mut vec![])
+        };
+        assert_eq!(lower(&ability).unwrap(), Operation::BecomeBlocked { target: 0 });
+        ability.handlers[0]["ability"]["activation_conditions"][0]["condition"]["amount"] = json!(0);
+        assert!(lower(&ability).is_err());
+    }
+
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
@@ -214,7 +255,7 @@ mod tests {
         handler(&ctx, map, targets, &mut derivatives)
     }
 
-    use crate::lowering::instructions::damage_life::creature_power::{lower_bite, lower_fight};
+    use crate::lowering::instructions::damage_life::{lower_bite, lower_fight};
     use crate::lowering::instructions::library_hand::manifest::{
         lower_cloak, lower_manifest, lower_manifest_dread,
     };

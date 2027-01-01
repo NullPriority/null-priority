@@ -118,8 +118,9 @@ struct SpellSpendIdentity {
     has_devoid: bool,
     owned_by_caster: bool,
     facedown: bool,
-    mana_value_at_least_five: bool,
+    mana_value: Option<u32>,
     printed_x: bool,
+    own_commander: bool,
 }
 
 impl SpendContext {
@@ -240,7 +241,7 @@ impl SpendContext {
     ) -> Self {
         self.spell_identity = Some(SpellSpendIdentity {
             legendary, has_devoid, owned_by_caster,
-            facedown: false, mana_value_at_least_five: false, printed_x: false,
+            facedown: false, mana_value: None, printed_x: false, own_commander: false,
         });
         self
     }
@@ -253,8 +254,15 @@ impl SpendContext {
     ) -> Self {
         if let Some(identity) = self.spell_identity.as_mut() {
             identity.facedown = face_down;
-            identity.mana_value_at_least_five = !face_down && mana_value.is_some_and(|n| n >= 5);
+            identity.mana_value = if face_down { None } else { mana_value };
             identity.printed_x = !face_down && printed_x;
+        }
+        self
+    }
+
+    pub(super) fn with_own_commander(mut self, own_commander: bool) -> Self {
+        if let Some(identity) = self.spell_identity.as_mut() {
+            identity.own_commander = own_commander;
         }
         self
     }
@@ -331,6 +339,9 @@ impl SpendContext {
     }
 
     fn matches_any_subtype(self, subtypes: &[String]) -> bool {
+        if subtypes.iter().any(|subtype| self.creature_types.contains(subtype)) {
+            return true;
+        }
         if self.subtype_count == 0 || subtypes.is_empty() {
             return false;
         }
@@ -353,6 +364,7 @@ impl SpendContext {
     pub(super) fn permits_restriction(&self, restriction: &ManaSpendRestriction) -> bool {
         match restriction {
             ManaSpendRestriction::CreatureSpellOnly => self.allows_creature_only(),
+            ManaSpendRestriction::NoncastPayment => !matches!(self.purpose, SpendPurpose::Spell),
             ManaSpendRestriction::NonartifactSpellProhibited => {
                 self.allows_nonartifact_prohibited()
             }
@@ -405,8 +417,12 @@ impl SpendContext {
             ManaSpendRestriction::KickedSpellOnly => self.allows_kicked_only(),
             ManaSpendRestriction::CreatureSpellSubtype(subtype) =>
                 self.allows_creature_only() && self.creature_types.contains(subtype),
+            ManaSpendRestriction::PlaneswalkerSpellSubtypesAny(subtypes) =>
+                (self.card_types & card_type_bit(CardType::Planeswalker)) != 0
+                    && self.allows_spell_subtypes_any(subtypes),
             ManaSpendRestriction::SpellSubtypesAny(subtypes) => {
-                self.allows_spell_subtypes_any(subtypes)
+                self.allows_spell_subtypes_any(subtypes) || matches!(self.purpose, SpendPurpose::Spell)
+                    && subtypes.iter().any(|subtype| self.creature_types.contains(subtype))
             }
             ManaSpendRestriction::AbilitySubtypesAny(subtypes) => {
                 self.allows_ability_subtypes_any(subtypes)
@@ -432,7 +448,8 @@ impl SpendContext {
             }
             ManaSpendRestriction::LegendarySpellUncounterable =>
                 self.permits_restriction(&ManaSpendRestriction::LegendarySpell),
-            ManaSpendRestriction::InstantOrSorceryUncounterable => true,
+            ManaSpendRestriction::InstantOrSorceryUncounterable
+            | ManaSpendRestriction::CreatureCastRider(_) => true,
             ManaSpendRestriction::FaceUpPermanent =>
                 matches!(self.purpose, SpendPurpose::SpecialAction) && self.face_up_creature.is_some(),
             ManaSpendRestriction::FaceDownCastOrCreatureFaceUp =>
@@ -456,7 +473,13 @@ impl SpendContext {
                 }) && (self.colors & 0b1_1111) == 0 && self.creature_types.contains("eldrazi"),
             ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX =>
                 matches!(self.purpose, SpendPurpose::Spell)
-                    && self.spell_identity.is_some_and(|facts| facts.mana_value_at_least_five || facts.printed_x),
+                    && self.spell_identity.is_some_and(|facts| facts.mana_value.is_some_and(|value| value >= 5) || facts.printed_x),
+            ManaSpendRestriction::CreatureSpellManaValueAtLeastFourOrPrintedX =>
+                self.allows_creature_only()
+                    && self.spell_identity.is_some_and(|facts| facts.mana_value.is_some_and(|value| value >= 4) || facts.printed_x),
+            ManaSpendRestriction::OwnCommanderSpell =>
+                matches!(self.purpose, SpendPurpose::Spell)
+                    && self.spell_identity.is_some_and(|facts| facts.own_commander),
             ManaSpendRestriction::MonocoloredSpellOfColor(color) => {
                 matches!(self.purpose, SpendPurpose::Spell)
                     && *color != ManaColor::Colorless
@@ -521,7 +544,8 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
             ManaSpendRestriction::SpellFromZone(zone @ (Zone::Graveyard | Zone::Exile)) => {
                 Ok(Self::CastFromZonesAny(zone_bit(*zone)))
             }
-            ManaSpendRestriction::SpellTypesNone(_)
+            ManaSpendRestriction::NoncastPayment
+            | ManaSpendRestriction::SpellTypesNone(_)
             | ManaSpendRestriction::LegendarySpell
             | ManaSpendRestriction::ColorlessSpell
             | ManaSpendRestriction::MulticoloredSpell
@@ -534,7 +558,9 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
             | ManaSpendRestriction::FaceDownCastOrCreatureFaceUp
             | ManaSpendRestriction::EquipmentSpellOrEquip
             | ManaSpendRestriction::ColorlessEldraziSpellOrAbility
-            | ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX => Err(
+            | ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX
+            | ManaSpendRestriction::CreatureSpellManaValueAtLeastFourOrPrintedX
+            | ManaSpendRestriction::OwnCommanderSpell => Err(
                 "restriction needs a complete prospective spell spend context",
             ),
             ManaSpendRestriction::AbilityTypesAny(_)
@@ -545,6 +571,7 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
                 "KickedSpellOnly mana restriction is not representable in Copy ManaSpendRule",
             ),
             ManaSpendRestriction::SpellSubtypesAny(_)
+            | ManaSpendRestriction::PlaneswalkerSpellSubtypesAny(_)
             | ManaSpendRestriction::CreatureSpellSubtype(_) => Err(
                 "SpellSubtypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
@@ -555,6 +582,7 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
             | ManaSpendRestriction::BoundCreatureType { .. }
             | ManaSpendRestriction::LegendarySpellUncounterable
             | ManaSpendRestriction::InstantOrSorceryUncounterable
+            | ManaSpendRestriction::CreatureCastRider(_)
             | ManaSpendRestriction::ChosenMonocoloredSpell => Err(
                 "ChosenMonocoloredSpell mana restriction is not representable in Copy ManaSpendRule",
             ),
@@ -1038,6 +1066,31 @@ mod tests {
     const SIMIC: ManaBundle = [0, 1, 0, 0, 1, 0];
 
     #[test]
+    fn closed_restricted_stock_distinguishes_creature_value_printed_x_and_own_commander() {
+        use ManaSpendRestriction::*;
+        let creature = SpendContext::spell([CardType::Creature], [], Zone::Hand, false)
+            .with_spell_identity(false,false,true);
+        assert!(!creature.with_prospective_cast(false,Some(3),false)
+            .permits_restriction(&CreatureSpellManaValueAtLeastFourOrPrintedX));
+        assert!(creature.with_prospective_cast(false,Some(4),false)
+            .permits_restriction(&CreatureSpellManaValueAtLeastFourOrPrintedX));
+        assert!(creature.with_prospective_cast(false,Some(1),true)
+            .permits_restriction(&CreatureSpellManaValueAtLeastFourOrPrintedX));
+        assert!(!creature.with_prospective_cast(true,Some(8),true)
+            .permits_restriction(&CreatureSpellManaValueAtLeastFourOrPrintedX));
+        let sorcery = SpendContext::spell([CardType::Sorcery],[],Zone::Hand,false)
+            .with_spell_identity(false,false,true).with_prospective_cast(false,Some(7),true);
+        assert!(!sorcery.permits_restriction(&CreatureSpellManaValueAtLeastFourOrPrintedX));
+        assert!(sorcery.permits_restriction(&SpellTypesNone(vec![CardType::Creature])));
+        assert!(!creature.permits_restriction(&OwnCommanderSpell));
+        assert!(creature.with_own_commander(true).permits_restriction(&OwnCommanderSpell));
+        assert!(!SpendContext::activated_ability([CardType::Creature]).with_own_commander(true)
+            .permits_restriction(&OwnCommanderSpell));
+        assert!(creature.with_all_creature_types(true)
+            .permits_restriction(&SpellSubtypesAny(vec!["dragon".into()])));
+    }
+
+    #[test]
     fn restricted_spend_uses_frozen_cast_form_and_exact_ability_kind() {
         use ManaSpendRestriction::*;
         let source = SpendContext::activated_ability([CardType::Creature])
@@ -1481,6 +1534,25 @@ mod tests {
     }
 
     #[test]
+    fn planeswalker_subtype_mana_and_elemental_mana_have_distinct_spell_roles() {
+        let restriction = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::PlaneswalkerSpellSubtypesAny(vec!["chandra".into()]),
+            ManaSpendRestriction::SpellSubtypesAny(vec!["elemental".into()]),
+        ]);
+        let spell = |types| SpendContext::spell([types], [], Zone::Hand, false);
+        assert!(spell(CardType::Planeswalker).with_subtypes(["Chandra"]).permits_restriction(&restriction));
+        assert!(!spell(CardType::Creature).with_subtypes(["Chandra"]).permits_restriction(&restriction));
+        assert!(spell(CardType::Creature).with_subtypes(["Elemental"]).permits_restriction(&restriction));
+        assert!(spell(CardType::Creature).with_all_creature_types(true).permits_restriction(&restriction));
+        assert!(!SpendContext::activated_ability([CardType::Creature])
+            .with_subtypes(["Elemental"]).permits_restriction(&restriction));
+        let rider = ManaSpendRestriction::CreatureCastRider(
+            crate::game::artifacts::activation::CreatureCastManaRider::TemporaryHaste);
+        assert!(spell(CardType::Instant).permits_restriction(&rider));
+        assert!(SpendContext::activated_ability([CardType::Artifact]).permits_restriction(&rider));
+    }
+
+    #[test]
     fn ability_subtypes_any_and_subtype_union_evaluate_strictly() {
         let ability_dragon = ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".to_string()]);
         let union = ManaSpendRestriction::AnyOf(vec![
@@ -1508,6 +1580,16 @@ mod tests {
         assert!(!SpendContext::OTHER.permits_restriction(&union));
         assert!(ManaSpendRule::try_from(ability_dragon).is_err());
         assert!(ManaSpendRule::try_from(union).is_err());
+    }
+
+    #[test]
+    fn noncast_mana_allows_special_actions_and_payments_but_never_casts() {
+        let rule=ManaSpendRestriction::NoncastPayment;
+        assert!(SpendContext::RESOLUTION.permits_restriction(&rule));
+        assert!(SpendContext::SPECIAL_ACTION.permits_restriction(&rule));
+        assert!(SpendContext::activated_ability([CardType::Artifact]).permits_restriction(&rule));
+        assert!(!SpendContext::spell([CardType::Creature], [], Zone::Hand, false).permits_restriction(&rule));
+        assert!(!SpendContext::spell([CardType::Instant], [], Zone::Graveyard, false).permits_restriction(&rule));
     }
 
     #[test]

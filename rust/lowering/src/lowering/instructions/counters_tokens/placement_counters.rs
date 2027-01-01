@@ -99,6 +99,47 @@ use crate::lowering::quantities::counter_amount::{DynamicCounterAmount, parse_dy
 /// explicitly accepts `[Operation::AddSourceCounters { count, .. }]` and
 /// `[Operation::AddCounters { target: 0, count, .. }]` for
 /// `actor == RecipientRef::Controller` and `count > 0`.
+pub(super) fn lower_event_plus_one_amount(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>,
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if ctx.schema_version < 6 || str_field(map,"card") != Some("$event.counter_object")
+        || str_field(map,"counter") != Some("+1/+1") || ability.target_schema.is_some()
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !["counter.producer.fixed_effect", "counter.producer.fixed_event_object",
+            "counter.producer.fixed_event_trigger"].into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Ok(None);
+    }
+    let Some(amount) = map.get("amount") else { return Ok(None); };
+    let amount = if ability.event == "damage.dealt"
+        && ctx.has_capability("trigger.event.normalized_damage")
+        && *amount == serde_json::json!({
+            "binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+            "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1
+        })
+        && ability.event_condition.as_ref().and_then(|condition|
+            crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(condition).ok())
+            .is_some_and(|filter| {
+                use _np_rules_native::game::artifacts::{DamageSourceRelation, DamageRecipientFilter};
+                filter.source_relation == DamageSourceRelation::ControlledBySourceController
+                    && filter.combat_only == Some(true) && filter.recipient == DamageRecipientFilter::Player
+            })
+    {
+        EventPlusOneCounterAmount::CombatDamage
+    } else if ability.event == "creature.attacks"
+        && ctx.has_capability("counter.producer.named_doubling")
+        && *amount == serde_json::json!({"kind":"existing_named_counter_count", "schema_version":1})
+        && ability.event_condition.as_ref() == Some(&serde_json::json!({
+            "field":"source_attachment_target_ref","op":"eq","value":"$context.card"
+        }))
+    {
+        EventPlusOneCounterAmount::ExistingOnAttachedAttacker
+    } else { return Ok(None); };
+    Ok(Some(Operation::AddEventPlusOneCounters { amount }))
+}
+
 pub(crate) fn lower_offer_optional_counter_placement(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -579,6 +620,61 @@ const W8_TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
     ("counter.added", "battlefield"),
 ];
 
+pub(super) fn lower_committed_growth_counter(
+    ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, CounterKind, CardType, ControllerRelation, TriggerEvent,
+        quantity::{AmountExpr,BoundAmountRef},
+    };
+    use _np_rules_native::game::events::{Cardinality,SourceRoster,SubjectRelation,Subscription,Timing};
+    let expected = serde_json::json!({
+        "op":"place_counters","card":"$source.zone_object","counter":"growth","source":"$source",
+        "amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+            "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1}
+    });
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if ability.event != "counter.put" || ability.active_zone != "battlefield" || expected.as_object() != Some(map) {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !targets.is_empty()
+        || ability.target_schema.is_some() || !ability.modes.is_empty() || ability.effects.as_slice() != [expected]
+        || !ability.has_capability("counter.producer.fixed_event_trigger")
+        || !ability.has_capability("quantity_expression.scalar_effect_amount")
+        || !ability.has_capability("trigger.event.normalized_counter_placement")
+        || !ability.has_capability("trigger.placement.apnap")
+        || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+            Some(AbilityKind::Triggered { event:TriggerEvent::Subscription(Subscription {
+                source:SourceRoster::Battlefield, cardinality:Cardinality::EachMember,
+                timing:Timing::CounterPlaced { subject:SubjectRelation::Any, ref predicate, counter:Some(ref counter),
+                    per_counter:false,threshold:None,actor_controller:false },
+                limit:None,intervening:None,
+            }) }) if counter == "+1/+1" && predicate.zones == [Zone::Battlefield]
+                && *predicate == (_np_rules_native::game::artifacts::ObjectPredicate {
+                    zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+                    controller:ControllerRelation::ContextController,..Default::default()
+                }))
+    {
+        return Err(err("growth placement requires the committed +1/+1 cohort on controlled creatures"));
+    }
+    Ok(Some(Operation::AddSourceCountersAmount { kind:CounterKind::Growth,
+        amount:AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) }))
+}
+
+pub(crate) fn lower_opponent_extra_draw_counter(
+    ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement], _:&mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let Some(ability) = ctx.current_ability else { return Err(err("extra draw counter has no source")); };
+    if !targets.is_empty() || ctx.instruction_child_depth != 0
+        || !crate::lowering::triggers::steps_and_draw::opponent_extra_draw_counter(ctx.schema_version, ability)
+        || ability.effects[0].as_object() != Some(map)
+    {
+        return Err(err("extra draw counter requires its exact opponent draw trigger"));
+    }
+    Ok(Operation::AddSourceCounters { kind:_np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,count:1 })
+}
+
+
 /// Wave 8 fallback lowering for `place_counters` using only existing
 /// [`Operation::AddSourceCounters`] and [`Operation::AddCounters`].
 ///
@@ -593,6 +689,7 @@ const W8_TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
 ///   `w8e_21_counter_event_obj.json` counted 8).
 /// - `NeedsRuntimeVariant` (`$event.*`, `$target_group.*`) and `w8_dynamic_counters`
 ///   dynamic `amount` operands fail closed explicitly.
+
 pub(crate) fn lower_place_counters_w8(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1036,6 +1133,41 @@ mod tests {
             "types_any": [],
             "zones": ["battlefield"]
         })
+    }
+
+    #[test]
+    fn event_counter_amount_uses_sealed_combat_damage_or_attached_attacker() {
+        use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+        for (event, quantity, condition, expected) in [
+            ("damage.dealt",
+                json!({"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+                    "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1}),
+                json!({"all":[{"field":"source_controller","op":"eq","value":"$source.controller"},
+                    {"field":"target_kind","op":"eq","value":"player"},
+                    {"field":"combat","op":"truthy","value":true}]}),
+                EventPlusOneCounterAmount::CombatDamage),
+            ("creature.attacks", json!({"kind":"existing_named_counter_count","schema_version":1}),
+                json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"}),
+                EventPlusOneCounterAmount::ExistingOnAttachedAttacker),
+        ] {
+            let effect = json!({"op":"place_counters","source":"$source","card":"$event.counter_object",
+                "counter":"+1/+1","amount":quantity});
+            let (record, mut program) = make_ctx_data(event,"battlefield",vec![effect.clone()]);
+            program.abilities[0].event_condition = Some(condition);
+            program.abilities[0].capability_dependencies = [
+                "counter.producer.fixed_effect","counter.producer.fixed_event_object",
+                "counter.producer.fixed_event_trigger","trigger.event.normalized_damage",
+                "counter.producer.named_doubling",
+            ].into_iter().map(str::to_owned).collect();
+            let lower = |program: &crate::lowering::input::CardProgram| {
+                let ctx = LoweringContext::new(&record,program,6).for_ability(&program.abilities[0]).unwrap();
+                lower_event_plus_one_amount(&ctx,as_map(&effect))
+            };
+            assert!(matches!(lower(&program), Ok(Some(Operation::AddEventPlusOneCounters { amount }))
+                if amount == expected));
+            program.abilities[0].event_condition = None;
+            assert!(matches!(lower(&program), Ok(None)));
+        }
     }
 
     #[test]

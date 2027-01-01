@@ -1,11 +1,15 @@
 //! Immutable, source-pinned gameplay input emitted by the offline CardProgram exporter.
 
 pub mod action_targets;
+pub mod awaken;
+pub mod static_payment;
 pub mod activation;
+pub mod temporary_activation;
 pub mod activation_requirements;
 pub mod allocated_damage;
 pub mod attachment;
 pub mod cast_permissions;
+pub mod cast_watch;
 pub mod continuous;
 pub mod cost;
 pub mod damage_filter;
@@ -108,6 +112,7 @@ pub use instruction::{
 };
 pub use instruction_path::InstructionPath;
 pub use library::{
+    RevealedSearchPartition,
     BasicLandDestination, CombatImpulse, ImpulseDuration, LibraryInstruction, LibrarySelectionMax,
     MillFollowup, ParleyReward, RevealedTopLife,
     MillPlayer, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
@@ -125,13 +130,13 @@ pub use prevention_scope::{
 };
 pub use private_selection::{
     AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec,
-    HandSelection, LandPlacement,
+    HandSelection, KeepChoiceActor, KeepPermanentTypes, LandPlacement,
     LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
     LibrarySelection, LibrarySearchRule, SacrificeDomain, SacrificeFollowup,
 };
 pub use program::{
     AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
-    BattlefieldActivationBanScope, CounterProhibitionRule, ExertAsAttacksSpec,
+    BattlefieldActivationBanScope, CharacteristicDefinition, CounterProhibitionRule, ExertAsAttacksSpec,
     HandSizeScope, LegendRuleExemption, PlayerActivationBanScope, PlayerTargetProtection,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
@@ -610,7 +615,8 @@ impl CardDefinition {
         }
         let active = match card.zone {
             Zone::Battlefield => matches!(self.layout, CardLayout::Transform | CardLayout::Flip | CardLayout::ModalDfc),
-            Zone::Stack => self.layout.allows_back_face_on_stack(),
+            Zone::Stack => self.layout.allows_back_face_on_stack()
+                || super::effects::siege_defeat::back_spell(self).is_some(),
             _ => false,
         };
         self.secondary_face.as_ref().filter(|_| active)

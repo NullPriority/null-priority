@@ -16,6 +16,42 @@ use crate::lowering::context::{
 // 1. prohibit_next_untap -> Operation::ProhibitNextUntap (NEW opcode)
 // ============================================================================
 
+fn lower_untap_snapshot(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::instruction::UntapSnapshotScope;
+    let invalid = || err("untap prohibition requires an exact resolving spell and authored cohort");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if !crate::lowering::context::is_spell_source(ctx) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || !ctx.has_capability("untap.step.prohibit_next_controller")
+    {
+        return Err(invalid());
+    }
+    let scope = if map == json!({"op":"prohibit_next_untap","attacking_creatures_next_untap_version":1}).as_object().unwrap()
+        && targets.is_empty() && ctx.current_instruction_index == Some(1)
+        && ctx.has_capability("damage.prevention.persistent_amount")
+        && matches!(ability.effects.as_slice(), [fog, exact] if exact.as_object() == Some(map)
+            && fog == &json!({"damage_kind":"combat","duration":"until_end_of_turn","mode":"all",
+                "op":"create_damage_prevention_shield","source":"$source","subject":"*"}))
+    {
+        UntapSnapshotScope::AttackingCreatures
+    } else {
+        if ctx.current_instruction_index != Some(0) || !ctx.has_capability("target.revalidate_resolution")
+            || !matches!(ability.effects.as_slice(), [exact] if exact.as_object() == Some(map))
+        { return Err(invalid()); }
+        let expected = |scope| json!({"op":"prohibit_next_untap", "schema_version":2, "player":"$target.0","scope":scope});
+        match targets {
+            [TargetRequirement::Player] if map == expected("lands").as_object().unwrap() =>
+                UntapSnapshotScope::TargetPlayerLands,
+            [TargetRequirement::OpponentPlayer] if map == expected("creatures_and_lands").as_object().unwrap() =>
+                UntapSnapshotScope::TargetOpponentCreaturesAndLands,
+            _ => return Err(invalid()),
+        }
+    };
+    Ok(Operation::ProhibitUntapSnapshot { scope })
+}
+
 /// Lower closed `prohibit_next_untap` instructions into
 /// [`Operation::ProhibitNextUntap`].
 ///
@@ -44,16 +80,8 @@ pub(crate) fn lower_prohibit_next_untap(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "prohibit_next_untap")?;
 
-    if map.contains_key("attacking_creatures_next_untap_version") {
-        return Err(err(
-            "prohibit_next_untap with `attacking_creatures_next_untap_version` requires a set-based untap prohibition Operation",
-        ));
-    }
-    if map.contains_key("player") || map.contains_key("scope") {
-        let scope = str_field(map, "scope").unwrap_or("unknown");
-        return Err(err(format!(
-            "prohibit_next_untap player-scoped set (`scope: {scope}`) requires a player/set untap prohibition Operation"
-        )));
+    if ["attacking_creatures_next_untap_version", "player", "scope"].iter().any(|key| map.contains_key(*key)) {
+        return lower_untap_snapshot(ctx, map, targets);
     }
 
     let steps = if map.contains_key("controller_untap_step_count") {
@@ -108,6 +136,21 @@ pub(crate) fn lower_prohibit_next_untap(
                 )));
             }
             Ok(Operation::ProhibitNextUntap { target: 0, steps })
+        }
+        group if group.starts_with("$target_group.") => {
+            use crate::lowering::instructions::damage_life::resolve_target_group_slot_ref;
+            use crate::lowering::targets::is_permanent_target_list;
+            if !crate::lowering::context::is_spell_source(ctx)
+                || !ctx.has_capability("untap.step.prohibit_next_controller")
+                || !ctx.has_capability("target.revalidate_resolution")
+            {
+                return Err(err("target-group untap prohibition requires its exact resolving spell"));
+            }
+            let target = resolve_target_group_slot_ref(ctx, group, targets)?;
+            if !is_permanent_target_list(std::slice::from_ref(&targets[usize::from(target)])) {
+                return Err(err("target-group untap prohibition requires a battlefield permanent"));
+            }
+            Ok(Operation::ProhibitNextUntap { target, steps })
         }
         "$event.block_counterpart" if targets.is_empty() && map.len() == 2 => {
             use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
@@ -325,6 +368,24 @@ mod tests {
         assert!(
             lower_prohibit_next_untap(&ctx, as_map(&plain), &two_targets, &mut derivs).is_err()
         );
+    }
+
+
+    #[test]
+    fn untap_snapshot_blocks_the_exact_set_and_target_role() {
+        use _np_rules_native::game::artifacts::instruction::UntapSnapshotScope;
+        for (filter, required, shape) in [
+            ("lands", TargetRequirement::Player, UntapSnapshotScope::TargetPlayerLands),
+            ("creatures_and_lands", TargetRequirement::OpponentPlayer, UntapSnapshotScope::TargetOpponentCreaturesAndLands),
+        ] {
+            let effect = json!({"op":"prohibit_next_untap","player":"$target.0","schema_version":2,"scope":filter});
+            let (record, program) = make_ctx_data("resolve", "stack",
+                vec!["untap.step.prohibit_next_controller","target.revalidate_resolution"], effect.clone());
+            let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(lower_prohibit_next_untap(&ctx,as_map(&effect),std::slice::from_ref(&required),&mut vec![]).unwrap(),
+                Operation::ProhibitUntapSnapshot { scope: shape });
+            assert!(lower_prohibit_next_untap(&ctx,as_map(&effect),&[TargetRequirement::Creature],&mut vec![]).is_err());
+        }
     }
 
     #[test]

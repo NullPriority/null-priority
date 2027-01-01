@@ -1,9 +1,9 @@
 //! Interactive untargeted land untap choice for `Operation::ChooseUntapLands`
 //! (CR 115.1a, CR 608.2d, CR 608.2f, CR 701.26b).
 //!
-//! At resolution the resolving controller chooses up to `maximum` distinct
-//! live, face-up, phased-in battlefield lands (matching `controller_scope`),
-//! including the empty set. Chosen lands are untapped atomically through
+//! Most variants offer the resolving controller up to `maximum` live face-up
+//! lands. A scheduled upkeep gives the committed active player one mandatory
+//! choice among the lands they control. Chosen lands are untapped atomically through
 //! `events::commit_ordinary_taps` (handling CR 122.1d stun counter replacement
 //! and observer publishing). Already-untapped lands remain legal choices,
 //! matching CR / `quorune/semantic_choices/untargeted_untap.py`.
@@ -50,7 +50,12 @@ impl ChooseUntapLandsChoice {
                 "choose_untap_lands maximum must be in 1..=10",
             ));
         }
-        let actor = entry.object.controller;
+        let actor = acting_player(state, entry, controller_scope)?;
+        if controller_scope == UntapLandsControllerScope::ScheduledUpkeepPlayer
+            && !state.player(actor).is_ok_and(|player| player.in_game)
+        {
+            return Ok(None);
+        }
         if !state.player(actor).is_ok_and(|player| player.in_game) {
             return Err(invalid_state(
                 "choose_untap_lands controller is no longer in the game",
@@ -91,7 +96,7 @@ impl ChooseUntapLandsChoice {
                 "choose_untap_lands maximum must be in 1..=10",
             ));
         }
-        if entry.object.controller != self.actor
+        if acting_player(state, entry, self.controller_scope)? != self.actor
             || !state.player(self.actor).is_ok_and(|player| player.in_game)
         {
             return Err(invalid_state(
@@ -127,7 +132,7 @@ impl ChooseUntapLandsChoice {
             .collect();
         Ok(ChoiceSlot {
             id: CHOOSE_UNTAP_LANDS_SLOT.to_owned(),
-            min: 0,
+            min: u16::from(self.controller_scope == UntapLandsControllerScope::ScheduledUpkeepPlayer),
             max: maximum,
             options,
         })
@@ -156,7 +161,7 @@ impl ChooseUntapLandsChoice {
         // Re-verify live eligibility for every chosen object before committing.
         for &object in &selected {
             let card = state.object(object)?;
-            if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+            if !eligible_land_form(card, self.controller_scope) {
                 return Err(invalid_state(
                     "chosen land is no longer a live face-up permanent on the battlefield",
                 ));
@@ -171,7 +176,7 @@ impl ChooseUntapLandsChoice {
             if !facts.types.contains(&CardType::Land) {
                 return Err(invalid_state("chosen permanent is no longer a land"));
             }
-            if self.controller_scope == UntapLandsControllerScope::Controller
+            if self.controller_scope != UntapLandsControllerScope::Any
                 && facts.controller != self.actor
             {
                 return Err(invalid_state(
@@ -204,10 +209,13 @@ impl ChooseUntapLandsChoice {
             ));
         }
         let values = match selection.choices.as_slice() {
-            [] => return Ok(Vec::new()),
+            [] => &[][..],
             [choice] if choice.slot == CHOOSE_UNTAP_LANDS_SLOT => choice.values.as_slice(),
             _ => return Err(invalid("expected a single choose_untap_lands choice slot")),
         };
+        if self.controller_scope == UntapLandsControllerScope::ScheduledUpkeepPlayer && values.len() != 1 {
+            return Err(invalid("scheduled land untap requires exactly one land"));
+        }
         if values.len() > self.maximum as usize {
             return Err(invalid("cannot choose more lands than the effect maximum"));
         }
@@ -238,6 +246,30 @@ impl ChooseUntapLandsChoice {
     }
 }
 
+fn eligible_land_form(card: &crate::game::state::Card, scope: UntapLandsControllerScope) -> bool {
+    card.zone == Zone::Battlefield && !card.phased_out
+        && (!card.face_down || scope == UntapLandsControllerScope::ScheduledUpkeepPlayer)
+}
+
+fn acting_player(state: &State, entry: &StackEntry, scope: UntapLandsControllerScope) -> Result<SeatId, Error> {
+    use crate::game::events::{EventKind, TriggerContext};
+    use crate::game::scheduler::{SchedulerEvent, Step};
+    if scope != UntapLandsControllerScope::ScheduledUpkeepPlayer {
+        return Ok(entry.object.controller);
+    }
+    let TriggerContext::ActualStep { event, turn, .. } = entry.trigger_context
+    else { return Err(invalid_state("scheduled land untap requires its upkeep trigger")); };
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        || !events::event_time(state, event).is_some_and(|stamp| stamp.turn_sequence == turn)
+    {
+        return Err(invalid_state("scheduled land untap changed its actual step"));
+    }
+    let Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step:Step::Upkeep })) =
+        events::event_at(state,event).map(|row| &row.kind)
+    else { return Err(invalid_state("scheduled land untap lacks its committed upkeep")); };
+    Ok(*active)
+}
+
 fn eligible_lands(
     state: &State,
     catalog: &Catalog,
@@ -247,7 +279,7 @@ fn eligible_lands(
 ) -> Result<Vec<ObjectRef>, Error> {
     let mut lands = Vec::new();
     for card in state.battlefield() {
-        if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        if !eligible_land_form(card, controller_scope) {
             continue;
         }
         let reference = card.reference();
@@ -259,7 +291,7 @@ fn eligible_lands(
         if !facts.types.contains(&CardType::Land) {
             continue;
         }
-        if controller_scope == UntapLandsControllerScope::Controller
+        if controller_scope != UntapLandsControllerScope::Any
             && facts.controller != actor
         {
             continue;
@@ -527,6 +559,43 @@ mod tests {
                     .collect(),
             }],
         }
+    }
+
+    #[test]
+    fn scheduled_untap_requires_one_land_from_the_actual_upkeep_player() {
+        use crate::game::events::{EventKind, TriggerContext, TriggerId, TriggerReceiptId};
+        use crate::game::scheduler::{SchedulerEvent, Step};
+        let mut board = setup(1, UntapLandsControllerScope::Controller);
+        if !events::has_event_time(&board.state) {
+            events::enable_event_time(&mut board.state).unwrap();
+        }
+        board.state.scheduler.turn.number = 1;
+        board.state.scheduler.turn.step = Step::Upkeep;
+        board.state.scheduler.turn.active = OPPONENT;
+        board.state.scheduler.step_occurrence = 2;
+        let event = events::emit(&mut board.state, EventKind::Scheduler(SchedulerEvent::StepBegan {
+            active: OPPONENT,
+            step: Step::Upkeep,
+        })).unwrap();
+        let scope = UntapLandsControllerScope::ScheduledUpkeepPlayer;
+        assert!(ChooseUntapLandsChoice::prepare(&board.state, &board.catalog, &board.entry, 1, scope).is_err());
+        board.entry.trigger_context = TriggerContext::ActualStep { event, turn: 1, source_owner: CASTER };
+        board.entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        let choice = ChooseUntapLandsChoice::prepare(&board.state, &board.catalog, &board.entry, 1, scope)
+            .unwrap().unwrap();
+        let slot = choice.slot(&board.state, &board.catalog, &board.entry).unwrap();
+        assert_eq!(choice.actor(), OPPONENT);
+        assert_eq!((slot.min, slot.max, slot.options.len()), (1, 1, 1));
+        for (actor, pick) in [(CASTER, vec![board.opp_land]), (OPPONENT, vec![]),
+            (OPPONENT, vec![board.caster_land_a])]
+        {
+            assert!(choice.resolve(&mut board.state, &board.catalog, &board.entry,
+                &selection_for(pick), actor).is_err());
+        }
+        choice.resolve(&mut board.state, &board.catalog, &board.entry,
+            &selection_for(vec![board.opp_land]), OPPONENT).unwrap();
+        assert!(!board.state.object(board.opp_land).unwrap().tapped);
+        assert!(board.state.object(board.caster_land_a).unwrap().tapped);
     }
 
     #[test]

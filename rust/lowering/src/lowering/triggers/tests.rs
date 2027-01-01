@@ -38,6 +38,29 @@ fn run_lower(schema_version: u16, ability: &AbilityIR) -> LoweringResult<Option<
 }
 
 #[test]
+fn exile_counter_dispatch_accepts_only_its_proved_time_counter_source() {
+    let mut ability = make_ability("counter.removed", "exile", Some(json!({"all":[
+        {"field":"card","op":"eq","value":"$source.ref"},
+        {"field":"zone","op":"eq","value":"exile"},
+        {"field":"counter","op":"eq","value":"time"}
+    ]})), &[]);
+    ability.capability_dependencies = vec![
+        "trigger.event.normalized_counter_removal".into(), "trigger.placement.apnap".into(),
+        "trigger.exile_time_removed.create_dinosaur_token".into(),
+    ];
+    assert!(matches!(run_lower(6, &ability).unwrap(), Some(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Exile,
+            timing: Timing::CounterRemoved { subject: SubjectRelation::Source, exile_source: true, counter: Some(counter), .. },
+            ..
+        }),
+    }) if counter == "time"));
+    let condition = ability.event_condition.as_mut().unwrap();
+    condition["all"][2]["value"] = json!("lore");
+    assert!(run_lower(6, &ability).unwrap().is_none());
+}
+
+#[test]
 fn permanent_activation_matches_public_types_and_exact_effect() {
     let mut ability = make_ability("ability.nonmana.activated", "battlefield",
         Some(json!({"all":[

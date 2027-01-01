@@ -83,6 +83,47 @@ class DeclaredEffectAmountCompilerTests(unittest.TestCase):
                 self.assertFalse(compiled.material_residuals)
                 self.assertTrue(compiled.faces[0].nodes[0].effects)
 
+    def test_split_flying_damage_uses_each_selected_faces_printed_x(self):
+        left = dict(name="Overhead", type_line="Instant", mana_cost="{X}{G}", mana_value=1.0,
+                    oracle_text="Overhead deals X damage to each creature with flying.", colors=["G"])
+        right = dict(name="Underfoot", type_line="Sorcery", mana_cost="{X}{R}{R}", mana_value=2.0,
+                     oracle_text="Aftermath\nUnderfoot deals X damage to each creature without flying.",
+                     colors=["R"])
+
+        def split(back):
+            return replace(
+                generic_spell(f"{left['oracle_text']}\n//\n{back['oracle_text']}"),
+                name="Overhead // Underfoot", layout="split", type_line="Instant // Sorcery",
+                mana_cost="{X}{G} // " + back["mana_cost"], mana_value=3.0,
+                colors=("G", "R"), color_identity=("G", "R"), keywords=("Aftermath",),
+                faces=(left, back),
+            )
+
+        compiled = self.compile(split(right))
+        self.assertEqual("exact", compiled.status)
+        self.assertFalse(compiled.material_residuals)
+        for face, required, excluded in zip(compiled.faces, (("flying",), ()), ((), ("flying",))):
+            [damage] = [effect for node in face.nodes for effect in node.effects
+                        if effect["op"] == "damage_fixed_set"]
+            self.assertEqual(CastXAmountSpec().to_dict(), damage["amount"])
+            self.assertEqual("$source", damage["source"])
+            [group] = damage["groups"]
+            self.assertEqual("any", group["controller_relation"])
+            self.assertEqual(("creature",), tuple(group["query"]["types_all"]))
+            self.assertEqual(required, tuple(group["query"].get("keywords_all", ())))
+            self.assertEqual(excluded, tuple(group["query"].get("keywords_none", ())))
+
+        for malformed in (
+            dict(right, mana_cost="{R}{R}"),
+            dict(right, oracle_text=right["oracle_text"].replace("Underfoot deals", "Overhead deals")),
+            dict(right, oracle_text=right["oracle_text"] + " Draw a card."),
+        ):
+            with self.subTest(malformed=malformed):
+                refused = self.compile(split(malformed))
+                self.assertTrue(any(residual.material for residual in refused.faces[1].residuals))
+                self.assertTrue(any(effect["op"] == "damage_fixed_set"
+                                    for node in refused.faces[0].nodes for effect in node.effects))
+
     def test_public_definition_can_bind_multiple_result_slots(self):
         for text in (
             "This spell deals X damage to each creature, where X is the number of creatures on the battlefield.",

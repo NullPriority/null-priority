@@ -25,6 +25,7 @@ pub enum CreatureDamageMode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PowerDamageParticipant {
     Target(u8),
+    ControllerOfTarget(u8),
     Source,
     EachCreature,
     EachOtherCreature,
@@ -142,6 +143,21 @@ pub(crate) fn prepare_power_sweep(
         proposals.extend(proposal(&read, &facts, DamageTarget::Player(player), power)?);
     }
     Ok(proposals)
+}
+
+/// The exact battlefield creature deals its current power to its current controller.
+pub(crate) fn prepare_power_to_own_controller(
+    state: &State,
+    catalog: &Catalog,
+    object: ObjectRef,
+) -> Result<Vec<DamageProposal>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(source) = live_fighter(&read, object)? else { return Ok(Vec::new()) };
+    if !state.player(source.controller)?.in_game {
+        return Ok(Vec::new());
+    }
+    let amount = u32::try_from(source.power.unwrap_or(0)).unwrap_or(0);
+    Ok(proposal(&read, &source, DamageTarget::Player(source.controller), amount)?.into_iter().collect())
 }
 
 /// Each creature is a separate source even when several share a controller.

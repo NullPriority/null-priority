@@ -1098,8 +1098,9 @@ impl State {
         let definition = catalog.card(&object.definition)
             .ok_or(StateError::InvalidMutation("selected face has no registered definition"))?;
         let allowed = match destination {
-            Zone::Stack => definition.layout.allows_back_face_on_stack()
-                && (definition.layout != CardLayout::Prepare || object.kind == ObjectKind::Copy),
+            Zone::Stack => (definition.layout.allows_back_face_on_stack()
+                && (definition.layout != CardLayout::Prepare || object.kind == ObjectKind::Copy))
+                || crate::game::effects::siege_defeat::back_spell(definition).is_some(),
             Zone::Battlefield => definition.layout.allows_non_transformed_back_on_battlefield(),
             _ => false,
         };
@@ -1185,7 +1186,9 @@ impl State {
                 }
                 // CR 712.11 / CR 715.3b: ModalDfc and Adventure back faces may exist on stack.
                 Zone::Stack => layout.is_some_and(|layout| layout.allows_back_face_on_stack()
-                    && (layout != CardLayout::Prepare || card.kind == ObjectKind::Copy)),
+                    && (layout != CardLayout::Prepare || card.kind == ObjectKind::Copy))
+                    || catalog.card(&card.definition)
+                        .and_then(crate::game::effects::siege_defeat::back_spell).is_some(),
                 _ => false,
             };
             if allowed && (card.kind.is_card()

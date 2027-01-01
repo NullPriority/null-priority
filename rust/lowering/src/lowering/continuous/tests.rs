@@ -56,6 +56,96 @@ use super::common::{bare_creature_predicate, enchanted_condition};
 use super::grants::lower_granted_ability_fragment;
 use super::attachment::lower_attached_grants;
 
+#[test]
+fn hexproof_grants_bind_the_spacecraft_and_the_counter_receiving_creature() {
+    let (record, program) = test_record_and_program("Artifact — Spacecraft", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ship = base_ability(EVENT_EVALUATE, "battlefield", "controller-turn", &[
+        CAP_CONDITIONAL, CAP_KEYWORD_GRANT, "target.protection.hexproof_permanent",
+    ]);
+    let guard = json!({"kind":"controller_turn","schema_version":1,"amount":null,"counter_name":null});
+    let modifier = json!({"add_abilities":["Hexproof"],"power":0,"toughness":0});
+    ship.handlers = vec![json!({"handler_id":HANDLER_CONDITIONAL,"schema_version":1,"event":EVENT_EVALUATE,
+       "modifier":modifier.clone(),"source_condition":guard.clone(),
+       "target":{"kind":"source","predicate":null,"exclude_source":false,"target_controller":null,"types_all":[]}}),
+       json!({"handler_id":HANDLER_CONDITIONAL,"schema_version":1,"event":EVENT_EVALUATE,
+       "modifier":modifier,"source_condition":guard,
+       "target":{"kind":"fixed_query","predicate":{"zones":["battlefield"],"types_all":["creature"]},
+            "exclude_source":false,"target_controller":"source_controller","types_all":[]}})];
+    let lowered = lower_continuous(&ctx,&ship).unwrap();
+    assert!(matches!(lowered,Some(AbilityKind::QualifiedContinuousGroup { modifiers })
+        if modifiers.iter().any(|modifier| matches!(&modifier.base.recipients,
+            RecipientBinding::SourceObject { predicate } if predicate.types_all.is_empty()))));
+    let (other_record,other_program) = test_record_and_program("Artifact", "");
+    assert!(lower_continuous(&LoweringContext::new(&other_record,&other_program,6),&ship).is_err());
+
+    let mut history = base_ability(EVENT_EVALUATE, "battlefield", "counter-placement", &[
+        "condition.history.fixed_public_query", "condition.history.plus_one_counter_placement",
+        "continuous.ability.fixed_query_keyword_grant", "target.protection.hexproof_permanent",
+    ]);
+    history.handlers = vec![json!({
+        "handler_id":"continuous.ability.counter-placement-keyword-grant.v1","event":EVENT_EVALUATE,
+        "schema_version":1,"modifier":{"add_abilities":["Hexproof"]},
+        "condition":{"exclude_source":false,"target_controller":"source_controller",
+            "predicate":{"types_all":["creature"],"zones":["battlefield"]}}
+    })];
+    assert!(matches!(lower_continuous(&ctx,&history),
+        Ok(Some(AbilityKind::QualifiedContinuous { modifier })) if
+            modifier.condition == Some(PublicCondition::ControllerPutPlusOneOnRecipientThisTurn)));
+    history.handlers[0]["condition"]["target_controller"] = json!("source_opponents");
+    assert!(lower_continuous(&ctx,&history).is_err());
+}
+
+#[test]
+fn subtype_intersection_source_totals_and_opposing_base_toughness_use_typed_layers() {
+    let (record, program) = test_record_and_program("Creature — Human", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability(EVENT_EVALUATE, "battlefield", "fixed-anthem", &[CAP_FIXED_ANTHEM]);
+    ability.handlers = vec![json!({
+        "handler_id":HANDLER_ANTHEM, "event":EVENT_EVALUATE, "schema_version":2,
+        "condition":{"exclude_source":false,"target_controller":"source_controller",
+            "predicate":{"types_all":["creature"],"subtypes_all":["eldrazi","spawn"],"zones":["battlefield"]}},
+        "modifier":{"power":2,"toughness":1},
+    })];
+    let Some(AbilityKind::Continuous { modifier } | AbilityKind::QualifiedContinuous {
+        modifier: QualifiedContinuousModifier { base: modifier, .. },
+    }) = lower_continuous(&ctx, &ability).unwrap() else { panic!("missing subtype anthem"); };
+    assert!(matches!(modifier.recipients, RecipientBinding::Battlefield { predicate }
+        if predicate.subtypes_all == ["eldrazi", "spawn"] && predicate.subtypes_any.is_empty()));
+    ability.handlers[0]["condition"]["predicate"]["subtypes_any"] = json!(["elf"]);
+    assert!(lower_continuous(&ctx, &ability).is_err());
+
+    ability.capability_dependencies.push("quantity_expression.public_counter_total".into());
+    ability.handlers = vec![json!({
+        "handler_id":"continuous.anthem.source-counter-total-query.v4","event":EVENT_EVALUATE,"schema_version":4,
+        "condition":{"exclude_source":true,"target_controller":"source_controller",
+            "predicate":{"subtypes_all":["human"],"zones":["battlefield"]}},
+        "modifier":{"source_counter_total":true,"power":1,"toughness":1},
+    })];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower_continuous(&ctx,&ability).unwrap()
+        else { panic!("missing total-counter anthem"); };
+    assert_eq!(modifier.quantity.unwrap().quantity.domain, QueryDomain::SourceTotalCounters);
+    ability.handlers[0]["modifier"]["source_counter_total"] = json!(false);
+    assert!(lower_continuous(&ctx,&ability).is_err());
+
+    ability.capability_dependencies = vec![CAP_FIXED_SETTING.into(),
+        "continuous.characteristics.fixed_opponent_base_toughness".into()];
+    ability.handlers = vec![json!({
+        "handler_id":"continuous.characteristics.fixed-opponent-base-toughness.v1",
+        "event":EVENT_EVALUATE,"schema_version":1,"toughness":1,
+        "predicate":{"types_all":["creature"],"zones":["battlefield"]},
+    })];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower_continuous(&ctx,&ability).unwrap()
+        else { panic!("missing fixed toughness setting"); };
+    assert!(matches!(modifier.base.recipients, RecipientBinding::Battlefield { predicate }
+        if predicate.controller == ControllerRelation::Opponent));
+    assert_eq!(modifier.form_changes, [
+        AttachedFormChange::SetBaseToughness { base_toughness: 1 },
+    ]);
+    ability.handlers[0]["predicate"]["types_all"] = json!(["artifact"]);
+    assert!(lower_continuous(&ctx,&ability).is_err());
+}
+
 use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
 use serde_json::json;
 
@@ -92,6 +182,396 @@ fn base_ability(event: &str, active_zone: &str, template_id: &str, caps: &[&str]
         provenance: json!({ "template_id": template_id }),
         ..AbilityIR::default()
     }
+}
+
+#[test]
+fn combat_counterpart_lifelink_remains_bound_to_the_block_relation() {
+    let (record, program) = test_record_and_program("Creature", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability(EVENT_EVALUATE, "battlefield", "combat-counterpart-lifelink-v1",
+        &["continuous.ability.combat_counterpart_lifelink", "damage.result.lifelink"]);
+    ability.handlers = vec![json!({"event":EVENT_EVALUATE,
+        "handler_id":"continuous.ability.combat-counterpart-lifelink.v1","schema_version":1})];
+    let lowered = lower_continuous(&ctx, &ability).unwrap().unwrap();
+    let base = match lowered {
+        AbilityKind::Continuous { modifier } => modifier,
+        AbilityKind::QualifiedContinuous { modifier } => modifier.base,
+        _ => panic!("expected a combat counterpart modifier"),
+    };
+    assert!(matches!(base.recipients, RecipientBinding::SourceBlockCounterpartObject { .. }));
+    assert_eq!(base.modifier.keywords, vec![Keyword::Lifelink]);
+    let mut wrong = base.clone();
+    wrong.modifier.keywords = vec![Keyword::Deathtouch];
+    assert!(wrong.validate().is_err());
+    ability.handlers[0]["target"] = json!("all_creatures");
+    assert!(lower_continuous(&ctx, &ability).is_err());
+}
+
+#[test]
+fn as_unblocked_permission_requires_attacking_source_and_controlled_receivers() {
+    let (record, program) = test_record_and_program("Creature — Beast", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability("characteristics.evaluate", "battlefield",
+        "fixed-static-declaration-grant", &["combat.damage.assignment.as_unblocked", "continuous.characteristics.fixed_public_state"]);
+    ability.handlers = vec![json!({
+    "event": "characteristics.evaluate",
+    "handler_id": "continuous.as-unblocked-assignment.public-state.v1",
+    "modifier": {
+        "add_abilities": [],
+        "add_ability_fragments": [
+            {
+                "kind": "as_unblocked_assignment",
+                "value": {
+                    "schema_version": 1
+                }
+            }
+        ],
+        "power": 0,
+        "toughness": 0
+    },
+    "schema_version": 4,
+    "source_condition": {
+        "amount": null,
+        "counter_name": null,
+        "kind": "source_matches_query",
+        "predicate": {
+            "colorless": null,
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_subtypes": [],
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "state_predicate": {
+                "attacking": true,
+                "blocking": null,
+                "counter_name": null,
+                "enchanted": null,
+                "entered_this_turn": false,
+                "equipped": null,
+                "minimum_counter_count": null,
+                "modified": null,
+                "monstrous": null,
+                "tapped": null
+            },
+            "subtypes_all": [],
+            "subtypes_any": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": [
+                "battlefield"
+            ]
+        },
+        "quantity": null,
+        "schema_version": 2
+    },
+    "target": {
+        "exclude_source": false,
+        "kind": "fixed_query",
+        "predicate": {
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [
+                "creature"
+            ],
+            "types_any": [],
+            "zones": [
+                "battlefield"
+            ]
+        },
+        "target_controller": "source_controller",
+        "types_all": []
+    }
+})];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower_continuous(&ctx, &ability).unwrap()
+        else { panic!("expected a qualified as-unblocked grant"); };
+    assert_eq!(modifier.granted_abilities, vec![GrantedAbility::AssignCombatDamageAsUnblocked]);
+    ability.handlers[0]["target"]["target_controller"] = json!("opponent");
+    assert!(lower_continuous(&ctx, &ability).is_err());
+}
+
+#[test]
+fn aura_band_uses_the_same_source_attached_count_for_both_bounds() {
+    let (record, program) = test_record_and_program("Artifact Creature — Knight", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability("characteristics.evaluate", "battlefield",
+        "fixed-public-setting-v1", &["continuous.characteristics.fixed_public_setting", "continuous.characteristics.fixed_public_state"]);
+    ability.handlers = vec![json!({
+    "event": "characteristics.evaluate",
+    "handler_id": "continuous.characteristics.fixed-aura-count-setting.v3",
+    "modifier": {
+        "add_abilities": [],
+        "add_ability_fragments": [],
+        "add_rules_text": [],
+        "base_power": 3,
+        "base_toughness": 3,
+        "color_operations": [],
+        "power": 0,
+        "quantity": null,
+        "quantity_power": 0,
+        "quantity_toughness": 0,
+        "remove_abilities": [],
+        "remove_all_abilities": false,
+        "toughness": 0,
+        "type_operations": []
+    },
+    "schema_version": 3,
+    "source_condition": {
+        "amount": null,
+        "counter_name": null,
+        "kind": "all",
+        "schema_version": 6,
+        "terms": [
+            {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [
+                            "aura"
+                        ],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [
+                            "enchantment"
+                        ],
+                        "types_any": [],
+                        "zones": [
+                            "battlefield"
+                        ]
+                    },
+                    "schema_version": 1,
+                    "scope": "attached_to_source"
+                },
+                "schema_version": 2
+            },
+            {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_most",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [
+                            "aura"
+                        ],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [
+                            "enchantment"
+                        ],
+                        "types_any": [],
+                        "zones": [
+                            "battlefield"
+                        ]
+                    },
+                    "schema_version": 1,
+                    "scope": "attached_to_source"
+                },
+                "schema_version": 2
+            }
+        ]
+    },
+    "target": {
+        "controller": null,
+        "exclude_source": false,
+        "kind": "source",
+        "predicate": {
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": [
+                "battlefield"
+            ]
+        }
+    }
+})];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower_continuous(&ctx, &ability).unwrap()
+        else { panic!("expected a qualified source setting"); };
+    assert!(matches!(modifier.base.recipients, RecipientBinding::SourceObject { .. }));
+    assert!(modifier.condition.is_some());
+    ability.handlers[0]["source_condition"]["terms"][1]["amount"] = json!(2);
+    assert!(lower_continuous(&ctx, &ability).is_err());
+}
+
+#[test]
+fn mount_haste_keeps_its_vehicle_receiver_before_animation() {
+    let (record, program) = test_record_and_program("Artifact — Vehicle", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability("continuous", "battlefield",
+        "continuous-self-query-characteristics-v1", &["activation.tap_untap_cost.haste", "combat.attack.haste", "continuous.characteristics.query_count_modifier"]);
+    ability.handlers = vec![json!({
+    "event": "continuous",
+    "fragment": {
+        "kind": "query_characteristic_modifier",
+        "value": {
+            "add_abilities": [
+                "Haste"
+            ],
+            "calculation": "fixed_if_threshold",
+            "minimum_count": 1,
+            "power": 0,
+            "quantity": {
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "query": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [
+                        "mount"
+                    ],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": [
+                        "battlefield"
+                    ]
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            },
+            "schema_version": 1,
+            "toughness": 0
+        }
+    },
+    "handler_id": "ability.static.query-characteristic-modifier.v1",
+    "schema_version": 1
+})];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower_continuous(&ctx, &ability).unwrap()
+        else { panic!("expected a qualified source grant"); };
+    assert!(matches!(modifier.base.recipients, RecipientBinding::SourceObject { predicate }
+        if predicate.types_all.is_empty()));
+    assert_eq!(modifier.base.modifier.keywords, vec![Keyword::Haste]);
+    ability.handlers[0]["fragment"]["value"]["quantity"]["scope"] = json!("all_zones");
+    assert!(lower_continuous(&ctx, &ability).is_err());
+}
+
+#[test]
+fn named_creature_cda_rejects_a_foreign_literal_name() {
+    let (record, program) = test_record_and_program("Creature — Rat", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability("continuous", "all",
+        "continuous-query-pt-definition-v1", &["continuous.characteristics.query_power_toughness_definition", "quantity_expression.public_named_count"]);
+    ability.handlers = vec![json!({
+    "event": "continuous",
+    "fragment": {
+        "kind": "query_power_toughness_definition",
+        "value": {
+            "define_power": true,
+            "define_toughness": true,
+            "quantity": {
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "literal_name": "Test Card",
+                "mana_colors": [],
+                "multiplier": 1,
+                "offset": 0,
+                "query": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [
+                        "creature"
+                    ],
+                    "types_any": [],
+                    "zones": [
+                        "battlefield"
+                    ]
+                },
+                "reduction": "object_count",
+                "schema_version": 7,
+                "scope": "all_zones"
+            },
+            "schema_version": 1
+        }
+    },
+    "handler_id": "ability.static.query-power-toughness-definition.v1",
+    "schema_version": 1
+})];
+    let definitions = super::printed_keywords::lower_power_toughness_definition(&ctx, &ability).unwrap().unwrap();
+    assert_eq!(definitions.len(), 2);
+    assert!(definitions.iter().all(|(_, kind)| matches!(kind, AbilityKind::StatDefinition { .. })));
+    ability.handlers[0]["fragment"]["value"]["quantity"]["literal_name"] = json!("Different Rat");
+    assert!(super::printed_keywords::lower_power_toughness_definition(&ctx, &ability).is_err());
 }
 
 #[test]
@@ -6044,4 +6524,67 @@ fn source_color_protection_requires_its_own_entry_designation() {
     assert_eq!(modifier.protection,[ProtectionQuality::SourceEntryColor]);
     a.handlers[0]["condition"]=json!(null);
     assert!(lower_continuous(&ctx,&a).is_err());
+}
+
+#[test]
+fn station_stat_scaling_checks_its_unique_animated_symbol_owner() {
+    use super::printed_keywords::lower_self_query_characteristic_modifier;
+    let (record, mut program) = test_record_and_program("Artifact — Spacecraft", "");
+    let mut owner = base_ability(EVENT_EVALUATE, "battlefield", "station-symbol-scopes-v1",
+        &["continuous.characteristics.station_symbols"]);
+    owner.face_id = Some("front".into());
+    owner.key = "test-card:static:front:n2:station-symbol-scope".into();
+    owner.handlers = serde_json::from_str(r#"[{"event":"characteristics.evaluate","handler_id":"continuous.characteristics.station-symbols.v1","schema_version":1,"symbols":[{"keywords":[],"minimum":3,"power":null,"semantic_keys":["test-card:trigger:front:n2"],"toughness":null},{"keywords":["flying"],"minimum":12,"power":0,"semantic_keys":["test-card:static:front:n3","test-card:static:front:n4"],"toughness":8}]},{"event":"characteristics.evaluate","fragment":{"kind":"static_component_scope","value":{"child_semantic_keys":["test-card:static:front:n3","test-card:static:front:n4","test-card:trigger:front:n2"],"keywords":["flying"],"parent_semantic_key":"test-card:static:front:n2:station-symbol-scope","schema_version":1}},"handler_id":"ability.static.component-scope.v1","schema_version":1}]"#).unwrap();
+    let mut child = base_ability(EVENT_CONTINUOUS, "battlefield", "continuous-self-query-characteristics-v1",
+        &[CAP_QUERY_COUNT_MODIFIER, "continuous.characteristics.station_symbols"]);
+    child.face_id = Some("front".into());
+    child.key = "test-card:static:front:n4".into();
+    child.handlers = serde_json::from_str(r#"[{"event":"continuous","fragment":{"kind":"query_characteristic_modifier","value":{"add_abilities":[],"calculation":"per_matching_object","minimum_count":0,"power":1,"quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["artifact"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":1,"toughness":0}},"handler_id":"ability.static.query-characteristic-modifier.v1","schema_version":1}]"#).unwrap();
+    program.abilities.push(owner);
+    let check = |program: &CardProgram, child: &AbilityIR| {
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(child).unwrap();
+        lower_self_query_characteristic_modifier(&ctx, child)
+    };
+    assert!(matches!(check(&program, &child).unwrap(),
+        Some(AbilityKind::QualifiedContinuous { modifier }) if
+            modifier.quantity.as_ref().is_some_and(|q| q.power_per == 1 && q.toughness_per == 0
+                && q.quantity.predicate.types_all == [CardType::Artifact])
+            && matches!(&modifier.base.recipients, RecipientBinding::SourceObject { predicate }
+                if predicate.types_all == [CardType::Creature])));
+    let mut wrong_child = child.clone();
+    wrong_child.key = "test-card:static:front:n9".into();
+    assert!(check(&program, &wrong_child).is_err());
+    program.abilities[0].handlers[0]["symbols"][1]["semantic_keys"] = json!([]);
+    assert!(check(&program, &child).is_err());
+}
+
+#[test]
+fn leveler_protection_requires_the_exact_same_face_band_child() {
+    let (mut record, mut program) = test_record_and_program("Creature — Snake", "");
+    record.layout = "leveler".into();
+    let mut owner = base_ability(EVENT_EVALUATE, "battlefield", "leveler-bands-v1",
+        &[CAP_LEVELER_BANDS]);
+    owner.face_id = Some("front".into());
+    owner.key = "test-card:static:front:n2".into();
+    owner.handlers = serde_json::from_str(r#"[{"bands":[{"keywords":["Protection"],"maximum_level":7,"minimum_level":3,"power":4,"semantic_keys":["test-card:static:front:n4"],"toughness":4},{"keywords":["Protection"],"maximum_level":null,"minimum_level":8,"power":6,"semantic_keys":["test-card:static:front:n7"],"toughness":6}],"event":"characteristics.evaluate","handler_id":"continuous.characteristics.leveler-bands.v1","schema_version":1},{"event":"characteristics.evaluate","fragment":{"kind":"static_component_scope","value":{"child_semantic_keys":["test-card:static:front:n4","test-card:static:front:n7"],"keywords":["Protection"],"parent_semantic_key":"test-card:static:front:n2","schema_version":1}},"handler_id":"ability.static.component-scope.v1","schema_version":1}]"#).unwrap();
+    // The upper band's membership is still present. Both children remain in their
+    // corresponding bands, while each executable protection has its own quality.
+    let mut child = base_ability(EVENT_CONTINUOUS, "battlefield", "printed-protection-v1",
+        &[CAP_LEVELER_BANDS,CAP_PROTECTION_DEBT]);
+    child.face_id = Some("front".into());
+    child.key = "test-card:static:front:n4".into();
+    child.coverage = serde_json::from_str(r#"["generated_oracle_ir","runtime_static_handler","current_ability_fragment_required","protection","cr-711-leveler-cards"]"#).unwrap();
+    child.handlers = serde_json::from_str(r#"[{"event":"continuous","fragment":{"kind":"protection","value":{"quality":"instant","quality_kind":"card_type","schema_version":1}},"handler_id":"ability.static.protection.v1","schema_version":1}]"#).unwrap();
+    program.abilities.push(owner);
+    let check = |program: &CardProgram, child: &AbilityIR| {
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(child).unwrap();
+        lower_printed_protection(&ctx, child)
+    };
+    assert!(matches!(check(&program, &child).unwrap(),
+        Some(AbilityKind::QualifiedContinuous { modifier }) if modifier.protection.len() == 1));
+    let mut wrong = child.clone();
+    wrong.key = "test-card:static:front:n8".into();
+    assert!(check(&program, &wrong).is_err());
+    program.abilities[0].face_id = Some("back".into());
+    assert!(check(&program, &child).is_err());
 }

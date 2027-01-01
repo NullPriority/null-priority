@@ -710,6 +710,7 @@ pub(crate) fn lower_permanent_enter(
         for entry in subs {
             let Some(branches) = lower_multi_event_branch(
                 schema_version,
+                ability,
                 source,
                 entry,
                 aggregate,
@@ -846,6 +847,7 @@ fn extract_event_subscriptions(condition: &Value) -> Option<&[Value]> {
 
 fn lower_multi_event_branch(
     schema_version: u16,
+    ability: &AbilityIR,
     source: SourceRoster,
     entry: &Value,
     aggregate: bool,
@@ -883,6 +885,25 @@ fn lower_multi_event_branch(
                 limit,
                 allow_public_intervening,
             )?
+        }
+        "spell.mana_paid" if ability.has_capability("trigger.event.expend")
+            && !aggregate && limit.is_none() && source == SourceRoster::Battlefield => {
+            let Some(threshold) = condition.and_then(super::super::spell_cast::expend_threshold)
+            else { return Ok(None) };
+            Some(PermanentEnterBranch::Ready(build_sub(
+                source, Timing::Expend { threshold }, false, None,
+            )?))
+        }
+        "card.draw_except_first_draw_step" if ability.has_capability("trigger.event.normalized_card_draw")
+            && !aggregate && limit.is_none() && source == SourceRoster::Battlefield => {
+            if condition != Some(&serde_json::json!({
+                "field":"player","op":"ne","value":"$source.controller"
+            })) {
+                return Ok(None);
+            }
+            Some(PermanentEnterBranch::Ready(build_sub(
+                source, Timing::OpponentDrawExceptFirstDrawStep, false, None,
+            )?))
         }
         "room.fully_unlocked" => {
             let actor = parse_actor_relation(condition)?;
@@ -923,7 +944,7 @@ fn lower_multi_event_branch(
         "permanent.sacrificed" => lower_sacrificed_branch(source, condition, aggregate, limit)?,
         "damage.dealt" => lower_self_combat_damage_branch(source, condition, aggregate, limit)?,
         "step.begin" => lower_step_branch(source, condition, aggregate, limit)?,
-        "spell.cast" => lower_spell_cast_branch(source, condition, aggregate, limit)?,
+        "spell.cast" => lower_spell_cast_branch(ability, source, condition, aggregate, limit)?,
         "creature.attacks" => lower_creature_attacks_branch(
             schema_version,
             source,
@@ -1540,6 +1561,7 @@ fn lower_step_branch(
 }
 
 fn lower_spell_cast_branch(
+    ability: &AbilityIR,
     source: SourceRoster,
     condition: Option<&Value>,
     aggregate: bool,
@@ -1557,8 +1579,16 @@ fn lower_spell_cast_branch(
         zones: vec![Zone::Stack],
         ..ObjectPredicate::default()
     };
-
+    let controller = serde_json::json!({"field":"controller","op":"eq","value":"$source.controller"});
+    let has_x = serde_json::json!({"field":"has_x_cost","op":"truthy","value":true});
+    let first = serde_json::json!({"field":"caster_x_cost_spell_number","op":"eq","value":1});
+    let first_x = source == SourceRoster::Battlefield && !aggregate && limit.is_none()
+        && ability.has_capability("trigger.event.first_x_cost_spell_cast")
+        && super::super::common::all_exact(&clauses, &[controller, has_x.clone(), first.clone()]);
     for clause in clauses {
+        if first_x && (clause == &has_x || clause == &first) {
+            continue;
+        }
         if let Some(val) = is_atom(clause, "card", "eq")
             && val.as_str() == Some("$source.ref")
         {
@@ -1647,8 +1677,8 @@ fn lower_spell_cast_branch(
             cast_paid_mana_exceeds_source_power: false,
             source_attacking_at_controller_cast: false,
             controller_cast_creature_spell_power_min: None,
-            has_x_cost: false,
-            caster_x_cost_spell_number: None,
+            has_x_cost: first_x,
+            caster_x_cost_spell_number: first_x.then_some(1),
         },
         aggregate,
         limit,

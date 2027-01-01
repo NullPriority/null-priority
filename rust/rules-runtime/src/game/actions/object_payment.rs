@@ -19,7 +19,7 @@ use crate::game::events::{
     CounterDirection, DepartureCause, DepartureDemand, EventId, PaidCounterRemoval,
     PaidDepartureKind, QuantityDemand, ResolvedCounterLeg, ZoneProposal,
     can_pay_life_with_catalog, commit_counters_with_catalog, move_zones_for_cost,
-    pay_activation_life, pay_life_with_event, pay_selected_tap, prepare_counter_payment,
+    pay_activation_life, pay_life_with_event, pay_selected_tap, prepare_selected_counter_payment,
     prepare_resolved_counters_with_actor, publish_effect_discard,
 };
 use crate::game::layers::predicates::matches_with_state;
@@ -117,7 +117,7 @@ fn origin(cost: &ObjectCost) -> Zone {
         ObjectCost::Sacrifice { .. }
         | ObjectCost::TapOther { .. }
         | ObjectCost::TapMultiple { .. } => Zone::Battlefield,
-        ObjectCost::Discard | ObjectCost::DiscardMultiple { .. } => Zone::Hand,
+        ObjectCost::Discard | ObjectCost::DiscardMultiple { .. } | ObjectCost::RevealCreature { .. } => Zone::Hand,
         ObjectCost::ExileFromGraveyard { .. } => Zone::Graveyard,
         ObjectCost::Selected { term } => term.access.zone(),
         ObjectCost::LifePayment { .. }
@@ -348,6 +348,16 @@ fn available(
         return Ok(false);
     }
     match cost {
+        ObjectCost::RevealCreature { colorless } => {
+            if !is_other_object(chosen, source) || !payer_access_ok(card, actor, PayerAccess::OwnHand)
+                || card.physical.is_none() || card.face_down
+            {
+                return Ok(false);
+            }
+            let facts = frame.current(chosen)?;
+            Ok(facts.is_some_and(|facts| facts.has_type(CardType::Creature)
+                && (!*colorless || facts.colors.is_empty())))
+        }
         ObjectCost::Discard => {
             Ok(is_other_object(chosen, source) && payer_access_ok(card, actor, PayerAccess::OwnHand))
         }
@@ -1894,12 +1904,6 @@ pub(super) fn commit(
             for (entry, (subject, counter_kind, remove_amount)) in
                 slot_entries.into_iter().zip(plan)
             {
-                if state.object(subject)?.zone == Zone::Exile {
-                    return Err(Error::new(
-                        ErrorCode::UnsupportedCapability,
-                        "Exiled suspended card counter payment requires events/counters.rs exile support",
-                    ));
-                }
                 let paid_counter = PaidCounterRemoval {
                     payer: actor,
                     ability: ability.id.clone(),
@@ -1908,7 +1912,8 @@ pub(super) fn commit(
                     counter: counter_kind,
                     amount: remove_amount,
                 };
-                let prepared = prepare_counter_payment(state, &paid_counter)?;
+                let prepared =
+                    prepare_selected_counter_payment(state, &paid_counter, *include_suspended_exile)?;
                 let receipts = commit_counters_with_catalog(state, catalog, prepared)?;
                 let [receipt] = receipts.as_slice() else {
                     return Err(reject(
@@ -1923,6 +1928,20 @@ pub(super) fn commit(
                     tap_paid: false,
                 });
             }
+            continue;
+        }
+        if let ObjectCost::RevealCreature { colorless } = cost {
+            verify_chosen_object(
+                &CharacteristicRead::new(state, catalog), actor, source, cost, selected.object,
+                "Creature reveal card changed before payment",
+            )?;
+            let event = crate::game::events::revealed_payment::commit(
+                state, catalog, actor, source, &ability.id, selected.slot, selected.object, *colorless,
+            )?;
+            objects.push(PaidObjectCost {
+                slot: selected.slot, occurrence: selected.occurrence, object: selected.object,
+                departure_event: event, tap_paid: false,
+            });
             continue;
         }
         if let ObjectCost::CounterPlacement { amount, .. } | ObjectCost::Blight { amount, .. } = cost {
@@ -2033,9 +2052,10 @@ pub(super) fn commit(
             | ObjectCost::AnnouncedXLife
             | ObjectCost::RemoveCounter { .. }
             | ObjectCost::CounterPlacement { .. }
+            | ObjectCost::RevealCreature { .. }
             | ObjectCost::Blight { .. } => {
                 return Err(reject(
-                    "Life payment additional costs are not executed here",
+                    "Nondeparture additional costs are not executed here",
                 ));
             }
             ObjectCost::Alternative { .. } => {

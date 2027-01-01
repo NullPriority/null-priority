@@ -1042,6 +1042,7 @@ mod tests {
                         combat_source: Some(CombatDamageSourceFacts {
                             creature,
                             goaded: false,
+                            trample: false,
                             subtypes: vec![],
                             all_creature_types: false,
                         }),

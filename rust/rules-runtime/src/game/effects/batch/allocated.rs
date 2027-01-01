@@ -167,7 +167,7 @@ fn checked_doses_in(
             let expected = resolve_amount(total)?;
             validate_split_shares(*group, count, expected, damage_shares)?
         }
-        AllocatedDamage::MultiKickerEach { .. } => {
+        AllocatedDamage::SplitByAnnouncedX { .. } | AllocatedDamage::MultiKickerEach { .. } => {
             let declaration = paid_declaration.ok_or_else(|| {
                 invalid_state("multikicker allocated damage requires a paid cast declaration")
             })?;
@@ -264,6 +264,17 @@ pub(crate) fn prepare(
                 "fixed target role damage cannot carry split shares",
             ));
         }
+        let active_groups = if ability.has_mode_shape() {
+            let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+            if !matches!(body.instructions, [crate::game::artifacts::Operation::AllocatedDamage { allocation }]
+                if allocation == operand)
+            {
+                return Err(invalid_state("fixed role damage does not belong to the selected mode"));
+            }
+            body.target_groups
+        } else {
+            ability.target_groups.as_slice()
+        };
         let mut seen_groups = BTreeSet::new();
         let mut targets = Vec::new();
         for role in roles {
@@ -277,10 +288,7 @@ pub(crate) fn prepare(
                     "fixed target role damage amount must be positive",
                 ));
             }
-            let group = ability
-                .target_groups
-                .iter()
-                .find(|item| item.id == role.group)
+            let group = active_groups.iter().find(|item| item.id == role.group)
                 .ok_or_else(|| {
                     invalid_state("allocated damage missing its authored target group")
                 })?;
@@ -336,6 +344,10 @@ pub(crate) fn prepare(
                 && matches!(operand, AllocatedDamage::SplitAmount {
                     total: AmountExpr::Captured(crate::game::artifacts::quantity::BoundAmountRef::AnnouncedX), ..
                 })
+                && bindings::paid_announced_x(catalog, entry).is_ok())
+            || (group.optional_doubled_damage_split()
+                && matches!(operand, AllocatedDamage::SplitByAnnouncedX { total, .. }
+                    if group.division_spec.as_ref().is_some_and(|division| &division.total == total))
                 && bindings::paid_announced_x(catalog, entry).is_ok()))
     {
         if !damage_shares.is_empty() || declared_groups.len() != 1 {

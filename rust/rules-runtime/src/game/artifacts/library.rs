@@ -46,6 +46,15 @@ impl ParleyReward {
     }
 }
 
+/// The typed choice from a revealed search result.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevealedSearchPartition {
+    ThreeChooseOneForHand,
+    UpToFourDifferentNamesChooseTwoForGraveyard,
+    OptionalTwoOtherNamesChooseOneForHand,
+}
+
 impl ImpulseDuration {
     pub(super) fn is_default(&self) -> bool {
         matches!(self, Self::UntilEndOfNextTurn)
@@ -142,6 +151,7 @@ pub enum MillFollowup {
     /// Choose between `minimum` and `maximum` cards matching `predicate` from
     /// the controller's graveyard (not restricted to the milled cards) and put
     /// them onto the battlefield (optionally tapped).
+    OwnGraveyardToHand { maximum: u16, predicate: ObjectPredicate },
     ReturnFromOwnGraveyard {
         minimum: u16,
         maximum: u16,
@@ -187,6 +197,15 @@ impl MillFollowup {
                     return Err(invalid_artifact("mill followup minimum exceeds maximum"));
                 }
                 validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
+            Self::OwnGraveyardToHand { maximum, predicate } => {
+                if *maximum != 2 || *predicate != (ObjectPredicate {
+                    zones: vec![crate::game::state::Zone::Graveyard],
+                    types_all: vec![super::CardType::Creature], ..Default::default()
+                }) {
+                    return Err(invalid_artifact("mill and retrieve needs an exact optional creature cohort"));
+                }
+                Ok(())
             }
             Self::ReturnOneOrSourceCounter { card_type } => {
                 if !matches!(card_type, super::CardType::Creature | super::CardType::Land | super::CardType::Artifact) {
@@ -306,7 +325,12 @@ pub enum LibraryInstruction {
         #[serde(default, skip_serializing_if = "is_false")]
         normal_entry: bool,
     },
+    SearchTargetControllerLandWithBasicType { slot: u8 },
     RevealLandOrHand,
+    RevealTopDrawIfCreature,
+    LookAtEachLibraryTop,
+    LookCreatureToHandOrDraw,
+    RevealLandTappedOtherwiseDraw,
     RevealCreatureOrGraveyard,
     RevealDefendingTopLandToHand,
     RevealTopToHandLoseManaValue,
@@ -386,6 +410,7 @@ pub enum LibraryInstruction {
         target: Option<u8>,
     },
     ExploreEntrant,
+    SearchAndPartition { partition: RevealedSearchPartition },
     Parley { reward: ParleyReward },
     /// Look at a dynamically computed number of cards from the top of the
     /// controller's library, select cards according to `selection_policy` and
@@ -477,6 +502,7 @@ impl LibraryInstruction {
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
             | Self::ExploreEntrant
+            | Self::SearchAndPartition { .. }
             | Self::Parley { .. }
             | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
@@ -495,12 +521,17 @@ impl LibraryInstruction {
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
+            | Self::RevealTopDrawIfCreature
+            | Self::LookAtEachLibraryTop
+            | Self::LookCreatureToHandOrDraw
+            | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
             | Self::RevealTopToHandLife { .. }
             | Self::Explore { .. } => true,
-            Self::SearchTargetControllerBasic { slot, .. } => slot == 0,
+            Self::SearchTargetControllerBasic { slot, .. }
+            | Self::SearchTargetControllerLandWithBasicType { slot } => slot == 0,
             Self::Selection { selection } => selection.is_closed(),
             Self::ExileTopAndPermit {
                 count,
@@ -517,7 +548,12 @@ impl LibraryInstruction {
     pub(crate) fn requires_v6(self) -> bool {
         match self {
             Self::SearchTargetControllerBasic { .. }
+            | Self::SearchTargetControllerLandWithBasicType { .. }
             | Self::RevealLandOrHand
+            | Self::RevealTopDrawIfCreature
+            | Self::LookAtEachLibraryTop
+            | Self::LookCreatureToHandOrDraw
+            | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
@@ -529,6 +565,7 @@ impl LibraryInstruction {
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
             | Self::ExploreEntrant
+            | Self::SearchAndPartition { .. }
             | Self::Parley { .. }
             | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
@@ -556,7 +593,8 @@ impl LibraryInstruction {
 
     pub fn validate(self) -> Result<(), Error> {
         match self {
-            Self::RevealThroughLand { .. } | Self::ExploreEntrant => Ok(()),
+            Self::RevealThroughLand { .. } | Self::ExploreEntrant
+            | Self::SearchAndPartition { .. } => Ok(()),
             Self::Parley { reward } => {
                 if reward.token().is_some_and(|token| token.is_empty()) {
                     return Err(invalid_artifact("reveal reward needs its fixed token definition"));
@@ -577,6 +615,7 @@ impl LibraryInstruction {
                         characteristic: EffectiveStat::Power,
                         read: ObjectRead::CurrentOrDeparture,
                     } => true,
+                    AmountExpr::Captured(super::quantity::BoundAmountRef::CastSnowManaCount) => true,
                     _ => false,
                 };
                 if !supported {
@@ -795,7 +834,12 @@ impl LibraryInstruction {
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::SearchTargetControllerBasic { .. }
+            | Self::SearchTargetControllerLandWithBasicType { .. }
             | Self::RevealLandOrHand
+            | Self::RevealTopDrawIfCreature
+            | Self::LookAtEachLibraryTop
+            | Self::LookCreatureToHandOrDraw
+            | Self::RevealLandTappedOtherwiseDraw
             | Self::RevealCreatureOrGraveyard
             | Self::RevealDefendingTopLandToHand
             | Self::RevealTopToHandLoseManaValue
@@ -817,8 +861,11 @@ impl LibraryInstruction {
             | Self::MillAmountAndFollowup { player, .. }
             | Self::ExileTop { player, .. } => player.target_slot(),
             Self::ShuffleTargetPlayer => Some(0),
-            Self::PlayOpponentTopThisTurn | Self::PlayOpponentTopThreeNextOwnTurn => Some(0),
-            Self::SearchTargetControllerBasic { slot, .. } => Some(usize::from(slot)),
+            Self::SearchAndPartition { partition: RevealedSearchPartition::OptionalTwoOtherNamesChooseOneForHand } => None,
+            Self::PlayOpponentTopThisTurn | Self::PlayOpponentTopThreeNextOwnTurn
+            | Self::SearchAndPartition { .. } => Some(0),
+            Self::SearchTargetControllerBasic { slot, .. }
+            | Self::SearchTargetControllerLandWithBasicType { slot } => Some(usize::from(slot)),
             Self::Explore { target } => target.map(usize::from),
             Self::Selection {
                 selection:
@@ -844,6 +891,10 @@ impl LibraryInstruction {
                 selector: LandSelector::Basic,
                 placement: destination.to_land_placement(),
             }),
+            Self::SearchTargetControllerLandWithBasicType { .. } => Some(LandSearch {
+                selector: LandSelector::HasBasicLandType,
+                placement: LandPlacement::Battlefield,
+            }),
             Self::SearchTargetControllerBasic { normal_entry, .. } => Some(LandSearch {
                 selector: LandSelector::Basic,
                 placement: if normal_entry {
@@ -863,7 +914,8 @@ impl LibraryInstruction {
             Self::SearchBasicLand {
                 destination: BasicLandDestination::BattlefieldTapped,
             }
-            | Self::SearchTargetControllerBasic { .. } => self.land_search()
+            | Self::SearchTargetControllerBasic { .. }
+            | Self::SearchTargetControllerLandWithBasicType { .. } => self.land_search()
                 .map(|search| LibrarySelection::SearchLand { search }),
             // HandRevealed uses its dedicated reveal-to-hand resume path.
             _ => None,

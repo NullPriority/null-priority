@@ -2,6 +2,8 @@
 //! (`grant_keyword*`, `grant_ability*`, `change_type`, `set_color`, `set_base_pt`)
 //! extracted from `w9_damage_modifiers`.
 
+mod subtype_forms;
+
 use serde_json::{Map, Value};
 
 /// The typed entry payload adds the triggered subtype and Flying to its own source.
@@ -407,6 +409,9 @@ pub(crate) fn try_lower_target_subtype_characteristics_v6(
     if !char_obj.contains_key("subtype") {
         return Ok(None);
     }
+    if let Some(op) = subtype_forms::lower(ctx, map, char_obj, targets)? {
+        return Ok(Some(op));
+    }
     if ctx.schema_version < 6 {
         return Err(err(
             "apply_source_characteristics_until_end_of_turn with `characteristics.subtype` requires schema version 6+",
@@ -616,6 +621,58 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                 targets: BasicLandTypeTargetSet::Target0,
             }));
         }
+        use _np_rules_native::game::layers::Duration;
+        let linked_self_death = raw_basic == "swamp" && duration == "zone_object"
+            && str_field(char_obj, "controller_relation") == Some("any")
+            && ctx.current_instruction_index == Some(0)
+            && ctx.has_capability("zone.move.fixed_death_source_exile_after_land_type")
+            && ctx.current_ability.is_some_and(|ability| {
+                ability.event == "creature.dies" && ability.active_zone == "battlefield"
+                    && matches!(ability.effects.as_slice(), [first, second]
+                        if first.as_object() == Some(map)
+                            && *second == serde_json::json!({
+                                "op":"move_if_in_zone","death_exile_version":1,
+                                "death_exile_arrivals":"$context.death_exile_arrivals",
+                            }))
+            });
+        let supported_duration = match duration {
+            "end_of_turn" | "until_end_of_turn" => Some(Duration::UntilEndOfTurn),
+            "zone_object" => Some(Duration::ZoneObject),
+            "until_recipient_controller_untap" => Some(Duration::UntilRecipientControllerUntap),
+            _ => None,
+        };
+        if let Some(lifetime) = supported_duration
+            && map.len() == 4 && char_obj.len() == 4
+            && str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+            && map.get("schema_version").and_then(Value::as_u64) == Some(24)
+            && char_obj.get("retain_other_land_types") == Some(&Value::Bool(false))
+            && !ctx.has_instruction_children() && ctx.current_mode.is_none()
+            && (crate::lowering::context::is_event_zone(ctx, "activate", "battlefield") || linked_self_death)
+            && target_slot_is_battlefield_land(targets, false)
+            && matches!(targets, [TargetRequirement::Object { predicate }] if match str_field(char_obj, "controller_relation") {
+                Some("any") => predicate.controller == ControllerRelation::Any,
+                Some("opponent") => predicate.controller == ControllerRelation::Opponent,
+                Some("you") => predicate.controller == ControllerRelation::ContextController,
+                _ => false,
+            })
+            && ctx.has_capability("continuous.basic_land_type.fixed_setting")
+            && ctx.has_capability("continuous.resolution.fixed_target_basic_land_type")
+            && ctx.has_capability("target.revalidate_resolution")
+            && (lifetime != Duration::UntilRecipientControllerUntap
+                || ctx.has_capability("continuous.resolution.fixed_target_basic_land_type_until_untap"))
+        {
+            let basic = match raw_basic {
+                "plains" => BasicLandType::Plains,
+                "island" => BasicLandType::Island,
+                "swamp" => BasicLandType::Swamp,
+                "mountain" => BasicLandType::Mountain,
+                "forest" => BasicLandType::Forest,
+                _ => return Err(err("target basic land override needs a named basic land type")),
+            };
+            return Ok(Some(Operation::SetTargetBasicLandType {
+                target: 0, basic, duration: lifetime,
+            }));
+        }
         return Err(err(format!(
             "target basic land type override (`{basic_type}`, duration `{duration}`, retain_other_land_types={retain_other}) requires CR 305.7 land-subtype replacement and duration support on TimedModifier"
         )));
@@ -706,10 +763,22 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                 "target card_type override with `printed_only: true` requires printed-only semantics",
             ));
         }
-        if power != 0 || toughness != 0 {
-            return Err(err(
-                "single `card_type` modifier with nonzero power/toughness delta requires combined stat+type support on ModifyTargetCharacteristics",
-            ));
+        let has_delta = power != 0 || toughness != 0;
+        if has_delta && !(duration == "until_end_of_turn" && retain_types && targets.len() == 1
+            && ctx.schema_version == 6
+            && ctx.has_capability("target.revalidate_resolution")
+            && ctx.has_capability("continuous.resolution.fixed_target_card_type_addition")
+            && ctx.current_ability.is_some_and(|ability| ability.event == "activate"
+                && ability.active_zone == "battlefield" && ability.effects.len() == 1)
+            && map.len() == 4 && map.get("schema_version").and_then(Value::as_u64) == Some(20)
+            && map.get("characteristics").and_then(Value::as_object).is_some_and(|chars| chars.len() == 4)
+            && matches!(card_type, CardType::Artifact)
+            && matches!(targets, [TargetRequirement::Object { predicate }]
+                if predicate.zones == [Zone::Battlefield]
+                    && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])
+                    && predicate.types_none == [CardType::Artifact]))
+        {
+            return Err(err("combined artifact and stat modification requires its exact nonartifact creature activation"));
         }
         if duration == "zone_object"
             && !(targets.len() == 1 && ctx.has_capability("target.revalidate_resolution")
@@ -743,6 +812,18 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
             retain_types: true,
             retain_creature_subtypes: false,
             remove_all_abilities: false,
+        };
+        let op = if has_delta {
+            Operation::Sequence {
+                body: vec![
+                    op,
+                    Operation::ModifyTarget {
+                        target: 0, modifier: build_modifier(power, toughness, Vec::new())?, condition: None,
+                    },
+                ],
+            }
+        } else {
+            op
         };
         op.validate().map_err(|e| err(e.detail))?;
         return Ok(Some(op));
@@ -917,6 +998,94 @@ pub(crate) fn lower_target_condition(
         }
         _ => Err(err("unsupported target_condition combination")),
     }
+}
+
+pub(crate) fn lower_attacking_human_flying(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::object_predicate::{CombatStateFilter, ControllerRelation};
+    if str_field(map, "relation") != Some("any") || str_field(map, "keyword") != Some("Flying") {
+        return Ok(None);
+    }
+    let ability = require_ability(ctx)?;
+    require_exact_keys(map, &["op", "keyword", "query", "mode", "relation", "query_temporary_keyword"])?;
+    if ctx.schema_version < 6 || ctx.has_instruction_children() || !targets.is_empty()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || ability.template_id() != Some("fixed-typed-effect-source-attacks-trigger-v1")
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&serde_json::json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !ctx.has_capability("trigger.event.normalized_self_attack")
+        || !ctx.has_capability("combat.block.flying")
+        || !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+        || str_field(map, "op") != Some("grant_keyword_until_end_of_turn")
+        || str_field(map, "mode") != Some("grant") || map["query_temporary_keyword"].as_u64() != Some(1)
+        || map["query"].get("zones") != Some(&serde_json::json!(["battlefield"]))
+    {
+        return Err(err("attacking Human flying requires its exact source attack"));
+    }
+    let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+        &map["query"], Some(&[Zone::Battlefield]), Some(ControllerRelation::Any),
+        None, ctx.schema_version, true, true, true,
+    )?;
+    if predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        subtypes_all: vec!["human".into()],
+        combat_state: Some(CombatStateFilter::Attacking),
+        ..ObjectPredicate::default()
+    }) {
+        return Err(err("attacking Human flying requires the unqualified attacking Human creature cohort"));
+    }
+    Ok(Some(Operation::ModifySelection {
+        predicate,
+        modifier: build_modifier(0, 0, vec![Keyword::Flying])?,
+    }))
+}
+
+/// Remove an opposing cohort's indestructible before the pinned nonland sweep.
+pub(super) fn lower_opponent_nonland_indestructible_removal(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, object_predicate::ControllerRelation};
+    use serde_json::json;
+    let invalid = || err("opponent nonland keyword loss needs its ordered destruction clause");
+    let ability = require_ability(ctx)?;
+    require_exact_keys(map,&["op","keyword","query","mode","relation","query_temporary_keyword"])?;
+    let [first, sweep] = ability.effects.as_slice() else { return Err(invalid()); };
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || first.as_object() != Some(map)
+        || !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+        || !ctx.has_capability("permanent.indestructible.ordinary")
+        || !ctx.has_capability("permanent.destroy.fixed_set")
+        || str_field(map,"op") != Some("grant_keyword_until_end_of_turn")
+        || str_field(map,"mode") != Some("lose") || str_field(map,"relation") != Some("opponents")
+        || str_field(map,"keyword") != Some("Indestructible")
+        || map["query_temporary_keyword"].as_u64() != Some(1)
+        || *sweep != json!({"op":"destroy_all","source":"$source","set":{
+            "controller_relation":"any","exclude_source":false,"target_controller":null,"query":map["query"]
+        }})
+    {
+        return Err(invalid());
+    }
+    let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+        &map["query"], Some(&[Zone::Battlefield]), Some(ControllerRelation::Opponent),
+        None, ctx.schema_version, true, true, true,
+    )?;
+    if predicate != (ObjectPredicate {
+        zones:vec![Zone::Battlefield], controller:ControllerRelation::Opponent,
+        types_none:vec![CardType::Land], ..ObjectPredicate::default()
+    }) {
+        return Err(invalid());
+    }
+    Ok(Operation::ModifySelection {
+        predicate, modifier: _np_rules_native::game::layers::Modifier {
+            remove_keywords: vec![Keyword::Indestructible], ..Default::default()
+        },
+    })
 }
 
 pub(crate) fn lower_sacrifice_legendary_keyword(
@@ -1360,6 +1529,38 @@ mod tests {
     }
 
     #[test]
+    fn source_attack_flying_selects_attacking_humans_without_controller_filter() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            event_condition: Some(serde_json::json!({"field":"card","op":"eq","value":"$source.ref"})),
+            provenance: serde_json::json!({"template_id":"fixed-typed-effect-source-attacks-trigger-v1"}),
+            effects: vec![serde_json::json!({
+                "op":"grant_keyword_until_end_of_turn","keyword":"Flying","mode":"grant",
+                "relation":"any","query_temporary_keyword":1,
+                "query":{"zones":["battlefield"],"types_all":["creature"],"subtypes_all":["human"],
+                    "state_predicate":{"attacking":true,"entered_this_turn":false}}
+            })],
+            capability_dependencies: ["trigger.event.normalized_self_attack", "combat.block.flying",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn"].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_attacking_human_flying(&ctx, ability.effects[0].as_object().unwrap(), &[])
+        };
+        assert!(matches!(lower(&ability).unwrap(), Some(Operation::ModifySelection { predicate, modifier })
+            if predicate.combat_state == Some(CombatStateFilter::Attacking)
+                && predicate.controller == ControllerRelation::Any && modifier.keywords == [Keyword::Flying]));
+        ability.effects[0]["query"]["state_predicate"]["attacking"] = serde_json::json!(false);
+        assert!(lower(&ability).is_err());
+    }
+
+    #[test]
     fn legendary_indestructible_requires_paid_sacrifice_and_exact_scope() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
         let effect=serde_json::json!({
@@ -1573,6 +1774,80 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn fixed_land_replacements_keep_all_three_lifetimes_and_target_controller_roles() {
+        use _np_rules_native::game::layers::Duration;
+        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        let ab = ability_with("activate","battlefield",&[
+            "continuous.basic_land_type.fixed_setting", "continuous.resolution.fixed_target_basic_land_type",
+            "continuous.resolution.fixed_target_basic_land_type_until_untap","target.revalidate_resolution",
+        ],&[]);
+        for (wire, lifetime, printed, hash) in [
+            ("until_end_of_turn", Duration::UntilEndOfTurn,
+             "{T}: Target land an opponent controls becomes a Forest until end of turn.",
+             "5ad5940458f67d7eb9d55c2bbceb11975485af8a560251955f101baf6216a985"),
+            ("zone_object", Duration::ZoneObject,
+             "{T}: Target land an opponent controls becomes a Forest.",
+             "34b3a85e3d2f55ea7a25cd2b6aad9a078ba1b3a1423dee97022460fc53780a95"),
+            ("until_recipient_controller_untap", Duration::UntilRecipientControllerUntap,
+             "{T}: Target land an opponent controls becomes a Forest until its controller's next untap step.",
+             "c671b47c6bac6c7267e0675a24279f6c05eefc431c3ea9a6677db6f7864cdb7e"),
+        ] {
+            let record = CardRecord {
+                oracle_id: "land-setting-witness".into(),
+                name: "Land Setting Witness".into(),
+                type_line: "Artifact".into(),
+                oracle_text: printed.into(),
+                ..Default::default()
+            };
+            let lower = |effect: Value, targets: &[TargetRequirement]| {
+                let mut ability = ab.clone();
+                ability.key = format!("{}:ability:ab1", record.oracle_id);
+                ability.ability_id = "ability:ab1".into();
+                ability.face_id = Some("front".into());
+                ability.provenance = json!({
+                    "face_id":"front","source_span":{"start":0,"end":printed.len(),"line":1},
+                });
+                ability.effects = vec![effect.clone()];
+                let program = CardProgram {
+                    oracle_id: record.oracle_id.clone(),
+                    oracle_source_hash: hash.into(),
+                    faces: vec![FaceIR {
+                        face_id: "front".into(),
+                        name: record.name.clone(),
+                        type_line: record.type_line.clone(),
+                        oracle_text: printed.into(),
+                        oracle_text_hash: Some(hash.into()),
+                        ..Default::default()
+                    }],
+                    abilities: vec![ability.clone()],
+                    ..Default::default()
+                };
+                let ctx = LoweringContext::new(&record, &program, 6)
+                    .for_ability(&ability)?.for_instruction(0);
+                crate::lowering::instructions::lower_instruction(&ctx, &effect, targets)
+            };
+            let node=json!({"op":"apply_source_characteristics_until_end_of_turn","card":"$target.0","schema_version":24,
+                "characteristics":{"basic_type":"forest","controller_relation":"opponent","duration":wire,
+                    "retain_other_land_types":false}});
+            let opposed = TargetRequirement::Object { predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield],types_any:vec![CardType::Land],
+                controller:ControllerRelation::Opponent,..Default::default()
+            }};
+            assert_eq!(lower(node.clone(),std::slice::from_ref(&opposed)).unwrap(),
+                Operation::SetTargetBasicLandType {target:0,basic:BasicLandType::Forest,duration:lifetime});
+            let mut bad=node.clone();
+            bad["characteristics"]["retain_other_land_types"]=json!(true);
+            assert!(lower(bad,std::slice::from_ref(&opposed)).is_err());
+            let wrong_controller = TargetRequirement::Object { predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_any:vec![CardType::Land],
+                controller:ControllerRelation::ContextController, ..Default::default()
+            }};
+            assert!(lower(node.clone(), &[wrong_controller]).is_err());
+            assert!(lower(node,&[TargetRequirement::Creature]).is_err());
+        }
     }
 
     #[test]

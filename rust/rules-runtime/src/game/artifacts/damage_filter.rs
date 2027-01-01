@@ -56,6 +56,8 @@ pub enum DamageSourceRelation {
     /// Damage source is controlled by the triggering ability's controller
     /// (`source_controller == $source.controller`).
     ControlledBySourceController,
+    /// A commander controlled by the observing source's controller.
+    ControlledCommander,
     /// Damage source is either the triggering object itself or a permanent it is
     /// attached to (e.g. *Acquisition Octopus*).
     SourceOrAttached,
@@ -111,6 +113,7 @@ pub struct DamageDealtContext {
     pub damage_source_matches_predicate: bool,
     /// Caller-evaluated CR 109.2 opponent-source check for `DamageSourceRelation::OpponentByZone`.
     pub damage_source_is_opponent_by_zone: bool,
+    pub damage_source_is_commander: bool,
     /// Caller-evaluated check whether the damage source's current power exceeds its base power.
     pub damage_source_power_above_base: bool,
     pub target_is_player: bool,
@@ -151,6 +154,8 @@ impl DamageSourceRelation {
             Self::ControlledBySourceController => {
                 ctx.damage_source_controller == Some(ctx.trigger_controller)
             }
+            Self::ControlledCommander => ctx.damage_source_is_commander
+                && ctx.damage_source_controller == Some(ctx.trigger_controller),
             Self::SourceOrAttached => {
                 ctx.damage_source == Some(ctx.trigger_source)
                     || ctx.damage_source_attached_to_trigger_source
@@ -230,6 +235,30 @@ impl DamageRecipientFilter {
 }
 
 impl DamageDealtFilter {
+    pub fn permanent_damage_to_controller() -> Self {
+        Self {
+            recipient:DamageRecipientFilter::SourceController,
+            source_predicate:Some(ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() }),
+            ..Default::default()
+        }
+    }
+
+    pub fn controlled_commander_hits_opponent() -> Self {
+        Self {
+            combat_only:Some(true),source_relation:DamageSourceRelation::ControlledCommander,
+            source_predicate:Some(ObjectPredicate {zones:vec![Zone::Battlefield],..Default::default()}),
+            recipient:DamageRecipientFilter::OpponentOfSourceController,
+            ..Default::default()
+        }
+    }
+
+    pub fn self_combat_damage_to_player() -> Self {
+        Self {
+            combat_only:Some(true), source_relation:DamageSourceRelation::Source,
+            recipient:DamageRecipientFilter::Player, ..Default::default()
+        }
+    }
+
     /// All closed `DamageDealtFilter` descriptors require artifact schema v6.
     pub const fn requires_v6(&self) -> bool {
         true
@@ -357,6 +386,7 @@ mod tests {
             damage_source_attached_to_trigger_source: false,
             damage_source_matches_predicate: true,
             damage_source_is_opponent_by_zone: false,
+            damage_source_is_commander: false,
             damage_source_power_above_base: false,
             target_is_player: true,
             target_seat: Some(SeatId(1)),

@@ -118,32 +118,48 @@ fn tap_quantity_envelope(meta: &SourceMeta, mana: ManaCost, output: Value) -> Va
     })
 }
 
-pub(super) fn is_stash_sacrifice_quantity(
+pub(super) fn source_counter_sacrifice_quantity(
     descriptor: &Value,
     meta: &SourceMeta,
     mana: ManaCost,
-) -> bool {
+) -> Option<ManaOutput> {
+    use _np_rules_native::game::artifacts::{CounterKind, ObjectPredicate};
+    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+
     const COST: &str = "{T}, Sacrifice this artifact";
-    if mana_is_nonzero(mana)
-        || meta.cost_text != COST
-        || meta.effect_text
-            != "Add X mana of any one color, where X is the number of stash counters on this artifact."
-    {
-        return false;
+    if mana_is_nonzero(mana) || meta.cost_text != COST {
+        return None;
     }
+    let (counter, selection, symbols, colors) = match meta.effect_text.as_str() {
+        "Add X mana of any one color, where X is the number of stash counters on this artifact." =>
+            (CounterKind::Stash, "choose_one", &["B","G","R","U","W"][..], &ManaColor::ALL[..5]),
+        "Add X mana of any one color, where X is the number of petal counters on this artifact." =>
+            (CounterKind::Petal, "choose_one", &["B","G","R","U","W"][..], &ManaColor::ALL[..5]),
+        "Add {C} for each charge counter on this artifact." =>
+            (CounterKind::Charge, "fixed", &["C"][..], &[ManaColor::Colorless][..]),
+        _ => return None,
+    };
     let mut expected = tap_quantity_envelope(
         meta,
         mana,
         json!({
             "kind":"public_quantity_mana","schema_version":1,"restriction":null,
-            "selection":"choose_one","colors":["B","G","R","U","W"],
-            "amount":{"counter_name":"stash","exclude_attached_object":false,"exclude_source":false,
+            "selection":selection,"colors":symbols,
+            "amount":{"counter_name":counter.name(),"exclude_attached_object":false,"exclude_source":false,
                 "query":null,"schema_version":1,"scope":"source_counter"},
         }),
     );
     expected["ability"]["costs"]["cost_text"] = json!(COST);
     expected["ability"]["costs"]["sacrifice_source"] = json!(true);
-    *descriptor == expected
+    (*descriptor == expected).then(|| ManaOutput::Scalar {
+        amount: ScalarManaAmount::Quantity { quantity: QueryQuantity {
+            domain: QueryDomain::SourceCounter { counter },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        }},
+        domain: ManaColorDomain::FixedColors(colors.to_vec()),
+        per_unit: 1,
+    })
 }
 
 #[cfg(test)]

@@ -103,6 +103,8 @@ pub fn read_target_stat(
     }))
 }
 
+mod opponent_characteristics;
+
 /// Read a quantity for a consumer whose operand range is a signed stat.
 pub fn read_quantity(
     state: &State,
@@ -135,11 +137,13 @@ pub fn read_quantity_wide(
         | QueryDomain::SourceTotalCounters
         | QueryDomain::SourceStat { .. }
         | QueryDomain::ControllerExperienceCounters
+        | QueryDomain::ControllerLargestCreatureTypeGroup
         | QueryDomain::ControllerSpeed
         | QueryDomain::OpponentCount
         | QueryDomain::PartySize
         | QueryDomain::OpponentPoisonCounters
         | QueryDomain::ControllerLifeTotal
+        | QueryDomain::OpponentCharacteristicValue(_)
         | QueryDomain::ControllerCommanderCastCount
         | QueryDomain::PlayersAtOrBelowHalfStartingLife
         | QueryDomain::OpponentsWithMoreLands
@@ -378,6 +382,11 @@ pub fn read_quantity_wide(
             };
             Ok(Some(i64::from(value)))
         }
+        QueryDomain::ControllerLargestCreatureTypeGroup => {
+            quantity.validate()?;
+            controller_largest_creature_type_group(state, catalog, context.controller)
+                .map(|count| Some(i64::from(count)))
+        }
         QueryDomain::ControllerExperienceCounters => {
             quantity.validate()?;
             let Some(controller) = active_controller(
@@ -454,6 +463,10 @@ pub fn read_quantity_wide(
                     })?;
             }
             Ok(Some(total))
+        }
+        QueryDomain::OpponentCharacteristicValue(metric) => {
+            quantity.validate()?;
+            opponent_characteristics::read(state, catalog, context, *metric)
         }
         QueryDomain::ControllerLifeTotal => {
             quantity.validate()?;
@@ -640,6 +653,9 @@ pub fn read_quantity_wide(
             let player = state
                 .player(controller)
                 .map_err(|_| invalid_state("unspent mana count requires a known controller"))?;
+            if let [color] = quantity.predicate.colors_all.as_slice() {
+                return Ok(Some(i64::from(player.mana[color.index()])));
+            }
             let total = player.mana.iter().try_fold(0i64, |acc, &amount| {
                 checked_add_i64(
                     acc,
@@ -1470,6 +1486,20 @@ pub(crate) fn controller_largest_creature_type_group(
     Ok(max_named.saturating_add(changelings))
 }
 
+/// The payment and effect phases can inspect completed characteristics.
+pub(crate) fn public_effect_condition_holds(
+    state: &State, catalog: &Catalog, condition: &PublicCondition,
+    context: MatchContext, recipient: Option<ObjectRef>,
+) -> Result<bool, Error> {
+    if condition.is_controlled_flying_creature_threshold()
+        && let PublicCondition::QuantityAtLeast { quantity, minimum, .. } = condition
+    {
+        return Ok(read_quantity(state, catalog, quantity, context, ReadStage::Complete)?
+            .is_some_and(|value| value >= *minimum));
+    }
+    public_condition_holds(state, catalog, condition, context, recipient)
+}
+
 pub fn public_condition_holds(
     state: &State,
     catalog: &Catalog,
@@ -1480,6 +1510,7 @@ pub fn public_condition_holds(
     let subject_ref = |subject| match subject {
         ConditionSubject::Source => context.source,
         ConditionSubject::Recipient => recipient,
+        ConditionSubject::SourceAttachment => None,
     };
     match condition {
         PublicCondition::ControllerCreatedTokenThisTurn => Ok(controller_created_token_this_turn(
@@ -1490,12 +1521,16 @@ pub fn public_condition_holds(
             unique_player_maximum(state, catalog, &PlayerMaximumMetric::HandCount)?
                 == Some(context.controller)
         ),
-        PublicCondition::ControllerPutPlusOneOnSourceThisTurn => {
-            let source = context.source.ok_or_else(|| invalid_state("missing source for counter history"))?;
+        PublicCondition::ControllerPutPlusOneOnSourceThisTurn
+        | PublicCondition::ControllerPutPlusOneOnRecipientThisTurn => {
+            let object = match condition {
+                PublicCondition::ControllerPutPlusOneOnRecipientThisTurn => recipient,
+                _ => context.source,
+            }.ok_or_else(|| invalid_state("missing exact object for counter history"))?;
             Ok(current_turn_events(state)?.into_iter().any(|row| matches!(
                 &row.kind, EventKind::CounterPlaced {
                     subject, counter, amount, actor: Some(actor), ..
-                } if *subject == source && *actor == context.controller && *amount > 0
+                } if *subject == object && *actor == context.controller && *amount > 0
                     && counter == counter_name(CounterKind::PlusOnePlusOne)
             )))
         }
@@ -1522,6 +1557,58 @@ pub fn public_condition_holds(
             state.player(context.controller).is_ok_and(|player| player.in_game)
                 && state.dungeon_journey(context.controller).is_some_and(|journey| journey.has_completed_any())
         ),
+        PublicCondition::CurrentCombatAfterBlockers => {
+            use crate::game::scheduler::Step;
+            Ok(matches!(crate::game::scheduler::turn(state).step,
+                Step::DeclareBlockers | Step::CombatDamage | Step::EndCombat)
+                && !state.combat().blockers_declared().is_empty())
+        }
+        PublicCondition::FirstCombatBeforeDamage => {
+            use crate::game::scheduler::{SchedulerEvent, Step};
+            let step = crate::game::scheduler::turn(state).step;
+            Ok(step.phase_index() < Step::CombatDamage.phase_index()
+                && !current_turn_events(state)?.iter().any(|row| matches!(row.kind,
+                    EventKind::Scheduler(SchedulerEvent::StepBegan {
+                        step: Step::CombatDamage | Step::EndCombat, ..
+                    }))))
+        }
+        PublicCondition::ControlledCreatureCounterTotalAtLeast { minimum } => {
+            let creatures = super::select_battlefield(state, catalog, &ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                controller: crate::game::artifacts::ControllerRelation::ContextController,
+                ..ObjectPredicate::default()
+            }, context)?;
+            let mut remaining = *minimum;
+            for object in creatures {
+                for &count in state.object(object)?.counters.values() {
+                    remaining = remaining.saturating_sub(count);
+                    if remaining == 0 { return Ok(true); }
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::OpponentHasEmptyHand => Ok(state.live_seats().any(|seat|
+            seat != context.controller && state.objects_in(seat, Zone::Hand).is_empty()
+        )),
+        PublicCondition::ControllerUnlockedRoomDoorsAtLeast { minimum } => {
+            use crate::game::artifacts::ControllerRelation;
+            use crate::game::state::RoomDoor;
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment],
+                subtypes_any: vec!["room".into()], controller: ControllerRelation::ContextController,
+                ..ObjectPredicate::default()
+            };
+            let objects = super::select_battlefield(state, catalog, &predicate, context)?;
+            let mut count = 0u32;
+            for object in objects {
+                if let Some(doors) = &state.object(object)?.unlocked_doors {
+                    count += u32::from(doors.is_unlocked(RoomDoor::Left));
+                    count += u32::from(doors.is_unlocked(RoomDoor::Right));
+                    if count >= *minimum { return Ok(true); }
+                }
+            }
+            Ok(false)
+        }
         PublicCondition::OpponentHasLargerHand => {
             let own = state.objects_in(context.controller, Zone::Hand).len();
             Ok(state.live_seats().any(|seat| seat != context.controller && state.objects_in(seat, Zone::Hand).len() > own))
@@ -1530,6 +1617,19 @@ pub fn public_condition_holds(
             .any(|seat| state.objects_in(seat, Zone::Library).len() <= usize::from(*maximum))),
         PublicCondition::AnyHandCountAtMost { maximum } => Ok(state.live_seats()
             .any(|seat| state.objects_in(seat, Zone::Hand).len() <= usize::from(*maximum))),
+        PublicCondition::OpponentLandCountAtLeast { minimum } => {
+            let query = QueryQuantity {
+                domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+                predicate: ObjectPredicate { zones:vec![Zone::Battlefield], types_all:vec![CardType::Land],
+                    controller:crate::game::artifacts::ControllerRelation::ContextController, ..Default::default() },
+            };
+            for seat in state.live_seats().filter(|seat| *seat != context.controller) {
+                if read_quantity(state,catalog,&query,MatchContext { controller:seat, source:context.source },
+                    ReadStage::StablePublic)?.is_some_and(|count| count >= i32::from(*minimum))
+                { return Ok(true); }
+            }
+            Ok(false)
+        }
         PublicCondition::OpponentGraveyardCountAtLeast { minimum } => Ok(state.live_seats()
             .filter(|seat| *seat != context.controller)
             .any(|seat| state.objects_in(seat, Zone::Graveyard).len() >= usize::from(*minimum))),
@@ -1537,7 +1637,12 @@ pub fn public_condition_holds(
             Ok(!public_condition_holds(state, catalog, condition, context, recipient)?),
         PublicCondition::AnyGraveyardCountAtLeast { minimum } => Ok(state.live_seats()
             .any(|seat| state.objects_in(seat, Zone::Graveyard).len() >= usize::from(*minimum))),
-        PublicCondition::ControllerAttackedWithTwoDistinctCreatures => {
+        PublicCondition::ControllerAttackedWithTwoDistinctCreatures
+        | PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { .. } => {
+            let minimum = match condition {
+                PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { minimum } => *minimum as usize,
+                _ => 2,
+            };
             let mut seen = BTreeSet::new();
             for event in current_turn_events(state)? {
                 if let EventKind::Combat(CombatEvent::AttackersDeclared { player, attackers, .. }) = &event.kind
@@ -1546,7 +1651,33 @@ pub fn public_condition_holds(
                     seen.extend(attackers.iter().map(|assignment| assignment.attacker));
                 }
             }
-            Ok(seen.len() >= 2)
+            Ok(seen.len() >= minimum)
+        }
+        PublicCondition::ControllerAttackedWithSubtypeAtLeast { subtype, minimum } => {
+            if crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_err() || *minimum == 0 {
+                return Err(unsupported("attack history requires a valid creature subtype and positive threshold"));
+            }
+            let mut attackers = BTreeSet::new();
+            for row in current_turn_events(state)? {
+                let EventKind::Combat(CombatEvent::AttackersDeclared { player, attackers: assignments, declaration }) =
+                    &row.kind else { continue; };
+                if *player != context.controller || assignments.is_empty() { continue; }
+                let declaration = declaration.as_ref().filter(|declaration|
+                    declaration.active == *player && declaration.members.len() == assignments.len()
+                ).ok_or_else(|| invalid_state("subtype attack history lost its sealed attacker facts"))?;
+                for (assignment, member) in assignments.iter().zip(&declaration.members) {
+                    let facts = &member.facts;
+                    if facts.reference != assignment.attacker || facts.controller != *player
+                        || !facts.has_type(CardType::Creature)
+                    {
+                        return Err(invalid_state("subtype attack history no longer names the declared creatures"));
+                    }
+                    if facts.all_creature_types || facts.subtypes.iter().any(|kind| kind == subtype) {
+                        attackers.insert(facts.reference);
+                    }
+                }
+            }
+            Ok(attackers.len() >= *minimum as usize)
         }
         PublicCondition::ControllerAttackedThisTurn => {
             let Some(active) = active_controller(
@@ -1575,8 +1706,14 @@ pub fn public_condition_holds(
                     "stable condition cannot read completed characteristics",
                 ));
             }
-            let reference = subject_ref(*subject)
-                .ok_or_else(|| invalid_state("public condition has no bound object"))?;
+            let reference = if *subject == ConditionSubject::SourceAttachment {
+                let Some(source) = context.source else { return Ok(false); };
+                let Some(attachment) = current_object_attachment(state, source)? else { return Ok(false); };
+                attachment.recipient
+            } else {
+                subject_ref(*subject)
+                    .ok_or_else(|| invalid_state("public condition has no bound object"))?
+            };
             let Some(card) = battlefield_object(state, reference)? else {
                 return Ok(false);
             };
@@ -1613,11 +1750,13 @@ pub fn public_condition_holds(
                 | QueryDomain::SourceTotalCounters
                 | QueryDomain::SourceStat { .. }
                 | QueryDomain::ControllerExperienceCounters
+                | QueryDomain::ControllerLargestCreatureTypeGroup
                 | QueryDomain::ControllerSpeed
                 | QueryDomain::OpponentCount
                 | QueryDomain::PartySize
                 | QueryDomain::OpponentPoisonCounters
                 | QueryDomain::ControllerLifeTotal
+        | QueryDomain::OpponentCharacteristicValue(_)
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
                 | QueryDomain::OpponentsWithMoreLands
@@ -1950,7 +2089,8 @@ pub fn public_condition_holds(
                 }
             }
         }
-        PublicCondition::SourceAttackedThisTurn => {
+        PublicCondition::SourceAttackedThisTurn | PublicCondition::SourceAttackedBattleThisTurn => {
+            let requires_battle = matches!(condition, PublicCondition::SourceAttackedBattleThisTurn);
             let source = context.source.ok_or_else(|| {
                 invalid_state("source attacked condition requires its exact source")
             })?;
@@ -1961,7 +2101,9 @@ pub fn public_condition_holds(
                 {
                     attackers
                         .iter()
-                        .any(|assignment| assignment.attacker == source)
+                        .any(|assignment| assignment.attacker == source && (!requires_battle
+                            || assignment.permanent.is_some_and(|recipient|
+                                recipient.kind == crate::game::combat::AttackedPermanentKind::Battle)))
                 } else {
                     false
                 }
@@ -2902,6 +3044,7 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::OpponentsWhoDrewAtLeastTwo
         | TurnMetric::OpponentsWhoHadTwoLandsEnter
         | TurnMetric::PlayersWhoDiscarded
+        | TurnMetric::ControllerDamageReceived
         | TurnMetric::ControllerTokensCreated => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
@@ -3459,6 +3602,9 @@ fn read_turn_history(
             }
             total
         }
+        TurnMetric::ControllerDamageReceived =>
+            crate::game::events::damage_received_in_turn_rows(turn_rows, active)
+                .map_err(|_| invalid_state("damage received total overflow"))?,
         TurnMetric::LifeLost { scope } => {
             let mut total = 0i64;
             for row in turn_rows {
@@ -4686,6 +4832,114 @@ mod tests {
             .code,
             ErrorCode::UnsupportedCapability
         );
+    }
+
+    #[test]
+    fn effect_flying_threshold_reads_completed_keywords_and_never_stable_feedback() {
+        let creature = def(SMALL_CREATURE,"Flyer",vec![CardType::Creature],vec!["bird"],vec![ManaColor::Blue],
+            Some(ManaCost { generic:0, colored:[0,1,0,0,0,0] }),Some((2,2)),AbilityKind::Spell);
+        let mut flyer = creature;
+        flyer.keywords = vec![crate::game::artifacts::Keyword::Flying];
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![flyer]).unwrap();
+        let state = State::from_fixture(&catalog, Fixture {
+            game_id:"completed-flying".into(), seed:7, first_player:A, config:GameConfig::default(),
+            players: vec![FixturePlayer { label:"A".into(),life:40 }, FixturePlayer { label:"B".into(),life:40 }],
+            cards: vec![FixtureCard {definition:SMALL_CREATURE.into(),owner:A,controller:A,
+                zone:Zone::Battlefield,tapped:false,commander:false}],
+        }).unwrap();
+        let predicate = ObjectPredicate {
+            zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+            controller:crate::game::artifacts::ControllerRelation::ContextController,
+            keywords_all:vec![crate::game::artifacts::Keyword::Flying], ..Default::default()
+        };
+        let condition = PublicCondition::QuantityAtLeast { subject:ConditionSubject::Source,minimum:1,
+            quantity:QueryQuantity {domain:QueryDomain::Battlefield,predicate,reduction:QueryReduction::Count} };
+        assert!(condition.validate_for_effect().is_ok());
+        assert!(condition.validate_stable().is_err());
+        assert!(public_effect_condition_holds(&state,&catalog,&condition,MatchContext {controller:A,source:None},None).unwrap());
+        assert!(!public_effect_condition_holds(&state,&catalog,&condition,MatchContext {controller:B,source:None},None).unwrap());
+        let mut bad = condition.clone();
+        let PublicCondition::QuantityAtLeast { quantity, .. } = &mut bad else { panic!(); };
+        quantity.predicate.keywords_all = vec![crate::game::artifacts::Keyword::Haste];
+        assert!(bad.validate_for_effect().is_err());
+        assert!(public_condition_holds(&state,&catalog,&PublicCondition::OpponentHasEmptyHand,
+            MatchContext {controller:A,source:None},None).unwrap());
+        assert!(!public_condition_holds(&state,&catalog,&PublicCondition::ControllerUnlockedRoomDoorsAtLeast { minimum:2 },
+            MatchContext {controller:A,source:None},None).unwrap());
+    }
+
+    #[test]
+    fn subtype_attack_history_uses_declaration_facts_after_attacker_leaves() {
+        use crate::game::combat::{AttackAssignment, AttackDeclaration, DeclaredAttack};
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            SMALL_CREATURE, "School Scout", vec![CardType::Creature], vec!["merfolk"],
+            vec![ManaColor::Blue], Some(ManaCost { generic: 1, colored: [0; 6] }),
+            Some((2, 2)), AbilityKind::Spell,
+        )]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "subtype-attack-history".into(), seed: 7, first_player: A,
+            config: GameConfig::default(), players: vec![
+                FixturePlayer { label: "A".into(), life: 20 },
+                FixturePlayer { label: "B".into(), life: 20 },
+            ], cards: vec![FixtureCard { definition: SMALL_CREATURE.into(), owner: A,
+                controller: A, zone: Zone::Battlefield, tapped: false, commander: false }],
+        }).unwrap();
+        let attacker = state.battlefield().next().unwrap().reference();
+        let assignment = AttackAssignment { attacker, defender: B, permanent: None };
+        let facts = crate::game::layers::current_characteristics(&state, &catalog, attacker).unwrap().unwrap();
+        let declaration = AttackDeclaration { active: A, members: vec![DeclaredAttack {
+            facts, recipient: assignment.recipient(), commander: None, token: Some(false),
+            attached_attack_sources: vec![], had_counter: false, equipment: vec![], saddled: false,
+        }] };
+        let holds = |state: &State, controller, minimum, subtype: &str| {
+            public_condition_holds(state, &catalog,
+                &PublicCondition::ControllerAttackedWithSubtypeAtLeast { subtype: subtype.into(), minimum },
+                MatchContext { controller, source: None }, None).unwrap()
+        };
+        assert!(!holds(&state, A, 1, "merfolk"));
+        events::publish_attack_declaration(&mut state, &catalog, declaration.clone(), vec![assignment]).unwrap();
+        events::publish_attack_declaration(&mut state, &catalog, declaration, vec![assignment]).unwrap();
+        state.move_object(attacker, Zone::Graveyard, None).unwrap();
+        assert!(holds(&state, A, 1, "merfolk"));
+        assert!(!holds(&state, A, 2, "merfolk"));
+        assert!(!holds(&state, B, 1, "merfolk"));
+        assert!(!holds(&state, A, 1, "bear"));
+    }
+
+    #[test]
+    fn public_green_mana_quantity_tracks_controller_pool_and_refuses_other_colors() {
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            SMALL_CREATURE, "Grizzly", vec![CardType::Creature], vec!["bear"],
+            vec![ManaColor::Green], Some(ManaCost { generic: 1, colored: [0; 6] }),
+            Some((2, 2)), AbilityKind::Spell,
+        )]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "green-mana-quantity".into(), seed: 7, first_player: A,
+            config: GameConfig::default(), players: vec![
+                FixturePlayer { label: "A".into(), life: 20 },
+                FixturePlayer { label: "B".into(), life: 20 },
+            ], cards: vec![],
+        }).unwrap();
+        let mut pool = [0; 6];
+        pool[ManaColor::Green.index()] = 3;
+        pool[ManaColor::Red.index()] = 5;
+        state.set_mana(A, pool).unwrap();
+        state.set_mana(B, [1; 6]).unwrap();
+        let mut quantity = QueryQuantity { domain: QueryDomain::ControllerUnspentMana,
+            reduction: QueryReduction::Count, predicate: ObjectPredicate {
+                colors_all: vec![ManaColor::Green], ..ObjectPredicate::default()
+            }
+        };
+        let read = |state: &State, controller, quantity: &QueryQuantity| {
+            read_quantity(state, &catalog, quantity, MatchContext { controller, source: None }, ReadStage::StablePublic)
+        };
+        assert_eq!(read(&state, A, &quantity).unwrap(), Some(3));
+        assert_eq!(read(&state, B, &quantity).unwrap(), Some(1));
+        pool[ManaColor::Green.index()] = 0;
+        state.set_mana(A, pool).unwrap();
+        assert_eq!(read(&state, A, &quantity).unwrap(), Some(0));
+        quantity.predicate.colors_all = vec![ManaColor::Red];
+        assert!(read(&state, A, &quantity).is_err());
     }
 
     #[test]

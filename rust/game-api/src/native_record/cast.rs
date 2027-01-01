@@ -35,9 +35,11 @@ use crate::{
 pub(super) enum CastPath {
     Printed,
     Flashback,
+    GrantedFlashback,
     Escape,
     Overload,
     Cleave,
+    Awaken,
     Evoke,
     Bestow,
     Madness,
@@ -63,9 +65,11 @@ impl CastPath {
         match method {
             CastMethod::Printed => Self::Printed,
             CastMethod::Flashback => Self::Flashback,
+            CastMethod::GrantedFlashback => Self::GrantedFlashback,
             CastMethod::Escape => Self::Escape,
             CastMethod::Overload => Self::Overload,
             CastMethod::Cleave => Self::Cleave,
+            CastMethod::Awaken => Self::Awaken,
             CastMethod::Evoke => Self::Evoke,
             CastMethod::Bestow => Self::Bestow,
             CastMethod::Madness => Self::Madness,
@@ -91,9 +95,11 @@ impl CastPath {
         match option {
             "normal" | "printed" => Some(Self::Printed),
             "flashback" => Some(Self::Flashback),
+            "granted_flashback" => Some(Self::GrantedFlashback),
             "escape" => Some(Self::Escape),
             "overload" => Some(Self::Overload),
             "cleave" => Some(Self::Cleave),
+            "awaken" => Some(Self::Awaken),
             "evoke" => Some(Self::Evoke),
             "bestow" => Some(Self::Bestow),
             "madness" => Some(Self::Madness),
@@ -120,9 +126,11 @@ impl CastPath {
         match self {
             Self::Printed => "normal",
             Self::Flashback => "flashback",
+            Self::GrantedFlashback => "granted_flashback",
             Self::Escape => "escape",
             Self::Overload => "overload",
             Self::Cleave => "cleave",
+            Self::Awaken => "awaken",
             Self::Evoke => "evoke",
             Self::Bestow => "bestow",
             Self::Madness => "madness",
@@ -149,11 +157,12 @@ impl CastPath {
             Self::LibraryTopLife => Some(Zone::Library),
             Self::WebSlinging | Self::Offering | Self::Disguise | Self::Sneak => Some(Zone::Hand),
             Self::GraveyardDiscard | Self::JumpStart | Self::Aftermath | Self::Harmonize => Some(Zone::Graveyard),
-            Self::Flashback | Self::Escape => Some(Zone::Graveyard),
+            Self::GrantedFlashback | Self::Flashback | Self::Escape => Some(Zone::Graveyard),
             Self::Madness | Self::Foretell | Self::Plot => Some(Zone::Exile),
             Self::Printed
             | Self::Overload
             | Self::Cleave
+            | Self::Awaken
             | Self::Evoke
             | Self::Bestow
             | Self::Spectacle
@@ -678,6 +687,7 @@ mod tests {
             (CastMethod::Escape, "escape", Some(Zone::Graveyard)),
             (CastMethod::Overload, "overload", None),
             (CastMethod::Cleave, "cleave", None),
+            (CastMethod::Awaken, "awaken", None),
             (CastMethod::Evoke, "evoke", None),
             (CastMethod::Bestow, "bestow", None),
             (CastMethod::Madness, "madness", Some(Zone::Exile)),

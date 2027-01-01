@@ -215,7 +215,7 @@ fn validate_scan<'a>(
         return Err(invalid_state("Discover lost its parent or player"));
     }
     match super::path::operation_at(catalog, entry, path)? {
-        Operation::Discover { amount }
+        Operation::Discover { amount, .. }
             if scan.actor == entry.object.controller
                 && amounts::magnitude(state, catalog, entry, amount)? == scan.limit => {}
         Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target } => {
@@ -592,7 +592,10 @@ fn start_move(
 ) -> Result<EffectProgress, Error> {
     let (proposals, options) = movement(state, entry, &step)?;
     if proposals.is_empty() {
-        return Ok(completed(true));
+        return match step {
+            Move::Bottom { scan } => finish_bottom(state, catalog, entry, scan, &[]),
+            _ => Ok(completed(true)),
+        };
     }
     let prepared = events::prepare_zone_with_options(state, catalog, proposals, options)?;
     finish_move(state, catalog, entry, path, step, prepared)
@@ -643,16 +646,36 @@ fn finish_move(
             }
             start_move(state, catalog, entry, path, Move::Bottom { scan })
         }
-        Move::Bottom { scan } => finish_bottom(state, scan, &arrivals),
+        Move::Bottom { scan } => finish_bottom(state, catalog, entry, scan, &arrivals),
     }
 }
 
 fn finish_bottom(
-    state: &mut State, scan: EventId, arrivals: &[events::ZoneArrival],
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    scan_event: EventId,
+    arrivals: &[events::ZoneArrival],
 ) -> Result<EffectProgress, Error> {
-    let actor = scan_receipt(state, scan)
-        .ok_or_else(|| invalid_state("Missing scan receipt"))?
-        .actor;
+    let scan = scan_receipt(state, scan_event)
+        .ok_or_else(|| invalid_state("Missing scan receipt"))?;
+    if scan.stack != entry.id || scan.path.root() != entry.instruction {
+        return Err(invalid_state("Discover bottom settlement lost its instruction"));
+    }
+    let actor = scan.actor;
+    let treasure = match (scan.hit, super::path::operation_at(catalog, entry, scan.path)?) {
+        (Some(hit), Operation::Discover { tapped_treasure_difference: Some(token), .. }) => {
+            // The scan bound the exact exiled occurrence, whereas the child may
+            // now be on the stack or the found card in hand. Its printed card
+            // identity survives either move; a spell's cast face does not change this comparison.
+            let definition = state.retained_object_definition(hit.id)
+                .and_then(|id| catalog.card(id))
+                .filter(|definition| discover_card_is_eligible(definition, scan.limit))
+                .ok_or_else(|| invalid_state("Discover treasure lost its exact discovered card"))?;
+            Some((token, scan.limit - discover_mana_value(definition)))
+        }
+        _ => None,
+    };
     let landed: Vec<_> = arrivals
         .iter()
         .filter(|arrival| arrival.destination == Zone::Library)
@@ -682,6 +705,11 @@ fn finish_bottom(
             bottom.swap(index, swap);
         }
         state.finish_scry(actor, window.len(), window, &[], &bottom)?;
+    }
+    if let Some((token, count @ 1..)) = treasure {
+        super::tokens::create_with_flags(
+            state, catalog, entry, token, actor, count, true, false, None, false,
+        )?;
     }
     Ok(completed(true))
 }
@@ -967,7 +995,7 @@ fn finish_declared_cast(
 ) -> Result<EffectProgress, Error> {
     let (proposals, options) = movement(state, entry, &Move::Bottom { scan })?;
     if proposals.is_empty() {
-        return Ok(completed(true));
+        return finish_bottom(state, catalog, entry, scan, &[]);
     }
     let demands = proposals.iter().map(|proposal|
         (proposal.object, events::DepartureDemand::default())).collect();
@@ -977,7 +1005,7 @@ fn finish_declared_cast(
         return Err(invalid_state("Discover cannot suspend after committing the child"));
     };
     let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)?;
-    finish_bottom(state, scan, &arrivals)
+    finish_bottom(state, catalog, entry, scan, &arrivals)
 }
 
 #[cfg(test)]
@@ -1047,6 +1075,7 @@ mod tests {
                     targets: vec![],
                     instructions: vec![Operation::Discover {
                         amount: AmountExpr::Fixed(3),
+                        tapped_treasure_difference: None,
                     }],
                     costs: None,
                     modes: vec![],

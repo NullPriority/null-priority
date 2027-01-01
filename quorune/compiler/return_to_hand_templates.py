@@ -233,6 +233,11 @@ def targeted_public_graveyard_return_to_hand_effect_template(
 def targeted_return_to_hand_effect_template(
     text: str,
 ) -> TargetedReturnToHandEffectTemplate | None:
+    if re.fullmatch(r"return target permanent you own to (?:your|its owner['’]s) hand\.", text.strip(), re.I):
+        return TargetedReturnToHandEffectTemplate(
+            ReturnToHandTarget.PERMANENT,
+            target_spec=DirectPermanentTargetSpec(owner_relation="you"),
+        )
     if re.fullmatch(r"return target creature you own to (?:your|its owner['’]s) hand\.", text.strip(), re.I):
         return TargetedReturnToHandEffectTemplate(ReturnToHandTarget.OWNED_CREATURE)
     match = re.fullmatch(

@@ -9,6 +9,20 @@ use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
+fn exact_wheel_before_cipher(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
+    wheel: &Map<String, Value>,
+) -> bool {
+    let [first, terminal] = ability.effects.as_slice() else { return false };
+    ability.event == "resolve" && ability.active_zone == "stack"
+        && ctx.current_instruction_index == Some(0) && !ctx.has_instruction_children()
+        && first.as_object() == Some(wheel)
+        && terminal.as_object().is_some_and(|node|
+            crate::lowering::cast_permissions::cipher::lower_encode_cipher(
+                &ctx.for_instruction(1), node, &[], &mut vec![],
+            ).is_ok())
+}
+
 /// Lower schema-v6 `discard_hands_then_draw` strictly via `discard_lib_impulsive::parse_discard_hands_then_draw`.
 ///
 /// - `Standard { reduction: WheelReduction::None, offset: 0 }` maps to the existing
@@ -79,7 +93,8 @@ pub(crate) fn lower_discard_hands_then_draw_none(
                 matches!((ability.event.as_str(), ability.active_zone.as_str()),
                     ("resolve", "stack") | ("activate", "battlefield"))
                     && ability.has_capability("zone.discard.whole_hand_result")
-                    && ability.target_schema.is_none() && ability.effects.len() == 1
+                    && ability.target_schema.is_none() && (ability.effects.len() == 1
+                        || exact_wheel_before_cipher(ctx, ability, map))
             }) => Ok(Operation::DiscardHandsDrawGreatest),
         WheelReduction::Own => {
             let players = match players_spec {
@@ -185,6 +200,42 @@ mod tests {
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().expect("json object").clone()
+    }
+
+    #[test]
+    fn greatest_wheel_admits_only_the_terminal_same_face_cipher_companion() {
+        let wheel = json!({
+            "op":"discard_hands_then_draw","actor":"$controller","players":"all",
+            "reduction":"greatest","offset":0,"schema_version":1
+        });
+        let mut spell = AbilityIR {
+            event:"resolve".into(),active_zone:"stack".into(),face_id:Some("front".into()),
+            effects:vec![wheel.clone(),json!({"op":"encode_cipher"})],
+            capability_dependencies:vec!["casting.lifecycle.cipher".into(),"zone.discard.whole_hand_result".into()],
+            handlers:vec![json!({"event":"resolve","handler_id":"casting.lifecycle.cipher.v1","schema_version":1})],
+            ..Default::default()
+        };
+        let mut companion = AbilityIR {
+            event:"characteristics.evaluate".into(),active_zone:"exile".into(),face_id:Some("front".into()),
+            capability_dependencies:vec!["casting.lifecycle.cipher".into(),
+                "continuous.ability.fixed_query_grant".into()],
+            handlers:vec![json!({"event":"characteristics.evaluate",
+                "handler_id":"continuous.ability.cipher-encoding.v1","schema_version":1})],
+            ..Default::default()
+        };
+        let record = CardRecord::default();
+        let check = |spell: &AbilityIR, companion: &AbilityIR| {
+            let program = CardProgram { abilities:vec![spell.clone(),companion.clone()], ..Default::default() };
+            let mut ctx = LoweringContext::new(&record,&program,6).for_instruction(0);
+            ctx.current_ability = Some(&program.abilities[0]);
+            lower_discard_hands_then_draw_none(&ctx,wheel.as_object().unwrap(),&[],&mut vec![])
+        };
+        assert_eq!(check(&spell,&companion).unwrap(), Operation::DiscardHandsDrawGreatest);
+        companion.face_id = Some("back".into());
+        assert!(check(&spell,&companion).is_err());
+        companion.face_id = Some("front".into());
+        spell.effects.push(json!({"op":"draw","count":1,"player":"$controller","private":true}));
+        assert!(check(&spell,&companion).is_err());
     }
 
     #[test]

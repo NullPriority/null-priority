@@ -21,11 +21,14 @@ use super::context::{LoweringContext, LoweringResult, err, str_field};
 pub use super::quantities::lower_counter_kind;
 
 pub(crate) mod control_stack_turns;
+pub(super) mod creature_modifiers;
 pub(crate) mod counters_tokens;
 pub(crate) mod damage_life;
 pub(crate) mod give_control;
 mod helpers;
 pub(crate) mod library_hand;
+mod hand_sequences;
+pub(super) use hand_sequences::lower as lower_hand_sequence;
 pub(crate) mod modifiers_keywords;
 pub(crate) mod permanent_state;
 pub(crate) mod zone_moves;
@@ -139,21 +142,39 @@ type Handler = fn(
 /// Exact opcode dispatch table — zero card-name dispatch, zero silent fallbacks.
 const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Damage & combat-power interaction
+    ("p2_b6_41_compleat_devotion", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b6_43_enlarge", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b5_24_thwip", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b7_11_flunk", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b6_02_bleed_dry", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b6_46_ob_nixiliss_cruelty", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b6_03_necrotic_wound", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b7_30_growth_cycle", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b5_59_joraga_invocation", creature_modifiers::lower_fixed_creature_modifier),
+    ("p2_b7_01_take_to_the_streets", creature_modifiers::lower_fixed_creature_modifier),
     ("damage", lower_damage),
+    ("etb_damage_and_tap_matching_permanents", damage_life::entrant_damage_cohort::lower),
     ("rakshasa_vizier_graveyard_exile_growth", counters_tokens::lower_graveyard_exile_counter_growth),
     ("damage_each_opponent", lower_damage_batch),
     ("damage_fixed_set", lower_damage_fixed_set),
     ("creature_power_damage", lower_creature_power_damage),
     // Life & drain
     ("life", lower_life),
+    ("etb_each_opponent_party_drain", damage_life::entry_party_drain::lower),
     ("lose_life", lower_lose_life),
     ("drain_each_opponent", lower_life_batch),
     ("drain_opponent", lower_drain_opponent),
     ("lose_life_each_opponent", lower_life_batch),
+    ("foul_tongue_shriek_attacking_drain", damage_life::recipient_sets::lower_attacking_creature_drain),
     ("life_loss_then_gain_actual", lower_life_batch),
     // Draw
     ("draw", lower_draw),
+    ("draw_with_actions", damage_life::lower_draw_reveal_discard_nonland),
     ("draw_each_player", lower_draw_each_player),
+    ("ophidian_unblocked_optional_draw_no_combat_damage", control_stack_turns::lower_unblocked_optional_draw),
+    ("p2_b7_35_rubblebelt_raiders", crate::lowering::triggers::combat::legacy_attack_results::lower_effect),
+    ("p2_b6_14_brazen_blademaster_attack", crate::lowering::triggers::combat::legacy_attack_results::lower_effect),
+    ("p2_b7_28_cavalcade_of_calamity", crate::lowering::triggers::combat::legacy_attack_results::lower_effect),
     // Destroy / bounce / exile / reanimate / shuffle-target
     ("destroy", lower_destroy),
     ("destroy_all", lower_destroy_all),
@@ -215,7 +236,12 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     // Counters & Station
     ("place_counters", lower_place_counters),
+    ("p2_b2_21_leela_add_counter", counters_tokens::placement_counters::lower_opponent_extra_draw_counter),
+    ("adjust_each_counter_kind_on_target", counters_tokens::lower_adjust_target_counter_kinds),
+    ("sacrifice_source_if_event_counter_threshold",
+        crate::lowering::triggers::combat::attached_attack_counters::lower_sacrifice),
     ("place_counters_then_grant_captured_keyword", counters_tokens::lower_captured_counter_set),
+    ("entered_this_turn_counters_draw", counters_tokens::lower_entered_creature_counter_draw),
     ("put_self_counter_if_damaged_opponent_this_turn", counters_tokens::lower_end_step_damage_counter),
     ("station", lower_station_instruction),
     ("place_counters_on_set", lower_place_counters_on_set),
@@ -249,6 +275,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Tap / untap / regenerate / combat declaration restrictions
     ("tap", lower_tap),
     ("untap", lower_untap),
+    ("clear_named_counters_then_untap_source", permanent_state::counter_reset::lower_clear_named_counters_then_untap_source),
     ("untap_targets", permanent_state::untap::lower_untap_targets),
     ("regenerate", lower_regenerate),
     ("resolve_fixed_object_action", control_stack_turns::combat_steps::lower_become_blocked),
@@ -266,8 +293,13 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         library_hand::selection::lower_any_player_land_sacrifice,
     ),
     ("reveal_each_library_top", library_hand::parley::lower),
+    ("public_library_piles", library_hand::selection_lib_impulsive::lower_public_library_piles),
     ("scry", lower_scry),
     ("surveil", lower_surveil),
+    (
+        "p2_b2_32_concoct_reanimate",
+        zone_moves::graveyard_return::lower_after_surveil_creature_return,
+    ),
     ("mill", lower_mill),
     ("explore", lower_explore),
     (
@@ -317,7 +349,9 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("put_cards_from_hand", library_hand::lower_put_cards_from_hand),
     ("discard_all", lower_discard_all),
     // Public zone sets / control flow / attachments / stack / turns / resources
+    ("turn_died_gy_batch_return", zone_moves::graveyard_history::lower_optional_creatures_to_hand),
     ("move_public_zone_set", lower_move_public_zone_set),
+    ("choose_creature_mana_parity_exile", crate::lowering::choose_option::zone_set::lower_parity_exile),
     ("offer_optional_effect", lower_offer_optional_effect),
     ("offer_draw", lower_offer_draw),
     ("sequence", lower_sequence),
@@ -335,6 +369,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("extra_turn", lower_extra_turn),
     ("schedule_turn_skip", lower_skip_next_turn),
     ("grant_cast_permission", lower_grant_cast_permission),
+    ("grant_target_graveyard_flashback", super::cast_permissions::graveyard::lower_graveyard_flashback),
+    ("grant_graveyard_spell_set_flashback", super::cast_permissions::graveyard::lower_graveyard_flashback),
     ("grant_owned_graveyard_turn_play", crate::lowering::cast_permissions::graveyard::lower_grant_owned_graveyard_turn_play),
     ("add_one_mana", lower_add_one_mana),
     // V6 lowered opcodes (fail closed on unsupported sub-shapes)
@@ -692,6 +728,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         give_control::lower_give_control,
     ),
     (
+        "give_control_set",
+        super::gain_control::transfer::lower_give_control_set,
+    ),
+    (
         "exchange_permanent_control",
         super::gain_control::transfer::lower_exchange_permanent_control,
     ),
@@ -782,7 +822,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "choose_control_recipient",
-        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
+        super::gain_control::transfer::lower_choose_control_recipient,
     ),
     (
         "choose_card_name",
@@ -934,6 +974,11 @@ pub fn lower_instruction_with_groups(
     {
         return zone_moves::exile::lower_airbend_groups(ctx, effect, targets, target_groups);
     }
+    if let Some(grant) = crate::lowering::activations::temporary_bounce::lower_spell(
+        ctx, effect, targets, target_groups,
+    )? {
+        return Ok(grant);
+    }
     if let Some(grant) = crate::lowering::activations::temporary_mana::lower_spell(ctx, effect)? {
         if !targets.is_empty() || !target_groups.is_empty() {
             return Err(err("temporary land mana grant has no announced targets"));
@@ -982,7 +1027,19 @@ pub fn lower_instruction_with_groups(
     if effect.pointer("/copy_batch/kind").and_then(Value::as_str) == Some("announced_opponent_creatures") {
         return counters_tokens::token_batch::lower_announced_opponent_copy_batch(ctx, effect, targets, target_groups);
     }
-    if matches!(target_groups.first().map(|g| g.count), Some(TargetCount::Fixed(2 | 3)))
+    if effect.get("op").and_then(Value::as_str) == Some("apply_if_public_condition")
+        && effect.pointer("/condition/kind").and_then(Value::as_str) == Some("announced_x_additional_tokens")
+    {
+        return counters_tokens::token_batch::lower_announced_x_token_threshold(
+            ctx, effect, targets, target_groups, derivatives,
+        );
+    }
+    if let Some(operation) = counters_tokens::token_batch::lower_selected_copy_batch(
+        ctx, effect, targets, target_groups,
+    )? {
+        return Ok(operation);
+    }
+    if matches!(target_groups.first().map(|g| g.count), Some(TargetCount::Fixed(1..=3)))
         && ctx.current_ability.is_some_and(|ability| ability.effects.first()
             .and_then(|first| first.get("op")).and_then(Value::as_str)
             == Some("return_opposing_graveyard_targets_to_owner_hand"))
@@ -991,12 +1048,22 @@ pub fn lower_instruction_with_groups(
                 let [first, followup] = TargetGroup::opposing_return_body(target_groups)
                     .ok_or_else(|| err("opposing return needs two exact target groups"))?;
                 let max = match &followup {
-                    Operation::Destroy { target } | Operation::Reanimate { target, .. } => *target,
+                    Operation::Destroy { target } | Operation::Reanimate { target, .. }
+                    | Operation::AddCounters { target, .. } => *target,
                     _ => return Err(err("unrecognized return followup")),
                 };
                 let groups = ab.target_schema.as_ref().and_then(|schema| schema.get("groups"))
                     .and_then(Value::as_array).ok_or_else(|| err("missing opposing return group labels"))?;
-                let result = if max == 2 {
+                let result = if max == 1 {
+                    if !ab.has_capability("counter.producer.fixed_effect")
+                        || ab.template_id() != Some("opposing-graveyard-return-then-targeted-result-v1")
+                        || !ab.cost_schema.as_ref().is_some_and(|cost| cost["text"] == "{T}")
+                    {
+                        return Err(err("opposing return lacks its exact paid source and independent counter placement"));
+                    }
+                    serde_json::json!({"op":"place_counters","card":"$target_group.clause_1.0",
+                        "counter":"+1/+1","amount":1,"source":"$source"})
+                } else if max == 2 {
                     serde_json::json!({"op":"destroy","card":"$target_group.clause_1.0"})
                 } else {
                     serde_json::json!({"op":"reanimate","card":"$target_group.clause_1.0",
@@ -1027,6 +1094,12 @@ pub fn lower_instruction_with_groups(
     {
         return Err(err("simultaneous cycling permanent returns need precommit Aura attachment choices"));
     }
+    if !target_groups.is_empty() && ctx.current_ability.is_some_and(|ability|
+        ability.target_schema.as_ref().is_some_and(|schema|
+            damage_life::grouped_drain::has_drain_and_creature_clauses(schema, &ability.effects)))
+    {
+        return damage_life::grouped_drain::lower(ctx, effect, targets, target_groups);
+    }
     if !target_groups.is_empty() {
         let map = effect
             .as_object()
@@ -1045,17 +1118,30 @@ pub fn lower_instruction_with_groups(
             );
         }
         match op {
+            "place_counters" | "counter_unless_pay" if ctx.current_ability
+                .is_some_and(counters_tokens::sets::has_counter_power_tax) =>
+            {
+                return counters_tokens::sets::lower_counter_power_tax(ctx, effect, targets, target_groups);
+            }
+            "scaled_counters_incremental_growth" => {
+                return counters_tokens::sets::lower_three_scaled_creature_roles(
+                    ctx, effect, targets, target_groups,
+                );
+            }
+            "damage_fixed_set" if map.contains_key("fixed_target_role_damage") && ctx.current_mode.is_some() =>
+                return damage_life::scoped_damage::lower_modal_fixed_roles(ctx, map, targets, target_groups),
+            "damage_fixed_set" if map.get("spell_x_each_target_version").and_then(Value::as_u64) == Some(1) =>
+                return damage_life::scoped_damage::lower_bounded_spell_x_damage(ctx, map, targets, target_groups),
             "reanimate_targets" if ctx.has_capability("zone.reanimate.returned_creature_counters") => {
                 return zone_moves::lower_small_graveyard_creatures_then_counter(ctx, map, targets, target_groups);
             }
             "reanimate" if map.get("controller").and_then(Value::as_str) == Some("$target.owner.0") => {
                 return zone_moves::lower_optional_target_owner_reanimation(ctx, map, targets, target_groups);
             }
-            "bounce" | "return_graveyard_card_to_owner_hand"
-                if ctx.current_ability.is_some_and(|ability| ability.effects.as_slice() == [
-                    serde_json::json!({"op":"bounce","card":"$target_group.clause_0.0"}),
-                    serde_json::json!({"op":"return_graveyard_card_to_owner_hand","card":"$target_group.clause_1.0"}),
-                ]) =>
+            "bounce" | "destroy" | "return_graveyard_card_to_owner_hand" | "return_graveyard_targets_to_owner_hand"
+                if ctx.current_ability.is_some_and(|ability| {
+                    zone_moves::uses_battlefield_then_own_graveyard_return(&ability.effects)
+                }) =>
             {
                 return zone_moves::lower_battlefield_then_own_graveyard_return(
                     ctx, effect, targets, target_groups,
@@ -1127,6 +1213,20 @@ pub fn lower_instruction_with_groups(
             }
             "phase_out_permanent" if targets.is_empty() => {
                 return permanent_state::phasing::lower_phase_out_group(ctx, target_groups, effect);
+            }
+            "return_graveyard_targets_to_owner_hand" if ctx.has_capability("card.return.own_graveyard_per_color") => {
+                if ctx.schema_version < 6 || !targets.is_empty()
+                    || !_np_rules_native::game::artifacts::TargetGroup::own_graveyard_per_color(target_groups)
+                    || !crate::lowering::context::is_spell_source(ctx) || ctx.has_instruction_children()
+                    || ctx.current_ability.and_then(|ability| ability.destination.as_deref()) != Some("exile")
+                    || effect != &serde_json::json!({"op":"return_graveyard_targets_to_owner_hand",
+                        "cards":"$targets","maximum_targets":5})
+                    || !helpers::has_all_caps(ctx, &["target.revalidate_resolution",
+                        "resolution.effect.fixed_homogeneous_target_set","zone.exile.resolving_spell"])
+                {
+                    return Err(err("per-color graveyard return differs from its announced optional positions"));
+                }
+                return Ok(Operation::ReturnAnnouncedGraveyardTargetsToHand);
             }
             "return_graveyard_targets_to_owner_hand" | "damage_fixed_set"
                 if ctx.current_ability.is_some_and(|ability| ability.target_schema.as_ref()
@@ -1216,6 +1316,27 @@ pub fn lower_instruction_with_groups(
                     ctx, effect, targets, target_groups,
                 );
             }
+            "remove_all_counters" if ctx.current_ability
+                .is_some_and(counters_tokens::has_optional_creature_counter_removal) =>
+            {
+                return counters_tokens::lower_optional_creature_counter_removal(
+                    ctx, effect, targets, target_groups,
+                );
+            }
+            "destroy_targets" if ctx.current_mode.is_some()
+                && zone_moves::destruction_removal_sac::is_paid_modal_relic_destruction(effect) =>
+            {
+                return zone_moves::destruction_removal_sac::lower_paid_modal_relic_destruction(
+                    ctx,effect,targets,target_groups,
+                );
+            }
+            "exile_public_graveyard_targets" if ctx.current_mode.is_some()
+                && zone_moves::announced_move::is_modal_twice_x_graveyard_exile(effect) =>
+            {
+                return zone_moves::announced_move::lower_modal_twice_x_graveyard_exile(
+                    ctx, effect, targets, target_groups,
+                );
+            }
             "exile_public_graveyard_targets" if effect.pointer("/followup/outcome")
                 .and_then(Value::as_str) == Some("drain_two_once") =>
             {
@@ -1255,7 +1376,7 @@ pub fn lower_instruction_with_groups(
             "creature_power_damage"
                 if map.get("source").and_then(Value::as_object).and_then(|source| str_field(source, "kind")) == Some("source_attachment") =>
             {
-                return damage_life::creature_power::lower_enchanted_fight(ctx, map, targets, target_groups);
+                return damage_life::lower_enchanted_fight(ctx, map, targets, target_groups);
             }
             "apply_source_characteristics_until_end_of_turn"
                 if map.contains_key("subtype_set_result") =>
@@ -1365,6 +1486,13 @@ pub fn lower_instruction_with_groups(
                     derivatives,
                 );
             }
+            "draw_each_player" if ctx.current_ability
+                .is_some_and(crate::lowering::choose_option::selected_players::uses_announced_players) =>
+            {
+                return crate::lowering::choose_option::selected_players::lower_whole_hand_then_fixed_draw(
+                    ctx, map, targets,
+                );
+            }
             "draw_each_player" => {
                 return library_hand::draw::lower_draw_each_player_with_groups(
                     ctx,
@@ -1390,7 +1518,8 @@ pub fn lower_instruction_with_groups(
                 if targets.is_empty()
                     && (op != "draw"
                         || (map.get("count").is_some_and(Value::is_object)
-                            && str_field(map, "player").is_some_and(|s| s.starts_with("$target.")))) =>
+                            && str_field(map, "player").is_some_and(|s| s.starts_with("$target.")))
+                        || str_field(map, "player").is_some_and(|s| s.starts_with("$target_group."))) =>
             {
                 let mut expanded = Vec::new();
                 for group in target_groups {

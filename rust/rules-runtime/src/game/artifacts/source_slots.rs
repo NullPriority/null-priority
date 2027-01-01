@@ -5,6 +5,7 @@ mod entry_payments;
 mod cast_payments;
 mod station;
 mod miracle;
+pub(super) mod static_sources;
 pub(crate) use miracle::members as miracle_source_members;
 
 use self::token_abilities::{accepts_exact_creature_target, attack_life_token_creator, exact_attack_gain_life_child, exact_opponent_graveyard_choice, exact_sacrifice_mana_child, exact_self_death_damage_child, room_token_creator_on_own_face};
@@ -122,6 +123,10 @@ pub(crate) enum SlotRepresentation {
         parent: String,
         wire_sha256: String,
     },
+    SpellGrantedBounceActivation {
+        parent: String,
+        wire_sha256: String,
+    },
     PrintedCombatTrigger {
         keyword: PrintedCombatKeyword,
         wire_sha256: String,
@@ -149,6 +154,22 @@ pub(crate) enum SlotRepresentation {
     DiscardSquadPrice {
         wire_sha256: String,
         spell_wire_sha256: String,
+    },
+    ConspireCost {
+        spell_wire_sha256: String,
+    },
+    PermanentGiftPrice {
+        wire_sha256: String,
+        spell_wire_sha256: String,
+    },
+    OpponentDerivedStat {
+        metric: super::quantity::OpponentCharacteristicMetric,
+        power_sha256: String,
+        toughness_sha256: String,
+    },
+    TappedTimeEntry {
+        tapped_sha256: String,
+        counters_sha256: String,
     },
     NonlegendaryPartnerWith {
         companion: String,
@@ -186,6 +207,13 @@ pub(crate) enum SlotRepresentation {
     },
     SecondaryPermanentSpell {
         wire_sha256: String,
+    },
+    IntrinsicSiegeDefeat {
+        defense_entry: String,
+        printed_defense: u32,
+        reverse_spell: String,
+        trigger_wire_sha256: String,
+        spell_wire_sha256: String,
     },
 }
 
@@ -496,6 +524,13 @@ pub enum DerivativeAbilityKind {
     RoleDeparture,
 }
 
+/// Authored modal choice shapes that can own an untargeted sacrifice-mana token.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModalSacrificeManaChoice {
+    ChooseOne,
+    RepeatableThree,
+}
+
 impl DerivativeAbilityKind {
     pub fn source_ability_id(self, face: &str, line: u32) -> String {
         match self {
@@ -611,6 +646,38 @@ impl DerivativeAbilityKind {
         }
     }
 
+    pub fn graveyard_exile_creator_path(
+        self, creator: &AbilityDefinition, token: &str,
+    ) -> Option<super::instruction_path::InstructionPath> {
+        use super::instruction_path::{EffectCondition, InstructionBranch, InstructionPath};
+        use super::{AbilityKind, ActivationAccess, ActivationResult, Operation};
+        use crate::game::state::Zone;
+        if self != Self::Triggered || creator.has_mode_shape()
+            || !matches!(&creator.kind, AbilityKind::Activated { activation }
+                if activation.access == ActivationAccess::BattlefieldController
+                    && activation.result == ActivationResult::Stack)
+        {
+            return None;
+        }
+        let [Operation::Sequence { body }] = creator.instructions.as_slice() else { return None };
+        let [Operation::Exile { target: 0 }, Operation::Conditional {
+            condition: EffectCondition::PriorZoneCardType {
+                slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+            },
+            then_body, else_body,
+        }] = body.as_slice() else { return None };
+        if !else_body.is_empty() || !matches!(then_body.as_slice(), [Operation::CreateToken {
+            token: id, count: 1, recipient: None, tapped: false, attacking: false, cleanup: None,
+        }] if id == token) {
+            return None;
+        }
+        let path = InstructionPath::flat(0)?.child(InstructionBranch::Sequence, 1)?
+            .child(InstructionBranch::Then, 0)?;
+        (super::derivative_address::require_derivative_path(
+            token, &creator.id, 6, Some(&path),
+        ).ok()? == path).then_some(path)
+    }
+
     pub fn creator_root(self, creator: &AbilityDefinition, token: &str) -> Option<usize> {
         use super::{AbilityKind, Operation};
         use super::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
@@ -619,7 +686,14 @@ impl DerivativeAbilityKind {
         if self.is_role() {
             return Self::role_creator_address(creator, token).map(|(_, root)| root);
         }
-        if creator.has_mode_shape() { return None; }
+        if creator.has_mode_shape() {
+            return (self == Self::SacrificeMana)
+                .then(|| Self::modal_sacrifice_mana_address(creator, token).map(|(_, root)| root))
+                .flatten();
+        }
+        if let Some(path) = self.graveyard_exile_creator_path(creator, token) {
+            return Some(path.root());
+        }
         let root = match (self, &creator.kind, creator.instructions.as_slice()) {
             (Self::SacrificeMana, AbilityKind::Spell, [
                 Operation::ChooseCardsApnap { selection },
@@ -656,6 +730,71 @@ impl DerivativeAbilityKind {
         // The flat address encodes the parent and root in the token ID.
         let path = super::derivative_address::require_derivative_path(token, &creator.id, 6, None).ok()?;
         (path.root() == root).then_some(root)
+    }
+
+    pub fn modal_sacrifice_mana_choice(creator: &AbilityDefinition) -> Option<ModalSacrificeManaChoice> {
+        use super::cost::{CostSpec, ModeId, RepeatableModeSpec};
+        if creator.kind != super::AbilityKind::Spell
+            || !creator.instructions.is_empty() || !creator.targets.is_empty()
+            || !creator.target_groups.is_empty() || creator.modes.is_empty()
+        {
+            return None;
+        }
+        match (creator.mode_count, creator.min_modes, creator.max_modes, creator.allow_repeat_modes) {
+            (None | Some(1), None | Some(1), None | Some(1), false)
+                if creator.costs.is_none() => Some(ModalSacrificeManaChoice::ChooseOne),
+            // The repeat permission is itself an authored cost field. No
+            // other payment or mode modifier belongs to this source proof.
+            (Some(3), None, None, true) if creator.modes.len() == 3
+                && creator.costs.as_ref() == Some(&CostSpec {
+                    repeatable_modes: Some(RepeatableModeSpec {
+                        count: 3,
+                        mode_ids: vec![ModeId(0), ModeId(1), ModeId(2)],
+                    }),
+                    ..Default::default()
+                })
+                && creator.modes.iter().enumerate().all(|(index, mode)|
+                    mode.has_valid_id(index) && !mode.distinct_this_turn) =>
+                Some(ModalSacrificeManaChoice::RepeatableThree),
+            _ => None,
+        }
+    }
+
+    /// Locate the authored token instruction. Repeated choices reuse that one address.
+    pub fn modal_sacrifice_mana_address(
+        creator: &AbilityDefinition, token: &str,
+    ) -> Option<(usize, usize)> {
+        use super::Operation;
+        use super::instruction_path::InstructionPath;
+        Self::modal_sacrifice_mana_choice(creator)?;
+        let path = InstructionPath::flat(0)?;
+        let mut found = None;
+        for (index, mode) in creator.modes.iter().enumerate() {
+            let [Operation::CreateToken { token: id, count: 1, recipient: None,
+                tapped: false, attacking: false, cleanup: None }] = mode.instructions.as_slice()
+                else { continue; };
+            if id != token { continue; }
+            if !mode.has_valid_id(index) || mode.distinct_this_turn
+                || !mode.targets.is_empty() || !mode.target_groups.is_empty()
+                || super::derivative_address::require_derivative_path_for_mode(
+                    token, &creator.id, index, 6, Some(&path),
+                ).ok()? != path
+                || found.replace((index, path.root())).is_some()
+            {
+                return None;
+            }
+        }
+        found
+    }
+
+    fn parent_line_matches_derivative(self, creator: &AbilityDefinition, token: &str, parent_line: u32, line: u32) -> bool {
+        if self == Self::SacrificeMana && creator.has_mode_shape() {
+            return Self::modal_sacrifice_mana_address(creator, token)
+                .and_then(|(mode, _)| u32::try_from(mode).ok())
+                .and_then(|mode| parent_line.checked_add(mode))
+                .and_then(|line| line.checked_add(1)) == Some(line);
+        }
+        self.parent_line_matches(creator, parent_line, line)
     }
 
     pub fn parent_line_matches(self, creator: &AbilityDefinition, parent_line: u32, line: u32) -> bool {
@@ -828,7 +967,28 @@ fn verify_scheduled_spell(
     }
 }
 
+pub(crate) fn verify_scheduled_linked_return(
+    parent: &AbilityDefinition, child: &AbilityDefinition, index: u32,
+) -> bool {
+    use super::{AbilityKind, Operation, TriggerEvent};
+    use super::instruction::LinkedExileSubject;
+    use crate::game::state::ExileLinkLifetime;
+    index == 1 && child.id == format!("{}:delayed:1", parent.id)
+        && matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
+        && child.targets.is_empty() && child.target_groups.is_empty() && child.costs.is_none() && !child.has_mode_shape()
+        && matches!((parent.instructions.as_slice(), child.instructions.as_slice()), (
+            [Operation::LinkedExileSetup { lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::DelayedBlinkSet { selection } },
+                Operation::ScheduleDelayedTrigger { timing, ability_id, bind_source: true, object_binding: None }],
+            [Operation::ReturnDelayedLinkedCohort { arrival }]
+        ) if ability_id == &child.id && *timing == selection.timing()
+            && selection.matches_source(parent) && *arrival == selection.arrival())
+}
+
 fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinition, index: u32) -> bool {
+    if verify_scheduled_linked_return(parent, child, index) {
+        return true;
+    }
     use super::instruction::{
         DelayedFixedObjectAction as Action, DelayedObjectBinding as Binding, DelayedScheduleTiming as Timing,
         ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
@@ -837,6 +997,14 @@ fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinit
     use crate::game::events::{Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing as EventTiming, ZoneTiming};
     use crate::game::state::Zone;
 
+    if index == 0 && super::cast_watch::saga_next_cast_copy_pair(parent, child).is_some() {
+        return true;
+    }
+    if let [Operation::ScheduleDelayedTrigger { timing: Timing::SagaCastRider { rider }, .. }] =
+        parent.instructions.as_slice()
+    {
+        return index == 0 && rider.matches_pair(parent, child);
+    }
     if child.id != format!("{}:delayed:{index}", parent.id)
         || !matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
         || child.has_mode_shape() || child.costs.is_some()
@@ -849,7 +1017,7 @@ fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinit
         if index == 0 {
             return parent.targets.is_empty()
                 && matches!(parent.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
-                    timing: Timing::SameTurnCreatureCasts,
+                    timing: Timing::SameTurnCreatureCasts | Timing::SameTurnCreatureOrEnchantmentEntries,
                     ability_id, bind_source: false, object_binding: None,
                 }] if ability_id == &child.id)
                 && matches!(child.instructions.as_slice(), [Operation::Draw { amount: 1 }]);
@@ -904,6 +1072,14 @@ fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinit
             object_binding: Some(Binding::SourceDeathArrival),
         }], [Operation::ApplyDelayedReferredObject { action: Action::ReturnDeathArrivalToOwnerHand }]) =>
             ability_id == &child.id && source_zone(ZoneTiming::PutIntoGraveyard, None),
+        (0, [Operation::ScheduleDelayedTrigger {
+            timing: Timing::NextEndStep, ability_id, bind_source: false,
+            object_binding: Some(Binding::ObservedCreatureDeathArrival),
+        }], [Operation::ApplyDelayedReferredObject { action }]) => {
+            ability_id == &child.id && parent.costs.is_none()
+                && *action == Action::ReturnDeathArrivalToOwnerHand
+                && matches!(&parent.kind, AbilityKind::Triggered { event } if event.is_observed_death_owner_hand())
+        }
         (0, [Operation::ScheduleDelayedTrigger {
             timing: Timing::NextEndStep, ability_id, bind_source: false,
             object_binding: Some(Binding::EquippedCreatureDeathArrival),
@@ -999,19 +1175,25 @@ pub(crate) fn granted_spell_trigger(spell: &AbilityDefinition) -> Option<(usize,
     valid.then_some((index, grant))
 }
 
+pub(crate) mod siege;
+
 pub(crate) fn secondary_permanent_spell(card: &CardDefinition) -> Option<&AbilityDefinition> {
     let face = card.secondary_face.as_ref()?;
-    if card.layout != super::CardLayout::ModalDfc || card.token || face.mana_cost.is_none()
-        || face.aura_enchant.is_some() || face.card_types.is_empty()
+    if card.token || face.card_types.is_empty()
         || face.card_types.iter().any(|ty| matches!(ty, CardType::Instant | CardType::Sorcery | CardType::Land))
     {
         return None;
     }
     let mut spells = face.abilities.iter().filter(|ability| matches!(ability.kind, super::AbilityKind::Spell));
     let spell = spells.next()?;
+    let exact_body = match card.layout {
+        super::CardLayout::ModalDfc => face.mana_cost.is_some() && face.aura_enchant.is_none() && empty_x_body(spell),
+        super::CardLayout::Transform => super::validation::proved_disturb_aura_spell(card, face),
+        _ => false,
+    };
     (spells.next().is_none()
         && spell.id == format!("{}:spell:{}", card.id, face.face_id)
-        && empty_x_body(spell) && spell.costs.is_none()).then_some(spell)
+        && exact_body && spell.costs.is_none()).then_some(spell)
 }
 
 fn is_cycling_activation(definition: &AbilityDefinition) -> bool {
@@ -1308,8 +1490,11 @@ impl CardSlots {
         let mut replicate_price_spell = None;
         let mut paid_entry_price_spell = None;
         let mut discard_squad = false;
+        let mut permanent_gift = false;
+        let mut conspire_sources = BTreeSet::new();
         let mut keywords = BTreeSet::new();
         let mut enchant = None;
+        let mut secondary_enchant = None;
         let mut equip = [false; 2];
         let mut kicker = None;
         let mut bargain = None;
@@ -1382,6 +1567,7 @@ impl CardSlots {
                     | SlotRepresentation::DerivativeAbility { .. }
                     | SlotRepresentation::DerivedStat { .. }
                     | SlotRepresentation::SecondaryPermanentSpell { .. }
+                    | SlotRepresentation::AuraEnchant
                     | SlotRepresentation::PrintedKeywords { .. })
             {
                 return Err(invalid("unsupported secondary source representation"));
@@ -1557,7 +1743,20 @@ impl CardSlots {
                     keywords.extend(values);
                 }
                 SlotRepresentation::AuraEnchant => {
-                    if enchant.replace(slot.key.as_str()).is_some() {
+                    let owner = if let Some(face) = secondary_owner {
+                        let line = slot.source_line.ok_or_else(|| invalid("secondary Enchant lacks its source line"))?;
+                        if version != 6 || !super::validation::proved_disturb_aura_spell(card, face)
+                            || slot.key != format!("{prefix}static:{}:n{line}", face.face_id)
+                            || !face.aura_enchant.as_ref().is_some_and(|enchant| enchant.ability == slot.key
+                                && enchant.validate_for_pack(&card.id, version).is_ok())
+                        {
+                            return Err(invalid("secondary Enchant lacks its exact Disturb Aura source"));
+                        }
+                        &mut secondary_enchant
+                    } else {
+                        &mut enchant
+                    };
+                    if owner.replace(slot.key.as_str()).is_some() {
                         return Err(invalid("duplicate Enchant source slot"));
                     }
                 }
@@ -1612,10 +1811,30 @@ impl CardSlots {
                                     None => false,
                                 }
                             } else {
-                                child.parent_line_matches(creator, parent_line, line)
+                                child.parent_line_matches_derivative(creator, token, parent_line, line)
                             })
                     {
                         return Err(invalid("derivative ability differs from its exact creator source"));
+                    }
+                }
+                SlotRepresentation::IntrinsicSiegeDefeat {
+                    defense_entry, printed_defense, reverse_spell, trigger_wire_sha256, spell_wire_sha256,
+                } => {
+                    let fail = || invalid("Siege defeat differs from its defense entry or exact reverse spell");
+                    let (defense, trigger, spell, amount) =
+                        siege::source_members(card, primary_face, version).ok_or_else(fail)?;
+                    let (_, raw_trigger) = by_id.get(trigger.id.as_str()).ok_or_else(fail)?;
+                    let (_, raw_spell) = secondary_by_id.get(spell.id.as_str()).ok_or_else(fail)?;
+                    if on_secondary || slot.source_line.is_some() || slot.key != trigger.id
+                        || *defense_entry != defense.id || *printed_defense != amount || *reverse_spell != spell.id
+                        || !self.slots.iter().any(|source| source.key == defense.id
+                            && source.face_id == primary_face && source.source_line.is_some()
+                            && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                        || !represented.insert(trigger.id.as_str()) || !represented.insert(spell.id.as_str())
+                        || fingerprint(raw_trigger, "")? != *trigger_wire_sha256
+                        || fingerprint(raw_spell, "")? != *spell_wire_sha256
+                    {
+                        return Err(fail());
                     }
                 }
                 SlotRepresentation::SecondaryPermanentSpell { wire_sha256 } => {
@@ -1647,6 +1866,23 @@ impl CardSlots {
                     {
                         return Err(invalid("Equipment static differs from its exact Aura grant"));
                     }
+                }
+                SlotRepresentation::SpellGrantedBounceActivation { parent, wire_sha256 } => {
+                    let fail = || invalid("temporary bounce differs from its exact resolving spell grant");
+                    let (spell, raw) = by_id.get(parent.as_str()).ok_or_else(fail)?;
+                    let child = super::temporary_activation::bound_bounce(spell).ok_or_else(fail)?;
+                    let line = slot.source_line.ok_or_else(fail)?;
+                    let wire = raw.pointer("/instructions/0").ok_or_else(fail)?;
+                    if version != 6 || slot.face_id != "front" || primary_face != "front"
+                        || card.layout != super::CardLayout::Single
+                        || *parent != format!("{prefix}spell:front")
+                        || slot.key != child.id || slot.key != format!("{prefix}ability:granted:front:n{line}")
+                        || by_id.contains_key(slot.key.as_str())
+                        || !self.slots.iter().any(|source| source.key == *parent
+                            && source.face_id == slot.face_id && source.source_line == Some(line)
+                            && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                        || fingerprint(wire, "")? != *wire_sha256
+                    { return Err(fail()); }
                 }
                 SlotRepresentation::SpellGrantedLandMana { parent, wire_sha256 } => {
                     let (spell, raw) = by_id.get(parent.as_str())
@@ -1702,6 +1938,43 @@ impl CardSlots {
                         })
                     {
                         return Err(invalid("cast cost source lacks its linked resolving spell"));
+                    }
+                }
+                SlotRepresentation::ConspireCost { spell_wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("Conspire lacks its source line"))?;
+                    let spell_id = format!("{prefix}spell:front");
+                    let (spell, raw) = by_id.get(spell_id.as_str())
+                        .ok_or_else(|| invalid("Conspire lacks its original spell"))?;
+                    if version != 6 || card.token || card.layout != super::CardLayout::Single
+                        || slot.face_id != "front" || slot.key != format!("{prefix}static:front:n{line}")
+                        || by_id.contains_key(slot.key.as_str())
+                        || !static_sources::conspire_instance_matches(spell, line)
+                        || !conspire_sources.insert(format!("front:conspire:line:{line}"))
+                        || !self.slots.iter().any(|source| source.key == spell_id
+                            && source.face_id == slot.face_id && source.source_line.is_some()
+                            && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                        || fingerprint(raw, "")? != *spell_wire_sha256
+                    {
+                        return Err(invalid("Conspire price differs from its exact printed instance"));
+                    }
+                }
+                SlotRepresentation::PermanentGiftPrice { wire_sha256, spell_wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("Gift lacks its source line"))?;
+                    let (entry, raw_entry) = by_id.get(slot.key.as_str())
+                        .ok_or_else(|| invalid("Gift lacks its arrival trigger"))?;
+                    let spell_id = format!("{prefix}spell:front");
+                    let (spell, raw_spell) = by_id.get(spell_id.as_str())
+                        .ok_or_else(|| invalid("Gift lacks its cast price"))?;
+                    if version != 6 || card.token || card.layout != super::CardLayout::Single
+                        || !self.implicit_permanent_spell || slot.face_id != "front"
+                        || slot.key != format!("{prefix}trigger:front:n{line}")
+                        || !static_sources::permanent_gift_pair(entry, spell)
+                        || std::mem::replace(&mut permanent_gift, true)
+                        || !represented.insert(entry.id.as_str())
+                        || fingerprint(raw_entry, "")? != *wire_sha256
+                        || fingerprint(raw_spell, "")? != *spell_wire_sha256
+                    {
+                        return Err(invalid("Gift price differs from its exact paid arrival"));
                     }
                 }
                 SlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 } => {
@@ -1885,7 +2158,9 @@ impl CardSlots {
                 }
                 SlotRepresentation::DerivedStat { .. }
                 | SlotRepresentation::TappedColorEntry { .. }
-                | SlotRepresentation::TappedDepletionEntry { .. } => {
+                | SlotRepresentation::TappedDepletionEntry { .. }
+                | SlotRepresentation::TappedTimeEntry { .. }
+                | SlotRepresentation::OpponentDerivedStat { .. } => {
                     use super::{AbilityKind, EffectiveStat};
                     use super::entry::EntryRule;
                     let line = slot.source_line.ok_or_else(|| invalid("missing derived source line"))?;
@@ -1933,6 +2208,12 @@ impl CardSlots {
                                     if definition.characteristic != axis || definition.validate().is_err() {
                                         return Err(invalid("stat source axis differs from its definition"));
                                     }
+                                    if matches!(definition.quantity.domain, super::quantity::QueryDomain::OpponentCharacteristicValue(
+                                        super::quantity::OpponentCharacteristicMetric::HalfHighestLifeRoundedUp
+                                        | super::quantity::OpponentCharacteristicMetric::PermanentsOfSourceChosenColor))
+                                    {
+                                        return Err(invalid("opponent statistic requires its exact paired source representation"));
+                                    }
                                     if definition.quantity.domain == super::quantity::QueryDomain::ControllerLifeTotal {
                                         if !is_life_total_stat_definition(ability, axis) {
                                             return Err(invalid("life statistic differs from its exact defining formula"));
@@ -1979,6 +2260,52 @@ impl CardSlots {
                                 {
                                     return Err(invalid("linked opponent statistic lacks its chosen-opponent entry source"));
                                 }
+                            }
+                        }
+                        SlotRepresentation::OpponentDerivedStat { metric, power_sha256, toughness_sha256 } => {
+                            use super::quantity::OpponentCharacteristicMetric::{
+                                HalfHighestLifeRoundedUp, PermanentsOfSourceChosenColor,
+                            };
+                            if !matches!(metric, HalfHighestLifeRoundedUp | PermanentsOfSourceChosenColor)
+                                || !static_sources::is_opponent_stat_definition(
+                                    claim("power", power_sha256)?, EffectiveStat::Power, *metric)
+                                || !static_sources::is_opponent_stat_definition(
+                                    claim("toughness", toughness_sha256)?, EffectiveStat::Toughness, *metric)
+                            {
+                                return Err(invalid("opponent statistic lost its exact paired formula"));
+                            }
+                            if *metric == PermanentsOfSourceChosenColor {
+                                let entry_line = line.checked_sub(1).filter(|line| *line > 0)
+                                    .ok_or_else(|| invalid("opponent statistic lacks its color designation"))?;
+                                let id = format!("{prefix}static:front:n{entry_line}");
+                                if !by_id.get(id.as_str()).is_some_and(|(ability, _)| {
+                                    matches!(ability.kind, AbilityKind::Entry { rule: EntryRule::ChooseColor })
+                                }) || !self.slots.iter().any(|source| source.key == id
+                                    && source.face_id == slot.face_id && source.source_line == Some(entry_line)
+                                    && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                                {
+                                    return Err(invalid("opponent statistic lacks its original chosen color"));
+                                }
+                            }
+                        }
+                        SlotRepresentation::TappedTimeEntry { tapped_sha256, counters_sha256 } => {
+                            let mana_line = line.checked_add(1).ok_or_else(|| invalid("invalid time mana source line"))?;
+                            let id = format!("{prefix}ability:ab{mana_line}");
+                            if on_secondary || card.layout != super::CardLayout::Single
+                                || card.card_types != [CardType::Artifact]
+                                || !matches!(&claim("tapped", tapped_sha256)?.kind,
+                                    AbilityKind::Entry { rule: EntryRule::Tapped })
+                                || !matches!(&claim("counters", counters_sha256)?.kind,
+                                    AbilityKind::Entry { rule: EntryRule::Counters {
+                                        counter: super::CounterKind::Time, amount: 1,
+                                    }})
+                                || !definitions.get(id.as_str()).is_some_and(|(ability, _)|
+                                    static_sources::time_counter_mana(ability, version))
+                                || !self.slots.iter().any(|source| source.key == id
+                                    && source.face_id == slot.face_id && source.source_line == Some(mana_line)
+                                    && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                            {
+                                return Err(invalid("tapped time entry lacks its exact counters or mana companion"));
                             }
                         }
                         SlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded } => {
@@ -2119,6 +2446,14 @@ impl CardSlots {
                     }
                 }
             }
+            if let Some(child) = super::temporary_activation::bound_bounce(ability)
+                && !self.slots.iter().any(|slot| slot.key == child.id && matches!(
+                    &slot.representation, SlotRepresentation::SpellGrantedBounceActivation { parent, .. }
+                        if *parent == ability.id
+                ))
+            {
+                return Err(invalid("missing temporary bounce source receipt"));
+            }
             if matches!(ability.instructions.as_slice(), [super::Operation::GrantTemporaryLandMana { .. }])
                 && !self.slots.iter().any(|s| matches!(&s.representation,
                     SlotRepresentation::SpellGrantedLandMana { parent, .. } if *parent == ability.id))
@@ -2148,7 +2483,16 @@ impl CardSlots {
                         && match &parent.kind {
                             super::AbilityKind::Spell => parent_key == format!("{}:spell:front", card.id),
                             super::AbilityKind::Activated { .. } => parent_key == format!("{}:ability:ab{}", card.id, a.source_line.unwrap()),
-                            super::AbilityKind::Triggered { .. } => parent_key == format!("{}:trigger:front:n{}", card.id, a.source_line.unwrap()),
+                            super::AbilityKind::Triggered { event } => {
+                                let expected = format!("{}:trigger:front:n{}", card.id, a.source_line.unwrap());
+                                parent_key == expected
+                                    || matches!((event, parent.instructions.as_slice()), (
+                                        super::TriggerEvent::SagaChapter { chapter },
+                                        [super::Operation::ScheduleDelayedTrigger {
+                                            timing: super::instruction::DelayedScheduleTiming::SagaCastRider { .. }, ..
+                                        }]
+                                    ) if parent_key == format!("{expected}:chapter:{chapter}"))
+                            },
                             _ => false,
                         }
                         && matches!(a.representation, SlotRepresentation::Ability { .. })
@@ -2174,10 +2518,15 @@ impl CardSlots {
                 return Err(invalid("Prepared delayed companion lost its inset source slot"));
             }
         }
+        if card.abilities.iter().any(|ability| ability.instructions.contains(&super::Operation::SiegeDefeatCast))
+            && !self.slots.iter().any(|slot| matches!(slot.representation, SlotRepresentation::IntrinsicSiegeDefeat { .. }))
+        {
+            return Err(invalid("Siege defeat lacks its intrinsic paired source slot"));
+        }
         let implicit_spell = implicit_spell_id(card, version)?;
         if let Some(face) = secondary {
             if secondary_keywords != face.keywords.iter().collect()
-                || face.aura_enchant.is_some()
+                || secondary_enchant != face.aura_enchant.as_ref().map(|aura| aura.ability.as_str())
                 || face.abilities.iter().any(|ab| ab.costs.as_ref().is_some_and(|cost| cost.has_kicker()))
             {
                 return Err(invalid("secondary keywords or auxiliary source slots do not match"));
@@ -2201,6 +2550,7 @@ impl CardSlots {
                                 || (printed_x == Some(cost.x_units)
                                     && implicit_spell == format!("{}:spell:front", card.id))
                                 || (bargain == Some(implicit_spell.as_str()) && empty_x_body(ability))
+                                || (permanent_gift && empty_x_body(ability))
                                 || ((discard_squad || repeatable_spell == Some(implicit_spell.as_str())
                                         || paid_entry_price_spell == Some(implicit_spell.as_str()))
                                     && implicit_spell == format!("{prefix}spell:front")
@@ -2240,7 +2590,16 @@ impl CardSlots {
             ability.costs.as_ref().and_then(|cost| cost.paid_entry_copy.as_ref()).is_some_and(|spec|
                 spec.keyword != super::cost::PaidEntryCopyKeyword::SquadWithDiscard))
             .map(|ability| ability.id.as_str());
-        if actual_replicate.ne(replicate_price_spell) || actual_paid_entry.ne(paid_entry_price_spell) {
+        let actual_conspire = card.abilities.iter()
+            .chain(secondary.into_iter().flat_map(|face| &face.abilities))
+            .filter_map(|ability| ability.costs.as_ref())
+            .flat_map(|cost| &cost.conspire)
+            .map(|cost| cost.instance_id.as_str())
+            .collect::<Vec<_>>();
+        if actual_conspire.len() != conspire_sources.len()
+            || !actual_conspire.iter().all(|instance| conspire_sources.contains(*instance))
+            || actual_replicate.ne(replicate_price_spell) || actual_paid_entry.ne(paid_entry_price_spell)
+        {
             return Err(invalid("executable keyword cast price has no exact source slot"));
         }
         if actual_per_target_price != per_target_price
@@ -2416,10 +2775,22 @@ fn verify_derivative_ability_slots(
         let (index, derivative) = tokens.iter().enumerate()
             .find(|(_, definition)| definition.id == *token).ok_or_else(invalid)?;
         let child_index = child.child_index(derivative, &slot.key).ok_or_else(invalid)?;
+        let nested = card.abilities.iter().chain(
+            card.secondary_face.iter().flat_map(|face| &face.abilities),
+        ).find(|ability| ability.id == *parent).and_then(|creator| {
+            if *child == DerivativeAbilityKind::SacrificeMana && creator.has_mode_shape() {
+                let (_, root) = DerivativeAbilityKind::modal_sacrifice_mana_address(
+                    creator, &derivative.id,
+                )?;
+                super::instruction_path::InstructionPath::flat(root)
+            } else {
+                child.graveyard_exile_creator_path(creator, &derivative.id)
+            }
+        });
         let original = &wire["token_definitions"][index];
         let raw = &original["abilities"][child_index];
         if derivative.parent_card != card.id || derivative.parent_ability != *parent
-            || (!child.is_role() && derivative.instruction_path.is_some())
+            || (!child.is_role() && derivative.instruction_path != nested)
             || original["id"].as_str() != Some(token.as_str())
             || original["parent_card"].as_str() != Some(card.id.as_str())
             || original["parent_ability"].as_str() != Some(parent.as_str())
@@ -2429,15 +2800,39 @@ fn verify_derivative_ability_slots(
             return Err(invalid());
         }
     }
-    for derivative in tokens.iter().filter(|token| token.parent_card == card.id
-        && (token.instruction_path.is_none() || token.subtypes == ["aura", "role"]))
-    {
+    for derivative in tokens.iter().filter(|token| token.parent_card == card.id) {
         let mut creators = card.abilities.iter().chain(
             card.secondary_face.iter().flat_map(|face| face.abilities.iter()),
         );
         let Some(creator) = creators.find(|source| source.id == derivative.parent_ability) else {
             continue;
         };
+        // A modal mana token uses a flat path within its mode. Its source
+        // proof is mandatory even though it has no nested triggered child.
+        if DerivativeAbilityKind::SacrificeMana.child_index(derivative, "").is_some()
+            && let Some((_, root)) = DerivativeAbilityKind::modal_sacrifice_mana_address(
+            creator, &derivative.id,
+        ) {
+            let kind = DerivativeAbilityKind::SacrificeMana;
+            if derivative.instruction_path != super::instruction_path::InstructionPath::flat(root)
+                || !represented.contains(&(derivative.id.as_str(), kind))
+            {
+                return Err(invalid());
+            }
+            continue;
+        }
+        if derivative.instruction_path.is_some() && derivative.subtypes != ["aura", "role"] {
+            let kind = DerivativeAbilityKind::Triggered;
+            let exact_nested = kind.graveyard_exile_creator_path(creator, &derivative.id)
+                .is_some_and(|path| derivative.instruction_path.as_ref() == Some(&path));
+            if exact_nested && derivative.abilities.iter().any(|ability|
+                matches!(ability.kind, super::AbilityKind::Triggered { .. }))
+                && !represented.contains(&(derivative.id.as_str(), kind))
+            {
+                return Err(invalid());
+            }
+            continue;
+        }
         for child in [DerivativeAbilityKind::EquipmentStatic, DerivativeAbilityKind::EquipmentEquip,
             DerivativeAbilityKind::RoleModifier, DerivativeAbilityKind::RoleDeparture,
             DerivativeAbilityKind::SacrificeMana] {
@@ -2524,6 +2919,42 @@ pub(super) fn verify(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn creature_exile_derivative_requires_its_exact_nested_address() {
+        use super::super::instruction_path::{EffectCondition, InstructionBranch, InstructionPath};
+        use super::super::{AbilityKind, ActivationAccess, ActivationResult, ActivationSpec, ManaColor, Operation, fixture_ability};
+        use crate::game::state::Zone;
+
+        let parent = "a:ability:ab1";
+        let path = InstructionPath::flat(0).unwrap().child(InstructionBranch::Sequence, 1).unwrap()
+            .child(InstructionBranch::Then, 0).unwrap();
+        let id = super::super::derivative_id(parent, &path).unwrap();
+        let mut activation = ActivationSpec::from_v1(ManaColor::Green);
+        activation.access = ActivationAccess::BattlefieldController;
+        activation.result = ActivationResult::Stack;
+        let mut creator = fixture_ability(parent, AbilityKind::Activated { activation }, vec![], vec![
+            Operation::Sequence { body: vec![
+                Operation::Exile { target: 0 },
+                Operation::Conditional {
+                    condition: EffectCondition::PriorZoneCardType {
+                        slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+                    },
+                    then_body: vec![Operation::CreateToken {
+                        token: id.clone(), count: 1, recipient: None, tapped: false,
+                        attacking: false, cleanup: None,
+                    }],
+                    else_body: vec![],
+                },
+            ] },
+        ]);
+        let kind = DerivativeAbilityKind::Triggered;
+        assert_eq!(kind.graveyard_exile_creator_path(&creator, &id), Some(path));
+        assert!(kind.graveyard_exile_creator_path(&creator, "token:a:ability:ab1:0").is_none());
+        let Operation::Sequence { body } = &mut creator.instructions[0] else { unreachable!() };
+        body.swap(0, 1);
+        assert!(kind.graveyard_exile_creator_path(&creator, &id).is_none());
+    }
+
     use super::*;
 
     fn sample_slot(key: &str, face_id: &str, source_line: Option<u32>) -> SourceSlot {
@@ -2535,6 +2966,62 @@ mod tests {
                 keywords: vec![Keyword::Flying],
                 equip: false,
             },
+        }
+    }
+
+    #[test]
+    fn modal_sacrifice_mana_slots_reject_the_wrong_mode_root_and_line() {
+        use super::super::{AbilityKind,ModeDefinition,Operation,fixture_ability};
+        use super::super::cost::ModeId;
+        use super::super::derivative_address::derivative_id_for_mode;
+        use super::super::instruction_path::InstructionPath;
+        let mut creator=fixture_ability("modal:source",AbilityKind::Spell,vec![],vec![]);
+        creator.mode_count = Some(1);
+        let path=InstructionPath::flat(0).unwrap();
+        let id=derivative_id_for_mode(&creator.id,1,&path).unwrap();
+        let exact=Operation::CreateToken { token:id.clone(),count:1,recipient:None,tapped:false,attacking:false,cleanup:None };
+        creator.modes=vec![
+            ModeDefinition {id:ModeId(0),targets:vec![],target_groups:vec![],distinct_this_turn:false,
+                instructions:vec![Operation::Draw {amount:1}]},
+            ModeDefinition {id:ModeId(1),targets:vec![],target_groups:vec![],distinct_this_turn:false,
+                instructions:vec![exact.clone()]},
+        ];
+        let child=DerivativeAbilityKind::SacrificeMana;
+        assert_eq!(child.creator_root(&creator,&id),Some(0));
+        assert!(child.parent_line_matches_derivative(&creator,&id,3,5));
+        assert!(!child.parent_line_matches_derivative(&creator,&id,3,4));
+        creator.modes[0].instructions=vec![exact.clone()];
+        assert_eq!(child.creator_root(&creator,&id),None);
+        creator.modes[0].instructions=vec![Operation::Draw {amount:1}];
+        creator.modes[1].instructions.insert(0,Operation::Draw {amount:1});
+        assert_eq!(child.creator_root(&creator,&id),None);
+    }
+
+    #[test]
+    fn saga_copy_companions_verify_exact_chapter_count_and_cast_scope() {
+        use crate::game::artifacts::{AbilityKind,Operation,TriggerEvent};
+        use crate::game::artifacts::instruction::{DelayedScheduleTiming,NextCastSpellScope,StackCopySource,StackCopyTargetMode};
+        let id="test:saga:chapter";
+        let child_id=format!("{id}:delayed:0");
+        let copy=Operation::CopyStackItem {source:StackCopySource::EventSpellCopySource,target_mode:StackCopyTargetMode::Retarget};
+        for chapter in [2u8,3] {
+            let parent=crate::game::artifacts::fixture_ability(id,
+                AbilityKind::Triggered {event:TriggerEvent::SagaChapter {chapter}},vec![],
+                vec![Operation::ScheduleDelayedTrigger {timing:DelayedScheduleTiming::SameTurnNextSpellCast {
+                    scope:NextCastSpellScope::InstantOrSorcery,maximum_mana_value:None,
+                },ability_id:child_id.clone(),bind_source:false,object_binding:None}]);
+            let mut child=crate::game::artifacts::fixture_ability(child_id.clone(),
+                AbilityKind::Triggered {event:TriggerEvent::DelayedBoundary},vec![],
+                vec![copy.clone();usize::from(chapter-1)]);
+            assert!(verify_scheduled_companion(&parent,&child,0));
+            assert!(!verify_scheduled_companion(&parent,&child,1));
+            child.instructions.push(copy.clone());
+            assert!(!verify_scheduled_companion(&parent,&child,0));
+            child.instructions.pop();
+            let mut wrong=parent;
+            let Operation::ScheduleDelayedTrigger {timing,..}=&mut wrong.instructions[0] else {panic!()};
+            *timing=DelayedScheduleTiming::SameTurnNextSpellCast {scope:NextCastSpellScope::Any,maximum_mana_value:None};
+            assert!(!verify_scheduled_companion(&wrong,&child,0));
         }
     }
 

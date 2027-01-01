@@ -201,14 +201,31 @@ pub fn prepare_counter_payment(
     state: &State,
     paid: &PaidCounterRemoval,
 ) -> Result<PreparedCounters, EventError> {
+    prepare_selected_counter_payment(state, paid, false)
+}
+
+/// A selected cost may admit an owned suspended card if that printed price
+/// explicitly allows it. The ordinary source-counter path remains battlefield-only.
+pub(crate) fn prepare_selected_counter_payment(
+    state: &State,
+    paid: &PaidCounterRemoval,
+    include_suspended_exile: bool,
+) -> Result<PreparedCounters, EventError> {
     let source = state.object(paid.subject)?;
+    let authorized = match source.zone {
+        Zone::Battlefield => source.controller == paid.payer && !source.phased_out,
+        Zone::Exile => include_suspended_exile
+            && paid.amount == 1
+            && paid.counter == CounterKind::Time
+            && source.owner == paid.payer
+            && state.counter_subject_is_live(source, paid.counter),
+        _ => false,
+    };
     if paid.amount == 0
         || paid.ability.is_empty()
         || !state.player(paid.payer)?.in_game
-        || source.zone != Zone::Battlefield
         || source.face_down
-        || source.phased_out
-        || source.controller != paid.payer
+        || !authorized
     {
         return Err(EventError::Invalid(
             "counter payment lacks its authorized exact source",

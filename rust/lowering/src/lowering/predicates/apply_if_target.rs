@@ -13,11 +13,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::quantity::PublicCondition;
 use _np_rules_native::game::state::Zone;
 
-use crate::lowering::context::{LoweringResult, err};
+use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys};
 use crate::lowering::predicates::lower_object_predicate;
 
 /// Verify whether `target_binding` matches the enclosing ability's `target_schema`.
@@ -48,6 +50,109 @@ pub(crate) fn target_binding_matches_ability_schema(
     let mut normalized: Map<String, Value> = group_obj.clone();
     normalized.remove("id");
     target_binding.as_object() == Some(&normalized)
+}
+
+/// Bind a current-target replacement or a conditional counter after an untap
+/// to the already announced battlefield creature. The runtime tests the
+/// predicate against the legal current incarnation when the branch is reached.
+pub(crate) fn lower_current_target_branch(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    kind: &str,
+    scope: &str,
+) -> LoweringResult<Option<PublicCondition>> {
+    use serde_json::json;
+    if !matches!(kind, "current_target_replacement_condition" | "untap_then_subtype_counter") {
+        return Ok(None);
+    }
+    let invalid = || err("current target branch requires its exact source, target, and effect shape");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let condition = map["condition"].as_object().ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || ctx.has_instruction_children()
+        || !ability.has_capability("target.revalidate_resolution")
+        || !ability.has_capability("resolution.effect.public_condition")
+        || map.get("condition_target").and_then(Value::as_str) != Some("$target.0")
+        || !matches!(targets, [TargetRequirement::Creature] | [TargetRequirement::Object { .. }])
+        || map.get("cast_fact").is_some() || map.get("source_binding").is_some()
+    {
+        return Err(invalid());
+    }
+    let predicate = |raw: &Value| {
+        if raw.get("zones") != Some(&json!(["battlefield"])) {
+            return Err(err("current target query must read the battlefield"));
+        }
+        lower_object_predicate(raw, &[Zone::Battlefield], ControllerRelation::Any, false,
+            ctx.schema_version, true, false)
+    };
+    if kind == "untap_then_subtype_counter" {
+        let subtype = condition.get("subtype").and_then(Value::as_str)
+            .filter(|value| !value.is_empty() && value.to_ascii_lowercase() == *value)
+            .ok_or_else(invalid)?;
+        if !exact_keys(condition, &["kind", "subtype", "predicate"])
+            || !exact_keys(map, &["op","schema_version","player","condition","condition_target","effects"])
+            || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+            || !ability.has_capability("permanent.untap.effect")
+            || !ability.has_capability("counter.producer.fixed_effect")
+            || ctx.current_instruction_index != Some(1)
+            || !matches!(ability.effects.as_slice(), [untap, current]
+                if untap == &json!({"card":"$target.0","op":"untap"}) && current.as_object() == Some(map))
+            || map["effects"] != json!([{"amount":1,"card":"$target.0","counter":"+1/+1","op":"place_counters","source":"$source"}])
+        {
+            return Err(invalid());
+        }
+        let parsed = predicate(&condition["predicate"])?;
+        if parsed != (ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            subtypes_any: vec![subtype.to_owned()], ..Default::default()
+        }) {
+            return Err(invalid());
+        }
+        return Ok(Some(PublicCondition::TargetMatches { slot: 0, predicate: parsed }));
+    }
+    if !exact_keys(condition, &["kind", "schema_version", "scope", "queries_any"])
+        || condition.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.has_capability("resolution.effect.current_target_self_replacement")
+        || map.get("target_binding").is_none()
+        || !matches!(ability.effects.as_slice(), [current] if current.as_object() == Some(map))
+    {
+        return Err(invalid());
+    }
+    let check_branch = |key| map.get(key).and_then(Value::as_array).is_some_and(|body| {
+        (1..=2).contains(&body.len()) && body.iter().all(|leaf| {
+            leaf.get("card").and_then(Value::as_str) == Some("$target.0")
+                && matches!(leaf.get("op").and_then(Value::as_str), Some(
+                    "modify_stats_until_end_of_turn" | "grant_keyword_until_end_of_turn" | "place_counters"
+                ))
+        })
+    });
+    if !check_branch("effects") || !check_branch("otherwise_effects") {
+        return Err(invalid());
+    }
+    let queries = condition["queries_any"].as_array().ok_or_else(invalid)?;
+    if scope == "night" {
+        if !queries.is_empty() || !ability.has_capability("card_form.day_night") {
+            return Err(invalid());
+        }
+        return Ok(Some(PublicCondition::IsNight));
+    }
+    if scope != "target" || !(1..=4).contains(&queries.len()) {
+        return Err(invalid());
+    }
+    let conditions = queries.iter().map(|raw| {
+        let predicate = predicate(raw)?;
+        if predicate == (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }) {
+            return Err(invalid());
+        }
+        let condition = PublicCondition::TargetMatches { slot: 0, predicate };
+        condition.validate().map_err(|error| err(error.to_string()))?;
+        Ok(condition)
+    }).collect::<LoweringResult<Vec<_>>>()?;
+    Ok(Some(match conditions.as_slice() {
+        [condition] => condition.clone(),
+        _ => PublicCondition::Any { conditions },
+    }))
 }
 
 /// Lower `bound_preparation_condition` with `scope: "night"`.
@@ -109,6 +214,30 @@ pub(crate) fn lower_target_scope_condition(
             let cond = PublicCondition::TargetMatches { slot, predicate };
             cond.validate().map_err(|e| err(e.to_string()))?;
             Ok(cond)
+        }
+        "all" => {
+            if !exact_keys(map, &["amount","counter_name","kind","schema_version","terms"])
+                || map.get("schema_version").and_then(Value::as_u64) != Some(6)
+                || !map["amount"].is_null() || !map["counter_name"].is_null()
+            {
+                return Err(err("bound target conjunction has an invalid schema"));
+            }
+            let terms = map["terms"].as_array().filter(|terms| (2..=4).contains(&terms.len()))
+                .ok_or_else(|| err("bound target conjunction needs two to four terms"))?;
+            let mut conditions = Vec::with_capacity(terms.len());
+            for term in terms {
+                let leaf = term.as_object().ok_or_else(|| err("bound target conjunction needs a query term"))?;
+                if !exact_keys(leaf, &["amount","counter_name","kind","predicate","quantity","schema_version"])
+                    || leaf.get("schema_version").and_then(Value::as_u64) != Some(2)
+                    || leaf.get("kind").and_then(Value::as_str) != Some("source_matches_query")
+                {
+                    return Err(err("bound target conjunction needs exact query terms"));
+                }
+                conditions.push(lower_target_scope_condition(term, slot, schema_version)?);
+            }
+            let condition = PublicCondition::All { conditions };
+            condition.validate().map_err(|error| err(error.to_string()))?;
+            Ok(condition)
         }
         "all_of" => {
             let items = map

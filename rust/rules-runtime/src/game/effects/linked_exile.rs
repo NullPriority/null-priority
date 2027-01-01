@@ -9,6 +9,7 @@
 
 pub(super) mod cohorts;
 
+use crate::game::artifacts::Operation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::bindings;
@@ -78,7 +79,7 @@ fn source_on_battlefield(state: &State, object: ObjectRef) -> bool {
 fn validate_subject(subject: &LinkedExileSubject, lifetime: ExileLinkLifetime) -> Result<(), Error> {
     match subject {
         LinkedExileSubject::SourceObject => Ok(()),
-        LinkedExileSubject::AnnouncedOpponentNonlands => {
+        LinkedExileSubject::AnnouncedOpponentNonlands | LinkedExileSubject::AnnouncedNonSagaNonlands => {
             if lifetime != ExileLinkLifetime::ReturnOnSourceDeparture {
                 return Err(invalid_artifact("announced opponent exile requires source departure"));
             }
@@ -87,6 +88,12 @@ fn validate_subject(subject: &LinkedExileSubject, lifetime: ExileLinkLifetime) -
         LinkedExileSubject::GraveyardCreatures => {
             if lifetime != ExileLinkLifetime::LinkedSourceEffect {
                 return Err(invalid_artifact("graveyard exile cohort requires linked source"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::ZoneEntrant => {
+            if lifetime != ExileLinkLifetime::ReturnOnSourceDeparture {
+                return Err(invalid_artifact("entrant link requires source departure"));
             }
             Ok(())
         }
@@ -99,6 +106,12 @@ fn validate_subject(subject: &LinkedExileSubject, lifetime: ExileLinkLifetime) -
         LinkedExileSubject::SameNameNonlands { .. } => {
             if lifetime != ExileLinkLifetime::ReturnOnSourceDeparture {
                 return Err(invalid_artifact("same-name linked exile requires a source-departure duration"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::DelayedBlinkSet { .. } => {
+            if lifetime != ExileLinkLifetime::LinkedSourceEffect {
+                return Err(invalid_artifact("delayed blink requires an independent cohort"));
             }
             Ok(())
         }
@@ -269,11 +282,30 @@ pub(crate) fn linked_exile_setup_proposals(
     let mut seen_objects = BTreeSet::new();
     let mut proposals = Vec::new();
     match subject {
-        LinkedExileSubject::AnnouncedOpponentNonlands => {
-            return cohorts::announced_opponent_exile_proposals(state, catalog, entry);
+        LinkedExileSubject::AnnouncedOpponentNonlands | LinkedExileSubject::AnnouncedNonSagaNonlands => {
+            return cohorts::announced_exile_proposals(
+                state, catalog, entry, matches!(subject, LinkedExileSubject::AnnouncedNonSagaNonlands),
+            );
         }
         LinkedExileSubject::GraveyardCreatures => {
             return cohorts::graveyard_creature_exile_proposals(state, catalog, entry);
+        }
+        LinkedExileSubject::ZoneEntrant => {
+            let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+                return Err(invalid_state("entrant exile lacks its zone occurrence"));
+            };
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+                || !matches!(events::event_at(state, event).map(|row| &row.kind),
+                    Some(events::EventKind::ZoneChanged {
+                        destination: Zone::Battlefield, to: Some(actual), entry: Some(facts), ..
+                    }) if *actual == subject && facts.reference == subject && facts.has_type(CardType::Creature))
+            {
+                return Err(invalid_state("entrant exile changed its original creature arrival"));
+            }
+            if state.object(subject).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+                proposals.push(ZoneProposal::for_object(state, subject, Zone::Exile, None)
+                    .map_err(|error| effect_error(entry, error))?);
+            }
         }
         LinkedExileSubject::CombatDamageSource => {
             if let Some(object) = event_combat_damage_source(state, entry)? {
@@ -283,6 +315,9 @@ pub(crate) fn linked_exile_setup_proposals(
         }
         LinkedExileSubject::SameNameNonlands { scope } => {
             return same_name_nonland_proposals(state, catalog, entry, *scope);
+        }
+        LinkedExileSubject::DelayedBlinkSet { selection } => {
+            return cohorts::delayed_blink_proposals(state, catalog, entry, *selection);
         }
         LinkedExileSubject::BattlefieldSet { selection } => {
             if !matches!(entry.object.kind, StackKind::TriggeredAbility)
@@ -404,12 +439,10 @@ pub(super) fn start_linked_exile_setup(
         .iter()
         .map(|proposal| (proposal.object, DepartureDemand::default()))
         .collect();
+    let source_cause = if copied_subtype_return(catalog, entry) { entry.public_announcement }
+        else { cause(entry) };
     let options = ZoneOptions {
-        cause: if catalog.schema_version() >= 5 {
-            cause(entry)
-        } else {
-            None
-        },
+        cause: if catalog.schema_version() >= 5 { source_cause } else { None },
         ..ZoneOptions::default()
     };
     let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
@@ -503,6 +536,59 @@ pub(super) fn owner_return_proposals(
         ZoneProposal::for_object(state, subject, Zone::Battlefield, Some(owner))
             .map_err(|error| effect_error(entry, error))
     }).collect()
+}
+
+/// Check the exact same-object exile and return receipt when a draw replacement
+/// pauses the qualifying return. This also authenticates the ordinary path.
+pub(super) fn copied_subtype_return(catalog: &Catalog, entry: &StackEntry) -> bool {
+    entry.is_copy && entry.object.program.ability.as_deref()
+        .and_then(|id| catalog.ability(id)).is_some_and(|ability| {
+            ability.instructions.iter().any(|operation|
+                matches!(operation, Operation::ReturnLinkedWithSubtypeDraw { .. }))
+        })
+}
+
+pub(super) fn committed_subtype_draw(state: &State, entry: &StackEntry, subtypes: &[String]) -> Result<bool, Error> {
+    let receipt = if entry.is_copy { entry.public_announcement } else { cause(entry) };
+    let cause = receipt.ok_or_else(|| invalid_state("linked subtype draw lost its spell receipt"))?;
+    let [crate::game::wire::Target::Object { object }] = entry.object.targets.as_slice() else {
+        return Err(invalid_state("linked subtype draw lost its original target"));
+    };
+    let mut exiled = None;
+    for row in events::events_after(state, cause).iter().filter(|row| row.cause == Some(cause)) {
+        match &row.kind {
+            events::EventKind::ZoneChanged { from: Some(from), to: Some(to), origin: Zone::Battlefield,
+                destination: Zone::Exile, .. } if from == object
+                    && to.id == object.id && object.incarnation.checked_add(1) == Some(to.incarnation) =>
+                exiled = Some(*to),
+            // Exile origins omit the old reference on the public event. The
+            // face-up exile receipt above supplies it for this exact spell.
+            events::EventKind::ZoneChanged { from, to: Some(to), origin: Zone::Exile,
+                destination: Zone::Battlefield, entry: Some(facts), .. }
+                if exiled.is_some_and(|original| from.is_none_or(|old| old == original)
+                    && to.id == original.id
+                    && original.incarnation.checked_add(1) == Some(to.incarnation))
+                    && facts.reference == *to =>
+            {
+                return Ok(facts.has_type(CardType::Creature)
+                    && (facts.all_creature_types || facts.subtypes.iter().any(|subtype|
+                        subtypes.iter().any(|eligible| subtype.eq_ignore_ascii_case(eligible)))));
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn grant_arrival_keyword(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    arrivals: &[ZoneArrival], keyword: crate::game::artifacts::Keyword,
+) -> Result<(), Error> {
+    let modifier = crate::game::layers::Modifier { keywords: vec![keyword], ..Default::default() };
+    for arrival in arrivals.iter().filter(|arrival| arrival.destination == Zone::Battlefield) {
+        super::modifiers::modify_target(state, catalog, entry, arrival.object, &modifier, None)?;
+    }
+    Ok(())
 }
 
 pub(super) fn finish_subtype_counter_return(
@@ -1085,7 +1171,7 @@ mod tests {
             source: combat_damage, target: DamageTarget::Player(BOB), attempted: 2,
             dealt: 2, combat: true, assigned_target: None, affected: Some(BOB), equipment: Vec::new(),
             combat_source: Some(CombatDamageSourceFacts {
-                creature: true, goaded: false, subtypes: Vec::new(), all_creature_types: false,
+                creature: true, goaded: false, trample: false, subtypes: Vec::new(), all_creature_types: false,
             }),
         }).unwrap();
         let mut entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![]);

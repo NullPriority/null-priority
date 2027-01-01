@@ -52,6 +52,23 @@ fn target(
     Ok(Some((stack, affected.object.controller)))
 }
 
+pub(super) fn dynamic_amount(
+    state: &State, catalog: &Catalog, entry: &StackEntry, slot: usize,
+    amount: &crate::game::artifacts::quantity::AmountExpr,
+) -> Result<u32, Error> {
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    if !matches!(amount, AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue)) {
+        return super::amounts::magnitude(state, catalog, entry, amount);
+    }
+    let Some((stack, _)) = target(state, entry, slot)? else { return Ok(0); };
+    let affected = scheduler::stack(state).iter().find(|candidate|
+        candidate.id == stack && candidate.object.kind == StackKind::Spell
+    ).ok_or_else(|| invalid_state("mana-value counter payment lost its spell target"))?;
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    actions::stack_spell_mana_value(&read, affected)?
+        .ok_or_else(|| invalid_state("mana-value counter payment lacks the live spell price"))
+}
+
 pub(super) fn generic_price(generic_amount: u32) -> Result<ManaCost, Error> {
     let generic = u16::try_from(generic_amount)
         .map_err(|_| invalid_state("conditional counter generic price exceeds u16 range"))?;
@@ -80,6 +97,37 @@ pub(super) fn begin(
 
 /// Begin a `CounterUnlessPaid` hold whose generic mana cost was computed dynamically.
 /// Per CR 118.5, the player must acknowledge payment even when the price is {0}.
+pub(in crate::game::effects) fn is_post_counter_power_tax(
+    ability: &crate::game::artifacts::AbilityDefinition,
+    groups: &[crate::game::artifacts::action_targets::TargetGroup],
+) -> bool {
+    use crate::game::artifacts::{AbilityKind, CardType, ControllerRelation, CounterKind, ObjectPredicate, Operation};
+    use crate::game::artifacts::action_targets::TargetGroup;
+    use crate::game::artifacts::quantity::{
+        AmountExpr, BoundAmountRef, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction
+    };
+    use crate::game::state::Zone;
+
+    matches!(ability.kind, AbilityKind::Spell) && !ability.has_mode_shape() && ability.targets.is_empty()
+        && ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0)
+        && groups == TargetGroup::creature_and_optional_counter_spell()
+        && matches!(ability.instructions.as_slice(), [
+            Operation::AddCountersAmount { target: 0, kind: CounterKind::PlusOnePlusOne,
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
+            Operation::CounterUnlessPaidAmount { target: 1, result: None,
+                amount: AmountExpr::PublicQuery {
+                    read: ObjectRead::Current, quantity: QueryQuantity {
+                        domain: QueryDomain::Battlefield, reduction: QueryReduction::Maximum(EffectiveStat::Power),
+                        predicate,
+                    }
+                },
+            },
+        ] if predicate == &ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, ..Default::default()
+        })
+}
+
 pub(super) fn begin_dynamic(
     state: &State,
     entry: &StackEntry,

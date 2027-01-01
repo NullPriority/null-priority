@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DamageRule {
+    AddProviderCounterToOpponentDamage { counter: CounterKind },
+    DoubleControlledChosenTypeDamage,
     PreventLinked { scope: LinkedPrevention },
     /// Prevent damage to battlefield incarnations selected by a live object query.
     PreventMatchingPermanent {
@@ -438,14 +440,35 @@ fn validate_damage_source_predicate(predicate: &ObjectPredicate) -> Result<(), E
     predicate.validate()
 }
 
+pub(crate) fn prevention_reads_departed_creature(predicate: &ObjectPredicate) -> bool {
+    use super::{Keyword, ObjectStatePredicate};
+    let creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        ..Default::default()
+    };
+    *predicate == (ObjectPredicate {
+        keywords_all: vec![Keyword::FirstStrike], ..creature.clone()
+    }) || *predicate == (ObjectPredicate {
+        state_predicate: Some(ObjectStatePredicate { enchanted: Some(true), ..Default::default() }),
+        ..creature
+    })
+}
+
 fn invalid_rule(message: &str) -> Error {
     Error::new(ErrorCode::InvalidArtifact, message)
 }
 
 impl DamageRule {
+    pub(crate) fn reads_departed_source_characteristics(&self) -> bool {
+        matches!(self, Self::DoubleControlledChosenTypeDamage)
+            || matches!(self, Self::PreventAll { source, recipient: DamageRecipientPredicate::SelfSource, .. }
+                if prevention_reads_departed_creature(source))
+    }
+
     pub fn requires_v6(&self) -> bool {
         match self {
             Self::AddAmount { .. } => self.closed_addition().is_none(),
+            Self::AddProviderCounterToOpponentDamage { .. } | Self::DoubleControlledChosenTypeDamage => true,
             Self::Multiply { .. }
             | Self::PreventAmount { .. }
             | Self::PreventMatchingPermanent { .. }
@@ -466,6 +489,10 @@ impl DamageRule {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
+            Self::AddProviderCounterToOpponentDamage { counter: CounterKind::Fire }
+            | Self::DoubleControlledChosenTypeDamage => Ok(()),
+            Self::AddProviderCounterToOpponentDamage { .. } =>
+                Err(invalid_rule("provider-counter damage addition needs its validated counter")),
             Self::PreventLinked { .. } => Ok(()),
             Self::PreventMatchingPermanent { source, recipient, amount, .. } => {
                 validate_damage_source_predicate(source)?;
@@ -514,6 +541,11 @@ impl DamageRule {
                     return Err(invalid_rule(
                         "damage prevention application group must be non-empty",
                     ));
+                }
+                if source.state_predicate.as_ref().is_some_and(|state| state.enchanted.is_some())
+                    && !prevention_reads_departed_creature(source)
+                {
+                    return Err(invalid_rule("enchanted damage source requires the exact creature predicate"));
                 }
                 validate_damage_source_predicate(source)
             }
@@ -711,7 +743,8 @@ impl DamageRule {
     pub fn prevention_prohibition(&self) -> Option<&PreventionProhibition> {
         match self {
             Self::ProhibitPrevention(rule) => Some(rule),
-            Self::AddAmount { .. }
+            Self::AddProviderCounterToOpponentDamage { .. } | Self::DoubleControlledChosenTypeDamage
+            | Self::AddAmount { .. }
             | Self::Multiply { .. }
             | Self::PreventAmount { .. }
             | Self::PreventMatchingPermanent { .. }
@@ -756,7 +789,8 @@ impl DamageRule {
             | Self::PreventAllBut { source, .. }
             | Self::PreventIfAtMost { source, .. }
             | Self::PreventAllWithAftermath { source, .. } => Some(source),
-            Self::PreventLinked { .. } | Self::ReplaceWithCountersAndMill { .. } => None,
+            Self::PreventLinked { .. } | Self::ReplaceWithCountersAndMill { .. }
+            | Self::AddProviderCounterToOpponentDamage { .. } | Self::DoubleControlledChosenTypeDamage => None,
             Self::ProhibitPrevention(rule) => Some(&rule.source),
             Self::ProhibitPreventionScoped { source, .. } => source.as_ref(),
         }
@@ -776,6 +810,8 @@ impl DamageRule {
             | Self::PreventIfAtMost { recipient, .. }
             | Self::PreventAllWithAftermath { recipient, .. }
             | Self::ReplaceWithCountersAndMill { recipient, .. } => Some(*recipient),
+            Self::AddProviderCounterToOpponentDamage { .. } => Some(DamageRecipientPredicate::OpponentOrOpponentPermanent),
+            Self::DoubleControlledChosenTypeDamage => Some(DamageRecipientPredicate::Any),
             Self::PreventMatchingPermanent { .. } | Self::PreventLinked { .. } | Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
         }
     }
@@ -792,6 +828,9 @@ impl DamageRule {
         let combat_matches =
             |combat: Option<bool>| combat.is_none_or(|expected| expected == ctx.is_combat);
         match self {
+            Self::AddProviderCounterToOpponentDamage { .. } =>
+                ctx.source_matches_predicate && recipient_matches(DamageRecipientPredicate::OpponentOrOpponentPermanent),
+            Self::DoubleControlledChosenTypeDamage => ctx.source_matches_predicate,
             Self::PreventLinked { scope } => scope.matches(ctx),
             Self::PreventMatchingPermanent { combat, .. } => {
                 combat_matches(*combat)
@@ -895,6 +934,9 @@ impl DamageRule {
         }
         match self {
             Self::AddAmount { amount: bonus, .. } => amount.saturating_add(*bonus),
+            // A live provider counter is captured by the Events damage owner.
+            Self::AddProviderCounterToOpponentDamage { .. } => amount,
+            Self::DoubleControlledChosenTypeDamage => amount.saturating_mul(2),
             Self::Multiply { factor, .. } => amount.saturating_mul(*factor),
             Self::PreventAmount {
                 amount: prevented, ..

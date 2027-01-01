@@ -4,6 +4,7 @@ pub(crate) mod activation;
 mod activation_requirements;
 mod cast_costs;
 mod cast_offers;
+pub(crate) mod colored_life;
 use cast_offers::append_cast_offers;
 mod cast_paths;
 mod fixed_alternate;
@@ -20,6 +21,7 @@ mod land_entry;
 mod modal_targets;
 pub(crate) mod ninjutsu;
 mod library_top_life;
+pub(super) mod graveyard_flashback;
 pub(crate) mod sneak;
 pub(crate) use object_payment::sacrifice_or_mana as supported_sacrifice_or_mana;
 mod object_payment;
@@ -27,6 +29,7 @@ mod offering;
 mod commander_flashback;
 pub(crate) mod harmonize;
 mod payment;
+pub(crate) mod printed_symbol;
 mod resolution_payment;
 mod resources;
 mod rooms;
@@ -64,7 +67,7 @@ pub(crate) use resolution_payment::{
     WardResolutionOutcome, open_ward_payment, quote_ward_payment, submit_ward_payment,
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
-pub(crate) use targets::matches_damage_history_before;
+pub(crate) use targets::{matches_damage_history_before, stack_spell_mana_value};
 pub use resolution_payment::WardPaymentCost;
 pub(crate) use resolution_payment::{PreparedWard, prepare_ward_triggers};
 pub use targets::{TargetContext, target_index, target_is_legal};
@@ -226,7 +229,7 @@ fn add_offer(
     Ok(())
 }
 
-fn spell_cost_blocker(cost: &CostSpec, hybrid: Option<ManaColor>) -> Result<Option<&'static str>, Error> {
+fn spell_cost_blocker(cost: &CostSpec, hybrid: Option<ManaColor>, printed_symbol: bool) -> Result<Option<&'static str>, Error> {
     if cost.objects.iter().any(ObjectCost::has_choice)
         && object_payment::sacrifice_or_mana(cost).is_none()
     {
@@ -247,6 +250,7 @@ fn spell_cost_blocker(cost: &CostSpec, hybrid: Option<ManaColor>) -> Result<Opti
         .extended_mana
         .as_ref()
         .is_some_and(|extended| !extended.is_empty())
+        && !printed_symbol
         && !hybrid.is_some_and(|color| prepared_cast::hybrid_colors(Some(cost))
             .is_some_and(|admitted| admitted.contains(&color)))
     {
@@ -1008,21 +1012,22 @@ pub(crate) fn priority_offers(
                 "Activation source object is missing",
             )
         })?;
-        if state.synthetic_token_form(card.reference()).is_some() {
-            continue;
-        }
-        if card.face_down && card.zone == Zone::Battlefield {
+        let synthetic = state.synthetic_token_form(card.reference()).is_some();
+        let hidden_battlefield = card.face_down && card.zone == Zone::Battlefield;
+        if hidden_battlefield && !synthetic {
             let source = card.reference();
             if let Some(window) = face_up_special_action_payment(state, catalog, player, source, &funding)? {
                 add_offer(&mut offers, Action::TurnFaceUp { source }, window.slots()?)?;
             }
-            continue;
         }
+        let printed = if synthetic || hidden_battlefield {
+            crate::game::artifacts::LiveAbilityPrograms::single(&[])
+        } else {
+            definition(catalog, card)?.live_programs(card)
+        };
         let synthesized = activation::synthesized_intrinsic_mana_abilities(&frame, card)?;
-        for ability in definition(catalog, card)?
-            .live_programs(card)
-            .iter()
-            .chain(synthesized.iter())
+        let granted = crate::game::effects::temporary_activation::active(&frame, card.reference())?;
+        for ability in printed.iter().chain(synthesized.iter()).chain(granted)
         {
             if let Some(choices) =
                 activation::offer_choices(&frame, player, context, card, ability, &funding)?
@@ -1175,7 +1180,7 @@ fn cast(
     let fixed_alternate_payment = fixed_alternate::quote_payment(definition, &quote);
     if let Some(cost) = quote.ability.costs.as_ref()
         && fixed_alternate_payment.is_none()
-        && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid())?
+        && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?
     {
         return Err(reject(reason));
     }
@@ -1225,6 +1230,7 @@ fn cast(
             candidate.ability.id == ability && candidate.path.offered_route() == route
                 && candidate.offering == quote.offering && candidate.harmonize == quote.harmonize
                 && candidate.path.prepared_hybrid() == quote.path.prepared_hybrid()
+                            && candidate.printed_symbol == quote.printed_symbol
         })
         .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?
     };
@@ -1290,9 +1296,7 @@ fn cast(
             });
         }
     }
-    let payment_modifiers = crate::game::effects::spell_grants::payment_modifiers(
-        state, actor, quote.ability.costs.as_ref(),
-    );
+    let payment_modifiers = quote.payment_modifiers(state, actor);
     let modifier_plan = read_modifier_payments(
         &CharacteristicRead::new(state, catalog),
         actor,
@@ -1355,8 +1359,11 @@ fn cast(
         extra_mana.push(mana);
     }
     let fuel = reserve_modifier_objects(&fuel, &modifier_plan);
-    let total_price = terms.checked_discounted_price_with_extra_mana(
-        &quote, &extra_mana, &modifier_plan.discount,
+    let life = colored_life::Plan::read(state, catalog, actor, &quote, selection)?;
+    declaration.colored_life_sources = life.authorities().to_vec();
+    declaration.printed_symbol = quote.printed_symbol;
+    let total_price = terms.checked_price_with_life_reductions(
+        &quote, &extra_mana, &modifier_plan.discount, life.reductions(),
     )?;
     let plan = spell_payment(
         state, player, catalog, total_price, quote.spend_scope.with_kicked(terms.kicker_paid), &fuel,
@@ -1483,6 +1490,9 @@ fn cast(
         if quote.path.permission().is_some() {
             return Err(reject("A resolving child cast cannot consume an unrelated play grant"));
         }
+        if proof.mana() == super::scheduler::child_cast::ChildMana::SiegeBack {
+            ready.authorize_siege_cast(state, catalog, proof)?;
+        }
         let arrivals = super::events::commit_zone_change_with_demands(
             state, catalog, ready,
             std::collections::BTreeMap::from([(source, super::events::DepartureDemand::default())]),
@@ -1589,11 +1599,12 @@ fn cast(
                 "Modifier payment commitment did not retain each exact paid event",
             ));
         }
-        // Note: `PaidCostReceipt` and `CostDeclaration::validate_for` in
-        // `artifacts/cost.rs` currently require `objects` to match authored
-        // `cost.objects` (plus Escape only). Retain `paid_modifiers` on
-        // `PaidCostReceipt` once a dedicated modifier-payment receipt field is
-        // added there.
+        if !quote.static_payments.is_empty() {
+            crate::game::effects::static_payment::record_paid(
+                state, actor, spell, &quote.ability.id, arrival_event,
+                &quote.static_payments, quote.ability.costs.as_ref(), &paid_modifiers, &modifier_plan.convoke,
+            )?;
+        }
     }
     if let Some(offering) = quote.offering {
         let victim = state.object(offering.subject)?;
@@ -1684,6 +1695,10 @@ fn cast(
             Some(arrival_event),
         )?
     };
+    if let Some(symbol) = quote.printed_symbol {
+        printed_symbol::commit(state, catalog, actor, spell, &quote.ability.id, arrival_event, symbol)?;
+    }
+    life.commit(state, catalog, actor, spell, &quote.ability.id, arrival_event)?;
     let activation_price = match life_events.as_slice() {
         [] => None,
         [event] => Some(PaidActivationPrice {
@@ -1924,7 +1939,7 @@ pub(crate) fn quote_payment_for_window(
             }.ok_or_else(|| reject("Spell is no longer available"))?;
             if let Some(cost) = quote.ability.costs.as_ref()
                 && fixed_alternate::quote_payment(printed, &quote).is_none()
-                && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid())?
+                && let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?
             {
                 return Err(reject(reason));
             }
@@ -2030,7 +2045,7 @@ pub(crate) fn quote_payment_for_window(
                 &frame,
                 *actor,
                 *source,
-                &crate::game::effects::spell_grants::payment_modifiers(state, *actor, quote.ability.costs.as_ref()),
+                &quote.payment_modifiers(state, *actor),
                 prefix,
             )?;
             let fuel = reserve_modifier_objects(&fuel, &modifier_plan);
@@ -2178,6 +2193,7 @@ pub(crate) fn quote_payment_for_window(
                         candidate.ability.id == *ability && candidate.path.offered_route() == route
                             && candidate.offering == quote.offering && candidate.harmonize == quote.harmonize
                             && candidate.path.prepared_hybrid() == quote.path.prepared_hybrid()
+                            && candidate.printed_symbol == quote.printed_symbol
                     })
                     .ok_or_else(|| reject("Spell is no longer available"))?
                 }
@@ -2190,6 +2206,7 @@ pub(crate) fn quote_payment_for_window(
             }
             let buyback = buyback_price(catalog.schema_version(), printed, quote.path.face)
                 .filter(|price| price.for_quote(&quote) && offer.choices.iter().any(|slot| slot.id == declaration::BUYBACK_SLOT));
+            let life = colored_life::Plan::read(state, catalog, *actor, &quote, prefix)?;
             let paid_buyback = declaration::read_buyback(buyback, prefix)?;
             if let Some(price) = paid_buyback {
                 extra_mana.push(price.mana);
@@ -2197,8 +2214,8 @@ pub(crate) fn quote_payment_for_window(
                 && choice_values(prefix, declaration::BUYBACK_SLOT).is_empty()
             {
                 extra_mana.push(price.mana);
-                let paid_price = terms.checked_discounted_price_with_extra_mana(
-                    &quote, &extra_mana, &modifier_plan.discount,
+                let paid_price = terms.checked_price_with_life_reductions(
+                    &quote, &extra_mana, &modifier_plan.discount, life.reductions(),
                 )?;
                 extra_mana.pop();
                 let mut lane = declaration::buyback_slot();
@@ -2231,19 +2248,53 @@ pub(crate) fn quote_payment_for_window(
                     updates.push(QuoteDomainUpdate::inactive(slot));
                 }
             }
-            let mut result = spell_payment(
-                state,
-                player,
-                catalog,
-                terms.checked_discounted_price_with_extra_mana(
-                    &quote,
-                    &extra_mana,
-                    &modifier_plan.discount,
-                )?,
-                quote.spend_scope.with_kicked(terms.kicker_paid),
-                &fuel,
-            )?
-            .quote(prefix, &offer.choices, required, complete)?;
+            let price = terms.checked_price_with_life_reductions(
+                &quote, &extra_mana, &modifier_plan.discount, life.reductions(),
+            )?;
+            let scope = quote.spend_scope.with_kicked(terms.kicker_paid);
+            let window = spell_payment(state, player, catalog, price, scope, &fuel)?;
+            let remaining: Vec<_> = offer.choices.iter()
+                .filter(|slot| colored_life::is_slot(&slot.id) && choice_values(prefix, &slot.id).is_empty())
+                .cloned().collect();
+            let symbol_life = printed_symbol::life_cost(quote.printed_symbol);
+            if !quote.colored_life_sources.is_empty() || symbol_life > 0 {
+                let mut other_life = quote.ability.costs.as_ref()
+                    .map(CostSpec::checked_life_payment_total).transpose()?.unwrap_or(0);
+                if terms.kicker_paid {
+                    other_life = other_life.saturating_add(
+                        quote.ability.costs.as_ref().and_then(|spec| spec.kicker_life).unwrap_or(0),
+                    );
+                }
+                other_life = other_life
+                    .saturating_add(paid_buyback.map_or(0, |price| price.life()))
+                    .saturating_add(symbol_life);
+                if symbol_life > 0
+                    && !can_pay_life_with_catalog(state, catalog, *actor, other_life)?
+                {
+                    return Err(reject("Combined life costs exceed available life"));
+                }
+                let committed_life = life.check_with_other_life(state, catalog, *actor, other_life)?;
+                if !window.payable() && !remaining.is_empty() {
+                    let raw = terms.raw_price_with_extra_mana(&quote, &extra_mana)?
+                        .adjust_colors(life.reductions().map(|count| -count));
+                    if colored_life::payable(
+                        state, catalog, *actor, &life.remaining_quote(&quote), raw, committed_life,
+                        |candidate| {
+                            let Ok(candidate) = candidate.apply_discount(
+                                modifier_plan.discount.generic_reduction, modifier_plan.discount.colored_reduction,
+                            ) else {
+                                return Ok(false);
+                            };
+                            Ok(spell_payment(state, player, catalog, candidate, scope, &fuel)?.payable())
+                        },
+                    )? {
+                        required.extend(remaining);
+                        return Ok(PaymentQuote { updates, next: required, can_finish: false, price: None });
+                    }
+                }
+            }
+            required.extend(remaining);
+            let mut result = window.quote(prefix, &offer.choices, required, complete)?;
             result.updates.extend(updates);
             Ok(result)
         }
@@ -2342,6 +2393,7 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
                 | declaration::ENTWINE_SLOT
                 | modal_targets::MODE_SLOT
         ) || declaration::is_conspire_slot(&slot.id)
+            || colored_life::is_slot(&slot.id)
             || declaration::is_bargain_slot(&slot.id)
             || declaration::is_casualty_slot(&slot.id)
             || object_payment::is_slot(&slot.id)
@@ -2378,6 +2430,12 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                 .filter(|lane| {
                     if lane.id == selector.id {
                         return false;
+                    }
+                    if colored_life::is_slot(&selector.id) {
+                        return colored_life::is_slot(&lane.id) || is_payment(&lane.id)
+                            || matches!(lane.id.as_str(), declaration::X_SLOT | declaration::KICKER_SLOT
+                                | declaration::BUYBACK_SLOT | declaration::ENTWINE_SLOT)
+                            || matches!(declaration_slot(&lane.id), Some(DeclarationSlot::Addon(_)));
                     }
                     if selector.id == activation::WATERBEND_SLOT { return is_payment(&lane.id); }
                     if activation::is_storage_slot(&selector.id) {
@@ -2755,13 +2813,13 @@ mod announced_x_life_tests {
             extended_mana: None,
             ..Default::default()
         };
-        assert_eq!(spell_cost_blocker(&announced_only, None).unwrap(), None);
+        assert_eq!(spell_cost_blocker(&announced_only, None, false).unwrap(), None);
 
         let fixed_only = CostSpec {
             objects: vec![ObjectCost::LifePayment { amount: 2 }],
             ..announced_only.clone()
         };
-        assert!(spell_cost_blocker(&fixed_only, None).unwrap().is_some());
+        assert!(spell_cost_blocker(&fixed_only, None, false).unwrap().is_some());
 
         let mixed = CostSpec {
             objects: vec![
@@ -2770,7 +2828,7 @@ mod announced_x_life_tests {
             ],
             ..announced_only
         };
-        assert!(spell_cost_blocker(&mixed, None).unwrap().is_some());
+        assert!(spell_cost_blocker(&mixed, None, false).unwrap().is_some());
     }
 
     #[test]

@@ -202,6 +202,37 @@ pub(super) fn validate_header(
             }
         }
     }
+    use crate::game::artifacts::target_plan::{damage_then_tap_next_untap, independent_combat_prevention};
+    let damage_tap = damage_then_tap_next_untap(instructions);
+    let prevention = independent_combat_prevention(instructions);
+    if damage_tap || prevention {
+        use crate::game::artifacts::{CardType, ObjectPredicate};
+        use crate::game::state::Zone;
+        let land = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Land],
+                ..Default::default()
+            },
+        };
+        if catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
+            || ability.has_mode_shape() || !target_groups.is_empty()
+            || if damage_tap {
+                targets != [TargetRequirement::Creature, land]
+            } else {
+                targets != [TargetRequirement::Creature, TargetRequirement::Creature]
+            }
+        {
+            return Err(invalid_artifact("ordered spell requires both of its independent target roles"));
+        }
+    }
+    if let Some(plan) = crate::game::artifacts::target_plan::OrderedDrawTargetPlan::for_body(instructions)
+        && (catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
+            || ability.has_mode_shape() || !target_groups.is_empty()
+            || !plan.matches_targets(targets))
+    {
+        return Err(invalid_artifact("ordered draw spell requires both of its exact target roles"));
+    }
     let current = catalog.schema_version() >= 4;
     let creature_damage = current
         && (matches!(instructions, [Operation::CreaturePowerDamage { .. }])
@@ -352,6 +383,9 @@ pub(super) fn validate_root(
                 if predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])),
         Operation::OfferLifeToCounterCast { .. } => Some(matches!(ability.kind,
             AbilityKind::Triggered { event: TriggerEvent::SelfSpellCast }) && targets.is_empty()),
+        Operation::DrawTargetOpponentHandSurplus => Some(
+            matches!(ability.kind, AbilityKind::Spell) && !ability.has_mode_shape()
+                && targets == [TargetRequirement::OpponentPlayer]),
         Operation::DrawOpponentHandSurplus => Some(matches!(ability.kind,
             AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield }) && targets.is_empty()),
         Operation::SpareBeforeDestruction { .. } => Some(matches!(ability.kind, AbilityKind::Spell)
@@ -393,7 +427,9 @@ pub(super) fn validate_root(
         || !matches!(ability.kind, AbilityKind::Spell | AbilityKind::Triggered {
             event: TriggerEvent::SelfEnteredBattlefield,
         })
-        || !matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }])
+        || (!matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }])
+            && !matches!(targets, [TargetRequirement::Object { predicate }]
+                if predicate.zones == [crate::game::state::Zone::Graveyard]))
         || !target_groups.is_empty() || ability.has_mode_shape()
         || !matches!(instructions, [first, second, ..] if previous == Some(first) && second == operation
             && crate::game::effects::zone_results::graveyard_target_value_pair(first, second)))
@@ -435,6 +471,7 @@ pub(super) fn validate_root(
             if matches!(
                 batch.losers,
                 RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetController { .. }
+                    | RecipientRef::AnnouncedPlayerSet { .. }
             )
     );
     let uses_token_recipient_target = matches!(
@@ -514,18 +551,36 @@ pub(super) fn validate_root(
             ..
         }
     );
+    let uses_selected_player_discard = matches!(operation,
+        Operation::DiscardHands { players: RecipientRef::AnnouncedPlayerSet { .. }, random_count: None }
+    ) || matches!(operation, Operation::ChooseCardsApnap { selection }
+        if matches!(selection.players, RecipientRef::AnnouncedPlayerSet { .. }));
     let uses_amount_target = operation.amount_operands().any(amount_uses_target);
+    // The exact multizone search bypasses generic ordered-leaf admission. Check
+    // its exile child here so the root records the target it actually moves.
+    let moves_named_search_target = if let Operation::Sequence { body } = operation
+        && super::zone_results::is_departed_name_search(operation)
+    {
+        validate_target_reference(
+            catalog, ability, targets, target_groups, &body[0], None, None,
+        )?;
+        true
+    } else {
+        false
+    };
     Ok(operation.target_slot().is_some()
+        || moves_named_search_target
         || matches!(operation, Operation::TapWhileSourceControlled { .. })
         || matches!(operation, Operation::PlaceCounterGroup { .. })
         || matches!(operation, Operation::AttachTargetEquipment { .. } | Operation::AttachTargetAuraOrEquipment)
         || uses_life_target
-        || matches!(operation, Operation::PlaceCounterGroups { .. })
+        || matches!(operation, Operation::PlaceCounterGroups { .. } | Operation::PlaceScaledCountersOnThreeCreatures)
         || uses_draw_target_group
+        || uses_selected_player_discard
         || uses_token_recipient_target
-        || matches!(operation, Operation::CreateTokenCopyBatch {
-            subjects: crate::game::artifacts::instruction::TokenCopyBatchSubjects::AnnouncedOpposingCreatures,
-        })
+        || matches!(operation, Operation::CreateTokenCopyBatch { subjects }
+            if subjects.announced_group().is_some()
+                || *subjects == crate::game::artifacts::instruction::TokenCopyBatchSubjects::TargetPlayerCreatures)
         || uses_mill_target
         || uses_foreign_library_target
         || uses_give_control_target

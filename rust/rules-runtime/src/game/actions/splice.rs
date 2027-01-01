@@ -689,6 +689,7 @@ pub(crate) fn validate_paid_splice(
     let host_matches = match paid.declaration.cast_method {
         CastMethod::Overload => matches!(ability.kind, AbilityKind::OverloadedSpell { .. }),
         CastMethod::Cleave => matches!(ability.kind, AbilityKind::CleavedSpell { .. }),
+        CastMethod::Awaken => matches!(ability.kind, AbilityKind::AwakenedSpell { .. }),
         _ => matches!(ability.kind, AbilityKind::Spell),
     };
     if entry.object.kind != crate::game::scheduler::StackKind::Spell || !host_matches {
@@ -1420,6 +1421,97 @@ mod tests {
             outcome.paid_cost.unwrap().splice_paid()[0].cost_objects,
             vec![white_cre]
         );
+    }
+
+    #[test]
+    fn blue_creature_return_splice_pays_the_owners_hand_and_replays_the_cast() {
+        use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Selection};
+        use crate::game::{Command, Game, Viewer};
+        use std::sync::Arc;
+
+        let host_id = "00000000-0000-0000-0000-000000000741";
+        let splice_id = "00000000-0000-0000-0000-000000000742";
+        let blue_id = "00000000-0000-0000-0000-000000000743";
+        let red_id = "00000000-0000-0000-0000-000000000744";
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let spec = SpliceCostSpec {
+            quality: SpliceQuality::Arcane, mana: None, tap: None,
+            zone_change: Some(SpliceZoneChangeSpec {
+                choice_field:"return_cards".into(), count:1,
+                operation:SpliceZoneChangeOp::ReturnOneToOwnerHand,
+                predicate: crate::game::artifacts::ObjectPredicate {
+                    zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+                    colors_all:vec![ManaColor::Blue], controller:crate::game::artifacts::ControllerRelation::ContextController,
+                    ..Default::default()
+                },
+            }),
+        };
+        let zero = ManaCost { generic:0,colored:[0;6] };
+        let host = instant_def(host_id,"Arcane Host",vec!["arcane".into()],vec![],zero,
+            vec![],vec![Operation::Draw { amount:1 }],None);
+        let veil = instant_def(splice_id,"Return Splice",vec!["arcane".into()],vec![ManaColor::Blue],zero,
+            vec![TargetRequirement::Creature],vec![
+                Operation::ModifyTarget { target:0, condition:None, modifier:crate::game::layers::Modifier {
+                    keywords:vec![crate::game::artifacts::Keyword::Shroud], ..Default::default()
+                }},
+                Operation::GrantDeclarationRestriction { target:0,
+                    restriction:crate::game::combat::declaration_rules::DeclarationRestriction::CantBeBlocked },
+            ],Some(spec));
+        let creature = |id: &str, name: &str, color: ManaColor| {
+            let mut card=instant_def(id,name,vec![],vec![color],zero,vec![],vec![],None);
+            card.card_types=vec![CardType::Creature]; card.power=Some(2); card.toughness=Some(2);
+            card
+        };
+        let catalog=Arc::new(fixture_catalog_v6(vec![host,veil,creature(blue_id,"Blue Fixture",ManaColor::Blue),
+            creature(red_id,"Red Fixture",ManaColor::Red)]).unwrap());
+        let fixture=|definition:&str, owner, controller,zone| FixtureCard {definition:definition.into(),
+            owner,controller,zone,tapped:false,commander:false};
+        let mut game=Game::from_checked_fixture(catalog.clone(),Fixture {
+            game_id:"blue-return-splice".into(),seed:22,first_player:a,config:GameConfig::default(),
+            players:vec![FixturePlayer {label:"A".into(),life:20},FixturePlayer {label:"B".into(),life:20}],
+            cards:vec![fixture(host_id,a,a,Zone::Hand),fixture(splice_id,a,a,Zone::Hand),fixture(red_id,a,a,Zone::Library),
+                fixture(blue_id,b,a,Zone::Battlefield),fixture(red_id,a,a,Zone::Battlefield)],
+        }).unwrap();
+        let state=game.trusted_state();
+        let host=state.objects_in(a,Zone::Hand).iter().filter_map(|id| state.card(*id))
+            .find(|card| card.definition==host_id).unwrap().reference();
+        let splice=state.objects_in(a,Zone::Hand).iter().filter_map(|id| state.card(*id))
+            .find(|card| card.definition==splice_id).unwrap().reference();
+        let blue=state.battlefield().find(|card| card.definition==blue_id).unwrap().reference();
+        let red=state.battlefield().find(|card| card.definition==red_id).unwrap().reference();
+        let decision=game.observe(Viewer::Seat(a)).unwrap().decision.unwrap();
+        let offer=decision.offers.iter().find(|offer| matches!(offer.action,
+            Action::Cast {source,..} if source==host)).unwrap();
+        let cost=offer.choices.iter().find(|slot| slot.id == declaration::splice_cost_slot_name(splice)).unwrap();
+        let selection=|payment| Selection { choices:vec![
+            ChoiceInput {slot:declaration::SPLICE_SLOT.into(),values:vec![ChoiceValue::CostObject {object:splice}]},
+            ChoiceInput {slot:cost.id.clone(),values:vec![ChoiceValue::CostObject {object:payment}]},
+            ChoiceInput {slot:declaration::splice_target_slot_name(splice,0),values:vec![ChoiceValue::Target {target:Target::Object {object:red}}]},
+        ]};
+        let command=|payment| Command {pilot:a,expected_revision:decision.revision,decision_id:decision.id,
+            offer_id:offer.id,selection:selection(payment)};
+        let before=game.snapshot();
+        assert!(game.submit(&command(red)).is_err());
+        assert_eq!(game.snapshot(),before);
+        game.submit(&command(blue)).unwrap();
+        let pending=game.snapshot();
+        let mut restored=Game::restore(catalog.clone(),pending.clone()).unwrap();
+        assert_eq!(restored.snapshot(),pending);
+        let blue_in_hand=game.trusted_state().card(blue.id).unwrap();
+        assert_eq!((blue_in_hand.zone,blue_in_hand.owner),(Zone::Hand,b));
+        assert!(game.trusted_state().object(splice).is_ok_and(|card| card.zone==Zone::Hand));
+        for actor in [a,b] {
+            let decision=game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+            let offer=decision.offers.iter().find(|offer| offer.action==Action::Pass).unwrap();
+            let pass=Command {pilot:actor,expected_revision:decision.revision,decision_id:decision.id,
+                offer_id:offer.id,selection:Selection::default()};
+            assert_eq!(game.submit(&pass).unwrap().events,restored.submit(&pass).unwrap().events);
+        }
+        assert_eq!(game.snapshot(),restored.snapshot());
+        let red_facts = crate::game::layers::current_characteristics(game.trusted_state(), &catalog, red)
+            .unwrap().unwrap();
+        assert!(red_facts.keywords.contains(&crate::game::artifacts::Keyword::Shroud));
     }
 
     #[test]

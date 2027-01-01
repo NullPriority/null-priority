@@ -535,9 +535,6 @@ pub(crate) fn lower_exile_public_graveyard_card_for_token(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use crate::lowering::tokens::{lower_fixed_token, register_token};
-    use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
-
     const OP: &str = "exile_public_graveyard_card_for_token";
     require_exact_keys(map, &["op", "card", "result"], OP)?;
     if ctx.schema_version < 6
@@ -557,13 +554,39 @@ pub(crate) fn lower_exile_public_graveyard_card_for_token(
     let result = map["result"].as_object().ok_or_else(|| err("expected graveyard token result"))?;
     require_exact_keys(result, &["schema_version", "predicate", "token_effect"], OP)?;
     let token_effect = &result["token_effect"];
+    let committed_pest = str_field(result, "predicate") == Some("committed_creature_card")
+        && ctx.has_capability("token.creation.typed_ability_definition")
+        && token_effect.get("characteristics").is_some_and(|characteristics| {
+            characteristics.get("type_line").and_then(Value::as_str) == Some("Token Creature — Pest")
+                && characteristics.get("power").and_then(Value::as_str) == Some("1")
+                && characteristics.get("toughness").and_then(Value::as_str) == Some("1")
+                && characteristics["colors"] == serde_json::json!(["B","G"])
+                && characteristics["ability_fragments"].as_array().is_some_and(|fragments| {
+                    matches!(fragments.as_slice(), [fragment]
+                        if fragment["kind"] == "granted_triggered"
+                            && fragment["value"]["schema_version"].as_u64() == Some(1)
+                            && fragment["value"]["event"] == "creature.dies.self"
+                            && fragment["value"]["label"] == "When this token dies, you gain 1 life.")
+                })
+        });
     if result["schema_version"].as_u64() != Some(1)
-        || str_field(result, "predicate") != Some("creature_card")
+        || (str_field(result, "predicate") != Some("creature_card") && !committed_pest)
         || token_effect.get("quantity").and_then(Value::as_u64) != Some(1)
         || token_effect.get("characteristics").and_then(|v| v.get("activated_ability_profile")).is_some()
     {
         return Err(err("expected a single fixed creature token for a creature card"));
     }
+    exile_creature_token_sequence(ctx, token_effect, derivatives)
+}
+
+pub(super) fn exile_creature_token_sequence(
+    ctx: &LoweringContext<'_>,
+    token_effect: &Value,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::tokens::{lower_fixed_token, register_token};
+    use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+
     let child = ctx.with_instruction_child(InstructionBranch::Sequence, 1)
         .with_instruction_child(InstructionBranch::Then, 0);
     if child.instruction_child_depth != ctx.instruction_child_depth + 2 {
@@ -602,6 +625,45 @@ pub(crate) fn lower_exile_public_graveyard_card_for_token(
 ///   -> `Operation::MovePublicZoneSet { selection: PublicZoneSelection::Filtered { .. } }`.
 /// Fails closed on `paid_power_max`, `paid_mana_below`, airbend, owner-cast exile, and
 /// arbitrary `filter` TargetGroup shapes lacking a closed `PublicZoneSelection` mapping.
+fn lower_revealed_threshold_exile(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::CardType;
+    let ability = ctx.current_ability.ok_or_else(|| err("revealed threshold exile lacks its spell"))?;
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || !ability.has_capability("casting.additional_cost.fixed_reveal")
+        || !ability.has_capability("zone.exile.paid_colorless_reveal")
+        || ability.cost_schema.as_ref() != Some(&serde_json::json!({"additional_costs":[
+            {"kind":"reveal_from_hand","card_type":"creature","schema_version":3,"colorless":true}
+        ]}))
+    {
+        return Err(err("threshold exile requires a single exact colorless creature reveal"));
+    }
+    let raw = |stat| serde_json::json!({"kind":"scalar_effect_amount","schema_version":17,
+        "origin":"paid_revealed_creature_characteristic","characteristic":stat,
+        "binding_id":null,"coefficient":1,"history_fact":null});
+    if map.contains_key("paid_mana_below") {
+        require_exact_keys(map, &["op", "paid_mana_below"], "reveal threshold exile")?;
+        if targets.is_empty() && ability.target_schema.is_none() && map["paid_mana_below"] == raw("mana_value") {
+            return Ok(Operation::ExileBelowRevealedManaValue);
+        }
+    } else {
+        require_exact_keys(map, &["op", "card", "paid_power_max"], "reveal threshold exile")?;
+        let creature = matches!(targets, [TargetRequirement::Creature])
+            || matches!(targets, [TargetRequirement::Object { predicate }]
+                if predicate.zones == [Zone::Battlefield]
+                    && (predicate.types_all == [CardType::Creature] || predicate.types_any == [CardType::Creature]));
+        if creature && map["card"] == "$target.0" && map["paid_power_max"] == raw("power")
+            && ability.has_capability("target.revalidate_resolution")
+        {
+            return Ok(Operation::ExileTargetUpToRevealedPower);
+        }
+    }
+    Err(err("revealed exile amount or target does not match its authored threshold"))
+}
+
 pub(crate) fn lower_exile_all(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -612,9 +674,7 @@ pub(crate) fn lower_exile_all(
         return super::airbend::lower(ctx, &Value::Object(map.clone()), targets, &[]);
     }
     if map.contains_key("paid_power_max") || map.contains_key("paid_mana_below") {
-        return Err(err(
-            "`exile_all` paid-revealed-creature threshold exile has no native Operation variant",
-        ));
+        return lower_revealed_threshold_exile(ctx, map, targets);
     }
     if map.contains_key("cards") {
         require_exact_keys(map, &["op", "cards"], "exile_all")?;
@@ -654,7 +714,7 @@ pub(crate) fn lower_exile_all(
 /// executed in `effects::zone_results` (`origin: Battlefield | Graveyard`,
 /// `destination: Hand | Exile`).
 ///
-/// Fails closed on `mixed_zone_exile`, `command`, `battlefield`, `target_players`,
+/// Fails closed on unknown mixed exile scopes, `command`, `battlefield`, `target_players`,
 /// `same_name_target`, `graveyard_power`, `announced_mana_value_max`, and unknown fields.
 pub(crate) fn lower_move_public_zone_set(
     ctx: &LoweringContext<'_>,
@@ -680,9 +740,7 @@ pub(crate) fn lower_move_public_zone_set(
         .and_then(Value::as_object)
         .ok_or_else(|| err("`move_public_zone_set` requires object field `set`"))?;
     if set.contains_key("mixed_zone_exile") {
-        return Err(err(
-            "`move_public_zone_set` `mixed_zone_exile` has no native PublicZoneSelection variant",
-        ));
+        return super::mixed_exile::lower(ctx, map, set, targets);
     }
     let selection = lower_filtered_set_spec(ctx, set, targets, None, "move_public_zone_set")?;
     if let Some(followup_value) = map.get("followup") {

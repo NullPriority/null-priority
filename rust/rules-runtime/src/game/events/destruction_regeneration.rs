@@ -103,11 +103,13 @@ impl RegenerationState {
                     "active regeneration shield lacks its creation receipt",
                 ));
             };
-            let (subject, expires_in_turn, creator, slot) = match created.kind {
+            let (subject, expires_in_turn, creator, slot, controlled_creature) = match &created.kind {
                 EventKind::RegenerationShieldCreated { subject, expires_in_turn, creator, slot, .. } =>
-                    (subject, expires_in_turn, creator, Some(slot)),
-                EventKind::RegenerationSourceShieldCreated { subject, expires_in_turn, creator, .. } =>
-                    (subject, expires_in_turn, creator, None),
+                    (*subject, *expires_in_turn, *creator, Some(*slot), false),
+                EventKind::RegenerationSourceShieldCreated { subject, expires_in_turn, creator, controlled_creature, .. } =>
+                    (*subject, *expires_in_turn, *creator, None, controlled_creature.as_ref().is_some_and(|facts|
+                        facts.reference == *subject && facts.controller == *creator
+                            && facts.zone == Zone::Battlefield && facts.has_type(CardType::Creature))),
                 _ => return Err(EventError::Invalid("shield receipt is not a regeneration grant")),
             };
             let announced = created.cause.and_then(|cause| {
@@ -123,7 +125,7 @@ impl RegenerationState {
                 {
                     match slot {
                         Some(slot) => targets.get(usize::from(slot)) == Some(&Target::Object { object: subject }),
-                        None => targets.is_empty() && *source == subject,
+                        None => targets.is_empty() && (controlled_creature || *source == subject),
                     }
                 }
                 Some(EventKind::Scheduler(SchedulerEvent::StackAdded {
@@ -280,9 +282,15 @@ pub(super) fn validate_source_regeneration_receipts(
     catalog: &Catalog,
 ) -> Result<(), EventError> {
     for event in journal {
-        let EventKind::RegenerationSourceShieldCreated { subject, creator, stack, .. } = event.kind else {
-            continue;
-        };
+        let EventKind::RegenerationSourceShieldCreated {
+            subject, creator, stack, ref controlled_creature, ..
+        } = event.kind else { continue; };
+        if controlled_creature.as_ref().is_some_and(|facts|
+            facts.reference != subject || facts.controller != creator
+                || facts.zone != Zone::Battlefield || !facts.has_type(CardType::Creature))
+        {
+            return Err(EventError::Invalid("cohort regeneration lost its qualifying creature snapshot"));
+        }
         if catalog.schema_version() < 6 {
             return Err(EventError::Invalid("source regeneration receipt requires artifact schema 6"));
         }
@@ -304,7 +312,8 @@ pub(super) fn validate_source_regeneration_receipts(
                         && matches!(&row.kind,
                             EventKind::Scheduler(SchedulerEvent::StackAdded {
                                 controller, disclosure: Some(disclosure), ..
-                            }) if *controller == creator && disclosure.source == subject
+                            }) if *controller == creator && disclosure.source == *source
+                                && (controlled_creature.is_some() || disclosure.source == subject)
                                 && disclosure.program.ability.as_deref() == Some(ability.as_str())
                                 && (if is_spell {
                                     true
@@ -315,13 +324,18 @@ pub(super) fn validate_source_regeneration_receipts(
                 if !placed || placements.next().is_some() {
                     return Err(EventError::Invalid("source regeneration changed its exact activated stack item"));
                 }
-                if *seat != creator || *source != subject || !targets.is_empty()
+                if *seat != creator || (controlled_creature.is_none() && *source != subject) || !targets.is_empty()
                     || !catalog.ability(ability).is_some_and(|authorized| {
-                        (if is_spell {
-                            matches!(authorized.kind, AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::CleavedSpell { .. })
+                        let kind_ok = if is_spell {
+                            matches!(authorized.kind, AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::CleavedSpell { .. } | AbilityKind::AwakenedSpell { .. })
                         } else {
                             matches!(authorized.kind, AbilityKind::Activated { .. })
-                        }) && contains_regenerate_op(&authorized.instructions, None)
+                        };
+                        kind_ok && if controlled_creature.is_some() {
+                            authorized.instructions == [Operation::RegenerateControlledCreatures]
+                        } else {
+                            contains_regenerate_op(&authorized.instructions, None)
+                        }
                     })
                 {
                     return Err(EventError::Invalid("source regeneration receipt changed its exact admitted ability"));
@@ -332,7 +346,7 @@ pub(super) fn validate_source_regeneration_receipts(
                 controller,
                 disclosure: Some(disclosure),
             })) => {
-                if *placed != stack || *controller != creator || disclosure.source != subject {
+                if controlled_creature.is_some() || *placed != stack || *controller != creator || disclosure.source != subject {
                     return Err(EventError::Invalid("source regeneration changed its exact triggered stack item"));
                 }
                 let Some(ability_id) = disclosure.program.ability.as_deref() else {
@@ -403,8 +417,36 @@ pub(super) fn grant_attached_regeneration_shield(
     entry: &StackEntry,
     host: ObjectRef,
 ) -> Result<bool, EventError> {
-    grant_regeneration_with_subject(state, catalog, entry, None, Some(host))
+    grant_regeneration_with_subject(state, catalog, entry, RegenerationRecipient::Attached(host))
         .map(|created| created.is_some())
+}
+
+enum RegenerationRecipient {
+    Target(usize),
+    Source,
+    Attached(ObjectRef),
+    ControlledCreature(crate::game::layers::CharacteristicFacts),
+}
+
+pub fn grant_controlled_regeneration_shields(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<bool, EventError> {
+    // Capture the entire qualifying roster before publishing any shield.
+    let read = CharacteristicRead::new(state, catalog);
+    let mut creatures = Vec::new();
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        if let Some(facts) = read.current(card.reference()).map_err(EventError::Dependency)?
+            && facts.controller == entry.object.controller && facts.has_type(CardType::Creature)
+        {
+            creatures.push(facts);
+        }
+    }
+    let mut created = false;
+    for creature in creatures {
+        created |= grant_regeneration_with_subject(state, catalog, entry,
+            RegenerationRecipient::ControlledCreature(creature))?.is_some();
+    }
+    Ok(created)
 }
 
 fn grant_regeneration(
@@ -413,23 +455,28 @@ fn grant_regeneration(
     entry: &StackEntry,
     target_slot: Option<usize>,
 ) -> Result<Option<EventId>, EventError> {
-    grant_regeneration_with_subject(state, catalog, entry, target_slot, None)
+    let recipient = target_slot.map_or(RegenerationRecipient::Source, RegenerationRecipient::Target);
+    grant_regeneration_with_subject(state, catalog, entry, recipient)
 }
 
 fn grant_regeneration_with_subject(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
-    target_slot: Option<usize>,
-    attached_host: Option<ObjectRef>,
+    recipient: RegenerationRecipient,
 ) -> Result<Option<EventId>, EventError> {
     let binding = &entry.object;
-    let subject = match (target_slot, attached_host) {
-        (Some(slot), None) => match binding.targets.get(slot).copied() {
-            Some(Target::Object { object }) => object,
+    let mut target_slot = None;
+    let mut controlled_creature = None;
+    let subject = match recipient {
+        RegenerationRecipient::Target(slot) => match binding.targets.get(slot).copied() {
+            Some(Target::Object { object }) => {
+                target_slot = Some(slot);
+                object
+            }
             _ => return Err(EventError::Invalid("regeneration lacks its announced object")),
         },
-        (None, Some(host)) => {
+        RegenerationRecipient::Attached(host) => {
             let source = binding
                 .source
                 .ok_or(EventError::Invalid("regeneration lacks its activating source"))?;
@@ -443,13 +490,13 @@ fn grant_regeneration_with_subject(
             }
             host
         }
-        (None, None) => binding
+        RegenerationRecipient::Source => binding
             .source
             .ok_or(EventError::Invalid("regeneration lacks its activating source"))?,
-        (Some(_), Some(_)) => {
-            return Err(EventError::Invalid(
-                "regeneration cannot specify both a target slot and an attached host",
-            ));
+        RegenerationRecipient::ControlledCreature(facts) => {
+            let subject = facts.reference;
+            controlled_creature = Some(facts);
+            subject
         }
     };
     let Some(ability) = binding
@@ -465,7 +512,12 @@ fn grant_regeneration_with_subject(
     let authored_instruction = match (target_slot, ability.instructions.get(entry.instruction)) {
         (Some(slot), Some(op)) => contains_regenerate_op(std::slice::from_ref(op), Some(slot)),
         (None, Some(op)) => {
-            binding.targets.is_empty() && contains_regenerate_op(std::slice::from_ref(op), None)
+            binding.targets.is_empty() && if controlled_creature.is_some() {
+                matches!(binding.kind, StackKind::Spell | StackKind::ActivatedAbility)
+                    && *op == Operation::RegenerateControlledCreatures
+            } else {
+                contains_regenerate_op(std::slice::from_ref(op), None)
+            }
         }
         _ => false,
     };
@@ -477,6 +529,7 @@ fn grant_regeneration_with_subject(
                 AbilityKind::Spell
                     | AbilityKind::OverloadedSpell { .. }
                     | AbilityKind::CleavedSpell { .. }
+                    | AbilityKind::AwakenedSpell { .. }
             )
             | (StackKind::TriggeredAbility, AbilityKind::Triggered { .. })
     );
@@ -574,6 +627,7 @@ fn grant_regeneration_with_subject(
         }
         EventKind::RegenerationSourceShieldCreated {
             subject, creator: binding.controller, stack: entry.id, expires_in_turn,
+            controlled_creature,
         }
     };
     let event = emit_caused(state, cause, receipt)?;

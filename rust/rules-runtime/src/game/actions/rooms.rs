@@ -1,6 +1,6 @@
 //! Sorcery-speed, non-stack payment for one locked Room door.
 
-use super::activation::commit_payment;
+use super::activation::{apply_room_unlock_cost_modifiers, commit_payment};
 use super::funding::{FundingGroup, discover};
 use super::payment::{PaymentWindow, Price};
 use super::resources::SpendScope;
@@ -70,7 +70,8 @@ pub(super) fn append_offers(
     for card in state.battlefield() {
         let source = card.reference();
         for door in [RoomDoor::Left, RoomDoor::Right] {
-            if let Some(mana) = cost(state, catalog, player.id, context, source, door) {
+            if let Some(base) = cost(state, catalog, player.id, context, source, door) {
+                let mana = apply_room_unlock_cost_modifiers(state,catalog,player.id,source,base)?;
                 let payment = window(state, catalog, player, mana, funding)?;
                 if payment.payable() {
                     add_offer(
@@ -95,8 +96,9 @@ pub(super) fn quote(
     offer: &Offer,
     prefix: &Selection,
 ) -> Result<PaymentQuote, Error> {
-    let mana = cost(state, catalog, player.id, context, source, door)
+    let base = cost(state, catalog, player.id, context, source, door)
         .ok_or_else(|| reject("Room door is no longer available"))?;
+    let mana = apply_room_unlock_cost_modifiers(state,catalog,player.id,source,base)?;
     let funding = discover(state, catalog, player)?;
     window(state, catalog, player, mana, &funding)?.quote(prefix, &offer.choices, Vec::new(), true)
 }
@@ -110,8 +112,9 @@ pub(super) fn unlock(
     door: RoomDoor,
     selection: &Selection,
 ) -> Result<ActionOutcome, Error> {
-    let mana = cost(state, catalog, actor, context, source, door)
+    let base = cost(state, catalog, actor, context, source, door)
         .ok_or_else(|| reject("Room door is no longer available"))?;
+    let mana = apply_room_unlock_cost_modifiers(state,catalog,actor,source,base)?;
     let player = live_player(state, actor)?;
     let funding = discover(state, catalog, player)?;
     let plan = window(state, catalog, player, mana, &funding)?.plan(selection)?;

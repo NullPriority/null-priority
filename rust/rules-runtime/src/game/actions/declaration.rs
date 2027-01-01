@@ -361,6 +361,12 @@ impl Terms {
         quote: &CastQuote<'_>,
         extra_mana: &[crate::game::artifacts::ManaCost],
     ) -> Result<Price, Error> {
+        Ok(quote.adjust_total(self.raw_price_with_extra_mana(quote, extra_mana)?))
+    }
+
+    pub(super) fn raw_price_with_extra_mana(
+        self, quote: &CastQuote<'_>, extra_mana: &[crate::game::artifacts::ManaCost],
+    ) -> Result<Price, Error> {
         let spec = quote.ability.costs.as_ref();
         let mut price = quote.before_reduction;
         if let Some(cost) = spec {
@@ -406,8 +412,7 @@ impl Terms {
         for added in extra_mana {
             price = price.add_fixed(added);
         }
-        let price = super::cast_costs::apply_generic_reduction(price, quote.reduction);
-        Ok(quote.offering.map_or(price, |offering| price.reduce_offering(offering.credit)))
+        Ok(price)
     }
 
     pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
@@ -442,7 +447,21 @@ impl Terms {
         extra_mana: &[crate::game::artifacts::ManaCost],
         discount: &super::cast_paths::AdditionalCastDiscount,
     ) -> Result<Price, Error> {
-        let base = self.checked_price_with_extra_mana(quote, extra_mana)?;
+        self.checked_price_with_life_reductions(quote, extra_mana, discount, [0; 5])
+    }
+
+    pub(super) fn checked_price_with_life_reductions(
+        self,
+        quote: &CastQuote<'_>,
+        extra_mana: &[crate::game::artifacts::ManaCost],
+        discount: &super::cast_paths::AdditionalCastDiscount,
+        reductions: [i64; 5],
+    ) -> Result<Price, Error> {
+        if !quote.path.method.permits_announced_mana_x() && self.announced_x.is_some_and(|x| x != 0) {
+            return Err(invalid_selection("This fixed alternate price requires X to be zero"));
+        }
+        let raw = self.raw_price_with_extra_mana(quote, extra_mana)?;
+        let base = quote.adjust_total_with_life_reductions(raw, reductions);
         if discount.generic_reduction == 0 && discount.colored_reduction == [0; 6] {
             return Ok(base);
         }
@@ -509,21 +528,46 @@ pub(super) fn offer(
     } else {
         None
     };
+    let life_slots = super::colored_life::slots(state, catalog, player.id, quote)?;
     let base_payable = base.payable();
-    let base_legal = base_payable || discounted_window.as_ref().is_some_and(|w| w.payable());
-    let mut declaration = Vec::new();
+    let mut base_legal = base_payable || discounted_window.as_ref().is_some_and(|w| w.payable());
+    let mut declaration = life_slots;
+    let life_price = |terms: Terms, other_life: u32| -> Result<bool, Error> {
+        let other_life = other_life.saturating_add(super::printed_symbol::life_cost(quote.printed_symbol));
+        let raw = terms.raw_price_with_extra_mana(quote, &[])?;
+        super::colored_life::payable(state, catalog, player.id, quote, raw, other_life, |price| {
+            let generic = price.advice().1.saturating_sub(price.snow().max(0) as u64);
+            let discount = modifier_generic_capacity.max(0)
+                .min(i64::try_from(generic).unwrap_or(i64::MAX));
+            let price = price.apply_discount(discount, [0; 6])?;
+            Ok(super::spell_payment(
+                state, player, catalog, price, quote.spend_scope.with_kicked(terms.kicker_paid), sources,
+            )?.payable())
+        })
+    };
+    if !declaration.is_empty() && !base_legal {
+        base_legal = life_price(Terms::default(), quote.ability.costs.as_ref()
+            .map(CostSpec::checked_life_payment_total).transpose()?.unwrap_or(0))?;
+    }
     let mut payment = base.slots()?;
     if let Some(discounted) = discounted_window.as_ref() {
         if discounted.payable() {
             merge_payment_slots(&mut payment, discounted.slots()?);
         }
     }
+    if !declaration.is_empty() {
+        let raw = Terms::default().raw_price_with_extra_mana(quote, &[])?;
+        merge_payment_slots(&mut payment, for_price(super::colored_life::optimistic_price(quote, raw))?.slots()?);
+    }
+    let has_life_choices = !declaration.is_empty();
     let Some(spec) = quote.ability.costs.as_ref() else {
         return Ok(base_legal.then_some(OfferedPrice { declaration, payment }));
     };
     let mut kicked_windows = Vec::new();
     if spec.has_kicker() && kicker_objects_payable && spec.kicker_life.map_or(Ok(true), |amount| {
-        crate::game::events::can_pay_life_with_catalog(state, catalog, player.id, amount).map_err(Error::from)
+        crate::game::events::can_pay_life_with_catalog(state, catalog, player.id,
+            amount.saturating_add(super::printed_symbol::life_cost(quote.printed_symbol)),
+        ).map_err(Error::from)
     })? {
         let price = Terms { kicker_paid: true, ..Terms::default() }.price(quote)?;
         let scope = quote.spend_scope.with_kicked(true);
@@ -542,7 +586,12 @@ pub(super) fn offer(
             }
         }
     }
-    if !base_legal && kicked_windows.is_empty() {
+    let life_kicker_payable = has_life_choices && spec.has_kicker() && kicker_objects_payable
+        && life_price(
+            Terms { kicker_paid: true, ..Terms::default() },
+            spec.checked_life_payment_total()?.saturating_add(spec.kicker_life.unwrap_or(0)),
+        )?;
+    if !base_legal && kicked_windows.is_empty() && !life_kicker_payable {
         return Ok(None);
     }
     if spec.x_units > 0 {
@@ -561,14 +610,11 @@ pub(super) fn offer(
             0
         };
         let low = maximum_affordable(high, |x| {
-            let price = Terms {
-                announced_x: Some(x),
-                kicker_paid: false,
-                entwine_paid: false,
-                addon: None,
+            let terms = Terms { announced_x: Some(x), ..Terms::default() };
+            if has_life_choices {
+                return life_price(terms, spec.checked_life_payment_total()?);
             }
-            .price(quote)?;
-            Ok(for_price(price)?.payable())
+            Ok(for_price(terms.price(quote)?)?.payable())
         })?;
         // With one printed X, each available Delve card can pay exactly
         // one more generic unit. The unmodified mana range still covers
@@ -609,7 +655,7 @@ pub(super) fn offer(
         };
         declaration.push(numeric_slot(X_SLOT.into(), max_payable_life));
     }
-    if !kicked_windows.is_empty() {
+    if !kicked_windows.is_empty() || life_kicker_payable {
         let options = if base_legal { vec![BASE, PAID] } else { vec![PAID] };
         declaration.push(ChoiceSlot {
             id: KICKER_SLOT.into(),
@@ -621,6 +667,13 @@ pub(super) fn offer(
         for window in kicked_windows {
             merge_payment_slots(&mut payment, window.slots()?);
         }
+        if life_kicker_payable {
+            let raw = Terms { kicker_paid: true, ..Terms::default() }.raw_price_with_extra_mana(quote, &[])?;
+            let price = super::colored_life::optimistic_price(quote, raw);
+            merge_payment_slots(&mut payment, super::spell_payment(
+                state, player, catalog, price, quote.spend_scope.with_kicked(true), sources,
+            )?.slots()?);
+        }
     }
     if entwine_legal && spec.entwine.is_some() {
         let paid = Terms {
@@ -631,7 +684,9 @@ pub(super) fn offer(
         }
         .price(quote)?;
         let paid = for_price(paid)?;
-        if paid.payable() {
+        if paid.payable() || (has_life_choices && life_price(
+            Terms { entwine_paid: true, ..Terms::default() }, spec.checked_life_payment_total()?,
+        )?) {
             declaration.push(ChoiceSlot {
                 id: ENTWINE_SLOT.into(),
                 min: 0,
@@ -736,15 +791,12 @@ pub(super) fn addon_bound(
             }),
             ..fixed
         };
-        Ok(super::spell_payment(
-            state,
-            player,
-            catalog,
-            terms.checked_price(quote)?,
-            quote.spend_scope,
-            sources,
-        )?
-        .payable())
+        let raw = terms.raw_price_with_extra_mana(quote, &[])?;
+        super::colored_life::payable(
+            state, catalog, player.id, quote, raw,
+            quote.ability.costs.as_ref().map(CostSpec::checked_life_payment_total).transpose()?.unwrap_or(0),
+            |price| Ok(super::spell_payment(state, player, catalog, price, quote.spend_scope, sources)?.payable()),
+        )
     })
 }
 
@@ -1336,11 +1388,12 @@ mod tests {
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def, land_def]).unwrap();
         let quote = CastQuote {
             offering: None,
-            harmonize: None,
+            harmonize: None, printed_symbol: None, colored_life_sources: Vec::new(),
+                static_payments: vec![],
             ability: std::borrow::Cow::Borrowed(&ability),
             price: Price::new(&base_mana, 0),
             before_reduction: Price::new(&base_mana, 0),
-            reduction: 0,
+            reduction: 0, minimum_mana_floor: 0,
             spend_scope: SpendScope::Other,
             default_destination: Zone::Graveyard,
             path: CastPath {

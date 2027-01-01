@@ -9,6 +9,10 @@ const BLOOM_KIN: &str = "66e74e8f-036e-4b26-a4a8-2365891765bc";
 const BRANCH: &str = "7a30316b-dcd5-4a4b-b959-eecde7ca92e7";
 
 fn disguise_game(id: &str, printed_type: CardType, turn_price: ManaCost) -> Game {
+    disguise_game_with_cast_reducer(id, printed_type, turn_price, false)
+}
+
+fn disguise_game_with_cast_reducer(id: &str, printed_type: CardType, turn_price: ManaCost, reduce: bool) -> Game {
     let mut source = card(
         id,
         if printed_type == CardType::Land {
@@ -77,15 +81,48 @@ fn disguise_game(id: &str, printed_type: CardType, turn_price: ManaCost) -> Game
     for seat in [A, B] {
         cards.extend((0..4).map(|_| fixture_card(FOREST, seat, Zone::Library)));
     }
-    v6_game(
-        vec![
-            source,
-            bolt,
-            card(FOREST, "Forest", CardType::Land, ManaColor::Green),
-            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
-        ],
-        cards,
-    )
+    let mut definitions = vec![source, bolt,
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+    ];
+    if reduce {
+        let mut reducer = card(ISAMARU, "Face-down reducer", CardType::Creature, ManaColor::Green);
+        reducer.abilities.push(fixture_ability(format!("{ISAMARU}:reduction"),
+            AbilityKind::CastCost { modifier: crate::game::artifacts::CastCostModifier {
+                rule: Some(crate::game::artifacts::action_targets::CastPriceRule::FirstFaceDownCreature),
+                predicate: ObjectPredicate { zones: vec![Zone::Stack], types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default() },
+                generic_reduction: 3, generic_increase: 0,
+                affected_controller: crate::game::artifacts::action_targets::AffectedSpellController::SourceController,
+                quantity: None, applies_to_self: false, condition: None, target_condition: None,
+            } }, vec![], vec![]));
+        definitions.push(reducer);
+        cards.push(fixture_card(ISAMARU, A, Zone::Battlefield));
+        cards.push(fixture_card(id, A, Zone::Hand));
+    }
+    v6_game(definitions, cards)
+}
+
+#[test]
+fn first_concealed_creature_discount_consumes_only_committed_cast_and_survives_restore() {
+    let mut game = disguise_game_with_cast_reducer(BLOOM_KIN, CardType::Creature,
+        ManaCost { generic: 1, colored: [0; 6] }, true);
+    let quote = |game: &Game, route| {
+        let offers = decision(game, A).offers;
+        let offer = offers.iter().find(|offer| offered_cast_route(offer) == Some(route)).unwrap();
+        current_quote(game, A, offer, vec![]).unwrap().price.unwrap()
+    };
+    assert_ne!(quote(&game, OfferedCastRoute::Printed).colored, [0; 6]);
+    assert_eq!(quote(&game, OfferedCastRoute::Disguise).generic, 0);
+    assert_eq!(quote(&game, OfferedCastRoute::Disguise).generic, 0);
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { ability, .. }
+        if ability == crate::game::actions::disguise::PROGRAM), vec![]);
+    game.submit(&cast).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert_eq!(quote(&game, OfferedCastRoute::Disguise).generic, 3);
+    let restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(quote(&restored, OfferedCastRoute::Disguise).generic, 3);
 }
 
 fn exercise(id: &str, printed_type: CardType, turn_price: ManaCost) {

@@ -807,6 +807,8 @@ pub struct TimedModifier {
     pub(super) declaration_rule: Option<DeclarationRestriction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) keyword_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) base_toughness_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) keyword_loss: Vec<Keyword>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -906,6 +908,7 @@ impl TimedModifier {
             },
             declaration_rule: None,
             keyword_timestamp: None,
+            base_toughness_timestamp: None,
             keyword_loss: Vec::new(),
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
@@ -1444,6 +1447,7 @@ impl AdditiveValues {
         // Repeated requirements each contribute to the CR 509.1c maximum.
         // Additional block capacity effects are also cumulative (CR 509.1a).
         if matches!(rule, DeclarationRestriction::BoundBlockPair { required: true, .. }
+            | DeclarationRestriction::BoundAttackPlayer { .. }
             | DeclarationRestriction::AdditionalBlockCapacity { .. })
             || !self.declaration_rules.contains(rule)
         {
@@ -1491,6 +1495,7 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         | GrantedAbility::ColorlessLandManaTap
         | GrantedAbility::ActivatedManaTap { .. }
         | GrantedAbility::TemporaryLandMana { .. }
+        | GrantedAbility::TemporaryActivated { .. }
         | GrantedAbility::TapActivated { .. }
         | GrantedAbility::Triggered { .. }
         | GrantedAbility::CrewWithToughness
@@ -1519,7 +1524,9 @@ fn recipient_quantity_stat_deltas(
             }
             return resolve_linked_exile_stats(state, catalog, source, *scope);
         }
-        ContinuousRecipientQuantityKind::AttachedAurasAndEquipment => {
+        kind @ (ContinuousRecipientQuantityKind::AttachedAurasAndEquipment
+            | ContinuousRecipientQuantityKind::AttachedAuras
+            | ContinuousRecipientQuantityKind::AttachedEquipment) => {
             let mut count = 0u64;
             for &reference in &card.attachments {
                 let Some(link) = current_object_attachment(state, reference)? else {
@@ -1531,10 +1538,17 @@ fn recipient_quantity_stat_deltas(
                 }
                 let attachment = state.object(reference)?;
                 let facts = early_facts(state, catalog, attachment)?;
-                if (facts.has_type(CardType::Enchantment) || facts.has_type(CardType::Artifact))
-                    && facts.subtypes.iter().any(|name|
-                        name.eq_ignore_ascii_case("aura") || name.eq_ignore_ascii_case("equipment"))
-                {
+                let subtype = |subtype: &str| facts.subtypes.iter().any(|name|
+                    name.eq_ignore_ascii_case(subtype));
+                let matches = match kind {
+                    ContinuousRecipientQuantityKind::AttachedAuras =>
+                        facts.has_type(CardType::Enchantment) && subtype("aura"),
+                    ContinuousRecipientQuantityKind::AttachedEquipment =>
+                        facts.has_type(CardType::Artifact) && subtype("equipment"),
+                    _ => (facts.has_type(CardType::Enchantment) || facts.has_type(CardType::Artifact))
+                        && (subtype("aura") || subtype("equipment")),
+                };
+                if matches {
                     count = count.checked_add(1).ok_or_else(stat_range_error)?;
                 }
             }
@@ -2376,6 +2390,7 @@ pub(super) fn current_values_for_attachment(
             grant_keywords(&mut values.keywords, &[Keyword::Flash]);
         }
     }
+    let mut later_base_toughness_at = None;
     // CR 711: Leveler bands set Layer 7b base P/T (before counters and Layer 7c)
     // and grant Layer 6 keywords when the active level-counter striation matches.
     for &(source, active) in &sources.sources {
@@ -2402,6 +2417,7 @@ pub(super) fn current_values_for_attachment(
         if let Some(band) = bands.active_band(level_count) {
             if is_creature && early.base_override.is_none() {
                 values.stats = (Some(i64::from(band.power)), Some(i64::from(band.toughness)));
+                later_base_toughness_at = Some(source.timestamp());
             }
             if !band.keywords.is_empty() {
                 if let Some(edits) = &mut keyword_edits {
@@ -2442,6 +2458,7 @@ pub(super) fn current_values_for_attachment(
         if let Some((power, toughness)) = station_symbols.eval_stats(charge_count) {
             if is_creature && early.base_override.is_none() {
                 values.stats = (Some(i64::from(power)), Some(i64::from(toughness)));
+                later_base_toughness_at = Some(source.timestamp());
             }
         }
         for symbol in station_symbols.active_symbols(charge_count) {
@@ -2457,6 +2474,15 @@ pub(super) fn current_values_for_attachment(
             }
         }
     }
+    let toughness_override_at = if is_creature
+        && let Some((timestamp, toughness)) = early.base_toughness_override
+        && later_base_toughness_at.is_none_or(|prior| prior <= timestamp)
+    {
+        values.stats.1 = Some(i64::from(toughness));
+        Some(timestamp)
+    } else {
+        None
+    };
     // CR 613.4b: Resolution-time Layer 7b base P/T overrides apply before
     // counters and Layer 7c modifiers. Single-axis overrides preserve the other
     // characteristic (CR 701.12g: Tree of Perdition/Redemption, Evra).
@@ -2472,7 +2498,10 @@ pub(super) fn current_values_for_attachment(
                 if let Some(base_power) = effect.base_power {
                     values.stats.0 = Some(i64::from(base_power));
                 }
-                if let Some(base_toughness) = effect.base_toughness {
+                if let Some(base_toughness) = effect.base_toughness
+                    && toughness_override_at.is_none_or(|timestamp|
+                        effect.base_toughness_timestamp.or(effect.keyword_timestamp).unwrap_or(card.timestamp) >= timestamp)
+                {
                     values.stats.1 = Some(i64::from(base_toughness));
                 }
             }
@@ -2784,6 +2813,7 @@ pub(crate) fn add_zone_object_keywords(
         duration: Duration::ZoneObject,
         applied_turn,
         modifier,
+        base_toughness_timestamp: None,
         declaration_rule: None,
         keyword_timestamp,
         keyword_loss: Vec::new(),
@@ -2894,8 +2924,14 @@ pub fn add_declaration_restriction_until_end_of_turn(
     target: ObjectRef,
     rule: DeclarationRestriction,
 ) -> Result<(), Error> {
-    if catalog.schema_version() != 6 || !matches!(rule, DeclarationRestriction::BoundBlockPair { .. }) {
+    if catalog.schema_version() != 6 || !matches!(
+        rule,
+        DeclarationRestriction::BoundBlockPair { .. } | DeclarationRestriction::BoundAttackPlayer { .. }
+    ) {
         rule.validate(catalog.schema_version())?;
+    }
+    if let DeclarationRestriction::BoundAttackPlayer { defender } = rule {
+        state.player(defender)?;
     }
     let recipient = temporary_recipient(state, target)?;
     if !matches!(rule, DeclarationRestriction::AdditionalBlockCapacity { .. }
@@ -3219,6 +3255,27 @@ pub(crate) fn set_controller_creature_bases_to_hand_size(
     Ok(changed)
 }
 
+fn base_toughness_stamp(
+    state: &mut State,
+    catalog: &Catalog,
+    sets_toughness: bool,
+) -> Result<Option<u64>, Error> {
+    use crate::game::artifacts::continuous::AttachedFormChange;
+    let sets_one_side = |modifier: &QualifiedContinuousModifier| modifier.form_changes.iter()
+        .any(|form| matches!(form, AttachedFormChange::SetBaseToughness { .. }));
+    if sets_toughness && catalog.cards().any(|card| card.abilities.iter().any(|ability| {
+        match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => sets_one_side(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.iter().any(sets_one_side),
+            _ => false,
+        }
+    })) {
+        Ok(Some(state.next_timestamp()?))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Install a Layer 7b base power and toughness override on a live battlefield
 /// permanent until end of turn (CR 613.4b).
 pub fn set_base_pt_until_end_of_turn(
@@ -3237,7 +3294,9 @@ pub fn set_base_pt_until_end_of_turn(
     let recipient = temporary_recipient(state, target)?;
     early_facts(state, catalog, recipient)?;
     let applied_turn = state.turn_sequence();
+    let base_toughness_timestamp = base_toughness_stamp(state, catalog, true)?;
     state.continuous_effects.push(TimedModifier {
+        base_toughness_timestamp,
         duration: Duration::UntilEndOfTurn,
         base_power: Some(base_power),
         base_toughness: Some(base_toughness),
@@ -3266,7 +3325,9 @@ pub fn set_base_pt_persistent(
     let recipient = temporary_recipient(state, target)?;
     early_facts(state, catalog, recipient)?;
     let applied_turn = state.turn_sequence();
+    let base_toughness_timestamp = base_toughness_stamp(state, catalog, true)?;
     state.continuous_effects.push(TimedModifier {
+        base_toughness_timestamp,
         duration: Duration::ZoneObject,
         base_power: Some(base_power),
         base_toughness: Some(base_toughness),
@@ -3301,7 +3362,9 @@ pub fn set_base_characteristic_persistent(
     let recipient = temporary_recipient(state, target)?;
     early_facts(state, catalog, recipient)?;
     let applied_turn = state.turn_sequence();
+    let base_toughness_timestamp = base_toughness_stamp(state, catalog, base_toughness.is_some())?;
     state.continuous_effects.push(TimedModifier {
+        base_toughness_timestamp,
         duration: Duration::ZoneObject,
         base_power,
         base_toughness,
@@ -3402,7 +3465,9 @@ pub fn set_source_characteristics_for_duration(
     } else {
         None
     };
+    let base_toughness_timestamp = base_toughness_stamp(state, catalog, base_toughness.is_some())?;
     state.continuous_effects.push(TimedModifier {
+        base_toughness_timestamp,
         duration,
         modifier: Modifier {
             power: 0,
@@ -3539,6 +3604,26 @@ fn add_fixed_modifier_set(
     modifier: Modifier,
     duration: Duration,
 ) -> Result<(), Error> {
+    apply_fixed_modifier_set(state, catalog, recipients, modifier, duration, false)
+}
+
+/// A Citizen typeline can occur on a noncreature Kindred permanent. The
+/// stat change still attaches to that object for this turn if it becomes a creature.
+pub(crate) fn apply_citizen_bonus_until_end_of_turn(
+    state: &mut State, catalog: &Catalog, recipients: &[ObjectRef],
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(ErrorCode::InvalidArtifact, "Citizen modifier requires schema 6"));
+    }
+    apply_fixed_modifier_set(state, catalog, recipients, Modifier {
+        power: 1, toughness: 1, keywords: vec![Keyword::Vigilance], ..Modifier::default()
+    }, Duration::UntilEndOfTurn, true)
+}
+
+fn apply_fixed_modifier_set(
+    state: &mut State, catalog: &Catalog, recipients: &[ObjectRef],
+    modifier: Modifier, duration: Duration, can_modify_noncreature: bool,
+) -> Result<(), Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("layers.apply_temporary_set");
     if !modifier.is_valid() || (catalog.schema_version() < 6 && modifier.requires_v6()) {
@@ -3553,6 +3638,9 @@ fn add_fixed_modifier_set(
             let early = early_facts(state, catalog, card)?;
             if modifier.changes_stats() {
                 if !early.has_type(CardType::Creature) {
+                    if can_modify_noncreature {
+                        continue;
+                    }
                     return Err(Error::new(
                         ErrorCode::IllegalAction,
                         "temporary P/T modifier requires a creature",
@@ -3587,6 +3675,7 @@ fn add_fixed_modifier_set(
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
+            base_toughness_timestamp: None,
             target,
             duration,
             applied_turn,
@@ -3658,7 +3747,16 @@ pub fn set_basic_land_type_until_end_of_turn(
     recipients: &[ObjectRef],
     basic_land_type: BasicLandType,
 ) -> Result<bool, Error> {
-    if catalog.schema_version() < 6 {
+    set_basic_land_type_for_duration(state,catalog,recipients,basic_land_type,Duration::UntilEndOfTurn)
+}
+
+pub(crate) fn set_basic_land_type_for_duration(
+    state:&mut State, catalog:&Catalog, recipients:&[ObjectRef], basic_land_type:BasicLandType,
+    duration:Duration,
+) -> Result<bool,Error> {
+    if catalog.schema_version() < 6 || !matches!(duration,
+        Duration::UntilEndOfTurn | Duration::ZoneObject | Duration::UntilRecipientControllerUntap)
+    {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "unsupported timed basic land type replacement",
@@ -3673,7 +3771,7 @@ pub fn set_basic_land_type_until_end_of_turn(
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
-            duration: Duration::UntilEndOfTurn,
+            duration,
             keyword_timestamp: Some(timestamp),
             replaced_basic_land_type: Some(basic_land_type),
             ..TimedModifier::empty_at(target, applied_turn)
@@ -3909,6 +4007,18 @@ pub fn prune_stale_modifiers(state: &mut State) -> usize {
     pruned
 }
 
+/// Effects worded until the recipient controller's next untap step end
+/// on the actual step of its current controller, even when it cannot untap.
+pub(crate) fn expire_on_recipient_controller_untap(state: &mut State, controller: SeatId) {
+    let mut effects = std::mem::take(&mut state.continuous_effects);
+    effects.retain(|effect| {
+        !effect.duration.expires_on_recipient_untap()
+            || state.object(effect.target).is_ok_and(|card| card.zone == Zone::Battlefield
+                && card.controller != controller)
+    });
+    state.continuous_effects = effects;
+}
+
 /// Invoke at the scheduler's CR 514.2 cleanup mutation boundary.
 pub fn expire_end_of_turn(state: &mut State) {
     state
@@ -4090,6 +4200,12 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         {
             return Err(invalid_keyword_journal());
         }
+        if effect.base_toughness_timestamp.is_some_and(|timestamp|
+            catalog.schema_version() < 6 || effect.base_toughness.is_none()
+                || timestamp == 0 || timestamp > state.timestamp())
+        {
+            return Err(Error::new(ErrorCode::InvalidState, "malformed timed base toughness ordering"));
+        }
         if effect.copy_values.is_some() {
             if catalog.schema_version() < 6
                 || effect
@@ -4167,6 +4283,10 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                         DeclarationRestriction::BoundBlockPair { .. } => {
                             catalog.schema_version() == 6 && effect.duration == Duration::UntilEndOfTurn
                         }
+                        DeclarationRestriction::BoundAttackPlayer { defender } => {
+                            catalog.schema_version() == 6 && effect.duration == Duration::UntilEndOfTurn
+                                && state.player(*defender).is_ok()
+                        }
                         _ => rule.validate(catalog.schema_version()).is_ok(),
                     }
             }
@@ -4218,7 +4338,8 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             }
             None if effect.replaced_basic_land_type.is_some() => {
                 catalog.schema_version() >= 6
-                    && effect.duration == Duration::UntilEndOfTurn
+                    && matches!(effect.duration,Duration::UntilEndOfTurn | Duration::ZoneObject
+                        | Duration::UntilRecipientControllerUntap)
                     && effect.added_card_types.is_empty()
                     && effect.added_subtypes.is_empty()
                     && effect.replaced_creature_type.is_none()
@@ -6611,6 +6732,113 @@ mod tests {
             &read, obj, &facts,
         ).unwrap());
 
+    }
+
+    #[test]
+    fn station_gated_artifact_count_scales_the_animated_spacecraft_only() {
+        use crate::game::artifacts::{ObjectPredicate, fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+        use crate::game::state::{GameConfig, SeatId};
+        use serde_json::json;
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut ship = test_card_def("91000000-0000-0000-0000-000000000104",
+            "Station count fixture", CardType::Artifact);
+        ship.subtypes = vec!["spacecraft".into()];
+        ship.power = Some(0);
+        ship.toughness = Some(8);
+        let stat_key = format!("{}:static:front:n2", ship.id);
+        let source = |predicate| ContinuousModifier {
+            recipients: RecipientBinding::SourceObject { predicate },
+            modifier: Modifier::default(),
+        };
+        let modifier = |value| -> AbilityKind {
+            AbilityKind::QualifiedContinuous { modifier: serde_json::from_value(value).unwrap() }
+        };
+        ship.abilities.push(fixture_ability(format!("{}:static:front:n1", ship.id), modifier(json!({
+            "base": source(ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }),
+            "station_symbols": {"symbols":[{"minimum":12,"power":0,"toughness":8,"semantic_keys":[stat_key]}]},
+        })), vec![], vec![]));
+        ship.abilities.push(fixture_ability(stat_key, modifier(json!({
+            "base": source(ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+            }),
+            "quantity": QuantityModifier {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Artifact],
+                        controller: crate::game::artifacts::ControllerRelation::ContextController,
+                        ..Default::default()
+                    },
+                },
+                power_per: 1, toughness_per: 0,
+            },
+        })), vec![], vec![]));
+        let artifact = test_card_def("91000000-0000-0000-0000-000000000105",
+            "Counted artifact", CardType::Artifact);
+        let catalog = fixture_catalog_v6(vec![ship.clone(),artifact.clone()]).unwrap();
+        let mut state = State::empty("station-artifact-count".into(), 2, a, GameConfig::default(),
+            [(String::from("A"),40),(String::from("B"),40)]).unwrap();
+        let object = insert_bf(&mut state, &ship.id, a);
+        let owned = insert_bf(&mut state, &artifact.id, a);
+        insert_bf(&mut state, &artifact.id, b);
+        let read = |state: &State| crate::game::layers::CharacteristicRead::new(state, &catalog)
+            .current(object).unwrap().unwrap();
+        state.add_counters(object, counter_name(CounterKind::Charge), 11).unwrap();
+        assert!(!read(&state).has_type(CardType::Creature));
+        state.add_counters(object, counter_name(CounterKind::Charge), 1).unwrap();
+        assert_eq!((read(&state).power, read(&state).toughness), (Some(2),Some(8)));
+        state.move_object(owned, Zone::Graveyard, None).unwrap();
+        assert_eq!((read(&state).power, read(&state).toughness), (Some(1),Some(8)));
+    }
+
+    #[test]
+    fn leveler_protection_qualities_follow_only_the_active_band() {
+        use crate::game::artifacts::{ObjectPredicate, fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::protection::ProtectionQuality;
+        use crate::game::state::{GameConfig, SeatId};
+        use serde_json::json;
+        let a = SeatId(0);
+        let mut card = test_card_def("91000000-0000-0000-0000-000000000106",
+            "Level protection fixture", CardType::Creature);
+        let low = format!("{}:static:front:n2", card.id);
+        let high = format!("{}:static:front:n3", card.id);
+        let base = ContinuousModifier {
+            recipients: RecipientBinding::SourceObject {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+            },
+            modifier: Modifier::default(),
+        };
+        let make = |key, value| fixture_ability(key, AbilityKind::QualifiedContinuous {
+            modifier: serde_json::from_value(value).unwrap(),
+        }, vec![], vec![]);
+        card.abilities.push(make(format!("{}:static:front:n1", card.id), json!({
+            "base":base,
+            "leveler_bands":{"bands":[
+                {"minimum_level":3,"maximum_level":7,"power":4,"toughness":4,
+                    "keywords":["protection"],"semantic_keys":[low]},
+                {"minimum_level":8,"power":6,"toughness":6,
+                    "keywords":["protection"],"semantic_keys":[high]}
+            ]},
+        })));
+        card.abilities.push(make(low, json!({"base":base,"protection":[ProtectionQuality::Instant]})));
+        card.abilities.push(make(high, json!({"base":base,"protection":[ProtectionQuality::Everything]})));
+        let catalog = fixture_catalog_v6(vec![card.clone()]).unwrap();
+        let mut state = State::empty("leveler-protection".into(), 3, a, GameConfig::default(),
+            [(String::from("A"),40),(String::from("B"),40)]).unwrap();
+        let object = insert_bf(&mut state, &card.id, a);
+        let read = |state: &State| crate::game::layers::CharacteristicRead::new(state, &catalog)
+            .current(object).unwrap().unwrap().protection;
+        assert!(read(&state).is_empty());
+        state.add_counters(object, counter_name(CounterKind::Level), 3).unwrap();
+        assert_eq!(read(&state), [ProtectionQuality::Instant]);
+        state.add_counters(object, counter_name(CounterKind::Level), 5).unwrap();
+        assert_eq!(read(&state), [ProtectionQuality::Everything]);
     }
 
     #[test]

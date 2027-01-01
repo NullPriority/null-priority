@@ -1,5 +1,7 @@
 //! Bind authored zone-result operands without another zone mutation path.
 
+mod mixed_exile;
+
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::instruction_path::{
     EffectCondition, InstructionBranch, InstructionPath,
@@ -45,6 +47,14 @@ pub(super) fn departure_demands(
             };
             return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
         }
+        if is_departed_name_search(next) {
+            let Some(Target::Object { object }) = entry.object.targets.first() else {
+                return Err(invalid_state("departed-name search lost its announced object"));
+            };
+            return Ok(BTreeMap::from([(*object, DepartureDemand {
+                effective: true, ..DepartureDemand::default()
+            })]));
+        }
         if let Some((slot, check)) = return_to_hand_draw_condition(next) {
             let Some(Target::Object { object }) = entry.object.targets.get(usize::from(slot)) else {
                 return Err(invalid_state("return result lost its announced object"));
@@ -86,8 +96,8 @@ pub(super) fn departure_demands(
         };
         return Ok(BTreeMap::from([(*object, DepartureDemand { effective: true, ..Default::default() })]));
     }
-    let Some((target, quantities)) =
-        departure_demands_for_body(current.body.get(path.root()..).unwrap_or_default())
+    let tail = current.body.get(path.root()..).unwrap_or_default();
+    let Some((target, quantities)) = departure_demands_for_body(tail)
     else {
         return Ok(BTreeMap::new());
     };
@@ -98,6 +108,7 @@ pub(super) fn departure_demands(
         *object,
         DepartureDemand {
             quantities,
+            effective: matches!(tail, [_, Operation::ManifestForTargetController { .. }]),
             ..DepartureDemand::default()
         },
     )]))
@@ -109,6 +120,9 @@ pub(super) fn graveyard_target_value_pair(first: &Operation, second: &Operation)
     match (first, second) {
         (Operation::ReturnToHand { target: 0 },
             Operation::GainLifeAmount { amount: value, recipient: RecipientRef::Controller }) => *value == amount,
+        (Operation::ReanimateTargets { targets, tapped: false, entry_counter: None },
+            Operation::GainLifeAmount { amount: value, recipient: RecipientRef::Controller }) =>
+                targets.as_slice() == [0] && *value == amount,
         (Operation::Reanimate { target: 0, entry_counter: None }, Operation::LifeBatch { batch }) =>
             batch.amount == amount && batch.losers == RecipientRef::Controller
                 && batch.gain == crate::game::artifacts::recipient::CompanionGain::None,
@@ -134,6 +148,11 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
         ] if keywords.is_empty() && batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 }) => {
             (0, vec![QuantityDemand::DestroyedTargetManaValue])
         }
+        [Operation::Exile { target: 0 }, Operation::ManifestForTargetController { dread: false }] =>
+            (0, Vec::new()),
+        [Operation::DestructionBatch { batch }, Operation::ManifestForTargetController { dread: true }]
+            if batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 }) =>
+                (0, Vec::new()),
         [Operation::Exile { target: 0 }, Operation::CreateToken {
             recipient: Some(RecipientRef::TargetOwner { slot: 0 }), ..
         }] => (0, Vec::new()),
@@ -677,6 +696,46 @@ pub(super) fn graveyard_creature_life_or_draw(operation: &Operation) -> bool {
 }
 
 /// The result must use the type of the exact card exiled by the first child.
+pub(in crate::game) fn exact_food_token(definition: &crate::game::artifacts::CardDefinition) -> bool {
+    definition.subtypes == ["food"]
+        && crate::game::artifacts::token::is_exact_ability_token_for_pack(definition, 6)
+}
+
+/// Allowed derivatives of the committed creature-card exile result.
+pub(super) fn admitted_graveyard_creature_token(definition: &crate::game::artifacts::CardDefinition) -> bool {
+    use crate::game::artifacts::{AbilityKind, CardType, ManaColor, ObjectPredicate};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+
+    if definition.subtypes == ["food"] {
+        return exact_food_token(definition);
+    }
+    if definition.card_types != [CardType::Creature] {
+        return false;
+    }
+    if definition.abilities.is_empty() {
+        return true;
+    }
+    let [ability] = definition.abilities.as_slice() else { return false };
+    if definition.subtypes != ["pest"] || definition.colors != [ManaColor::Black, ManaColor::Green]
+        || definition.power != Some(1) || definition.toughness != Some(1)
+        || definition.legendary || !definition.keywords.is_empty()
+        || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+        || ability.has_mode_shape() || ability.costs.is_some()
+        || ability.instructions != [Operation::GainLife { amount: 1 }]
+    {
+        return false;
+    }
+    let AbilityKind::Triggered { event } = &ability.kind else { return false };
+    matches!(event.subscriptions(), [subscription] if
+        subscription.source == SourceRoster::Battlefield
+        && subscription.cardinality == Cardinality::EachMember
+        && subscription.limit.is_none() && subscription.intervening.is_none()
+        && matches!(&subscription.timing, Timing::Zone {
+            transition: ZoneTiming::Dies, subject: SubjectRelation::Source,
+            predicate, token: None, mana_value_at_most: None, equipped: None,
+        } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }))
+}
+
 pub(super) fn graveyard_creature_exile_token(operation: &Operation) -> Option<&str> {
     let Operation::Sequence { body } = operation else {
         return None;
@@ -714,6 +773,9 @@ pub(super) fn public_moves(
     use crate::game::artifacts::object_predicate::ControllerRelation;
     let actor = entry.object.controller;
     let (objects, destination, resolved_controller) = match selection {
+        PublicZoneSelection::ExileAllHandsAndGraveyards {
+            include_artifacts_creatures_and_lands,
+        } => return mixed_exile::proposals(state, catalog, entry, *include_artifacts_creatures_and_lands),
         PublicZoneSelection::CurrentTurnGraveyard { scope } => {
             use crate::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
             if !events::has_event_time(state) {
@@ -825,6 +887,22 @@ pub(super) fn public_moves(
                 }
             }
             (objects, Zone::Hand, None)
+        }
+        PublicZoneSelection::BattlefieldCreaturePowerAgainstHandSize { greater } => {
+            use crate::game::artifacts::object_predicate::PowerBound;
+            let count = i32::try_from(state.objects_in(actor, Zone::Hand).len())
+                .map_err(|_| invalid_state("hand size exceeds supported power bounds"))?;
+            let bound = if *greater {
+                PowerBound::AtLeast(count.checked_add(1).ok_or_else(|| invalid_state("hand size exceeds power bounds"))?)
+            } else {
+                PowerBound::AtMost(count - 1)
+            };
+            let predicate = ObjectPredicate { zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature], power: Some(bound), ..Default::default() };
+            let sources = crate::game::layers::select_battlefield(
+                state, catalog, &predicate, super::match_context(entry),
+            )?;
+            (sources, Zone::Exile, None)
         }
         PublicZoneSelection::BattlefieldCreaturesToHand => {
             let predicate = ObjectPredicate {
@@ -1226,7 +1304,7 @@ pub(super) fn drain_after_creature_exile(
     Ok(super::completed(true))
 }
 
-/// Bind each target to the opponent who controlled it at announcement.
+/// Bind each target to the player who controlled it at announcement.
 pub(super) fn retained_controller_moves(
     state: &State,
     catalog: &Catalog,
@@ -1239,11 +1317,12 @@ pub(super) fn retained_controller_moves(
         return Err(invalid_state("per-opponent movement requires one declared group"));
     };
     let targets = crate::game::actions::bound_group(declarations, &entry.object.targets, group.id)?;
+    let all_players = *group == crate::game::artifacts::action_targets::TargetGroup::nonsaga_nonlands_per_controller();
     if targets.len() != declared.controllers.len()
         || !group.validates_controllers(&declared.controllers)
-        || declared.controllers.contains(&entry.object.controller)
+        || (!all_players && declared.controllers.contains(&entry.object.controller))
     {
-        return Err(invalid_state("per-opponent movement lost its distinct controller roles"));
+        return Err(invalid_state("per-controller movement lost its distinct controller roles"));
     }
     let mut proposals = Vec::new();
     for (target, controller) in targets.iter().zip(&declared.controllers) {
@@ -1411,7 +1490,7 @@ pub(super) fn execute_recycle_graveyards_into_libraries(
         proposals.push(zone_proposal_for(state, entry, object, Zone::Hand, None)?);
     }
     let library_position = match placement {
-        RecycleLibraryPlacement::Shuffle => LibraryPosition::Shuffle,
+        RecycleLibraryPlacement::Shuffle | RecycleLibraryPlacement::ShuffleGainLifePerArrival => LibraryPosition::Shuffle,
         RecycleLibraryPlacement::RandomBottom => LibraryPosition::Bottom,
     };
     let mut library_positions = Vec::new();
@@ -1453,7 +1532,9 @@ pub(super) fn execute_recycle_graveyards_into_libraries(
     }
 
     if proposals.is_empty() {
-        if placement == RecycleLibraryPlacement::Shuffle {
+        if matches!(placement,
+        RecycleLibraryPlacement::Shuffle | RecycleLibraryPlacement::ShuffleGainLifePerArrival
+    ) {
             let shuffle_cause = super::cause(entry);
             for seat in ordered_seats {
                 events::shuffle_library_for_effect(state, seat, shuffle_cause)
@@ -1480,7 +1561,7 @@ pub(super) fn execute_recycle_graveyards_into_libraries(
             let arrivals =
                 events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
                     .map_err(|error| effect_error(entry, error))?;
-            finish_recycle_graveyards_arrivals(state, entry, &ordered_seats, placement, &arrivals)
+            finish_recycle_graveyards_arrivals(state, catalog, entry, &ordered_seats, placement, &arrivals)
         }
         events::ZoneProgress::Awaiting(continuation) => Ok(super::pending_effect(
             entry,
@@ -1514,14 +1595,42 @@ pub(super) enum RecycleGraveyardsStep {
     Awaiting(RecycleGraveyardsContinuation),
 }
 
-/// Validate the inner zone continuation before resuming a paused recycle batch.
-#[allow(dead_code)]
+/// Revalidate the selected recipients and the exact library placement before resuming.
 pub(super) fn validate_recycle_graveyards_continuation(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     request: &RecycleGraveyardsContinuation,
 ) -> Result<(), Error> {
+    use crate::game::artifacts::instruction::RecycleLibraryPlacement;
+    let Some(current) = super::current_instruction(catalog, entry)? else {
+        return Err(invalid_state("recycle continuation lacks its active instruction"));
+    };
+    let Operation::RecycleGraveyardsIntoLibraries { players, placement, .. } = current.operation else {
+        return Err(invalid_state("recycle continuation changed its operation"));
+    };
+    let seats = super::bindings::bound_player_set(state, entry, players)?;
+    let ordered: Vec<_> = crate::game::scheduler::apnap_order(state).into_iter()
+        .filter(|seat| seats.contains(seat)).collect();
+    if ordered != request.ordered_seats || *placement != request.placement {
+        return Err(invalid_state("recycle continuation changed its recipients or placement"));
+    }
+    if *placement == RecycleLibraryPlacement::ShuffleGainLifePerArrival {
+        let owner = entry.object.controller;
+        let mut expected = Vec::new();
+        for &id in state.objects_in(owner, Zone::Graveyard) {
+            let card = state.card(id).ok_or_else(|| invalid_state("unchecked graveyard card"))?;
+            let object = card.reference();
+            if current_characteristics(state, catalog, object)?.is_some_and(|facts| !facts.has_type(CardType::Land)) {
+                expected.push(zone_proposal_for(state, entry, object, Zone::Library, None)?);
+            }
+        }
+        if expected.as_slice() != request.continuation.proposals()
+            || request.continuation.options().cause != super::cause(entry)
+        {
+            return Err(invalid_state("arrival life continuation changed the original nonland graveyard"));
+        }
+    }
     events::validate_zone_continuation(state, catalog, &request.continuation)
         .map_err(|error| effect_error(entry, error))
 }
@@ -1546,6 +1655,7 @@ pub(super) fn resume_recycle_graveyards_into_libraries(
                     .map_err(|error| effect_error(entry, error))?;
             let effect = finish_recycle_graveyards_arrivals(
                 state,
+                catalog,
                 entry,
                 &request.ordered_seats,
                 request.placement,
@@ -1569,6 +1679,7 @@ pub(super) fn resume_recycle_graveyards_into_libraries(
 #[allow(dead_code)]
 pub(super) fn finish_recycle_graveyards_arrivals(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     ordered_seats: &[SeatId],
     placement: crate::game::artifacts::instruction::RecycleLibraryPlacement,
@@ -1576,7 +1687,9 @@ pub(super) fn finish_recycle_graveyards_arrivals(
 ) -> Result<super::EffectProgress, Error> {
     use crate::game::artifacts::instruction::RecycleLibraryPlacement;
 
-    if placement == RecycleLibraryPlacement::Shuffle {
+    if matches!(placement,
+        RecycleLibraryPlacement::Shuffle | RecycleLibraryPlacement::ShuffleGainLifePerArrival
+    ) {
         let mut shuffle_seats: BTreeSet<SeatId> = ordered_seats.iter().copied().collect();
         let mut first_library_event_by_owner: BTreeMap<SeatId, events::EventId> = BTreeMap::new();
         for arrival in arrivals {
@@ -1597,6 +1710,21 @@ pub(super) fn finish_recycle_graveyards_arrivals(
                 .or_else(|| super::cause(entry));
             events::shuffle_library_for_effect(state, seat, shuffle_cause)
                 .map_err(|error| effect_error(entry, error))?;
+        }
+        if placement == RecycleLibraryPlacement::ShuffleGainLifePerArrival {
+            let seat = entry.object.controller;
+            let count = arrivals.iter().filter(|arrival| arrival.destination == Zone::Library
+                && arrival.departure.origin == Zone::Graveyard && arrival.departure.owner == seat)
+                .count();
+            let amount = u32::try_from(count).map_err(|_| invalid_state("recycled card count overflow"))?;
+            if amount > 0 {
+                let source = super::bindings::source_facts(state, catalog, entry)?;
+                events::apply_life_batch(state, catalog, events::LifeBatch {
+                    losses: Vec::new(), gain: events::LifeGainPlan::Fixed { seat, amount },
+                    source,
+                    cause: super::cause(entry),
+                }).map_err(|error| effect_error(entry, error))?;
+            }
         }
         return Ok(super::completed(true));
     }
@@ -1707,6 +1835,12 @@ pub(super) fn return_to_hand_result(
             Ok(current_characteristics(state, catalog, *object)?.is_some_and(|facts|
                 facts.all_creature_types || facts.subtypes.iter().any(|item| item == subtype))),
     }
+}
+
+pub(super) fn is_departed_name_search(operation: &Operation) -> bool {
+    matches!(operation, Operation::Sequence { body } if matches!(body.as_slice(), [
+        Operation::Exile { target: 0 }, Operation::SearchDepartedNameAcrossZones { .. },
+    ]))
 }
 
 pub(super) fn prior_zone_permanent_condition_target(operation: &Operation) -> Option<u8> {
@@ -2565,6 +2699,57 @@ mod tests {
     }
 
     #[test]
+    fn mixed_exile_commits_one_cohort_and_leaves_libraries_and_enchantments() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        let creature = "30000000-0000-0000-0000-000000000001";
+        let enchantment = "30000000-0000-0000-0000-000000000005";
+        let actor = SeatId(0);
+        let other = SeatId(1);
+        let catalog = fixture_catalog_v6(vec![
+            test_card_def(creature, "Creature", vec![CardType::Creature]),
+            test_card_def(enchantment, "Enchantment", vec![CardType::Enchantment]),
+        ]).unwrap();
+        let fixture = |definition: &str, owner, zone| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone, tapped:false, commander:false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"public-mixed-exile".into(), seed:5, first_player:actor,
+            config:GameConfig::default(),
+            players: ["A","B"].into_iter().map(|label| FixturePlayer { label:label.into(), life:40 }).collect(),
+            cards: vec![
+                fixture(creature, actor, Zone::Battlefield),
+                fixture(enchantment, other, Zone::Battlefield),
+                fixture(enchantment, actor, Zone::Hand),
+                fixture(creature, other, Zone::Graveyard),
+                fixture(creature, actor, Zone::Library),
+            ],
+        }).unwrap();
+        let entry = test_entry(actor, None, Vec::new());
+        let only_cards = PublicZoneSelection::ExileAllHandsAndGraveyards {
+            include_artifacts_creatures_and_lands: false,
+        };
+        let combined = PublicZoneSelection::ExileAllHandsAndGraveyards {
+            include_artifacts_creatures_and_lands: true,
+        };
+        let narrow = public_moves(&state, &catalog, &entry, &only_cards).unwrap();
+        assert_eq!(narrow.len(), 2);
+        assert!(narrow.iter().all(|p| matches!(p.origin, Zone::Hand | Zone::Graveyard)));
+        let mut wrong = entry.clone();
+        wrong.object.targets = vec![Target::Player { seat: other }];
+        assert!(public_moves(&state, &catalog, &wrong, &combined).is_err());
+
+        let proposals = public_moves(&state, &catalog, &entry, &combined).unwrap();
+        assert_eq!(proposals.len(), 3);
+        let arrivals = events::move_zones(&mut state, &catalog, proposals).unwrap();
+        assert_eq!(arrivals.len(), 3);
+        assert!(arrivals.iter().all(|arrival| arrival.destination == Zone::Exile));
+        assert_eq!(state.objects_in(actor, Zone::Library).len(), 1);
+        assert_eq!(state.objects_in(other, Zone::Battlefield).len(), 1);
+        assert_eq!(state.objects_in(actor, Zone::Exile).len(), 2);
+        assert_eq!(state.objects_in(other, Zone::Exile).len(), 1);
+    }
+
+    #[test]
     fn island_count_return_uses_current_opponent_toughness_at_resolution() {
         let actor = SeatId(0);
         let opponent = SeatId(1);
@@ -3232,6 +3417,7 @@ mod tests {
         // arrivals runs the exact post-commit APNAP library shuffle.
         let post_progress = finish_recycle_graveyards_arrivals(
             &mut state,
+            &catalog,
             &entry,
             &[SeatId(0)],
             RecycleLibraryPlacement::Shuffle,
@@ -3260,19 +3446,24 @@ mod tests {
         use crate::game::effects::{EffectProgress, InstructionOutcome, PendingInstruction};
 
         let creature_id = "30000000-0000-0000-0000-000000000001";
-        let artifact_id = "30000000-0000-0000-0000-000000000002";
+        let spell_id = "30000000-0000-0000-0000-000000000002";
         let land_id = "30000000-0000-0000-0000-000000000003";
         let commander_id = "30000000-0000-0000-0000-000000000004";
         let mut commander_def = test_card_def(commander_id, "Test Commander", vec![CardType::Creature]);
         commander_def.legendary = true;
-        let catalog = fixture_catalog_with_tokens(
+        let mut source = test_card_def(spell_id, "Recycling Spell", vec![CardType::Sorcery]);
+        source.abilities[0].instructions = vec![Operation::RecycleGraveyardsIntoLibraries {
+            players: RecipientRef::Controller, include_hand: true, include_source: true,
+            nonland_only: true, return_owned_commanders: true,
+            placement: RecycleLibraryPlacement::Shuffle,
+        }];
+        let catalog = crate::game::artifacts::fixture_catalog_v6(
             vec![
                 test_card_def(creature_id, "Test Creature", vec![CardType::Creature]),
-                test_card_def(artifact_id, "Test Artifact", vec![CardType::Artifact]),
+                source,
                 test_card_def(land_id, "Test Land", vec![CardType::Land]),
                 commander_def,
             ],
-            vec![],
         )
         .unwrap();
         let mut state = State::from_fixture(
@@ -3302,10 +3493,10 @@ mod tests {
                         commander: true,
                     },
                     FixtureCard {
-                        definition: artifact_id.into(),
+                        definition: spell_id.into(),
                         owner: SeatId(0),
                         controller: SeatId(0),
-                        zone: Zone::Battlefield,
+                        zone: Zone::Hand,
                         tapped: false,
                         commander: false,
                     },
@@ -3337,42 +3528,37 @@ mod tests {
             },
         )
         .unwrap();
-        let source_id = state.objects_in(SeatId(0), Zone::Battlefield)[0];
-        let source_ref = state.card(source_id).unwrap().reference();
-        let entry = test_entry(SeatId(0), Some(source_ref), vec![]);
-
-        let progress = execute_recycle_graveyards_into_libraries(
-            &mut state,
-            &catalog,
-            &entry,
-            &RecipientRef::Controller,
-            true,
-            true,
-            true,
-            true,
-            RecycleLibraryPlacement::Shuffle,
-        )
-        .unwrap();
+        let source = state.cards().find(|card| card.definition == spell_id)
+            .unwrap().reference();
+        let source = state.move_object(source, Zone::Stack, Some(SeatId(0))).unwrap();
+        let mut entry = test_entry(SeatId(0), Some(source), vec![]);
+        entry.object.program = ProgramRef {
+            card: spell_id.into(),
+            ability: Some(format!("{spell_id}:spell")),
+        };
+        state.scheduler.stack.push(entry.clone());
+        let progress = super::super::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
         let decision = match progress {
             EffectProgress::Pending(decision) => decision,
             other => panic!("expected Pending CommanderDestination choice, got {other:?}"),
         };
         assert_eq!(decision.actor, SeatId(0));
-        let continuation = match decision.continuation.pending {
-            PendingInstruction::RecycleGraveyards { request } => request.continuation,
+        let request = match decision.continuation.pending {
+            PendingInstruction::RecycleGraveyards { request } => request,
             other => panic!("expected PendingInstruction::RecycleGraveyards, got {other:?}"),
         };
         assert_eq!(
-            continuation.choice().kind,
+            request.continuation.choice().kind,
             events::ZoneChoiceKind::CommanderDestination
         );
-        assert_eq!(continuation.choice().destination, Zone::Hand);
+        assert_eq!(request.continuation.choice().destination, Zone::Hand);
 
-        let request = RecycleGraveyardsContinuation {
-            ordered_seats: vec![SeatId(0)],
-            placement: RecycleLibraryPlacement::Shuffle,
-            continuation,
-        };
+        let mut wrong = request.clone();
+        wrong.placement = RecycleLibraryPlacement::RandomBottom;
+        assert!(validate_recycle_graveyards_continuation(&state, &catalog, &entry, &wrong).is_err());
+        let mut inactive = entry.clone();
+        inactive.instruction += 1;
+        assert!(validate_recycle_graveyards_continuation(&state, &catalog, &inactive, &request).is_err());
         validate_recycle_graveyards_continuation(&state, &catalog, &entry, &request).unwrap();
         let step = resume_recycle_graveyards_into_libraries(
             &mut state,

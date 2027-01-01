@@ -78,7 +78,8 @@ class FixedQualifiedStackCopySpec:
                 or self.spell_type is not None and not artifact
                 or type(self.target_kind) is not str
                 or self.target_kind not in {
-                    'permanent_spell', 'activated_or_triggered_ability', 'triggered_ability', _MIXED_STACK_COPY,
+                    'permanent_spell', 'controlled_spell', 'activated_or_triggered_ability',
+                    'triggered_ability', _MIXED_STACK_COPY,
                 }
                 or (self.schema_version == 3) != (self.target_kind == _MIXED_STACK_COPY)
                 or self.source_filter is not None and type(self.source_filter) is not str
@@ -121,11 +122,13 @@ class FixedQualifiedStackCopySpec:
                 "zones": ["stack"], "categories": ["spell", "ability"], "source_exclusion": True,
                 "count": 1, "predicate": COPYABLE_STACK_ITEM_PREDICATE,
             }
-        schema = {'zones': ['stack'], 'categories': ['spell' if self.target_kind == 'permanent_spell' else 'ability'],
+        schema = {'zones': ['stack'], 'categories': ['spell' if self.target_kind in {'permanent_spell', 'controlled_spell'} else 'ability'],
             'source_exclusion': True, 'count': 1, 'controller_relation': 'you'}
         if self.target_kind == 'permanent_spell':
             schema['types_any'] = (['artifact'] if self.schema_version == 4 else
                                    ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'])
+        elif self.target_kind == 'controlled_spell':
+            pass
         elif self.target_kind == 'triggered_ability':
             schema['predicate'] = 'triggered_ability'
         else:
@@ -152,7 +155,8 @@ def mixed_stack_copy_spec() -> FixedQualifiedStackCopySpec:
 
 
 def qualified_stack_copy_specs():
-    return (FixedQualifiedStackCopySpec('permanent_spell'), FixedQualifiedStackCopySpec('triggered_ability'),
+    return (FixedQualifiedStackCopySpec('permanent_spell'), FixedQualifiedStackCopySpec('controlled_spell'),
+        FixedQualifiedStackCopySpec('triggered_ability'),
         FixedQualifiedStackCopySpec('permanent_spell', schema_version=4, spell_type="artifact"),
         mixed_stack_copy_spec(),
         *(FixedQualifiedStackCopySpec('activated_or_triggered_ability', source) for source in (None, 'artifact', 'colorless', 'enchantment', 'legendary_noncommander')))

@@ -158,6 +158,7 @@ _DIRECT_SCHEMA_OPTIONAL_FIELDS = (
     ("mana_value_min", "mana_value_min"),
     ("mana_value_max", "mana_value_max"),
     ("mana_value_equal", "mana_value"),
+    ("owner_relation", "owner_relation"),
 )
 
 
@@ -759,6 +760,8 @@ def _validate_direct_target_flags(
 ) -> None:
     if spec.token is not None and type(spec.token) is not bool:
         raise ValueError("Direct permanent token predicates require a strict boolean")
+    if spec.owner_relation not in (None, "you"):
+        raise ValueError("Direct permanent target owner relation is unsupported")
     if spec.controller_relation not in {"any", "you", "opponent"}:
         raise ValueError("Direct permanent target controller relation is unsupported")
     if spec.controller_seat is not None and (
@@ -831,6 +834,7 @@ class DirectPermanentTargetSpec:
     power_at_most_controlled_islands: bool = False
     characteristic_forms_any: tuple[TargetCharacteristicForm, ...] = ()
     has_activated_tap_cost: bool = False
+    owner_relation: str | None = None
 
     def __post_init__(self) -> None:
         _canonicalize_direct_target_spec(self)

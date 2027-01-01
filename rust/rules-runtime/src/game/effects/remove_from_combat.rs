@@ -17,6 +17,10 @@ fn resolve_subject(
     subject: RemoveFromCombatSubject,
 ) -> Result<Option<ObjectRef>, Error> {
     match subject {
+        RemoveFromCombatSubject::AttackingSource => Ok(match entry.trigger_context {
+            events::TriggerContext::Attack { .. } => bindings::live_battlefield_source(state, entry),
+            _ => None,
+        }),
         RemoveFromCombatSubject::Target { slot } => {
             match bindings::current_bound_target(state, entry, usize::from(slot))? {
                 None => Ok(None),
@@ -65,8 +69,11 @@ pub(super) fn execute_ordered(
     if card.zone != Zone::Battlefield || card.phased_out {
         return Ok(completed(false));
     }
-    // Fail closed if the permanent is not currently participating in combat.
-    if !state.combat().is_attacking(object) && !state.combat().is_blocking(object) {
+    // The self-attack branch independently untaps the live source even
+    // if another effect has already removed it from combat.
+    if subject != RemoveFromCombatSubject::AttackingSource
+        && !state.combat().is_attacking(object) && !state.combat().is_blocking(object)
+    {
         return Ok(completed(false));
     }
     let mut changed = false;

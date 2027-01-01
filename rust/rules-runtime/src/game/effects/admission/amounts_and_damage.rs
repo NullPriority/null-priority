@@ -15,6 +15,25 @@ use super::predicates::{
 };
 use super::targets::operation_target_is_supported;
 
+fn exact_paid_tap_shield_x(
+    catalog: &Catalog, ability: &AbilityDefinition, targets: &[TargetRequirement], op: &Operation,
+) -> bool {
+    use crate::game::artifacts::instruction::{DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject};
+    catalog.schema_version() >= 6 && targets == [TargetRequirement::AnyTarget]
+        && ability.target_groups.is_empty() && !ability.has_mode_shape()
+        && ability.costs.as_ref().is_some_and(|cost| cost.x_units == 2)
+        && matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                && activation.result == ActivationResult::Stack && activation.cost.tap_source)
+        && ability.instructions.as_slice() == std::slice::from_ref(op)
+        && matches!(op, Operation::CreateDamagePreventionShield {
+            subject: DamagePreventionSubject::Target { slot: 0 },
+            mode: DamagePreventionMode::Amount { amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None, scope: None, aftermath: None,
+        })
+}
+
 fn contains_fraction_of_subject(expr: &AmountExpr) -> bool {
     match expr {
         AmountExpr::FractionOfSubject { .. } => true,
@@ -267,6 +286,20 @@ pub(super) fn validate_amounts(
                 return Err(invalid_artifact("opponent life query needs an untargeted loss-only batch"));
             }
         }
+        if matches!(operation, Operation::PlacePlayerCountersAmount { counter, .. } if counter.as_str() == "rad")
+            && matches!(base, AmountExpr::SourceStat {
+                characteristic: crate::game::artifacts::quantity::EffectiveStat::Power,
+                read: crate::game::artifacts::quantity::ObjectRead::CurrentOrDeparture,
+            })
+            && (!is_self_death(&ability.kind) || !targets.is_empty() || !ability.target_groups.is_empty()
+                || ability.has_mode_shape()
+                || !matches!(ability.instructions.as_slice(), [only] if only == operation)
+                || !matches!(operation, Operation::PlacePlayerCountersAmount {
+                    recipient: RecipientRef::Opponents, amount: value, ..
+                } if value == base))
+        {
+            return Err(invalid_artifact("source-death power rad needs an untargeted self-death trigger"));
+        }
         let activated_stat = matches!(operation,
             Operation::ModifyTargetDynamic { target: 0, up_to: None, condition: None, .. }
             | Operation::ModifySourceDynamic { .. })
@@ -347,6 +380,7 @@ pub(super) fn validate_amounts(
         if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
             && !activated_token_counters
             && !exact_untargeted_paid_x(catalog, ability, targets, operation)
+            && !exact_paid_tap_shield_x(catalog, ability, targets, operation)
             && !(catalog.schema_version() == 6 && targets.is_empty()
                 && ability.instructions.as_slice() == std::slice::from_ref(operation)
                 && is_hand_channel_damage_x(ability))
@@ -398,9 +432,10 @@ pub(super) fn validate_amounts(
         if matches!(original, AmountExpr::Captured(BoundAmountRef::CastSnowManaCount))
             && (amount != original || catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
                 || !targets.is_empty() || !ability.target_groups.is_empty()
-                || !matches!(operation, Operation::GainLifeAmount { recipient: RecipientRef::Controller, .. }))
+                || !matches!(operation, Operation::GainLifeAmount { recipient: RecipientRef::Controller, .. }
+                    | Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::ScryAmount { .. } }))
         {
-            return Err(invalid_artifact("cast snow life requires a resolving spell's committed payment"));
+            return Err(invalid_artifact("cast snow quantity requires a resolving spell's committed payment"));
         }
         if matches!(original, AmountExpr::Captured(BoundAmountRef::SourceEntryX | BoundAmountRef::PaidAddonCount { .. })) {
             let entry_trigger = matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield });
@@ -529,6 +564,8 @@ pub(super) fn validate_amounts(
                 )));
             };
             let ok = matches!(event, TriggerEvent::SpellCast { .. })
+                || (matches!(targets, [TargetRequirement::PlayerOtherThanCastActor])
+                    && matches!(event, TriggerEvent::SpellCastObserved { spell_number: Some(1), .. }))
                 || event.subscriptions().iter().any(|sub| {
                     matches!(sub.timing, events::Timing::SpellCast { .. })
                 });
@@ -642,8 +679,26 @@ pub(super) fn validate_amounts(
             && !matches!(ability.instructions.as_slice(),
                 [Operation::CounterStackFollowup { follow_if_uncounterable: true,
                     target: 0, body, .. }] if body.as_slice() == std::slice::from_ref(operation))
+            && !(catalog.schema_version() >= 6 && matches!(ability.kind, AbilityKind::Spell)
+                && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+                && !ability.has_mode_shape() && ability.target_groups.is_empty()
+                && matches!(operation, Operation::CounterUnlessPaidAmount { target: 0, result: None, .. })
+                && ability.instructions.as_slice() == std::slice::from_ref(operation))
         {
-            return Err(invalid_artifact("counter target amount needs its own counter instruction"));
+            return Err(invalid_artifact("counter target mana value requires its exact price or resolved counter result"));
+        }
+        let mut revealed = amount;
+        while let AmountExpr::Adjusted { expr, .. } = revealed {
+            revealed = expr;
+        }
+        if let AmountExpr::Captured(BoundAmountRef::PaidRevealedCreature { slot, characteristic }) = revealed
+            && (catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
+                || !matches!(characteristic, crate::game::artifacts::quantity::PaidObjectCharacteristic::Power
+                    | crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue)
+                || !matches!(ability.costs.as_ref().and_then(|cost| cost.object(*slot)),
+                    Some(crate::game::artifacts::cost::ObjectCost::RevealCreature { .. })))
+        {
+            return Err(invalid_artifact("revealed amount requires the spell's declared creature reveal slot"));
         }
         if let AmountExpr::Captured(BoundAmountRef::PaidObject { slot, .. }) = amount {
             if !ability
@@ -681,6 +736,26 @@ pub(super) fn validate_target_reference(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     let is_spell = matches!(ability.kind, AbilityKind::Spell);
+    if matches!(operation, Operation::CounterUnlessPaidAmount { target: 1, result: None, .. })
+        && super::super::conditional_counter::is_post_counter_power_tax(ability, target_groups)
+    {
+        if catalog.schema_version() < 6 || !targets.is_empty() {
+            return Err(invalid_artifact("counter power tax requires its exact grouped declaration"));
+        }
+        return Ok(());
+    }
+    if matches!(operation, Operation::RemoveAllTargetCounters { target: 0, counter: None })
+        && !target_groups.is_empty()
+    {
+        if catalog.schema_version() < 6 || !targets.is_empty() || ability.has_mode_shape()
+            || !matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield })
+            || ability.instructions.as_slice() != std::slice::from_ref(operation)
+            || target_groups != [crate::game::artifacts::action_targets::TargetGroup::optional_creature_counter_removal()]
+        {
+            return Err(invalid_artifact("optional counter removal requires its exact entry creature group"));
+        }
+        return Ok(());
+    }
     if let Operation::OptionalControlled { optional } = operation
         && optional.is_optional_entry_creature_bounce()
         && targets.is_empty()
@@ -699,9 +774,10 @@ pub(super) fn validate_target_reference(
     {
         return Ok(());
     }
-    if let Operation::ReturnToHand { target } = operation
+    if let Operation::ReturnToHand { target } | Operation::Destroy { target } = operation
         && usize::from(*target) < 2
         && let Some(body) = crate::game::artifacts::action_targets::TargetGroup::battlefield_then_own_graveyard_return(target_groups)
+            .or_else(|| crate::game::artifacts::action_targets::TargetGroup::creature_destroy_then_optional_return(target_groups))
     {
         if catalog.schema_version() < 6 || !is_spell || !targets.is_empty()
             || ability.has_mode_shape() || ability.instructions.as_slice() != body.as_slice()
@@ -726,9 +802,22 @@ pub(super) fn validate_target_reference(
         return Ok(());
     }
     if catalog.schema_version() >= 6 && is_spell && targets.is_empty() && !ability.has_mode_shape()
-        && crate::game::artifacts::action_targets::TargetGroup::extra_turn_and_nonland_return(target_groups)
-            .is_some_and(|body| ability.instructions.as_slice() == body.as_slice() && body.contains(operation))
+        && crate::game::artifacts::action_targets::TargetGroup::ordered_extra_turn_and_return_body(
+            target_groups, &ability.instructions,
+        )
+        && ability.instructions[..2].contains(operation)
     {
+        return Ok(());
+    }
+    if matches!(operation, Operation::AddCounters { target: 1, .. }) && target_groups.len() > 1
+        && let Some(body) = crate::game::artifacts::action_targets::TargetGroup::opposing_return_body(target_groups)
+        && operation == &body[1]
+    {
+        if catalog.schema_version() < 6 || !stack_activation(&ability.kind) || !targets.is_empty()
+            || ability.has_mode_shape() || ability.instructions.as_slice() != body.as_slice()
+        {
+            return Err(invalid_artifact("opposing return counter requires the exact ordered activation"));
+        }
         return Ok(());
     }
     if matches!(operation, Operation::ReturnToHandTargets { .. }) && target_groups.len() > 1 {
@@ -753,8 +842,24 @@ pub(super) fn validate_target_reference(
                 && activation.result == ActivationResult::Stack);
         let self_entry = matches!(ability.kind,
             AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield });
+        let discard_source_exile = matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::HandOwner
+                && activation.timing == crate::game::artifacts::ActivationTiming::Priority
+                && activation.result == ActivationResult::Stack
+                && activation.cost.discard_source
+                && activation.cost.mana.generic == 0 && activation.cost.mana.colored == [0; 6]
+                && !activation.cost.tap_source && !activation.cost.untap_source
+                && !activation.cost.sacrifice_source && !activation.cost.exile_source
+                && activation.cost.energy_payment == 0 && activation.cost.loyalty_delta.is_none()
+                && activation.cost.crew_power.is_none() && activation.cost.selected_cost.is_none()
+                && activation.cost.station.is_none()
+                && activation.cost.life_payment == 0
+                && activation.requirements.is_empty())
+            && ability.costs.is_none() && !ability.has_mode_shape()
+            && ability.instructions.as_slice() == std::slice::from_ref(operation)
+            && target_groups == [TargetGroup::discard_source_graveyard_exile()];
         let contract = match slots.as_slice() {
-            [0, 1] => ((activated || self_entry)
+            [0, 1] => discard_source_exile || ((activated || self_entry)
                 && target_groups == [TargetGroup::same_owner_graveyard_cards(2)])
                 || (activated && !ability.has_mode_shape()
                     && target_groups == [TargetGroup::opposing_graveyard_pair()]
@@ -1336,6 +1441,34 @@ pub(super) fn validate_damage(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     match operation {
+        Operation::DamagePlayerAndCreatures { target, player_damage, creature_damage } => {
+            if catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
+                || ability.has_mode_shape() || !ability.target_groups.is_empty()
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                || targets != [TargetRequirement::Player] || *target != 0
+                || *player_damage == 0 || *creature_damage == 0
+            {
+                return Err(invalid_artifact("split damage doses require one exact announced player"));
+            }
+        }
+        Operation::TargetedDamageWithExcessTreasure { target, amount, token, announced_creature_only } => {
+            let valid_operand = if *announced_creature_only {
+                matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                    && ability.costs.as_ref().is_some_and(|cost| cost.x_units == 1)
+                    && (targets == [TargetRequirement::Creature] || matches!(targets,
+                        [TargetRequirement::Object { predicate }] if battlefield_creature(predicate)))
+            } else {
+                matches!(amount, AmountExpr::Fixed(5)) && targets == [TargetRequirement::AnyTarget]
+            };
+            if catalog.schema_version() < 6 || *target != 0 || !valid_operand
+                || !matches!(ability.kind, AbilityKind::Spell) || ability.has_mode_shape()
+                || !ability.target_groups.is_empty() || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                || !catalog.token(token).is_some_and(|definition| definition.card_types == [crate::game::artifacts::CardType::Artifact]
+                    && definition.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("treasure")))
+            {
+                return Err(invalid_artifact("excess treasure lacks its bound resolving damage spell"));
+            }
+        }
         Operation::TargetedDamageWithExcessLifeGain { amount, target } => {
             use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate, TriggerEvent};
             if catalog.schema_version() < 6 || *target != 0 || !matches!(amount, AmountExpr::Fixed(1..))

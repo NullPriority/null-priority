@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct MirrorEntry {
+    source: ObjectRef,
     controller: SeatId,
     is_basic: bool,
     scope: LandManaPotentialScope,
@@ -231,6 +232,7 @@ fn record_output_potential(
     match output {
         ManaOutput::LandPotential { scope } => {
             mirrors.push(MirrorEntry {
+                source: land_ref,
                 controller,
                 is_basic,
                 scope: *scope,
@@ -354,17 +356,15 @@ fn scope_mask_from_outputs(
     produced
 }
 
-/// Evaluate `ManaOutput::LandPotential` via the CR 106.7 least fixed point across all
-/// non-phased-out, face-up battlefield lands (including synthesized intrinsic land abilities).
-pub(crate) fn land_potential_modes(
-    state: &State,
-    catalog: &Catalog,
-    actor: SeatId,
-    source: ObjectRef,
-    scope: LandManaPotentialScope,
-) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
+/// Shared public CR 106.7 fixed point. Keep direct output per land for effects
+/// that count producers without assuming that a player can activate them now.
+type PlayerLandOutputs = BTreeMap<SeatId, ([bool; 6], [bool; 6])>;
+
+fn land_potential(
+    state: &State, catalog: &Catalog, mut visit: impl FnMut(ObjectRef, SeatId, [bool; 6]),
+) -> Result<(PlayerLandOutputs, Vec<MirrorEntry>), Error> {
     let frame = CharacteristicRead::new(state, catalog);
-    let mut outputs: BTreeMap<SeatId, ([bool; 6], [bool; 6])> = BTreeMap::new();
+    let mut outputs: PlayerLandOutputs = BTreeMap::new();
     let mut mirrors: Vec<MirrorEntry> = Vec::new();
 
     for card in state.battlefield() {
@@ -422,6 +422,7 @@ pub(crate) fn land_potential_modes(
             )?;
         }
 
+        visit(land_ref, controller, independent);
         let entry = outputs.entry(controller).or_default();
         for slot in 0..6 {
             entry.0[slot] |= independent[slot];
@@ -452,6 +453,41 @@ pub(crate) fn land_potential_modes(
         }
     }
 
+    Ok((outputs, mirrors))
+}
+
+pub(crate) fn opponent_colorless_land_count(
+    state: &State, catalog: &Catalog, actor: SeatId,
+) -> Result<u32, Error> {
+    let mut sources = std::collections::BTreeSet::new();
+    let colorless = ManaColor::Colorless.index();
+    let opponent = |controller| controller != actor
+        && state.player(controller).is_ok_and(|player| player.in_game);
+    let (outputs, mirrors) = land_potential(state, catalog, |source, controller, colors| {
+        if opponent(controller) && colors[colorless] {
+            sources.insert(source);
+        }
+    })?;
+    for mirror in mirrors {
+        if opponent(mirror.controller)
+            && scope_mask_from_outputs(&outputs, mirror.controller, mirror.scope)[colorless]
+        {
+            sources.insert(mirror.source);
+        }
+    }
+    u32::try_from(sources.len()).map_err(|_| Error::new(
+        ErrorCode::InvalidState, "Opponent land mana potential count overflowed",
+    ))
+}
+
+pub(crate) fn land_potential_modes(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    scope: LandManaPotentialScope,
+) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
+    let (outputs, _) = land_potential(state, catalog, |_, _, _| {})?;
     let selected = scope_mask_from_outputs(&outputs, actor, scope);
     let limit = if scope.includes_colorless() { 6 } else { 5 };
     let amount = if scope.requires_source_counter() && state.has_plus_one_counter(source) {

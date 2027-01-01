@@ -338,7 +338,8 @@ fn is_delay_retained(
 fn is_clock_due(scheduled: DelayClock, boundary: DelayClock) -> bool {
     match (scheduled, boundary) {
         (DelayClock::EndStep { turn }, DelayClock::EndStep { turn: actual }) => actual >= turn,
-        (DelayClock::EndOfCombat { turn }, DelayClock::EndOfCombat { turn: actual }) => {
+        (DelayClock::BeginningCombat { turn }, DelayClock::BeginningCombat { turn: actual })
+        | (DelayClock::EndOfCombat { turn }, DelayClock::EndOfCombat { turn: actual }) => {
             actual >= turn
         }
         (

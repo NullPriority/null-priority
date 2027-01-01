@@ -2,6 +2,8 @@
 //! `scoped_effect`) extracted from `w9_damage_modifiers`.
 
 use serde_json::{Map, Value};
+use crate::lowering::context::is_spell_source;
+use crate::lowering::instructions::helpers::has_all_caps;
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
@@ -404,9 +406,147 @@ fn all_target_slots_owned_by_siblings(
     (0..targets.len()).all(|slot| slots.contains(&slot))
 }
 
+/// This aggregate version encodes "other permanents" through the explicit
+/// source capability. Its query has no separate source-exclusion operand.
+fn saga_other_permanents_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+        || ability.active_zone != "battlefield"
+        || crate::lowering::saga::parse_saga_chapter_event(&ability.event).is_err()
+        || !ability.has_coverage("current_ability_fragment_required")
+        || !["counter.producer.saga_lore", "damage.amount.positive", "damage.batch.fixed_set",
+            "damage.result.player_life", "damage.source.stack_current_or_lki",
+            "quantity_expression.other_controlled_permanent_mana_value_sum",
+            "quantity_expression.public_characteristic_aggregate",
+            "quantity_expression.scalar_effect_amount", "trigger.placement.apnap"]
+            .iter().all(|capability| ctx.has_capability(capability))
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || str_field(map, "op") != Some("damage_each_opponent")
+        || str_field(map, "source") != Some("$source")
+    {
+        return Ok(None);
+    }
+    require_exact_keys(map, &["op", "source", "amount"])?;
+    let expected = serde_json::json!({
+        "aggregate": {
+            "characteristic": "mana_value", "controller_relation": "source_controller",
+            "query": {
+                "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [],
+                "tapped": null, "token": null, "types_all": [], "types_any": [],
+                "zones": ["battlefield"]
+            },
+            "reduction": "sum", "schema_version": 3
+        },
+        "binding_id": null, "characteristic": null, "coefficient": 1, "history_fact": null,
+        "kind": "scalar_effect_amount", "origin": "public_characteristic_aggregate", "schema_version": 3
+    });
+    if map.get("amount") != Some(&expected) {
+        return Err(err("Saga mana value damage requires the exact other controlled permanents aggregate"));
+    }
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            exclude_source: true, ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::SumManaValue,
+    };
+    quantity.validate().map_err(|error| err(error.to_string()))?;
+    Ok(Some(Operation::DamageBatch { batch: DamageBatch {
+        amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current },
+        recipients: vec![RecipientRef::Opponents],
+    }}))
+}
+
 /// Lower `damage_each_opponent`, `damage_each_creature`, `damage_batch`, and plain `damage_fixed_set`
 /// into [`Operation::DamageBatch`], wiring V6-gated `w8_inst_scoped_damage` and
 /// `w8_power_damage_ext` parsers while failing closed on unrepresented riders.
+pub(crate) fn lower_modal_fixed_roles(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::allocated_damage::{AllocatedDamage, RoleDamage};
+    use crate::lowering::targets::is_creature_target_list;
+    let mode = ctx.current_mode.ok_or_else(|| err("missing modal damage role"))?;
+    let ability = require_ability(ctx)?;
+    let name = format!("mode_{}", usize::from(mode) + 1);
+    let outer = ability.target_schema.as_ref().ok_or_else(|| err("missing modal schema"))?;
+    let selected = outer.get("modes").and_then(|modes| modes.get(&name));
+    let spec = super::targeted_damage_scoped_damage::parse_fixed_target_role_damage(
+        ctx.schema_version, map, ctx.has_capability("damage.source.stack_current_or_lki"),
+    )?;
+    if !is_spell_source(ctx) || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || outer["mode_count"] != 1
+        || outer.get("max_modes").is_some_and(|max| max != 1)
+        || outer.get("min_modes").is_some_and(|min| min != 1)
+        || outer.get("allow_repeat_modes").is_some_and(|repeat| repeat != false)
+        || outer.get("cast_mode_limit").is_some()
+        || !has_all_caps(ctx, &["choice.modal.fixed_one", "damage.batch.fixed_set",
+            "damage.batch.fixed_target_roles", "damage.amount.positive", "target.revalidate_resolution"])
+        || !matches!(selected.and_then(|branch| branch.get("effects")).and_then(Value::as_array).map(Vec::as_slice),
+            Some([only]) if only.as_object() == Some(map))
+        || groups.len() != spec.rider.amounts.len()
+    {
+        return Err(err("fixed damage roles need a single selected spell mode and its exact group declaration"));
+    }
+    let mut roles = Vec::with_capacity(groups.len());
+    for (index, group) in groups.iter().enumerate() {
+        if usize::from(group.id.0) != index
+            || u32::from(group.count.minimum()) != spec.rider.minimums[index]
+            || group.count.fixed_maximum().map(u32::from) != Some(spec.rider.maximums[index])
+            || group.division.is_some() || group.division_spec.is_some()
+            || !(group.requirement == TargetRequirement::AnyTarget
+                || is_creature_target_list(std::slice::from_ref(&group.requirement)))
+        {
+            return Err(err("modal damage count differs from its exact damageable role"));
+        }
+        roles.push(RoleDamage { group: group.id, amount: spec.rider.amounts[index] });
+    }
+    Ok(Operation::AllocatedDamage { allocation: AllocatedDamage::FixedTargetRoles { roles } })
+}
+
+pub(crate) fn lower_bounded_spell_x_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+    let ability = require_ability(ctx)?;
+    let [group] = groups else { return Err(err("bounded X damage requires one group")) };
+    let raw = serde_json::json!({"op":"damage_fixed_set","source":"$source","spell_x_each_target_version":1});
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || !targets.is_empty()
+        || !matches!(ability.effects.as_slice(), [only] if only == &raw)
+        || raw.as_object() != Some(map) || group.id.0 != 0
+        || !matches!(group.count, TargetCount::Range { minimum: 0, maximum: 1.. })
+        || group.requirement != TargetRequirement::AnyTarget
+        || group.division.is_some() || group.division_spec.is_some()
+        || !has_all_caps(ctx, &["damage.amount.positive","damage.batch.announced_x_each_target",
+            "damage.batch.fixed_set","damage.source.stack_current_or_lki","target.revalidate_resolution"])
+    {
+        return Err(err("bounded X damage requires its exact paid X and damageable target range"));
+    }
+    crate::lowering::instructions::helpers::require_announced_x(ctx)?;
+    if !crate::lowering::costs::lower_spell_cost(ctx, ability)?.is_some_and(|price| price.x_units > 0) {
+        return Err(err("bounded X damage lacks an exact X declaration"));
+    }
+    Ok(Operation::AllocatedDamage { allocation: AllocatedDamage::EachTarget {
+        group: group.id, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+    }})
+}
+
 pub(crate) fn lower_damage_batch_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -624,6 +764,9 @@ pub(crate) fn lower_damage_batch_w9(
         && ctx.has_capability("damage.batch.fixed_set")
         && !ctx.has_instruction_children()
         && crate::lowering::activations::verified_hand_channel_x(ctx)?;
+    if let Some(damage) = saga_other_permanents_damage(ctx, map, targets)? {
+        return Ok(damage);
+    }
     if !declared_player_attack && !exact_hand_channel {
         require_resolving_source_w9(ctx, v6, v6)?;
     }

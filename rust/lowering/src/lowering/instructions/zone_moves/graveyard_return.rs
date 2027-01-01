@@ -17,6 +17,72 @@ use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::predicates::lower_object_predicate;
 use crate::lowering::instructions::zone_moves::graveyard_return_graveyard_hand_ext::{ChooseGraveyardModifier, ChooseOwnGraveyardReturnSpec, OpponentHandReturnKind, ReturnGraveyardCardRef, ReturnGraveyardFollowup};
 
+/// Decode the pinned untargeted return that follows this resolving spell's surveil.
+pub(crate) fn lower_after_surveil_creature_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "surveil then return a creature")?;
+    let ability = ctx.current_ability.ok_or_else(|| err("missing resolving spell"))?;
+    if ctx.current_instruction_index != Some(1)
+        || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+        || !ctx.is_current_face(ability)
+        || !ctx.face.is_some_and(|face| {
+            face.oracle_text == "Surveil 3, then return a creature card from your graveyard to the battlefield."
+        })
+        || !targets.is_empty()
+        || !is_surveil_creature_return(ability, map)
+    {
+        return Err(err("surveil and creature return must be the ordered untargeted spell instructions"));
+    }
+    Ok(Operation::ChooseGraveyardCardToZone {
+        spec: Box::new(NativeChooseGraveyardReturnSpec {
+            actor: GraveyardReturnActor::Controller,
+            destination: GraveyardReturnDestination::Battlefield,
+            types_any: vec![CardType::Creature],
+            types_all: vec![],
+            alternate_subtype: None,
+            excluded_creature_subtype: None,
+            mana_value_max: None,
+            total_mana_value_max: None,
+            max_count: Some(1),
+            tapped: false,
+            optional: false,
+            greatest_power_only: false,
+            different_names: false,
+            draw_if_none_returned: false,
+        }),
+    })
+}
+
+fn is_surveil_creature_return(
+    ability: &crate::lowering::input::AbilityIR,
+    map: &Map<String, Value>,
+) -> bool {
+    use serde_json::json;
+    let return_instruction = json!({"op": "p2_b2_32_concoct_reanimate", "p2_b2_32_version": 1});
+    ability.event == "resolve"
+        && ability.active_zone == "stack"
+        && ability.modes.is_empty()
+        && ability.target_schema.is_none()
+        && ability.template_id() == Some("p2-b2-32-concoct-resolve-v1")
+        && [
+            "library.surveil.fixed_controller",
+            "spell.concoct_surveil_3_and_reanimate_creature",
+            "zone.change.destination_replacement",
+        ]
+        .iter()
+        .all(|capability| ability.has_capability(capability))
+        && Some(map) == return_instruction.as_object()
+        && ability.effects == [
+            json!({"op": "surveil", "player": "$controller", "count": 3}),
+            return_instruction,
+        ]
+}
+
 const FACT_GY_INSTANT_AND_SORCERY: &str = "controller_graveyard_has_instant_and_sorcery";
 
 pub(crate) fn require_exact_keys(map: &Map<String, Value>, required: &[&str], op: &str) -> LoweringResult<()> {
@@ -793,6 +859,73 @@ mod tests {
             },
             maximum_mana_value: None,
         }
+    }
+
+    #[test]
+    fn surveil_then_creature_return_rejects_order_actor_or_target_changes() {
+        let (record, mut program) = make_ctx("resolve", "stack", vec![
+            "library.surveil.fixed_controller",
+            "spell.concoct_surveil_3_and_reanimate_creature",
+            "zone.change.destination_replacement",
+        ]);
+        let source = &mut program.abilities[0];
+        source.provenance["template_id"] = json!("p2-b2-32-concoct-resolve-v1");
+        program.faces[0].oracle_text = "Surveil 3, then return a creature card from your graveyard to the battlefield.".into();
+        let result = json!({"op": "p2_b2_32_concoct_reanimate", "p2_b2_32_version": 1});
+        source.effects = vec![json!({"op": "surveil", "count": 3, "player": "$controller"}), result.clone()];
+        let lower = |program: &CardProgram, slot, targets: &[TargetRequirement]| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(slot);
+            crate::lowering::instructions::lower_instruction(&ctx, &result, targets)
+        };
+        assert!(matches!(lower(&program, 1, &[]).unwrap(),
+            Operation::ChooseGraveyardCardToZone { spec }
+                if spec.actor == GraveyardReturnActor::Controller
+                    && spec.destination == GraveyardReturnDestination::Battlefield
+                    && spec.types_any == [CardType::Creature]
+                    && spec.max_count == Some(1) && !spec.optional));
+        assert!(lower(&program, 0, &[]).is_err());
+        assert!(lower(&program, 1, &[own_gy_creature()]).is_err());
+        program.abilities[0].effects[0]["player"] = json!("$opponent");
+        assert!(lower(&program, 1, &[]).is_err());
+        program.abilities[0].effects[0]["player"] = json!("$controller");
+        program.abilities[0].effects.reverse();
+        assert!(lower(&program, 1, &[]).is_err());
+    }
+
+    #[test]
+    fn suspected_return_rejects_another_incarnation_binding() {
+        use _np_rules_native::game::artifacts::AbilityKind;
+        use _np_rules_native::game::artifacts::instruction::ReanimateCreatureRider;
+        let (record, mut program) = make_ctx("resolve", "stack", vec![
+            "keyword_action.suspect", "target.revalidate_resolution", "zone.reanimate.fixed_target",
+        ]);
+        let source = &mut program.abilities[0];
+        source.provenance["template_id"] = json!("reanimate-and-suspect-v1");
+        program.faces[0].oracle_text = concat!(
+            "Return target creature card from your graveyard to the battlefield. ",
+            "Suspect it. (It has menace and can't block.)",
+        ).into();
+        let schema = json!({"categories": ["card"], "count": 1, "owner_relation": "you",
+            "types_any": ["creature"], "zones": ["graveyard"]});
+        source.target_schema = Some(schema.clone());
+        source.effects = vec![
+            json!({"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": false}),
+            json!({"op": "suspect_permanent", "card": "$target.0"}),
+        ];
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap();
+            let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+            super::super::reanimation_riders::lower_suspected_return(&ctx, &targets, &[], &AbilityKind::Spell)
+        };
+        assert_eq!(lower(&program).unwrap(),
+            Some(Operation::ReanimateOwnCreatureWithRider { rider: ReanimateCreatureRider::Suspect }));
+        program.abilities[0].effects[1]["card"] = json!("$target.1");
+        assert!(lower(&program).is_err());
+        program.abilities[0].effects[1]["card"] = json!("$target.0");
+        program.abilities[0].effects.reverse();
+        assert!(lower(&program).is_err());
     }
 
     #[test]

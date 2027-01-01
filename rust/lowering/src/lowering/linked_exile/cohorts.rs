@@ -73,6 +73,41 @@ pub(in crate::lowering) fn opponent_nonland_group(
     Ok(Some(TargetGroup::opposing_nonlands_per_controller()))
 }
 
+/// Verify a Saga chapter's nonland, non-Saga selection across all players.
+pub(in crate::lowering) fn nonsaga_nonland_group(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<TargetGroup>> {
+    if !ability.has_capability("zone.exile_until_source_departure.announced_non_saga_player_set") {
+        return Ok(None);
+    }
+    let invalid = || err("Saga exile needs a retained controller and matching departure pair");
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+        || !matches!(ability.event.as_str(), "saga.chapter.1" | "saga.chapter.2")
+        || !ability.modes.is_empty()
+        || !["target.set.one_per_player","target.revalidate_resolution","zone.linked_exile_return.fixed"]
+            .iter().all(|capability| ability.has_capability(capability))
+        || ability.target_schema.as_ref() != Some(&json!({
+            "categories":["permanent"],"controller_relation":"any",
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+            "distinct_controllers":true,"retain_controller":true,
+            "subtypes_none":["saga"],"types_none":["land"],"zones":["battlefield"],
+        }))
+    {
+        return Err(invalid());
+    }
+    let [exile, return_node] = ability.effects.as_slice() else { return Err(invalid()); };
+    let binding = exile.get("binding_id").and_then(Value::as_str)
+        .filter(|value| !value.is_empty()).ok_or_else(invalid)?;
+    let spec = json!({"controller":"owner","entry_counters":[],"keywords":[],
+        "schema_version":2,"tapped":false,"timing":"source_departure"});
+    if *exile != json!({"op":"linked_exile_return","phase":"exile","binding_id":binding,"cards":"$targets","spec":spec})
+        || *return_node != json!({"op":"linked_exile_return","phase":"return","binding_id":binding,"spec":spec})
+    {
+        return Err(invalid());
+    }
+    Ok(Some(TargetGroup::nonsaga_nonlands_per_controller()))
+}
+
 pub(in crate::lowering) fn graveyard_exchange(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -123,6 +158,39 @@ pub(in crate::lowering) fn graveyard_exchange(
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord};
+
+    #[test]
+    fn saga_exile_cohort_keeps_all_players_and_excludes_other_sagas() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = AbilityIR {
+            event: "saga.chapter.1".into(), active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "zone.exile_until_source_departure.announced_non_saga_player_set",
+                "zone.linked_exile_return.fixed", "target.set.one_per_player", "target.revalidate_resolution",
+            ].map(str::to_owned).to_vec(),
+            target_schema: Some(json!({
+                "categories":["permanent"],"controller_relation":"any",
+                "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+                "distinct_controllers":true,"retain_controller":true,
+                "subtypes_none":["saga"],"types_none":["land"],"zones":["battlefield"],
+            })),
+            ..Default::default()
+        };
+        let spec = json!({"controller":"owner","entry_counters":[],"keywords":[],
+            "schema_version":2,"tapped":false,"timing":"source_departure"});
+        ability.effects = vec![
+            json!({"op":"linked_exile_return","phase":"exile","binding_id":"test","cards":"$targets","spec":spec.clone()}),
+            json!({"op":"linked_exile_return","phase":"return","binding_id":"test","spec":spec}),
+        ];
+        assert_eq!(nonsaga_nonland_group(&ctx,&ability).unwrap(), Some(TargetGroup::nonsaga_nonlands_per_controller()));
+        let mut bad = ability.clone();
+        bad.target_schema.as_mut().unwrap()["retain_controller"] = json!(false);
+        assert!(nonsaga_nonland_group(&ctx, &bad).is_err());
+        ability.effects[1]["binding_id"] = json!("different");
+        assert!(nonsaga_nonland_group(&ctx, &ability).is_err());
+    }
 
     #[test]
     fn linked_public_cohorts_reject_swapped_phases_and_unlocked_targets() {

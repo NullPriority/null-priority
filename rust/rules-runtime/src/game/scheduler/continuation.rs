@@ -27,6 +27,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     super::cascade::validate_history(state, catalog)?;
     super::child_cast::validate_history(state, catalog)?;
     super::runestone::validate_history(state, catalog)?;
+    effects::temporary_activation::validate_journal(state, catalog)?;
     let scheduler = &state.scheduler;
     state.scheduler.validate(|seat| state.player(seat).is_ok())?;
     let turn = turn(state);
@@ -93,6 +94,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             pending.kind,
             PendingKind::Effect(_) | PendingKind::Entry(_) | PendingKind::WardPayment(_)
                 | PendingKind::SuspendCast { .. }
+                | PendingKind::SiegeDefeat(_)
                 | PendingKind::CascadeCast { .. }
                 | PendingKind::MiracleCast { .. }
         )
@@ -156,6 +158,9 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         }
         PendingKind::CascadeCast { parent, scan } => {
             super::cascade::decision_offers(state, catalog, *parent, *scan, pending.actor)?;
+        }
+        PendingKind::SiegeDefeat(decision) => {
+            super::siege::offers(state, catalog, decision, pending.actor)?;
         }
         PendingKind::SuspendCast { parent } => {
             super::suspend::decision_offers(state, catalog, *parent, pending.actor)?;
@@ -376,10 +381,16 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
         let source = object
             .source
             .ok_or_else(|| invalid_state("Activated ability has no original source"))?;
-        let card = state
-            .card(source.id)
-            .ok_or_else(|| invalid_state("Activated source identity was lost"))?;
-        if card.definition != object.program.card || source.incarnation > card.incarnation {
+        let temporary = object.program.ability.as_deref().is_some_and(|id|
+            effects::temporary_activation::definition(catalog, id).is_some());
+        let retained = if temporary {
+            state.retained_object_definition(source.id) == Some(object.program.card.as_str())
+                && state.recognized_incarnation(source)
+        } else {
+            state.card(source.id).is_some_and(|card|
+                card.definition == object.program.card && source.incarnation <= card.incarnation)
+        };
+        if !retained {
             return Err(invalid_state(
                 "Activated ability source incarnation changed",
             ));
@@ -413,13 +424,22 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     card.live_face_abilities(source).iter().find(|ability| ability.id == *id)
                 } else {
                     card.all_face_abilities().find(|ability| ability.id == *id)
-                }
+                }.or_else(|| {
+                    if object.kind == StackKind::ActivatedAbility {
+                        effects::temporary_activation::definition(catalog, id)
+                    } else { None }
+                })
                 .ok_or_else(|| {
                         Error::new(
                             ErrorCode::InvalidArtifact,
                             "Ability is outside its stack card",
                         )
                     })?;
+                if object.kind == StackKind::ActivatedAbility
+                    && effects::temporary_activation::definition(catalog, id).is_some()
+                {
+                    effects::temporary_activation::validate_activation(state, catalog, entry, id)?;
+                }
                 let matches = match object.kind {
                     StackKind::Spell => {
                         use crate::game::artifacts::cast_permissions::CastMethod;
@@ -434,7 +454,12 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         if disguise != (id == crate::game::actions::disguise::PROGRAM) {
                             return Err(invalid_state("Disguise cast lost its anonymous spell program"));
                         }
-                        matches!(ability.kind, AbilityKind::Spell) && !overload && !cleave
+                        let awaken = entry.paid_cost.as_ref()
+                            .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Awaken);
+                        matches!(ability.kind, AbilityKind::Spell) && !overload && !cleave && !awaken
+                            || matches!(ability.kind, AbilityKind::AwakenedSpell { .. })
+                                && (awaken || (entry.is_copy
+                                    && super::placement::valid_awaken_copy(catalog, state, entry)))
                             || matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
                                 && overload
                             || matches!(ability.kind, AbilityKind::CleavedSpell { .. }) && cleave
@@ -510,7 +535,7 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
     Ok(())
 }
 
-fn expected_source_cost(
+pub(crate) fn expected_source_cost(
     ability: &crate::game::artifacts::AbilityDefinition,
 ) -> Result<Option<(Zone, crate::game::events::PaidDepartureKind)>, Error> {
     use crate::game::artifacts::ActivationAccess;
@@ -788,6 +813,21 @@ fn validate_paid_action(
     {
         return Err(invalid_state("Activation lacks the exact source counter placement payment"));
     }
+    let colored_life_payments = events::journal(state).iter()
+        .filter(|row| row.id < action.id)
+        .find_map(|row| match &row.kind {
+            EventKind::ColoredLifeReductionPaid { spell, actor, ability, payments }
+                if matches!(&action.kind, EventKind::SpellCast { .. })
+                    && *spell == source && *actor == paid.payer && *ability == paid.ability =>
+                Some(payments.as_slice()),
+            _ => None,
+        }).unwrap_or_default();
+    if colored_life_payments.iter().map(|payment| &payment.authority)
+        .ne(&paid.declaration.colored_life_sources)
+    {
+        return Err(invalid_state("Cast life reduction differs from its retained payment"));
+    }
+    crate::game::actions::printed_symbol::validate_receipt(state, action, paid, printed_ability.costs.as_ref())?;
     let (spent, spent_sources) = match &action.kind {
         EventKind::SpellCast {
             spent,
@@ -884,7 +924,14 @@ fn validate_paid_action(
                 counter: crate::game::artifacts::CounterKind::Loyalty, amount, any_kind: false,
             })
         }
-        AbilityKind::Activated { activation } => activation.requirements.source_counter,
+        AbilityKind::Activated { activation } => activation.requirements.source_counter.or_else(|| {
+            let delta = activation.cost.loyalty_delta.filter(|delta| *delta < 0)?;
+            Some(crate::game::artifacts::activation_requirements::SourceCounterCost {
+                counter: crate::game::artifacts::CounterKind::Loyalty,
+                amount: delta.unsigned_abs(),
+                any_kind: false,
+            })
+        }),
         _ => None,
     };
     match (counter_cost, paid.counter) {
@@ -980,6 +1027,7 @@ fn validate_paid_action(
             }
             Some(ObjectCost::RemoveCounter {
                 source_relation,
+                include_suspended_exile,
                 ..
             }) => {
                 if choice.tap_paid {
@@ -1002,10 +1050,12 @@ fn validate_paid_action(
                 match events::event_at(state, choice.departure_event).map(|row| &row.kind) {
                     Some(events::EventKind::CounterRemoved {
                         subject,
+                        counter,
                         amount,
                         payment: Some(actual_cause),
-                        ..
-                    }) if *subject == choice.object && *amount > 0 && actual_cause == &cause => {
+                    }) if *subject == choice.object && *amount > 0 && actual_cause == &cause
+                        && (!*include_suspended_exile
+                            || (*amount == 1 && counter == events::counter_name(crate::game::artifacts::CounterKind::Time))) => {
                         continue;
                     }
                     _ => {
@@ -1014,6 +1064,13 @@ fn validate_paid_action(
                         ));
                     }
                 }
+            }
+            Some(ObjectCost::RevealCreature { colorless }) => {
+                if choice.tap_paid || choice.departure_event >= action.id {
+                    return Err(invalid_state("Creature reveal must precede its own cast"));
+                }
+                events::revealed_payment::verify(state, paid, *choice, *colorless)?;
+                continue;
             }
             Some(ObjectCost::Blight { amount, .. } | ObjectCost::CounterPlacement { amount, .. }) => {
                 if choice.tap_paid {
@@ -1401,6 +1458,19 @@ fn validate_paid_action(
         if receipt.before.origin != origin || receipt.before.definition != entry.object.program.card
         {
             return Err(invalid_state("Paid departure changed the source binding"));
+        }
+        if cycling && let AbilityKind::Activated { activation } = &ability.kind
+            && activation.cost.life_payment > 0
+        {
+            let paid_life = events::journal(state).iter().filter(|event| {
+                event.id < payment.departure_event && matches!(&event.kind,
+                    EventKind::ActivationLifePaid { seat, source, ability, amount }
+                        if *seat == paid.payer && *source == payment.object
+                            && ability == &paid.ability && *amount == activation.cost.life_payment)
+            }).count();
+            if paid_life != 1 {
+                return Err(invalid_state("Cycling lacks its exact pre-discard life payment"));
+            }
         }
         if paid
             .source_damage

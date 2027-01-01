@@ -44,14 +44,16 @@ pub fn event_scope(event: &Event) -> EventScope {
             S::StackConcluded { .. } | S::OpeningHandExileRedraw { .. }
             | S::WardObserved { .. }
             | S::WardAnswered { .. }
-            | S::RetargetPaymentDeclined { .. } | S::SpellTargetChanged { .. } | S::StackSingleTargetChanged { .. } | S::SpellPlaced { .. }
+            | S::RetargetPaymentDeclined { .. } | S::SpellTargetChanged { .. } | S::StackSingleTargetChanged { .. } | S::StackTargetsChanged { .. } | S::SpellPlaced { .. }
             | S::ResolutionCastCommitted { .. }
+            | S::LibrarySearchPlacementAccepted { .. }
             | S::PreparedCopyMade { .. } | S::CipherCopyMade { .. }
             | S::HarmonizeCostLocked { .. }
             | S::CommanderFlashbackLocked { .. }
             | S::RunestoneLandPlayed { .. }
             | S::RunestoneClosed { .. }
             | S::TriggerDeclared { .. }
+            | S::AwakenCopyDeclared { .. }
             | S::TriggerCopyDeclared { .. }
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
@@ -70,8 +72,14 @@ pub fn event_scope(event: &Event) -> EventScope {
         )
         | EventKind::TriggerDiscovered { .. }
         | EventKind::DamageRecipientAttachments { .. }
+        | EventKind::DepartedPlayerArtifactCount { .. }
         | EventKind::SpellManaPaid { .. }
+        | EventKind::StaticCastPaymentCommitted { .. }
+        | EventKind::ColoredLifeReductionPaid { .. }
+        | EventKind::PrintedManaSymbolPaid { .. }
         | EventKind::TargetsAnnounced { .. }
+        | EventKind::TemporaryActivationGranted { .. }
+        | EventKind::TemporaryGrantCopyDeclared { .. }
         | EventKind::ZoneCohort { .. }
         | EventKind::FixedAlternateAuthorized { .. }
         | EventKind::UpkeepAnchored { .. } => EventScope::Internal,
@@ -79,6 +87,7 @@ pub fn event_scope(event: &Event) -> EventScope {
             S::MulliganRound { .. }
             | S::TurnBegan { .. }
             | S::ExtraTurnScheduled { .. }
+            | S::LibraryPileReply { .. }
             | S::TurnSkipped { .. }
             | S::ExtraTurnSkippedByStatic { .. }
             | S::BeginningPhaseScheduled { .. }
@@ -112,6 +121,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::Cycled { .. }
         | EventKind::Exploited { .. }
         | EventKind::BecameMonstrous { .. }
+        | EventKind::BecameRenowned { .. }
         | EventKind::PermanentExerted { .. }
         | EventKind::AbilityActivated { .. }
         | EventKind::HauntLinked { .. }
@@ -122,6 +132,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::SelectedLibraryRevealed { .. }
         | EventKind::HandRevealed { .. }
+        | EventKind::CastCreatureRevealPaid { .. }
         | EventKind::HandExileSpecialAction { .. }
         | EventKind::ForetoldCardsRevealed { .. }
         | EventKind::DisguiseRevealed { .. }
@@ -132,6 +143,8 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::ObjectManifested { .. }
         | EventKind::AdditionalLandPlayGranted { .. }
         | EventKind::SpellModifiersGranted { .. }
+        | EventKind::GraveyardFlashbackGranted { .. }
+        | EventKind::GraveyardFlashbackExpired { .. }
         | EventKind::CardDrawn { .. }
         | EventKind::LifeChanged { .. }
         | EventKind::PlayerSpeedChanged { .. }
@@ -142,8 +155,10 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::ControlChanged { .. }
         | EventKind::PermanentPhased { .. }
         | EventKind::PermanentTransformed { .. }
+        | EventKind::DayNightChanged { .. }
         | EventKind::AttackerBecameBlocked { .. }
         | EventKind::CreatureKept { .. }
+        | EventKind::PermanentKeptByType { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
         | EventKind::ClassLevelChanged { .. }
@@ -435,6 +450,11 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             result.player(*seat);
             result.object(*creature);
         }
+        E::PermanentKeptByType { seat, chooser, permanent, .. } => {
+            result.player(*chooser);
+            result.player(*seat);
+            result.object(*permanent);
+        }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
         E::Mutated { permanent, .. } => result.object(*permanent),
         E::TurnedFaceUp { permanent, controller, .. }
@@ -447,6 +467,10 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             result.object(*source);
             result.object(*sacrificed);
             result.player(*controller);
+        }
+        E::BecameRenowned { permanent } => {
+            result.object(permanent.reference);
+            result.player(permanent.controller);
         }
         E::BecameMonstrous { permanent, controller, .. } => {
             result.object(*permanent);

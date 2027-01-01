@@ -3,8 +3,9 @@
 //! Transport verifies actor, revision and grant before calling this owner.
 //! The existing issued slots provide the domain for both quote and submit.
 
+use crate::game::artifacts::{Catalog, target_plan};
 use crate::game::state::ObjectRef;
-use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, Offer, Selection, Target};
+use crate::game::wire::{Action, ChoiceValue, Error, ErrorCode, ErrorContext, Offer, Selection, Target};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,9 +16,22 @@ pub(crate) enum ReplyCompleteness {
 }
 
 pub(crate) fn validate_reply(
+    catalog: &Catalog,
     offer: &Offer,
     selection: &Selection,
     completeness: ReplyCompleteness,
+) -> Result<(), Error> {
+    let repeatable_modes = matches!(&offer.action, Action::Cast { ability, .. }
+        if catalog.ability(ability).is_some_and(|definition|
+            target_plan::uses_occurrence_local_modes(definition, catalog.schema_version())));
+    validate_reply_slots(offer, selection, completeness, repeatable_modes)
+}
+
+fn validate_reply_slots(
+    offer: &Offer,
+    selection: &Selection,
+    completeness: ReplyCompleteness,
+    repeatable_modes: bool,
 ) -> Result<(), Error> {
     for (index, slot) in offer.choices.iter().enumerate() {
         if slot.min > slot.max
@@ -49,8 +63,9 @@ pub(crate) fn validate_reply(
         {
             return Err(slot_error(&slot.id, "Invalid number of choices for slot"));
         }
+        let allow_repetition = repeatable_modes && slot.id == "mode";
         for (index, selected) in input.values.iter().enumerate() {
-            if input.values[..index].contains(selected) || !slot.accepts(selected) {
+            if (!allow_repetition && input.values[..index].contains(selected)) || !slot.accepts(selected) {
                 return Err(slot_error(&slot.id, "Choice was duplicated or not offered"));
             }
         }
@@ -408,8 +423,8 @@ mod tests {
             ],
         };
         let prefix = Selection::default();
-        assert!(validate_reply(&offer, &prefix, ReplyCompleteness::Prefix).is_ok());
-        let error = validate_reply(&offer, &prefix, ReplyCompleteness::Complete).unwrap_err();
+        assert!(validate_reply_slots(&offer, &prefix, ReplyCompleteness::Prefix, false).is_ok());
+        let error = validate_reply_slots(&offer, &prefix, ReplyCompleteness::Complete, false).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidSelection);
         assert_eq!(error.context.unwrap().slot.as_deref(), Some("target_0"));
         let mut reply = Selection {
@@ -420,19 +435,19 @@ mod tests {
         };
         // Specific rule ownership, rather than the slot parser, decides
         // whether the same object can occupy two distinct target groups.
-        assert!(validate_reply(&offer, &reply, ReplyCompleteness::Complete).is_ok());
+        assert!(validate_reply_slots(&offer, &reply, ReplyCompleteness::Complete, false).is_ok());
         reply.choices.push(ChoiceInput {
             slot: "reserve_u".into(),
             values: vec![ChoiceValue::Number { value: 3 }],
         });
         for kind in [ReplyCompleteness::Prefix, ReplyCompleteness::Complete] {
-            let error = validate_reply(&offer, &reply, kind).unwrap_err();
+            let error = validate_reply_slots(&offer, &reply, kind, false).unwrap_err();
             assert_eq!(error.context.unwrap().slot.as_deref(), Some("reserve_u"));
         }
         let stale = Selection {
             choices: vec![choices("target_0", &[object(3, 1)])],
         };
-        assert!(validate_reply(&offer, &stale, ReplyCompleteness::Prefix).is_err());
+        assert!(validate_reply_slots(&offer, &stale, ReplyCompleteness::Prefix, false).is_err());
     }
 
     #[test]

@@ -1093,12 +1093,39 @@ mod tests {
             "player": "$controller",
             "recycling": { "nonland_and_gain_life": true, "schema_version": 6, "scope": "controller" },
         });
-        assert!(
+        let paid_source_error = "nonland graveyard redraw requires its paid exile-source activation";
+        assert_eq!(
             lower_recycle_graveyards_into_libraries(&ctx, as_map(&nonland_life), &[], &mut derivs)
-                .unwrap_err()
-                .message
-                .contains("nonland_and_gain_life")
+                .unwrap_err().message,
+            paid_source_error
         );
+        let (elixir_record, mut elixir_program) = make_ctx("activate", "battlefield", 6);
+        let ability = &mut elixir_program.abilities[0];
+        ability.effects = vec![nonland_life.clone()];
+        ability.cost_schema = Some(json!({
+            "exile_source": true, "tap_source": true,
+            "mana": {"B":0,"C":0,"G":0,"GENERIC":5,"R":0,"U":0,"W":0}
+        }));
+        ability.capability_dependencies = [
+            "activation.source_zone_change.fixed", "life.change.effect",
+            "zone.change.destination_replacement", "zone.shuffle.nonland_graveyard_life",
+            "zone.shuffle.whole_graveyard",
+        ].map(str::to_owned).to_vec();
+        let lower_paid = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&elixir_record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_recycle_graveyards_into_libraries(&ctx, as_map(&nonland_life), &[], &mut Vec::new())
+        };
+        assert_eq!(lower_paid(&elixir_program).unwrap(), Operation::RecycleGraveyardsIntoLibraries {
+            players: RecipientRef::Controller,
+            include_hand: false,
+            include_source: false,
+            nonland_only: true,
+            return_owned_commanders: false,
+            placement: RecycleLibraryPlacement::ShuffleGainLifePerArrival,
+        });
+        elixir_program.abilities[0].cost_schema.as_mut().unwrap()["exile_source"] = json!(false);
+        assert_eq!(lower_paid(&elixir_program).unwrap_err().message, paid_source_error);
 
         let campfire = json!({
             "op": "recycle_graveyards_into_libraries",

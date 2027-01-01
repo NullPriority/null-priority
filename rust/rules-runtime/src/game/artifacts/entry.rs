@@ -550,6 +550,7 @@ pub enum EntryRule {
         #[serde(default)]
         type_directed_counters: bool,
     },
+    InitialDay,
     ChooseColor,
     ChooseColorExcluding {
         excluded: ManaColor,
@@ -586,6 +587,7 @@ pub enum EntryRule {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         subject_queries: Vec<ExternalEntrySubjectQuery>,
     },
+    OtherPermanentsEnterWithSourceTapState { source_tapped: bool },
     ControlledLandsEnterUntapped,
     EntersPrepared,
     ReadAhead {
@@ -620,6 +622,7 @@ pub enum EntryRule {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum EntryAxis {
+    InitialDay,
     Tapped,
     Prepared,
     Counters,
@@ -677,6 +680,7 @@ impl EntryRule {
             | Self::TappedUnlessRevealFromHand { .. }
             | Self::TappedUnlessControlledLandCount { .. }
             | Self::ExternalEntryTapped { .. }
+            | Self::OtherPermanentsEnterWithSourceTapState { .. }
             | Self::ControlledLandsEnterUntapped => EntryAxis::Tapped,
             Self::EntersPrepared => EntryAxis::Prepared,
             Self::PlusOneCounters { .. }
@@ -709,6 +713,7 @@ impl EntryRule {
             Self::ChooseCreatureType { .. } => EntryAxis::CreatureType,
             Self::ChoosePlayer { .. } | Self::ChooseOpponent { .. } => EntryAxis::PlayerChoice,
             Self::ChooseSiegeMode => EntryAxis::SiegeMode,
+            Self::InitialDay => EntryAxis::InitialDay,
             Self::ModifiesEntryCounters { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
@@ -747,12 +752,14 @@ impl EntryRule {
             | Self::TappedUnlessControlledLandCount { .. }
             | Self::EntersAsCopy { .. }
             | Self::ChooseColorExcluding { .. }
+            | Self::InitialDay
             | Self::ChooseCreatureType { .. }
             | Self::ChoosePlayer { .. }
             | Self::ChooseOpponent { .. }
             | Self::ChooseSiegeMode
             | Self::ModifiesEntryCounters { .. }
             | Self::ExternalEntryTapped { .. }
+            | Self::OtherPermanentsEnterWithSourceTapState { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared
             | Self::ReadAhead { .. }
@@ -911,6 +918,7 @@ impl EntryRule {
             | Self::EntersAsCopy { .. }
             | Self::ModifiesEntryCounters { .. }
             | Self::ExternalEntryTapped { .. }
+            | Self::OtherPermanentsEnterWithSourceTapState { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared
             | Self::ReadAhead { .. }
@@ -948,7 +956,7 @@ impl EntryRule {
                 }
                 Ok(())
             }
-            Self::SacrificeLandAsEntry { .. } | Self::Tapped | Self::ChooseColor => Ok(()),
+            Self::SacrificeLandAsEntry { .. } | Self::Tapped | Self::ChooseColor | Self::InitialDay => Ok(()),
             Self::ChooseColorExcluding { excluded } => {
                 if *excluded == ManaColor::Colorless {
                     return Err(invalid_artifact(
@@ -1371,6 +1379,7 @@ impl EntryRule {
                 }
                 Ok(())
             }
+            Self::OtherPermanentsEnterWithSourceTapState { .. } => Ok(()),
             Self::ExternalEntryTapped {
                 types_any,
                 subject_queries,

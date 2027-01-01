@@ -221,10 +221,17 @@ pub(crate) fn lower_counter_unless_pay_dynamic_cost(
                 read: ObjectRead::Current,
             }
         }
-        DynamicCounterUnlessGeneric::TargetManaValue => return Err(err(format!(
-            "dynamic counter_unless_pay requires runtime {}",
-            shape.missing_runtime_note()
-        ))),
+        DynamicCounterUnlessGeneric::TargetManaValue => {
+            check_map_exact_keys(generic_value.as_object().expect("classified target mana value"),
+                &["kind", "schema_version"], "counter target mana value")?;
+            if map["stack"].as_str() != Some(TARGET_ZERO_BINDING)
+                || map["player"].as_str() != Some(TARGET_ZERO_CONTROLLER_BINDING)
+            {
+                return Err(err("mana-value counter payment requires one announced stack spell"));
+            }
+            AmountExpr::Captured(_np_rules_native::game::artifacts::quantity::BoundAmountRef::CounterTargetManaValue)
+        }
+
     };
     amount.validate().map_err(|error| err(error.to_string()))?;
     Ok(Operation::CounterUnlessPaidAmount { target: 0, amount, result: None })
@@ -567,7 +574,7 @@ fn is_admitted_stack_target_for_counter(
 /// - `triggered` / `battlefield` / `object.became_target`, `$context.stack` (untargeted) -> `Operation::CounterContextStack`
 /// - `spell` / `stack` (`""` | `"resolve"`), `$target_group.clause_0.0`, slot 0 stack target
 ///
-/// Fails closed on shapes requiring engine additions (`card.cycled.self` dedicated `Timing::Cycled`).
+/// A `card.cycled.self` effect binds its announced counter target after `Timing::Cycled`.
 pub(crate) fn lower_counter_stack_target_native_ext(
     schema_version: u32,
     map: &Map<String, Value>,
@@ -607,6 +614,8 @@ pub(crate) fn lower_counter_stack_target_native_ext(
     }
     use _np_rules_native::game::artifacts::instruction::CounterSpellCondition;
     for (field, condition) in [
+        ("counter_if_mana_value_le_greatest_permanent_version",
+            CounterSpellCondition::AtMostGreatestControlledPermanentManaValue),
         ("counter_if_controller_poisoned_version", CounterSpellCondition::ControllerPoisoned),
         ("counter_if_controller_creature_count_greater_version", CounterSpellCondition::ControlMoreCreatures),
         ("counter_if_shares_color_with_controlled_creature_version", CounterSpellCondition::SharesColorWithControlledCreature),
@@ -636,10 +645,14 @@ pub(crate) fn lower_counter_stack_target_native_ext(
         return Err(err("self-exploit counter requires an announced stack target and ordinary counter destination"));
     }
     let target_slot: u8 = match (spec.source_kind, &spec.binding) {
-        (CounterStackSourceKind::TriggeredHandCycledSelf, _) => {
-            return Err(err(
-                "card.cycled.self counter_stack_target requires dedicated Timing::Cycled (separate from Timing::Discard)",
-            ));
+        (CounterStackSourceKind::TriggeredHandCycledSelf, CounterStackBinding::Target { slot: 0 }) => {
+            if spec.destination != CounterTargetDestination::Graveyard || !matches!(targets,
+                [TargetRequirement::StackAbility { .. }]
+                    | [TargetRequirement::StackSpell { exclude_self: true, .. }])
+            {
+                return Err(err("cycling counter requires one ordinary spell or ability target"));
+            }
+            0
         }
         (
             CounterStackSourceKind::TriggeredBattlefieldSpellCast
@@ -861,6 +874,31 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn cycling_counter_keeps_the_announced_opposing_ability_target() {
+        use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::artifacts::action_targets::StackAbilityKind;
+        let raw = json!({"op":"counter_stack_target","stack":"$target.0"});
+        let target = [TargetRequirement::StackAbility { kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![_np_rules_native::game::state::Zone::Stack],
+                controller: ControllerRelation::Opponent, exclude_source: true, ..Default::default()
+            }),
+        }];
+        let lower = |zone, raw: &Value, targets: &[TargetRequirement]| {
+            lower_counter_stack_target_native_ext(6, raw.as_object().unwrap(), "triggered", zone,
+                "card.cycled.self", targets)
+        };
+        assert!(matches!(lower("hand", &raw, &target), Ok(Operation::CounterStackTarget {
+            target: 0, destination: CounterTargetDestination::Graveyard,
+        })));
+        assert!(lower("battlefield", &raw, &target).is_err());
+        assert!(lower("hand", &raw, &[TargetRequirement::Player]).is_err());
+        let mut invalid = raw;
+        invalid["counter_destination"] = json!("exile");
+        assert!(lower("hand", &invalid, &target).is_err());
     }
 
     #[test]
@@ -1514,8 +1552,9 @@ mod tests {
             }
         ));
 
-        // Remaining unlowered shape still fails closed with its exact diagnostic.
-        let mv_op = json!({
+        // The target's committed spell mana value is a distinct payment operand.
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        let mut mv_op = json!({
             "op": "counter_unless_pay",
             "schema_version": 3,
             "player": "$target.current_controller.0",
@@ -1525,11 +1564,30 @@ mod tests {
                 "GENERIC": { "kind": "counter_payment_target_mana_value", "schema_version": 1 }
             }
         });
+        assert_eq!(
+            lower_counter_unless_pay_dynamic_cost(6, mv_op.as_object().unwrap()).unwrap(),
+            Operation::CounterUnlessPaidAmount {
+                target: 0,
+                amount: AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue),
+                result: None,
+            }
+        );
+        assert!(lower_counter_unless_pay_dynamic_cost(5, mv_op.as_object().unwrap()).is_err());
+
+        mv_op["cost"]["GENERIC"]["schema_version"] = json!(2);
         assert!(
             lower_counter_unless_pay_dynamic_cost(6, mv_op.as_object().unwrap())
                 .unwrap_err()
                 .to_string()
-                .contains("target spell mana value")
+                .contains("counter_payment_target_mana_value requires schema_version 1")
+        );
+        mv_op["cost"]["GENERIC"]["schema_version"] = json!(1);
+        mv_op["player"] = json!("$controller");
+        assert!(
+            lower_counter_unless_pay_dynamic_cost(6, mv_op.as_object().unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("targeted spell's controller")
         );
     }
 }

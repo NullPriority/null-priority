@@ -8,6 +8,8 @@ use std::fmt::{self, Display, Formatter};
 
 mod board_mana;
 mod combat_observers;
+pub(crate) use combat_observers::{controlled_player_hit, controlled_trample_damage_total, received_combat_damage};
+pub(crate) use combat_observers::is_trample_damage_cohort;
 mod counters;
 pub(crate) use combat_observers::publish_damage as publish_combat_damage_observers;
 mod damage;
@@ -25,7 +27,7 @@ pub use event_context::{EventChanges, EventScope, event_changes, event_scope, ha
 pub(crate) mod haunt;
 mod history;
 mod library_disclosure;
-pub(crate) use library_disclosure::publish_airbend_arrival;
+pub(crate) use library_disclosure::{discard_receipt, publish_airbend_arrival};
 mod library_results;
 mod life;
 pub(crate) mod player_speed;
@@ -33,21 +35,27 @@ pub(crate) mod initiative;
 mod life_replacement;
 pub(crate) use life_replacement::{expire_life_gain_prohibitions, prohibit_life_gain_this_turn};
 mod mana_potential;
+pub(crate) use mana_potential::opponent_colorless_land_count;
 mod mana_production;
 mod modifiers;
 pub(crate) mod occurrences;
 mod owner;
 mod replacement_order;
+pub(crate) mod revealed_payment;
 pub(crate) mod scalar_mana;
 pub(crate) mod subscriptions;
 mod tap;
 mod triggers;
 mod turn_occurrences;
+mod token_observers;
+mod renown;
+pub(crate) use renown::publish as publish_renown;
 mod zone;
 pub(crate) use zone::publish_distributed_token_entries;
 
 pub(crate) use counters::commit_counters_recording_types;
 pub(crate) use counters::prepare_player_counter_choices;
+pub(crate) use counters::prepare_selected_counter_payment;
 pub use counters::{
     CounterAmountUpdate, CounterDirection, CounterPaymentCause, CounterReceipt, PaidCounterRemoval,
     PreparedCounters, ResolvedCounterLeg, commit_counters, commit_counters_with_catalog,
@@ -74,7 +82,7 @@ pub use destruction_regeneration::{
     DeathExileMark, DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
     DestructionOption, DestructionOutcome, DestructionProgress, DestructionProposal,
     DestructionReplacement, DestructionSelection, commit_destructions, expire_death_exile_marks,
-    expire_regeneration_shields, grant_regeneration_shield, grant_source_regeneration_shield,
+    expire_regeneration_shields, grant_regeneration_shield, grant_controlled_regeneration_shields, grant_source_regeneration_shield,
     has_death_exile_mark, mark_death_exile, prepare_destruction_progress,
     prepare_destructions, prune_death_exile_marks,
     resume_destruction, validate_destruction_continuation,
@@ -162,8 +170,9 @@ pub(crate) use occurrences::{
 };
 pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
+    EntryCastPopulation,
     AttachmentTargetKind, AttackSubject, BecameTargetSubject, BecomesBlockedSubject, BlockSubject,
-    BoundMember, Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
+    BoundMember, Cardinality, CaseSolveCondition, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
     EntryComparison, InterveningCondition, LibraryTiming, LifeGainScope, PlayerAttackedAttacker, PlayerAttackedDefender,
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
     PaidEntryCopyReceipt, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
@@ -171,6 +180,7 @@ pub use subscriptions::{
 pub(crate) use occurrences::{bound_enlist_donor, publish_enlisted};
 pub(crate) use tap::commit_public_tap_state_snapshot;
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
+pub(crate) use tap::pay_temporary_activation_tap;
 pub(crate) use tap::{attached_untap_prohibited, pay_power_cost_tap, pay_selected_tap, validate_selected_tap_payment};
 pub(crate) use triggers::created_token_group_firing;
 pub use triggers::{
@@ -358,6 +368,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         treasure: bool,
     },
+    DayNightChanged {
+        previous: Option<crate::game::effects::designations::DayNightDesignation>,
+        current: crate::game::effects::designations::DayNightDesignation,
+    },
     PermanentTransformed {
         before: CharacteristicFacts,
         after: CharacteristicFacts,
@@ -404,6 +418,9 @@ pub enum EventKind {
     },
     /// CR 701.31a: emitted once when a permanent transitions from not monstrous
     /// to monstrous. Never emitted when the permanent is already monstrous.
+    BecameRenowned {
+        permanent: CharacteristicFacts,
+    },
     BecameMonstrous {
         permanent: ObjectRef,
         controller: SeatId,
@@ -461,6 +478,46 @@ pub enum EventKind {
         ability: AbilityId,
         targets: Vec<Target>,
         permanents: Vec<TargetedPermanent>,
+    },
+    GraveyardFlashbackExpired { turn: u64 },
+    GraveyardFlashbackGranted {
+        actor: SeatId,
+        source: super::state::StackId,
+        ability: AbilityId,
+        cards: Vec<ObjectRef>,
+    },
+    PrintedManaSymbolPaid {
+        spell: ObjectRef,
+        actor: SeatId,
+        ability: AbilityId,
+        // LifeChanged points to this payment via its cause. The journal
+        // validates that exact debit before the cast, without a forward ID.
+        payment: super::artifacts::cost::PrintedSymbolPayment,
+    },
+    ColoredLifeReductionPaid {
+        spell: ObjectRef,
+        actor: SeatId,
+        ability: AbilityId,
+        payments: Vec<super::actions::colored_life::Payment>,
+    },
+    StaticCastPaymentCommitted {
+        spell: ObjectRef,
+        actor: SeatId,
+        ability: AbilityId,
+        payments: Vec<super::artifacts::static_payment::StaticCastPayment>,
+    },
+    TemporaryGrantCopyDeclared {
+        original: super::state::StackId,
+        copy: super::state::StackId,
+        controller: SeatId,
+        source: ObjectRef,
+        program: super::scheduler::ProgramRef,
+        target: Target,
+        activation: Option<EventId>,
+    },
+    TemporaryActivationGranted {
+        recipient: ObjectRef,
+        stack: super::state::StackId,
     },
     SpellModifiersGranted {
         stack: super::state::StackId,
@@ -539,6 +596,16 @@ pub enum EventKind {
     HandRevealed {
         owner: SeatId,
         contents: Vec<ExileFace>,
+    },
+    CastCreatureRevealPaid {
+        owner: SeatId,
+        source: ObjectRef,
+        ability: crate::game::artifacts::AbilityId,
+        slot: crate::game::artifacts::cost::CostSlotId,
+        object: ObjectRef,
+        colorless: bool,
+        power: Option<i32>,
+        mana_value: u32,
     },
     HandLooked {
         viewer: SeatId,
@@ -636,6 +703,12 @@ pub enum EventKind {
         attached: Vec<ObjectRef>,
     },
     CreatureKept { seat: SeatId, creature: ObjectRef },
+    PermanentKeptByType {
+        seat: SeatId,
+        chooser: SeatId,
+        permanent: ObjectRef,
+        role: crate::game::artifacts::private_selection::KeepPermanentRole,
+    },
     PermanentGoaded {
         permanent: ObjectRef,
         goader: SeatId,
@@ -704,6 +777,8 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         equipment: Vec<crate::game::attachments::AttachedCombatObserver>,
     },
+    /// Public characteristic count sealed immediately before a player left the game.
+    DepartedPlayerArtifactCount { seat: SeatId, count: u32 },
     /// Exact attachments to the damaged creature when the causal damage was committed.
     DamageRecipientAttachments {
         creature: ObjectRef,
@@ -721,6 +796,8 @@ pub enum EventKind {
         creator: SeatId,
         stack: crate::game::state::StackId,
         expires_in_turn: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        controlled_creature: Option<CharacteristicFacts>,
     },
     RegenerationApplied {
         subject: ObjectRef,
@@ -868,7 +945,20 @@ impl EventState {
     }
     /// Validate base receipts before admitting a restored native checkpoint.
     pub fn validate(&self) -> Result<(), EventError> {
+        let mut renowned = std::collections::BTreeSet::new();
         for (index, event) in self.journal.iter().enumerate() {
+            if let EventKind::DepartedPlayerArtifactCount { seat, .. } = event.kind
+                && index.checked_sub(1).and_then(|i| self.journal.get(i)).is_none_or(|prior|
+                    event.cause != Some(prior.id) || !matches!(prior.kind,
+                        EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: actual }) if actual == seat))
+            {
+                return Err(EventError::Invalid("artifact count is not bound to its seat's elimination"));
+            }
+            if let EventKind::BecameRenowned { permanent } = &event.kind
+                && (permanent.zone != Zone::Battlefield || !renowned.insert(permanent.reference))
+            {
+                return Err(EventError::Invalid("invalid or duplicate renown receipt"));
+            }
             if self.prefix_through.0.checked_add(index as u64 + 1) != Some(event.id.0)
                 || event
                     .cause
@@ -975,14 +1065,19 @@ impl EventState {
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
                     | EventKind::CreatureKept { .. }
+                    | EventKind::PermanentKeptByType { .. }
                     | EventKind::AttackerBecameBlocked { .. }
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
                     | EventKind::Exploited { .. }
                     | EventKind::BecameMonstrous { .. }
+                    | EventKind::BecameRenowned { .. }
                     | EventKind::PermanentTransformed { .. }
                     | EventKind::TurnedFaceUp { .. }
                     | EventKind::ClassLevelChanged { .. }
                     | EventKind::RoomUnlocked { .. }
+                    | EventKind::StaticCastPaymentCommitted { .. }
+                    | EventKind::ColoredLifeReductionPaid { .. }
+                    | EventKind::PrintedManaSymbolPaid { .. }
                     | EventKind::AbilityActivated { payer_cost: Some(_), .. }
                     | EventKind::AbilityActivated { waterbend: Some(_), .. }
                     | EventKind::AbilityActivated { loyalty_x: Some(_), .. }
@@ -1007,6 +1102,31 @@ impl EventState {
             return Err(EventError::Invalid(
                 "private movement receipts require the V5 carrier",
             ));
+        }
+        for (index, event) in self.journal.iter().enumerate() {
+            let EventKind::ManaProduced { seat, source, ability, .. } = &event.kind else { continue; };
+            let needs_exert = catalog.ability(ability).is_some_and(|definition|
+                matches!(&definition.kind, crate::game::artifacts::AbilityKind::Activated { activation }
+                    if activation.requirements.mana_aftermath == Some(
+                        crate::game::artifacts::activation_requirements::ManaAftermath::ExertSource)));
+            if !needs_exert {
+                continue;
+            }
+            let Some(tap) = event.cause else {
+                return Err(EventError::Invalid("exert mana lacks its original tap receipt"));
+            };
+            let Some(tap_record) = history::event_at_rows(&self.journal, tap) else {
+                if tap <= self.prefix_through { continue; }
+                return Err(EventError::Invalid("exert mana lost its exact tap"));
+            };
+            if !matches!(&tap_record.kind, EventKind::TapChanged { before, tapped:true, .. }
+                if before.reference == *source && before.controller == *seat)
+                || self.journal[..index].iter().rev().take_while(|row| row.id > tap).filter(|row|
+                    matches!(&row.kind, EventKind::PermanentExerted { permanent, controller, linked_program }
+                        if permanent == source && controller == seat && linked_program == ability)).count() != 1
+            {
+                return Err(EventError::Invalid("exert mana lacks its single original exert payment"));
+            }
         }
         occurrences::validate_soulbond_pair_events(&self.journal, catalog)?;
         destruction_regeneration::validate_source_regeneration_receipts(&self.journal, catalog)?;
@@ -1069,6 +1189,8 @@ pub(crate) fn validate_event_time(state: &State, catalog: &Catalog) -> Result<()
     let actual = &state.events.journal;
     let bounds = actual.first().zip(actual.last()).map(|(first, last)| (first.id, last.id));
     index.validate(bounds, state.revision(), state.turn_sequence(), state.players().len())?;
+    crate::game::actions::graveyard_flashback::validate_history(state, catalog)?;
+    triggers::validate_saga_cast_rider_history(state, catalog)?;
     event_context::validate_untap_phasing_receipts(state, catalog)
 }
 
@@ -1198,6 +1320,21 @@ pub(crate) fn validate_payer_cost(
         _ => return Err(invalid()),
     }
     Ok(())
+}
+
+/// Sum committed damage dealt to the player, including damage that changed
+/// counters instead of life. Attempted, prevented and redirected-away damage
+/// do not contribute.
+pub(crate) fn damage_received_in_turn_rows<'a>(
+    rows: impl IntoIterator<Item = &'a Event>,
+    controller: SeatId,
+) -> Result<i64, EventError> {
+    rows.into_iter().filter_map(|row| match &row.kind {
+        EventKind::Damage { target: DamageTarget::Player(seat), dealt, .. } if *seat == controller =>
+            Some(i64::from(*dealt)),
+        _ => None,
+    }).try_fold(0i64, |total, amount| total.checked_add(amount)
+        .ok_or(EventError::Invalid("damage received total overflow")))
 }
 
 pub fn journal(state: &State) -> &[Event] {

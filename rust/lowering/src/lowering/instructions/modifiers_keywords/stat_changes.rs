@@ -30,6 +30,85 @@ use crate::lowering::quantities::{
     lower_amount_with_bindings, lower_modifier_keywords, lower_paired_stat_aggregate,
 };
 
+pub(crate) fn lower_defending_creature_stats(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ControllerSeatBinding, ObjectPredicate};
+    use serde_json::json;
+    let ability = require_ability(ctx)?;
+    require_exact_keys(map, &["op", "predicate", "power", "toughness", "event_player_set_version"])?;
+    if ctx.schema_version < 6 || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !has_all_caps(ctx, &["resolution.event_player.fixed_creature_stat_set",
+            "trigger.event.qualified_attack_singular", "continuous.resolution.fixed_characteristics_until_end_of_turn"])
+        || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || map["op"] != "modify_all_matching_permanents_until_end_of_turn"
+        || map["power"].as_i64() != Some(-1) || map["toughness"].as_i64() != Some(-1)
+        || map["event_player_set_version"].as_u64() != Some(1)
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"attacker_characteristics_version","op":"eq","value":1},
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"field":"attacker_characteristics_types","op":"contains_any","value":["creature"]},
+            {"field":"attacker_characteristics_subtypes","op":"contains_any","value":["dragon"]}
+        ]}))
+    {
+        return Err(err("defending creature stats need a single qualified declared attacker"));
+    }
+    let mut query = map["predicate"].clone();
+    if query.get("controller").and_then(Value::as_str) != Some("$context.defending_player") {
+        return Err(err("defending creature stats require the declared defending player"));
+    }
+    query["controller"] = Value::Null;
+    let mut predicate = lower_object_predicate_ext(&query, None, None, None, ctx.schema_version, true, true, true)?;
+    if predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..ObjectPredicate::default()
+    }) {
+        return Err(err("defending creature stats cannot change the defender's creature cohort"));
+    }
+    predicate.controller_seat = Some(ControllerSeatBinding::DefendingPlayer);
+    Ok(Operation::ModifySelection { predicate, modifier: build_modifier(-1, -1, vec![])? })
+}
+
+#[cfg(test)]
+#[test]
+fn defender_creature_stats_require_the_qualified_attacker_and_exact_set() {
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::ControllerSeatBinding;
+    use serde_json::json;
+    let mut ability = AbilityIR {
+        event: "creature.attacks".into(), active_zone: "battlefield".into(),
+        event_condition: Some(json!({"all":[
+            {"field":"attacker_characteristics_version","op":"eq","value":1},
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"field":"attacker_characteristics_types","op":"contains_any","value":["creature"]},
+            {"field":"attacker_characteristics_subtypes","op":"contains_any","value":["dragon"]}
+        ]})),
+        effects: vec![json!({"op":"modify_all_matching_permanents_until_end_of_turn",
+            "power":-1,"toughness":-1,"event_player_set_version":1,
+            "predicate":{"zones":["battlefield"],"types_all":["creature"],"controller":"$context.defending_player"}
+        })],
+        capability_dependencies: ["resolution.event_player.fixed_creature_stat_set",
+            "trigger.event.qualified_attack_singular","continuous.resolution.fixed_characteristics_until_end_of_turn"]
+            .map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+        ctx.current_ability = Some(ability);
+        lower_defending_creature_stats(&ctx, ability.effects[0].as_object().unwrap(), &[])
+    };
+    assert!(matches!(lower(&ability).unwrap(), Operation::ModifySelection { predicate, modifier }
+        if predicate.controller_seat == Some(ControllerSeatBinding::DefendingPlayer)
+            && modifier.power == -1 && modifier.toughness == -1));
+    ability.effects[0]["predicate"]["controller"] = json!("$context.player");
+    assert!(lower(&ability).is_err());
+}
+
 pub(crate) fn require_ability<'a>(ctx: &LoweringContext<'a>) -> LoweringResult<&'a AbilityIR> {
     ctx.current_ability
         .ok_or_else(|| err("effect lowering requires an active ability context"))

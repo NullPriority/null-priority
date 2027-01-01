@@ -267,6 +267,11 @@ fn lower_controlled_token_copies(
     let (subjects, event, zone) = match (
         str_field(descriptor, "kind"), descriptor.get("schema_version").and_then(as_u16),
     ) {
+        (Some("target_player_creatures"), Some(1)) => {
+            let ability = ctx.current_ability.ok_or_else(|| err("copy batch lost its spell source"))?;
+            return lower_target_copy_batch(ctx, map, targets, &[],
+                TokenCopyBatchSubjects::TargetPlayerCreatures, ability);
+        }
         (Some("controller_tokens"), Some(1)) =>
             (TokenCopyBatchSubjects::Tokens, "resolve", "stack"),
         (Some("controller_creature_tokens"), Some(6)) =>
@@ -326,6 +331,229 @@ pub(crate) fn lower_announced_opponent_copy_batch(
         return Err(fail());
     }
     Ok(Operation::CreateTokenCopyBatch { subjects: TokenCopyBatchSubjects::AnnouncedOpposingCreatures })
+}
+
+pub(crate) fn lower_selected_copy_batch(
+    ctx: &LoweringContext<'_>,
+    raw: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Option<Operation>> {
+    let Some(subjects) = selected_copy_batch_subjects(raw) else { return Ok(None) };
+    let ability = ctx.current_ability.ok_or_else(|| err("selected copies lack their spell body"))?;
+    let map = raw.as_object().ok_or_else(|| err("selected copies require a closed object"))?;
+    lower_target_copy_batch(ctx, map, targets, groups, subjects, ability).map(Some)
+}
+
+fn selected_copy_batch_subjects(raw: &Value) -> Option<TokenCopyBatchSubjects> {
+    if raw["op"] != "create_token_batch" {
+        return None;
+    }
+    match raw.pointer("/copy_batch/kind").and_then(Value::as_str)? {
+        "announced_hasty_copies" => Some(TokenCopyBatchSubjects::AnnouncedControlledHastyCopies),
+        "bounded_opposing_copies" => Some(TokenCopyBatchSubjects::BoundedOpposingTemporaryCopies),
+        "announced_permanent_multicopies" => Some(TokenCopyBatchSubjects::AnnouncedPermanentMulticopies),
+        _ => None,
+    }
+}
+
+fn target_copy_batch_contract(subjects: TokenCopyBatchSubjects) -> Option<(Value, Value, &'static [&'static str])> {
+    use serde_json::json;
+    let (kind, version, schema, additional_caps): (_, _, _, &[&str]) = match subjects {
+        TokenCopyBatchSubjects::TargetPlayerCreatures => ("target_player_creatures", 1,
+            json!({"categories":["player"],"count":1,"player_relation":"any","zones":["player"]}), &[]),
+        TokenCopyBatchSubjects::AnnouncedControlledHastyCopies => ("announced_hasty_copies", 3,
+            json!({"categories":["permanent"],"controller_relation":"you","types_any":["creature"],
+                "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+                "zones":["battlefield"]}),
+            &["token.creation.announced_hasty_copy_batch","target.cardinality.any_number",
+               "activation.tap_untap_cost.haste","combat.attack.haste","trigger.delayed.fixed_object_action","zone.move.fixed_public_set"]),
+        TokenCopyBatchSubjects::BoundedOpposingTemporaryCopies => ("bounded_opposing_copies", 9,
+            json!({"categories":["permanent"],"controller_relation":"opponent",
+                "types_any":["creature"],"up_to":2,"zones":["battlefield"]}),
+            &["activation.tap_untap_cost.haste","combat.attack.haste","continuous.resolution.fixed_keyword_zone_object",
+               "trigger.delayed.fixed_object_action","zone.move.fixed_public_set"]),
+        TokenCopyBatchSubjects::AnnouncedPermanentMulticopies => ("announced_permanent_multicopies", 8,
+            json!({"categories":["permanent"],"count_parameter":{"parameter":"x","schema_version":1,
+                "selection":"exact"},"zones":["battlefield"]}),
+            &["target.cardinality.mana_announced_x","token.creation.announced_permanent_multicopy"]),
+        _ => return None,
+    };
+    let effect = json!({"op":"create_token_batch","controller":"$controller","copy_batch":{"kind":kind,"schema_version":version}});
+    Some((schema, effect, additional_caps))
+}
+
+pub(crate) fn selected_copy_batch_group(
+    schema: &Value,
+    effects: &[Value],
+) -> Option<_np_rules_native::game::artifacts::action_targets::TargetGroup> {
+    let [effect] = effects else { return None };
+    let subjects = selected_copy_batch_subjects(effect)?;
+    let (expected_schema, expected_effect, _) = target_copy_batch_contract(subjects)?;
+    if *schema != expected_schema || *effect != expected_effect {
+        return None;
+    }
+    subjects.announced_group()
+}
+
+fn lower_target_copy_batch(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    subjects: TokenCopyBatchSubjects,
+    ability: &crate::lowering::input::AbilityIR,
+) -> LoweringResult<Operation> {
+    let (schema, exact, additional_caps) = target_copy_batch_contract(subjects)
+        .ok_or_else(|| err("unsupported declared copy batch"))?;
+    let shape = if let Some(group) = subjects.announced_group() {
+        targets.is_empty() && groups == [group]
+    } else {
+        groups.is_empty() && targets == [TargetRequirement::Player]
+    };
+    if ctx.schema_version != 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || !shape || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.modes.is_empty() || ability.target_schema.as_ref() != Some(&schema)
+        || ability.effects.as_slice() != std::slice::from_ref(&exact)
+        || exact.as_object() != Some(map)
+        || !["target.revalidate_resolution", "token.creation.current_battlefield_copy_batch",
+             "token.creation.fixed_copy"].into_iter().chain(additional_caps.iter().copied())
+            .all(|cap| ctx.has_capability(cap))
+        || !subjects.accepts_copy_batch_cost(crate::lowering::costs::lower_spell_cost(ctx, ability)?.as_ref())
+    {
+        return Err(err("copy batch requires the exact resolving targets, price and capability carrier"));
+    }
+    Ok(Operation::CreateTokenCopyBatch { subjects })
+}
+
+pub(crate) fn lower_announced_x_token_threshold(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let fail = || err("announced-X token threshold requires two exact groups and its complete priced spell");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let minimum = effect["minimum"].as_u64().and_then(|number| u32::try_from(number).ok())
+        .filter(|number| *number > 0).ok_or_else(fail)?;
+    let [first, second] = effect["effects"].as_array().map(Vec::as_slice).ok_or_else(fail)? else {
+        return Err(fail());
+    };
+    if ctx.schema_version != 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || !targets.is_empty() || !groups.is_empty() || !ability.modes.is_empty()
+        || ability.event != "resolve" || ability.active_zone != "stack"
+        || ability.effects.as_slice() != std::slice::from_ref(effect)
+        || !["token.creation.announced_x_threshold", "token.creation.fixed_definition",
+             "quantity_expression.declared_effect_amount", "resolution.effect.public_condition"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+        || !crate::lowering::costs::lower_spell_cost(ctx, ability)?.is_some_and(|cost| cost.x_units > 0)
+        || *effect != json!({
+            "op":"apply_if_public_condition","player":"$controller","cast_fact":"$x","minimum":minimum,
+            "condition":{"kind":"announced_x_additional_tokens","schema_version":1},
+            "effects":[first,second],"schema_version":1
+        })
+    { return Err(fail()); }
+    let normal = [first, second].into_iter().map(|node| {
+        let mut node = node.as_object().ok_or_else(fail)?.clone();
+        if node.len() != 5 || node["op"] != "create_token" || node["controller"] != "$controller"
+            || node["quantity"] != "$x" || node["name"].as_str().is_none() || node["characteristics"].as_object().is_none()
+        {
+            return Err(fail());
+        }
+        node.insert("quantity".into(), json!({"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}));
+        Ok(Value::Object(node))
+    }).collect::<LoweringResult<Vec<_>>>()?;
+    let synthesized = json!({"op":"create_token_batch","controller":"$controller","tokens":normal});
+    let mut staged = derivatives.clone();
+    let Operation::Sequence { body } = lower_create_token_batch(
+        ctx, synthesized.as_object().expect("fixed token batch"), targets, &mut staged,
+    )? else { return Err(fail()); };
+    let result = Operation::AnnouncedXTokenThreshold { minimum, body };
+    result.validate().map_err(|error| err(error.detail))?;
+    *derivatives = staged;
+    Ok(result)
+}
+
+fn lower_qualified_controllers_before_destruction(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+    let fail = || err("qualified token creation requires its exact pre-destruction controller set");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let query = json!({
+        "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+        "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+        "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [],
+        "tapped": null, "token": null, "types_all": [],
+        "types_any": ["artifact", "enchantment"], "zones": ["battlefield"]
+    });
+    let raw = map
+        .get("token")
+        .and_then(Value::as_object)
+        .ok_or_else(fail)?;
+    if ctx.schema_version != 6
+        || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+        || !targets.is_empty()
+        || ability.event != "resolve"
+        || ability.active_zone != "stack"
+        || !ability.modes.is_empty()
+        || ability.target_schema.is_some()
+        || ![
+            "token.creation.per_qualified_controller_before_destruction",
+            "token.creation.fixed_distributed",
+            "token.creation.fixed_definition",
+            "permanent.destroy.fixed_set",
+            "resolution.effect_program.closed_components",
+            "resolution.effect_program.bound_references",
+        ]
+        .into_iter()
+        .all(|cap| ctx.has_capability(cap))
+        || !matches!(ability.effects.as_slice(), [creation, destroy]
+        if creation.as_object() == Some(map) && *destroy == json!({
+            "op":"destroy_all", "source":"$source",
+            "set":{"controller_relation":"any", "exclude_source":false,
+                "query":query, "target_controller":null}
+        }))
+        || *map
+            != *json!({
+                "op":"create_distributed_tokens","controller":"$controller",
+                "creator_query":{"predicate":query,"schema_version":1}, "token":raw
+            })
+            .as_object()
+            .expect("fixed distributed token shape")
+        || raw.get("op").and_then(Value::as_str) != Some("create_token")
+        || raw.get("controller").and_then(Value::as_str) != Some("$controller")
+        || raw.get("quantity").and_then(Value::as_u64) != Some(1)
+    {
+        return Err(fail());
+    }
+    let token = crate::lowering::tokens::register_token(
+        derivatives,
+        lower_fixed_token(ctx, &map["token"])?,
+    );
+    Ok(Operation::CreateToken {
+        token,
+        count: 1,
+        recipient: Some(RecipientRef::BattlefieldControllers {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Artifact, CardType::Enchantment],
+                ..Default::default()
+            },
+        }),
+        tapped: false,
+        attacking: false,
+        cleanup: None,
+    })
 }
 
 fn validate_copy_batch_and_explain(map: &Map<String, Value>) -> LoweringError {
@@ -491,9 +719,7 @@ pub(crate) fn lower_create_distributed_tokens(
         ));
     }
     if map.contains_key("creator_query") {
-        return Err(err(
-            "create_distributed_tokens `creator_query` (e.g., Fade from History) requires per-player destroyed-permanent count mapping",
-        ));
+        return lower_qualified_controllers_before_destruction(ctx, map, targets, derivatives);
     }
     let scope = map
         .get("scope")
@@ -1347,17 +1573,31 @@ mod tests {
         );
 
         let pop_determined = json!({ "op": "populate", "schema_version": 3 });
-        assert!(
-            lower_populate(
-                &ctx,
-                pop_determined.as_object().unwrap(),
-                &[],
-                &mut Vec::new(),
-            )
-            .unwrap_err()
-            .message
-            .contains("unexpected instruction fields: got {\"op\", \"schema_version\"}, expected [\"op\"]")
-        );
+        let lower_cleanup = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            lower_populate(&ctx, pop_determined.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        let cleanup_error = "populate with haste and cleanup requires the controller's beginning-of-combat trigger";
+        assert_eq!(lower_cleanup(&program).unwrap_err().message, cleanup_error);
+        let mut combat_program = program.clone();
+        let ability = &mut combat_program.abilities[0];
+        ability.event = "step.begin".into();
+        ability.active_zone = "battlefield".into();
+        ability.destination = None;
+        ability.effects = vec![pop_determined.clone()];
+        ability.event_condition = Some(json!({"all": [
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"beginning_combat"}
+        ]}));
+        ability.capability_dependencies.extend([
+            "token.creation.fixed_copy", "continuous.resolution.fixed_keyword_zone_object",
+            "trigger.delayed.fixed_object_action",
+        ].map(str::to_owned));
+        assert_eq!(lower_cleanup(&combat_program).unwrap(), Operation::PopulateWithHasteAndCleanup);
+        combat_program.abilities[0].event_condition.as_mut().unwrap()["all"][1]["value"] = json!("end");
+        assert_eq!(lower_cleanup(&combat_program).unwrap_err().message, cleanup_error);
 
         let dist = json!({
             "op": "create_distributed_tokens",
@@ -1742,4 +1982,131 @@ mod tests {
             &ctx, dragon.as_object().unwrap(), &[TargetRequirement::Player], &mut derivs,
         ).is_err());
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn paid_toughness_producer_derives_exact_food_without_a_separate_mana_capability() {
+    use crate::lowering::input::CardProgram;
+    use _np_rules_native::game::artifacts::quantity::{BoundAmountRef, PaidObjectCharacteristic};
+    use serde_json::json;
+
+    let (_, effect) = crate::lowering::tokens::paid_toughness_food_nodes();
+    let (record, mut program) = super::support::make_ctx_data("activate", "battlefield", None, vec![effect]);
+    let ability = &mut program.abilities[0];
+    ability.cost_schema = Some(json!({"choices":[{"k":"sacrifice_one","n":1,"z":"battlefield","q":{
+        "controller":"$actor","known_to_actor":true,"types_any":["creature"],"zones":["battlefield"]
+    }}]}));
+    ability.capability_dependencies = [
+        "activation.selected_zone_change.fixed", "quantity_expression.paid_activation_creature_stat",
+        "quantity_expression.scalar_effect_amount", "resolution.effect.paid_creature_toughness_food",
+        "token.creation.fixed_definition",
+    ].into_iter().map(str::to_owned).collect();
+    let lower = |program: &CardProgram| {
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(ability).unwrap().for_instruction(0);
+        let mut tokens = Vec::new();
+        let result = lower_paid_creature_food(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut tokens);
+        (result, tokens)
+    };
+    let (result, tokens) = lower(&program);
+    let [token] = tokens.as_slice() else { panic!("expected exactly one derivative") };
+    assert_eq!(
+        result.unwrap(),
+        Operation::CreateFoodByPaidToughness {
+            token: token.id.clone(),
+            amount: AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: _np_rules_native::game::artifacts::cost::CostSlotId(0),
+                characteristic: PaidObjectCharacteristic::Toughness,
+            }),
+        }
+    );
+    assert_eq!(token.subtypes.as_slice(), ["food"]);
+    assert_eq!(token.abilities[0].instructions, [Operation::GainLife { amount: 3 }]);
+    assert!(token.validate_for_pack(6));
+    for (field, value) in [
+        ("types_any", json!(["artifact"])),
+        ("controller", json!("$opponent")),
+        ("exclude_ref", json!("$source")),
+    ] {
+        let mut malformed = program.clone();
+        malformed.abilities[0].cost_schema.as_mut().unwrap()["choices"][0]["q"][field] = value;
+        let (denied, tokens) = lower(&malformed);
+        assert!(denied.is_err() && tokens.is_empty(), "accepted changed {field}");
+    }
+
+    program.abilities[0].cost_schema.as_mut().unwrap()["choices"][0]["n"] = json!(2);
+    let (denied, tokens) = lower(&program);
+    assert!(denied.is_err() && tokens.is_empty());
+}
+
+/// This Food result needs the same exact creature payment as native admission.
+/// The shared stat binder deliberately accepts other battlefield sacrifices.
+fn require_paid_creature_food_choice(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+
+    let invalid = || err("Food threshold requires exactly one creature sacrifice by the actor");
+    let choices = ctx.current_ability
+        .and_then(|ability| ability.cost_schema.as_ref())
+        .and_then(|cost| cost.get("choices"))
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
+    let [choice] = choices.as_slice() else {
+        return Err(invalid());
+    };
+    let choice = choice.as_object().ok_or_else(invalid)?;
+    if choice.len() != 4 || str_field(choice, "k") != Some("sacrifice_one")
+        || str_field(choice, "z") != Some("battlefield")
+        || choice.get("n").and_then(Value::as_u64) != Some(1)
+    {
+        return Err(invalid());
+    }
+    let mut query = choice.get("q").and_then(Value::as_object).cloned().ok_or_else(invalid)?;
+    if query.remove("controller").as_ref().and_then(Value::as_str) != Some("$actor") {
+        return Err(invalid());
+    }
+    let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+        &Value::Object(query), None, None, None, ctx.schema_version, true, true, false,
+    )?;
+    if predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_any: vec![CardType::Creature],
+        known_to_actor: Some(true),
+        ..ObjectPredicate::default()
+    }) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(crate) fn lower_paid_creature_food(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    use crate::lowering::context::{err, is_event_zone};
+    use super::super::helpers::has_all_caps;
+    use crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount;
+    use crate::lowering::tokens::{lower_fixed_token, register_token};
+    use _np_rules_native::game::artifacts::Operation;
+    let (fixed, expected) = crate::lowering::tokens::paid_toughness_food_nodes();
+    if ctx.schema_version != 6 || !targets.is_empty() || !is_event_zone(ctx, "activate", "battlefield")
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || expected.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| ability.effects.as_slice() == std::slice::from_ref(&expected))
+        || !has_all_caps(ctx, &["activation.selected_zone_change.fixed",
+            "quantity_expression.paid_activation_creature_stat", "quantity_expression.scalar_effect_amount",
+            "resolution.effect.paid_creature_toughness_food", "token.creation.fixed_definition"])
+    {
+        return Err(err("Food threshold needs its exact paid creature toughness and one Food definition"));
+    }
+    require_paid_creature_food_choice(ctx)?;
+    let amount = lower_verified_paid_object_amount(ctx, &expected["quantity"]["toughness"])?;
+    let token = register_token(derivatives, lower_fixed_token(ctx, &fixed)?);
+    let result = Operation::CreateFoodByPaidToughness { token, amount };
+    result.validate().map_err(|error| err(error.to_string()))?;
+    Ok(result)
 }

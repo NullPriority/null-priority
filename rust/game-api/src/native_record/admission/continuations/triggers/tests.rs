@@ -167,6 +167,19 @@ fn one_shot_expiry_and_inactive_queue_removal() {
     let verified = test_verified_from_json(&base_state_json(delayed, "[]"));
     let mut input = read_triggers(&verified).expect("should decode");
 
+    let mut combat = input.clone();
+    combat.delayed_triggers.truncate(1);
+    let delay = &mut combat.delayed_triggers[0];
+    delay.clock = super::read::DelayedTriggerClock::Native(DelayClock::BeginningCombat { turn: 4 });
+    assert_eq!(delay.clock_turn(), Some(4));
+    delay.expires_turn_sequence = Some(3);
+    assert_eq!(check_registered_delay_support(delay).unwrap_err().kind(), ErrorKind::InvalidData);
+    delay.expires_turn_sequence = Some(4);
+    check_registered_delay_support(delay).unwrap();
+    assert!(fire_due_delays(&mut combat, DelayClock::BeginningCombat { turn: 3 }, 3, &p1_p2_seats()).is_empty());
+    assert!(fire_due_delays(&mut combat, DelayClock::EndOfCombat { turn: 3 }, 3, &p1_p2_seats()).is_empty());
+    assert_eq!(fire_due_delays(&mut combat, DelayClock::BeginningCombat { turn: 4 }, 4, &p1_p2_seats()).len(), 1);
+
     // Spell-cast watchers carry a turn bound but never fire on step boundaries.
     let mut watcher = input.clone();
     watcher.delayed_triggers.truncate(1);

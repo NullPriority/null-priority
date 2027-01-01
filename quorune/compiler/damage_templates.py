@@ -765,6 +765,7 @@ def _exact_mass_damage_groups() -> dict[str, tuple[object, ...]]:
                              controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature with flying": (_permanent_group(types_all=("creature",), keywords_all=("flying",)),),
+        "each creature without flying": (_permanent_group(types_all=("creature",), keywords_none=("flying",)),),
         "each nonartifact creature": (_permanent_group(types_all=("creature",), excluded_types=("artifact",)),),
         "each nontoken creature": (_permanent_group(types_all=("creature",), token=False),),
         "each creature with shadow": (_permanent_group(types_all=("creature",), keywords_all=("shadow",)),),

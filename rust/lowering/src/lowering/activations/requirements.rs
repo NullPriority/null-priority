@@ -377,6 +377,55 @@ fn is_current_combat_condition(value: &Value) -> bool {
         && map.get("quantity").is_none_or(Value::is_null)
 }
 
+#[cfg(test)]
+#[test]
+fn checked_phase_windows_derive_only_the_exact_controlled_step() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::ActivationTiming;
+    let record=CardRecord::default();
+    let program=CardProgram::default();
+    let ctx=LoweringContext::new(&record,&program,6);
+    for (kind, cap, expected) in [
+        ("any_upkeep","activation.condition.phase_window",ActivationTiming::AnyUpkeep),
+        ("end_of_combat_step","activation.condition.end_combat_step",ActivationTiming::EndCombat),
+    ] {
+        let mut ability=AbilityIR { event:"activate".into(), active_zone:"battlefield".into(),
+            capability_dependencies:vec![cap.into()], ..AbilityIR::default() };
+        let mut raw=json!({"kind":kind,"card_type":null,"minimum":null});
+        assert_eq!(controlled_step_window(&ctx,&ability,&[raw.clone()]).unwrap(),Some(expected));
+        raw["minimum"]=json!(1);
+        assert!(controlled_step_window(&ctx,&ability,&[raw.clone()]).is_err());
+        raw["minimum"]=Value::Null;
+        ability.active_zone="hand".into();
+        assert!(controlled_step_window(&ctx,&ability,&[raw]).is_err());
+    }
+}
+
+/// The catalog condition selects one exact step and preserves controller-only access.
+pub(super) fn controlled_step_window(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    conditions: &[Value],
+) -> LoweringResult<Option<_np_rules_native::game::artifacts::ActivationTiming>> {
+    use _np_rules_native::game::artifacts::ActivationTiming;
+
+    let [value] = conditions else { return Ok(None); };
+    let (timing, capability) = match value.get("kind").and_then(Value::as_str) {
+        Some("any_upkeep") => (ActivationTiming::AnyUpkeep, "activation.condition.phase_window"),
+        Some("end_of_combat_step") => (ActivationTiming::EndCombat, "activation.condition.end_combat_step"),
+        _ => return Ok(None),
+    };
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield" || ability.event != "activate"
+        || !ability.has_capability(capability)
+        || value.as_object().is_none_or(|object| object.len() != 3
+            || object.get("card_type") != Some(&Value::Null)
+            || object.get("minimum") != Some(&Value::Null))
+    {
+        return Err(LoweringError::native("unsupported exact activation step condition"));
+    }
+    Ok(Some(timing))
+}
+
 fn lower_stock_activation_condition(
     ctx: &LoweringContext<'_>,
     cond_obj: &Map<String, Value>,
@@ -946,6 +995,35 @@ pub(super) fn lower_local_mana_adjustment(
         "ability_local_mana_reduction.schema_version",
     )?;
     let adjustment = match schema_version {
+        4 => {
+            let carrier=has_exact_keys(raw_adj,&["generic","minimum","opponent_controlled_query","schema_version"],
+                "opponent nonbasic land activation reduction")?;
+            let query=json!({
+                "colorless":null,"colors_all":[],"colors_any":[],"commander":null,"controller":null,
+                "exclude_ref":null,"excluded_controllers":[],"excluded_subtypes":[],
+                "excluded_supertypes":["basic"],"excluded_types":[],"include_phased_out":false,
+                "keywords_all":[],"keywords_none":[],"known_to_actor":null,"minimum_color_count":null,
+                "numeric_characteristic":null,"owner":null,"state_predicate":null,"subtypes_all":[],
+                "subtypes_any":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["land"],
+                "types_any":[],"zones":["battlefield"],
+            });
+            if carrier["opponent_controlled_query"]!=query
+                || !ctx.has_capability("activation.mana_cost.ability_local_public_value")
+                || !ctx.has_capability("activation.mana_cost.opponent_controlled_count")
+            {
+                return Err(LoweringError::native("opponent nonbasic land reduction lacks its exact per-opponent query"));
+            }
+            ActivationManaAdjustment {
+                direction:ManaAdjustmentDirection::Reduce,
+                mana:ManaCost {
+                    generic:exact_u16(&carrier["generic"],"opponent nonbasic land generic reduction")?,
+                    colored:[0;6],
+                },
+                scaling:ActivationManaScaling::AnyOpponentNonbasicLandThreshold {
+                    minimum:exact_u16(&carrier["minimum"],"opponent nonbasic land minimum")?,
+                },
+            }
+        }
         3 => {
             let obj = has_exact_keys(
                 raw_adj, &["generic", "maximum_power", "schema_version", "target_metric"],

@@ -491,9 +491,27 @@ pub(crate) fn validate_cast_fact_envelope(
                         "cast_fact `$context.was_foretold` requires `condition.kind: \"foretold_cast\"`",
                     ));
                 }
-                Err(err(
-                    "apply_if_public_condition has unsupported field `cast_fact` (`$context.was_foretold`): missing PublicCondition::ForetoldCast",
-                ))
+                let ability = ctx.current_ability.ok_or_else(|| err("foretell result lacks its source spell"))?;
+                if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+                    || ctx.current_instruction_index != Some(1) || ctx.has_instruction_children()
+                    || ctx.current_mode.is_some()
+                    || !ability.has_capability("resolution.effect.foretold_cast_fact")
+                    || !ability.has_capability("resolution.effect.public_condition")
+                    || !ability.has_capability("library.scry.fixed_controller")
+                    || !matches!(ability.effects.as_slice(), [destroy, branch]
+                        if destroy == &serde_json::json!({"op":"destroy","card":"$target.0"})
+                            && branch.as_object() == Some(map))
+                    || serde_json::json!({
+                        "op":"apply_if_public_condition","schema_version":73,"player":"$controller",
+                        "cast_fact":"$context.was_foretold",
+                        "condition":{"kind":"foretold_cast","schema_version":1},
+                        "effects":[{"op":"scry","player":"$controller","count":2}],
+                        "mechanic_ids":["scry"],"prefix_mechanic_ids":["destroy","cr-115-targets"]
+                    }).as_object() != Some(map)
+                {
+                    return Err(err("foretell result requires the exact destruction and scry sequence"));
+                }
+                Ok(Some(PublicCondition::DeclaredCastCost { cost_kind:"foretell".into(), instance_id:None }))
             }
             "$x" => {
                 if !matches!(
@@ -1051,4 +1069,29 @@ mod tests {
                 .contains("schema_version >= 6")
         );
     }
+}
+
+pub(super) fn lower_attack_milestone(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    use crate::lowering::context::err;
+    use serde_json::json;
+    let ability = ctx.current_ability.ok_or_else(|| err("attack win needs an active ability"))?;
+    let expected = json!({"op":"apply_if_public_condition","player":"$controller",
+        "attack_counter_hand_win":{"counter_minimum":20,"hand_minimum":20,"schema_version":1}});
+    let condition = json!({"field":"card","op":"eq","value":"$source.ref"});
+    if ctx.schema_version != 6 || !targets.is_empty() || !groups.is_empty()
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&condition)
+        || ability.effects != [expected.clone()] || expected.as_object() != Some(map)
+        || !["effect.player.game_win","quantity_expression.public_counter_total",
+            "resolution.effect.attack_counter_or_hand_game_win","trigger.event.normalized_self_attack"]
+            .iter().all(|capability| ability.has_capability(capability))
+    {
+        return Err(err("attack win needs its exact source attack, controller and thresholds"));
+    }
+    Ok(_np_rules_native::game::artifacts::Operation::WinOnAttackTotals)
 }

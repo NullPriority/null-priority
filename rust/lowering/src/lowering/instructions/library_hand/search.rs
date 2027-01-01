@@ -120,6 +120,7 @@ const SEARCH_LIBRARY_V6_EVENTS: &[(&str, &str)] = &[
     ("permanent.leave", "battlefield"),
     ("permanent.tap", "battlefield"),
     ("permanent.sacrificed", "battlefield"),
+    ("permanent.sacrificed.self", "battlefield"),
     ("permanent.turned_face_up", "battlefield"),
     ("creature.exploits.self", "battlefield"),
     ("damage.dealt.self", "battlefield"),
@@ -215,6 +216,35 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
         return Ok(());
     }
     if let Some(ability) = ctx.current_ability
+        && ability.event == "spell.cast" && ability.active_zone == "stack"
+    {
+        let expected = serde_json::json!({
+            "op":"offer_optional_effect","player":"$controller","effects":[{
+                "op":"search","zone":"library","count":{"minimum":1,"maximum":1},
+                "selector":{"colorless":true,"mana_value":{"minimum":7},"types":["creature"]},
+                "destination":"library_top","reveal":true,"schema_version":2,
+                "shuffle_after":false,"shuffle_before_placement":true,
+            }]
+        });
+        if ctx.schema_version != 6 || ctx.instruction_child_depth != 1
+            || ctx.current_mode.is_some() || ability.target_schema.is_some()
+            || ability.effects != [expected]
+            || !ctx.has_capability("library.search.fixed_counted")
+            || !ctx.has_capability("effect.choice.optional_fixed")
+            || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+                Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+                    event: _np_rules_native::game::artifacts::TriggerEvent::SelfSpellCast,
+                }))
+        {
+            return Err(err("stack source search requires its exact self-cast and optional colorless search"));
+        }
+    } else if let Some(ability) = ctx.current_ability
+        && ability.event == "permanent.designated_renowned.self"
+    {
+        if !is_exact_renowned_equipment_search(ctx, ability)? {
+            return Err(err("renowned equipment search requires its exact self receipt and optional search"));
+        }
+    } else if let Some(ability) = ctx.current_ability
         && ability.event == crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF
     {
         if !matches!(crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ability)?,
@@ -228,6 +258,59 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
         require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
     }
     Ok(())
+}
+
+fn is_exact_renowned_equipment_search(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
+) -> LoweringResult<bool> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::Timing;
+    let expected = serde_json::json!({
+        "op":"offer_optional_effect","player":"$controller","effects":[{
+            "op":"search","zone":"library","count":{"minimum":1,"maximum":1},
+            "selector":{"types":["artifact"],"subtypes_any":["equipment"]},
+            "destination":"hand","reveal":true,"shuffle_after":true
+        }]
+    });
+    if ctx.schema_version != 6 || ctx.instruction_child_depth != 1 || ctx.current_mode.is_some()
+        || !ability.has_capability("effect.choice.optional_fixed")
+        || !ability.has_capability("library.search.fixed_type_to_hand")
+        || ability.effects != [expected]
+    {
+        return Ok(false);
+    }
+    Ok(matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+        Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) })
+            if matches!(subscription.timing, Timing::Renowned { self_only: true })))
+}
+
+#[test]
+fn renowned_equipment_search_binds_the_receipt_and_revealed_hand_destination() {
+    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use crate::lowering::input::{AbilityIR, CardRecord, CardProgram};
+    use serde_json::json;
+    let mut ability = AbilityIR {
+        event: "permanent.designated_renowned.self".into(), active_zone: "battlefield".into(),
+        event_condition: Some(json!({"field":"card","op":"eq","value":"$source.ref"})),
+        effects: vec![json!({"effects":[{"count":{"maximum":1,"minimum":1},"destination":"hand","op":"search","reveal":true,"selector":{"subtypes_any":["equipment"],"types":["artifact"]},"shuffle_after":true,"zone":"library"}],"op":"offer_optional_effect","player":"$controller"})],
+        capability_dependencies: ["effect.choice.optional_fixed","library.search.fixed_type_to_hand","permanent.designation.renowned","trigger.effect.fixed_event","trigger.event.normalized_permanent_designation","trigger.event.normalized_public_action","trigger.placement.apnap"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+        ctx.current_ability = Some(ability);
+        let ctx = ctx.with_instruction_child(InstructionBranch::Optional, 0);
+        lower_search_w9(&ctx, ability.effects[0]["effects"][0].as_object().unwrap(), &[], &mut vec![])
+    };
+    assert!(matches!(lower(&ability).unwrap(), Operation::Library {
+        instruction: LibraryInstruction::Selection { selection: LibrarySelection::SearchLibrary {
+            destination: LibrarySearchDestination::Hand, reveal: true, max_count: 1, ..
+        }},
+    }));
+    ability.effects[0]["effects"][0]["selector"]["subtypes_any"] = json!(["vehicle"]);
+    assert!(lower(&ability).is_err());
 }
 
 fn require_spell_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
@@ -349,7 +432,37 @@ fn lower_search_rule(
     } else if map.contains_key("conditional_placement") {
         expected["schema_version"] = json!(4);
         expected["shuffle_before_placement"] = json!(false);
-        if selector == &json!({"types_any":["creature","land"]}) {
+        if selector == &json!({"types":["creature"]})
+            && map.get("schema_version").and_then(Value::as_u64) == Some(79)
+        {
+            require_event_zone_in(ctx, &[("resolve", "stack")])?;
+            if !ctx.has_capability("library.search.revealed_hand_or_graveyard")
+                || !ctx.has_capability("library.search.fixed_counted")
+            {
+                return Err(unsupported());
+            }
+            expected["schema_version"] = json!(79);
+            expected["conditional_placement"] = json!({"kind":"hand_or_graveyard","enters_tapped":false});
+            RevealedCreatureToHandOrGraveyard
+        } else if selector == &json!({"types":["land"],"subtypes_any":["plains"]})
+            && map.get("schema_version").and_then(Value::as_u64) == Some(61)
+        {
+            require_event_zone_in(ctx, &[("activate", "battlefield")])?;
+            if !ctx.has_capability("library.search.optional_public_placement")
+                || !ctx.has_capability("library.search.fixed_counted")
+                || !ctx.has_capability("condition.player.opponent_greater_metric")
+            {
+                return Err(unsupported());
+            }
+            expected["schema_version"] = json!(61);
+            expected["conditional_placement"] = json!({
+                "kind":"optional_public_state", "enters_tapped":true,
+                "condition":{"kind":"public_fact_at_least","fact":"opponent_has_greater_metric",
+                    "fact_parameter":"land_count","amount":1,"counter_name":null,
+                    "predicate":null,"quantity":null,"schema_version":4}
+            });
+            PlainsTappedOrHandIfBehind
+        } else if selector == &json!({"types_any":["creature","land"]}) {
             require_event_zone_in(ctx, &[("resolve","stack")])?;
             expected["conditional_placement"] = json!({"kind":"card_type","card_type":"land","enters_tapped":true});
             LandTappedOtherwiseCreatureToHand
@@ -1562,6 +1675,52 @@ pub(crate) fn try_lower_search_library_v6(
     })
 }
 
+#[cfg(test)]
+#[test]
+fn optional_self_cast_search_preserves_its_revealed_colorless_creature_filter() {
+    use serde_json::json;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+
+    let node = json!({
+        "op":"search","zone":"library","count":{"minimum":1,"maximum":1},
+        "selector":{"colorless":true,"mana_value":{"minimum":7},"types":["creature"]},
+        "destination":"library_top","reveal":true,"schema_version":2,
+        "shuffle_after":false,"shuffle_before_placement":true,
+    });
+    let mut ability = AbilityIR {
+        event: "spell.cast".into(), active_zone: "stack".into(), trust_level: "trusted".into(),
+        event_condition: Some(json!({"all":[
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"field":"card","op":"eq","value":"$source.ref"}
+        ]})),
+        capability_dependencies: [
+            "effect.choice.optional_fixed","library.search.fixed_counted","trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast","trigger.placement.apnap"
+        ].into_iter().map(String::from).collect(),
+        effects: vec![json!({"op":"offer_optional_effect","player":"$controller","effects":[node]})],
+        ..Default::default()
+    };
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+        ctx.current_ability = Some(ability);
+        let ctx = ctx.with_instruction_child(InstructionBranch::Optional, 0);
+        try_lower_search_library_v6(&ctx, ability.effects[0]["effects"][0].as_object().unwrap(), &[])
+    };
+    assert!(matches!(lower(&ability).unwrap(), Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchLibrary {
+                filter, reveal: true, max_count: 1, destination: LibrarySearchDestination::LibraryTop, ..
+            }
+        },
+    } if filter.colorless == Some(true) && filter.mana_value == Some(ManaValueFilter::AtLeast(7))));
+    ability.effects[0]["effects"][0]["selector"]["mana_value"]["minimum"] = json!(6);
+    assert!(lower(&ability).is_err());
+}
+
 /// Validate the top-level `search` JSON envelope for `LibrarySelection::SearchLibrary`.
 pub(crate) fn validate_search_op_envelope<'a>(
     ctx: &LoweringContext<'_>,
@@ -1836,6 +1995,50 @@ mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    #[test]
+    fn revealed_search_placement_keeps_separate_hand_graveyard_and_tapped_land_rules() {
+        let base = json!({
+            "op":"search","count":{"minimum":1,"maximum":1},"destination":"hand",
+            "reveal":true,"shuffle_after":true,"shuffle_before_placement":false,
+            "schema_version":79,"selector":{"types":["creature"]},"zone":"library",
+            "conditional_placement":{"enters_tapped":false,"kind":"hand_or_graveyard"}
+        });
+        let run = |event, zone, node: &Value| {
+            let (record, mut program) = make_ctx(event, zone, Some("{2}{G}"));
+            program.abilities[0].capability_dependencies.extend([
+                "library.search.revealed_hand_or_graveyard", "library.search.fixed_counted",
+                "library.search.optional_public_placement", "condition.player.opponent_greater_metric",
+            ].into_iter().map(str::to_owned));
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap();
+            lower_search_rule(&ctx, node.as_object().unwrap(), &[])
+        };
+        assert_eq!(run("resolve", "stack", &base).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySearchRule::RevealedCreatureToHandOrGraveyard.selection(),
+            },
+        });
+        let mut bad = base.clone();
+        bad["reveal"] = json!(false);
+        assert!(run("resolve", "stack", &bad).is_err());
+        let mut plains = base;
+        plains["schema_version"] = json!(61);
+        plains["selector"] = json!({"types":["land"],"subtypes_any":["plains"]});
+        plains["conditional_placement"] = json!({
+            "kind":"optional_public_state","enters_tapped":true,
+            "condition":{"kind":"public_fact_at_least","fact":"opponent_has_greater_metric",
+                "fact_parameter":"land_count","amount":1,"counter_name":null,
+                "predicate":null,"quantity":null,"schema_version":4}
+        });
+        assert_eq!(run("activate", "battlefield", &plains).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySearchRule::PlainsTappedOrHandIfBehind.selection(),
+            },
+        });
+        plains["conditional_placement"]["enters_tapped"] = json!(false);
+        assert!(run("activate", "battlefield", &plains).is_err());
+    }
 
     fn make_ctx(event: &str, zone: &str, mana_cost: Option<&str>) -> (CardRecord, CardProgram) {
         let ability = AbilityIR {

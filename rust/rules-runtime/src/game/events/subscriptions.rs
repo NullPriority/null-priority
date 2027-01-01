@@ -131,6 +131,7 @@ pub enum UsageLimit {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Timing {
+    DayNightChanged,
     Zone {
         transition: ZoneTiming,
         subject: SubjectRelation,
@@ -170,6 +171,7 @@ pub enum Timing {
     AttachedPlayerDraw,
     AttachedOpponentDraw,
     ActivePlayerSecondDraw,
+    OpponentDrawExceptFirstDrawStep,
     Draw {
         player: PlayerRelation,
         ordinal: Option<u32>,
@@ -213,6 +215,7 @@ pub enum Timing {
     EquippedCombatDamageToPlayer,
     EquippedBlockedByCreature,
     GoadedCombatDamageToOpponent,
+    SourceReceivesCombatDamage,
     ControlledCombatDamageToPlayer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         excluded_subtype: Option<String>,
@@ -291,6 +294,13 @@ pub enum Timing {
     },
     Transformed { predicate: ObjectPredicate },
     SourceTransformedInto { name: String },
+    Renowned { self_only: bool },
+    TokensCreated {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        creatures_only: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        first_this_turn: bool,
+    },
     TurnedFaceUp {
         subject: SubjectRelation,
         predicate: ObjectPredicate,
@@ -464,6 +474,7 @@ pub enum AttackSubject {
     OwnedCommander,
     EquippedCreature,
     AttachedCreature,
+    SealedAttachedCreature,
     SourceOrAttachedCreature,
     Controlled,
     ControlledAlone,
@@ -766,6 +777,7 @@ pub enum EntryComparison {
     SelfOrControlledHigherToughness,
     SelfOrControlledNonhandCast,
     OtherUncastNontoken,
+    ControlledNontokenNotCastFromOwnHand,
 }
 
 impl EntryComparison {
@@ -781,6 +793,11 @@ impl EntryComparison {
                 if self != Self::ControlledOneOne { subject = SubjectRelation::Other; }
                 if self == Self::OtherUncastNontoken { token = Some(false); }
             }
+            Self::ControlledNontokenNotCastFromOwnHand => {
+                predicate.types_all.push(CardType::Creature);
+                predicate.controller = ControllerRelation::ContextController;
+                token = Some(false);
+            }
             Self::TwoOtherCreatures => predicate.types_all.push(CardType::Creature),
             Self::SelfOrControlledHigherToughness | Self::SelfOrControlledNonhandCast => {}
         }
@@ -792,6 +809,41 @@ impl EntryComparison {
             cardinality: Cardinality::EachMember,
             limit: None,
             intervening: Some(InterveningCondition::EntryComparison { comparison: self }),
+        }
+    }
+}
+
+/// Population sampled at trigger discovery and again before resolution, after an exact cast.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EntryCastPopulation {
+    OtherBattlefieldCreatures { minimum: u32 },
+    ControllerGraveyardSubtypes { minimum: u32, subtypes: Vec<String> },
+}
+
+/// Public facts admitted for a Case's own end-step solve check.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum CaseSolveCondition {
+    InstantOrSorcerySpellsCast { minimum: u16 },
+    LifeGained { minimum: u16 },
+    ControlledLands { minimum: u16 },
+    ControlledArtifacts { minimum: u16 },
+    ControlledDetectives { minimum: u16 },
+    ControlledCreaturePower { minimum: u16 },
+    ControlledPermanentColors { minimum: u8 },
+}
+
+impl CaseSolveCondition {
+    pub fn is_valid(self) -> bool {
+        match self {
+            Self::ControlledPermanentColors { minimum } => (1..=5).contains(&minimum),
+            Self::InstantOrSorcerySpellsCast { minimum }
+            | Self::LifeGained { minimum }
+            | Self::ControlledLands { minimum }
+            | Self::ControlledArtifacts { minimum }
+            | Self::ControlledDetectives { minimum }
+            | Self::ControlledCreaturePower { minimum } => minimum > 0,
         }
     }
 }
@@ -815,6 +867,8 @@ pub enum InterveningCondition {
     SourceNotRenowned,
     SourceRenowned,
     ToSolveEmptyHand,
+    ToSolveGraveyardCount { minimum: u16 },
+    ToSolveCase { condition: CaseSolveCondition },
     CaseSolved,
     SourceInZone {
         zone: Zone,
@@ -823,6 +877,7 @@ pub enum InterveningCondition {
         zone: Zone,
         types_all: Vec<CardType>,
     },
+    SourceEntryCastPopulation { population: EntryCastPopulation },
     SourceEntryCast {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Zone>,
@@ -839,6 +894,7 @@ pub enum InterveningCondition {
     TributeUnpaid,
     SourceMadnessPaid,
     SourceEvoked,
+    SourceSurgePaid,
     SourceGiftPromised,
     SourceEntryDeclaredCastCost {
         instance_ids: Vec<String>,
@@ -863,13 +919,36 @@ pub enum InterveningCondition {
     },
 }
 
+pub(super) fn exact_source_attack_power(condition: &PublicCondition) -> Option<i32> {
+    use crate::game::artifacts::quantity::EffectiveStat;
+    let PublicCondition::All { conditions } = condition else { return None; };
+    let [PublicCondition::ObjectMatches { subject: ConditionSubject::Source, predicate },
+        PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum }] =
+        conditions.as_slice() else { return None; };
+    (*minimum > 0 && *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature], ..ObjectPredicate::default() })
+        && *quantity == (QueryQuantity { domain: QueryDomain::SourceStat { characteristic: EffectiveStat::Power },
+            predicate: ObjectPredicate::default(), reduction: QueryReduction::Count })).then_some(*minimum)
+}
+
+fn exact_opponent_creature_power_exists(condition: &PublicCondition) -> Option<&QueryQuantity> {
+    use crate::game::artifacts::object_predicate::{ControllerRelation, PowerBound};
+    let PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum: 1 } =
+        condition else { return None; };
+    let power = quantity.predicate.power?;
+    let expected = ObjectPredicate { zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        controller: ControllerRelation::Opponent, power: Some(power), ..ObjectPredicate::default() };
+    (matches!(power, PowerBound::AtLeast(_)) && quantity.domain == QueryDomain::Battlefield
+        && quantity.reduction == QueryReduction::Count && quantity.predicate == expected).then_some(quantity)
+}
+
 fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventError> {
     condition.validate().map_err(EventError::Dependency)?;
     match condition {
         // Negating a condition cannot grant access to a forbidden context.
         PublicCondition::Not { condition } => validate_public_intervening(condition),
         PublicCondition::ObjectMatches { subject, predicate } => {
-            if *subject == ConditionSubject::Recipient {
+            if *subject != ConditionSubject::Source {
                 return Err(EventError::Unsupported(
                     "intervening public condition cannot bind a recipient",
                 ));
@@ -945,6 +1024,9 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::ControllerControlsDistinctCreaturePowersAtLeast { .. }
         | PublicCondition::ControllerCreatureNumericExists { .. }
         | PublicCondition::PublicPowerAggregateAtLeast { .. }
+        | PublicCondition::SourceAttackedBattleThisTurn
+        | PublicCondition::ControllerAttackedWithSubtypeAtLeast { .. }
+        | PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { .. }
         | PublicCondition::SourceAttackedThisTurn
         | PublicCondition::PermanentColorIsMostCommon { .. }
         | PublicCondition::ControllerMoreLifeThanOpponent
@@ -973,10 +1055,16 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::SourceSiegeModeEquals { .. }
         | PublicCondition::ControllerCompletedDungeon
         | PublicCondition::ControllerAttackedWithTwoDistinctCreatures
+        | PublicCondition::CurrentCombatAfterBlockers
+        | PublicCondition::FirstCombatBeforeDamage
+        | PublicCondition::ControlledCreatureCounterTotalAtLeast { .. }
+        | PublicCondition::OpponentHasEmptyHand
+        | PublicCondition::ControllerUnlockedRoomDoorsAtLeast { .. }
         | PublicCondition::OpponentHasLargerHand
         | PublicCondition::AnyLibraryCountAtMost { .. }
         | PublicCondition::AnyHandCountAtMost { .. }
         | PublicCondition::OpponentGraveyardCountAtLeast { .. }
+        | PublicCondition::OpponentLandCountAtLeast { .. }
         | PublicCondition::AnyGraveyardCountAtLeast { .. }
         | PublicCondition::ControllerHasLargestHand
         | PublicCondition::ControllerPutPlusOneOnSourceThisTurn
@@ -990,6 +1078,9 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
             }
             Ok(())
         }
+        PublicCondition::ControllerPutPlusOneOnRecipientThisTurn => Err(EventError::Unsupported(
+            "counter placement recipient requires a continuous modifier receiver",
+        )),
         PublicCondition::NamedEquipmentOnControlledCreature { .. } => Err(EventError::Unsupported(
             "named Equipment condition is limited to continuous effects",
         )),
@@ -1079,9 +1170,10 @@ impl InterveningCondition {
                 | Self::EvolveEntrantLarger
             | Self::EntryComparison { .. }
                 | Self::SourceEntryCast { .. }
+                | Self::SourceEntryCastPopulation { .. }
                 | Self::SourceEntryDeclaredCastCost { .. }
                 | Self::RavenousEntry
-                | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceGiftPromised
+                | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceSurgePaid | Self::SourceGiftPromised
         )
     }
 
@@ -1095,6 +1187,11 @@ impl InterveningCondition {
                 }
                 return Ok(());
             }
+            Self::ToSolveCase { condition } => {
+                return if condition.is_valid() { Ok(()) } else {
+                    Err(EventError::Unsupported("Case solve condition has invalid bounds"))
+                };
+            }
             Self::EnteringOpponentHasMoreLands
             | Self::EnteringOpponentHadOtherLand
             | Self::OpponentHasMoreLands
@@ -1106,13 +1203,13 @@ impl InterveningCondition {
             | Self::ControllerOwnMainPhase
             | Self::SourceNotRenowned
             | Self::SourceRenowned
-            | Self::ToSolveEmptyHand
+            | Self::ToSolveEmptyHand | Self::ToSolveGraveyardCount { .. }
             | Self::CaseSolved
             | Self::ControllerHasMoreCardsThanEachOpponent
             | Self::AnyOpponentHasEmptyHand
             | Self::ControllerPutCounterOnCreatureThisTurn
             | Self::RavenousEntry
-            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceGiftPromised
+            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceSurgePaid | Self::SourceGiftPromised
             | Self::SourceInZone { .. } => return Ok(()),
             Self::SourceHasTypes { types_all, .. } => {
                 if types_all.is_empty() {
@@ -1121,6 +1218,19 @@ impl InterveningCondition {
                     ));
                 }
                 return Ok(());
+            }
+            Self::SourceEntryCastPopulation { population } => {
+                let valid = match population {
+                    EntryCastPopulation::OtherBattlefieldCreatures { minimum } => *minimum > 0,
+                    EntryCastPopulation::ControllerGraveyardSubtypes { minimum, subtypes } =>
+                        *minimum > 0 && (1..=4).contains(&subtypes.len())
+                            && subtypes.windows(2).all(|pair| pair[0] < pair[1])
+                            && subtypes.iter().all(|name| !name.is_empty()
+                                && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')),
+                };
+                return if valid { Ok(()) } else {
+                    Err(EventError::Unsupported("entry cast population requires positive bounds and canonical subtypes"))
+                };
             }
             Self::SourceEntryCast { origin, .. } => {
                 if origin.is_some_and(|zone| {
@@ -1160,6 +1270,7 @@ impl InterveningCondition {
                 return Ok(());
             }
             Self::Public { condition } => {
+                if exact_source_attack_power(condition).is_some() { return Ok(()); }
                 return validate_public_intervening(condition);
             }
             Self::BattlefieldCountAtMost { quantity, maximum } => (quantity, *maximum),
@@ -1213,7 +1324,8 @@ impl InterveningCondition {
                     .source
                     .is_some_and(|source| !state.is_renowned(source)));
             }
-            Self::ToSolveEmptyHand | Self::CaseSolved => {
+            Self::ToSolveEmptyHand | Self::ToSolveGraveyardCount { .. }
+            | Self::ToSolveCase { .. } | Self::CaseSolved => {
                 let Some(card) = context.source.and_then(|source| state.object(source).ok())
                     .filter(|card| card.zone == Zone::Battlefield && !card.face_down && !card.phased_out)
                 else { return Ok(false); };
@@ -1223,6 +1335,12 @@ impl InterveningCondition {
                 let solved = card.permanent_statuses().case_solved;
                 return Ok(match self {
                     Self::ToSolveEmptyHand => !solved && state.objects_in(context.controller, Zone::Hand).is_empty(),
+                    Self::ToSolveGraveyardCount { minimum } => !solved && *minimum > 0
+                        && state.objects_in(context.controller, Zone::Graveyard).len() >= usize::from(*minimum),
+                    Self::ToSolveCase { condition } => !solved && condition.is_valid()
+                        && crate::game::effects::cases::solve_condition_holds(
+                            state, catalog, card.reference(), context.controller, *condition,
+                        )?,
                     Self::CaseSolved => solved,
                     _ => unreachable!(),
                 });
@@ -1268,6 +1386,14 @@ impl InterveningCondition {
                     .is_some_and(|count| count == 0));
             }
             Self::Public { condition } => {
+                if let Some(minimum) = exact_source_attack_power(condition) {
+                    let Some(source) = context.source else { return Ok(false); };
+                    let current = crate::game::layers::current_characteristics(state, catalog, source)
+                        .map_err(EventError::Dependency)?;
+                    let facts = current.as_ref().or_else(|| super::departure(state, source).and_then(|row| row.effective()));
+                    return Ok(facts.is_some_and(|facts| facts.reference == source && facts.zone == Zone::Battlefield
+                        && facts.has_type(CardType::Creature) && facts.power.is_some_and(|power| power >= minimum)));
+                }
                 return public_condition_holds(state, catalog, condition, context, None)
                     .map_err(EventError::Dependency);
             }
@@ -1279,12 +1405,12 @@ impl InterveningCondition {
             | Self::EntryComparison { .. } => {
                 return Err(EventError::Invalid("intervening entry condition needs its exact subject"));
             }
-            Self::SourceEntryCast { .. } => {
+            Self::SourceEntryCast { .. } | Self::SourceEntryCastPopulation { .. } => {
                 return Err(EventError::Invalid(
                     "intervening entry-cast condition needs its originating cast facts",
                 ));
             }
-            Self::RavenousEntry | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceGiftPromised => {
+            Self::RavenousEntry | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceSurgePaid | Self::SourceGiftPromised => {
                 return Err(EventError::Invalid("entry condition needs its committed arrival"));
             }
             Self::SourceEntryDeclaredCastCost { .. } => {
@@ -1313,17 +1439,18 @@ impl InterveningCondition {
             | Self::ControllerOwnMainPhase
             | Self::SourceNotRenowned
             | Self::SourceRenowned
-            | Self::ToSolveEmptyHand
-            | Self::CaseSolved
+            | Self::ToSolveEmptyHand | Self::ToSolveGraveyardCount { .. }
+            | Self::ToSolveCase { .. } | Self::CaseSolved
             | Self::ControllerHasMoreCardsThanEachOpponent
             | Self::AnyOpponentHasEmptyHand
             | Self::ControllerPutCounterOnCreatureThisTurn
             | Self::SourceInZone { .. }
             | Self::SourceHasTypes { .. }
             | Self::SourceEntryCast { .. }
+            | Self::SourceEntryCastPopulation { .. }
             | Self::SourceEntryDeclaredCastCost { .. }
             | Self::RavenousEntry
-            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceGiftPromised
+            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceEvoked | Self::SourceSurgePaid | Self::SourceGiftPromised
             | Self::SourceCounterAtLeast { .. }
             | Self::SourceCounterAbsent { .. }
             | Self::Public { .. } => {
@@ -1360,6 +1487,39 @@ pub(crate) fn opponent_has_more_lands(
 }
 
 impl Timing {
+    pub fn case_controller_instant_or_sorcery_cast() -> Self {
+        let mut timing = Self::case_controller_nonlegendary_creature_cast();
+        if let Self::SpellCast { predicate, .. } = &mut timing {
+            predicate.types_any = vec![CardType::Instant, CardType::Sorcery];
+            predicate.legendary = None;
+        }
+        timing
+    }
+
+    pub fn case_controller_nonlegendary_creature_cast() -> Self {
+        use crate::game::artifacts::ControllerRelation;
+        Self::SpellCast {
+            subject: SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Creature],
+                legendary: Some(false),
+                ..ObjectPredicate::default()
+            },
+            from_zone: None, exclude_from_zone: None, qualified_spell_cast_number: None,
+            creature_target_controllers: false, kicked: false, matches_source_chosen_color: false,
+            creature_target_controlled_by_source: false, increment_paid_mana_exceeds_source_size: false,
+            zero_mana_spent: false, no_colored_mana_spent: false, paid_with_treasure_mana: false,
+            own_turn: false, off_turn: false, phases: vec![], matches_source_chosen_creature_type: false,
+            has_adventure: false, min_mana_spent: None, qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None, cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false, cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false, controller_cast_creature_spell_power_min: None,
+            has_x_cost: false, caster_x_cost_spell_number: None,
+        }
+    }
+
     /// Intervening condition uses the committed payment and both live stats.
     pub fn increment_cast() -> Self {
         Self::controller_cast(SubjectRelation::Any, Vec::new(), true)
@@ -1419,6 +1579,17 @@ impl Timing {
 }
 
 impl Subscription {
+    pub(crate) fn state_condition_holds(
+        &self, state: &State, catalog: &Catalog, context: MatchContext,
+    ) -> Result<bool, crate::game::wire::Error> {
+        let Timing::StateCondition { condition } = &self.timing else { return Ok(false); };
+        if let Some(quantity) = exact_opponent_creature_power_exists(condition) {
+            return Ok(read_quantity(state, catalog, quantity, context, ReadStage::Complete)?
+                .is_some_and(|count| count > 0));
+        }
+        public_condition_holds(state, catalog, condition, context, None)
+    }
+
     pub fn is_graveyard_power_combat_step(&self) -> bool {
         use crate::game::artifacts::object_predicate::{ControllerRelation, PowerBound};
 
@@ -1477,7 +1648,7 @@ impl Subscription {
 
     pub fn requires_v6(&self) -> bool {
         self.source == SourceRoster::Command
-            || matches!(self.timing, Timing::Expend { .. })
+            || matches!(self.timing, Timing::DayNightChanged | Timing::Expend { .. } | Timing::OpponentDrawExceptFirstDrawStep)
             || matches!(self.timing, Timing::Zone {
                 subject: SubjectRelation::SourceNotBlocking | SubjectRelation::ControlledByEnchantedPlayer, ..
             })
@@ -1513,13 +1684,15 @@ impl Subscription {
                 }
                 | Timing::BecomesBlocked { .. }
                 | Timing::BecomesBlockedBy { .. }
-                | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
+                | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. } | Timing::SourceReceivesCombatDamage
                 | Timing::SelfCombatDamage { .. }
                 | Timing::SpellCast { .. }
                 | Timing::Expend { .. }
             | Timing::SpellCastOrCopy { .. }
                 | Timing::Transformed { .. }
                 | Timing::SourceTransformedInto { .. }
+                | Timing::TokensCreated { .. }
+                | Timing::Renowned { .. }
                 | Timing::TurnedFaceUp { .. }
                 | Timing::Sacrificed { .. }
                 | Timing::LeaveGraveyard { .. }
@@ -1556,6 +1729,7 @@ impl Subscription {
                 | Timing::Attack {
                     subject: AttackSubject::AttachedCreature
                         | AttackSubject::SourceOrAttachedCreature
+                        | AttackSubject::SealedAttachedCreature
                         | AttackSubject::Controlled
                         | AttackSubject::ControlledAlone
                         | AttackSubject::SelfWithMinAttackers { .. }
@@ -1608,15 +1782,16 @@ impl Subscription {
                 self.intervening.as_ref(),
                 Some(
                     InterveningCondition::SourceEntryCast { .. }
+                        | InterveningCondition::SourceEntryCastPopulation { .. }
                         | InterveningCondition::SourceEntryDeclaredCastCost { .. }
                         | InterveningCondition::RavenousEntry
-                        | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceGiftPromised
+                        | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceSurgePaid | InterveningCondition::SourceGiftPromised
                         | InterveningCondition::SourceCounterAtLeast { .. }
                         | InterveningCondition::SourceCounterAbsent { .. }
                         | InterveningCondition::ControllerOwnMainPhase
                         | InterveningCondition::SourceNotRenowned
                         | InterveningCondition::SourceRenowned
-                        | InterveningCondition::ToSolveEmptyHand
+                        | InterveningCondition::ToSolveEmptyHand | InterveningCondition::ToSolveGraveyardCount { .. } | InterveningCondition::ToSolveCase { .. }
                         | InterveningCondition::CaseSolved
                         | InterveningCondition::ControllerHasMoreCardsThanEachOpponent
                         | InterveningCondition::AnyOpponentHasEmptyHand
@@ -1683,7 +1858,8 @@ impl Subscription {
                 ) || predicate.requires_v4()
                     || equipped.is_some()
             }
-            Timing::Step { .. } | Timing::Draw { .. } | Timing::ActivePlayerSecondDraw => false,
+            Timing::Step { .. } | Timing::Draw { .. } | Timing::ActivePlayerSecondDraw
+            | Timing::DayNightChanged => false,
             Timing::Attack { .. }
             | Timing::Unblocked { .. }
             | Timing::Block { .. }
@@ -1693,13 +1869,16 @@ impl Subscription {
             | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
-            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. } | Timing::SourceReceivesCombatDamage
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
             | Timing::Expend { .. }
             | Timing::SpellCastOrCopy { .. }
             | Timing::Transformed { .. }
             | Timing::SourceTransformedInto { .. }
+            | Timing::TokensCreated { .. }
+            | Timing::OpponentDrawExceptFirstDrawStep
+            | Timing::Renowned { .. }
             | Timing::TurnedFaceUp { .. }
             | Timing::Sacrificed { .. }
             | Timing::LeaveGraveyard { .. }
@@ -1745,15 +1924,16 @@ impl Subscription {
                     | InterveningCondition::EvolveEntrantLarger
                     | InterveningCondition::EntryComparison { .. }
                     | InterveningCondition::SourceEntryCast { .. }
+                    | InterveningCondition::SourceEntryCastPopulation { .. }
                     | InterveningCondition::SourceEntryDeclaredCastCost { .. }
                     | InterveningCondition::RavenousEntry
-                    | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceGiftPromised
+                    | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceSurgePaid | InterveningCondition::SourceGiftPromised
                     | InterveningCondition::SourceCounterAtLeast { .. }
                     | InterveningCondition::SourceCounterAbsent { .. }
                     | InterveningCondition::ControllerOwnMainPhase
                     | InterveningCondition::SourceNotRenowned
                     | InterveningCondition::SourceRenowned
-                    | InterveningCondition::ToSolveEmptyHand
+                    | InterveningCondition::ToSolveEmptyHand | InterveningCondition::ToSolveGraveyardCount { .. } | InterveningCondition::ToSolveCase { .. }
                     | InterveningCondition::CaseSolved
                     | InterveningCondition::ControllerHasMoreCardsThanEachOpponent
                     | InterveningCondition::AnyOpponentHasEmptyHand
@@ -1841,13 +2021,19 @@ impl Subscription {
                         ..
                     }
                 ),
-                InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceGiftPromised =>
+                InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceSurgePaid | InterveningCondition::SourceGiftPromised =>
                     self.source == SourceRoster::Battlefield
                         && self.cardinality == Cardinality::EachMember
                         && self.limit.is_none()
                         && matches!(self.timing, Timing::Zone {
                             transition: ZoneTiming::Enter, subject: SubjectRelation::Source, ..
                         }),
+                InterveningCondition::SourceEntryCastPopulation { .. } =>
+                    self.source == SourceRoster::Battlefield && self.cardinality == Cardinality::EachMember
+                    && self.limit.is_none() && matches!(&self.timing, Timing::Zone {
+                        transition: ZoneTiming::Enter, subject: SubjectRelation::Source,
+                        predicate, token: None, mana_value_at_most: None, equipped: None,
+                    } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }),
                 InterveningCondition::SourceEntryCast { .. }
                 | InterveningCondition::SourceEntryDeclaredCastCost { .. } => matches!(
                     self.timing,
@@ -1874,17 +2060,21 @@ impl Subscription {
                         ..
                     }
                 ),
-                InterveningCondition::ToSolveEmptyHand | InterveningCondition::CaseSolved => {
-                    let expected = if matches!(condition, InterveningCondition::ToSolveEmptyHand) {
-                        Step::End
-                    } else {
-                        Step::Upkeep
-                    };
+                InterveningCondition::ToSolveEmptyHand
+                | InterveningCondition::ToSolveGraveyardCount { .. }
+                | InterveningCondition::ToSolveCase { .. }
+                | InterveningCondition::CaseSolved => {
+                    let solved = matches!(condition, InterveningCondition::CaseSolved);
+                    let expected = if solved { Step::Upkeep } else { Step::End };
                     self.source == SourceRoster::Battlefield && self.cardinality == Cardinality::EachMember
-                        && self.limit.is_none() && matches!(&self.timing, Timing::Step {
+                        && self.limit.is_none()
+                        && !matches!(condition, InterveningCondition::ToSolveGraveyardCount { minimum: 0 })
+                        && (matches!(&self.timing, Timing::Step {
                             step, player: StepPlayer::Controller(PlayerRelation::Controller),
                             only_first_postcombat_main: false,
                         } if *step == expected)
+                        || (solved && (self.timing == Timing::case_controller_nonlegendary_creature_cast()
+                            || self.timing == Timing::case_controller_instant_or_sorcery_cast())))
                 }
                 InterveningCondition::SourceRenowned => matches!(
                     self.timing,
@@ -1998,6 +2188,10 @@ impl Subscription {
                             ..
                         }
                 ),
+                InterveningCondition::Public { condition } if exact_source_attack_power(condition).is_some() =>
+                    self.source == SourceRoster::Battlefield && self.cardinality == Cardinality::EachMember
+                        && self.limit.is_none()
+                        && matches!(self.timing, Timing::Attack { subject: AttackSubject::Source }),
                 InterveningCondition::Public { .. } => matches!(
                     self.timing,
                     Timing::Step { .. }
@@ -2122,7 +2316,17 @@ impl Subscription {
                         "unrepresented state-condition subscription",
                     ));
                 }
-                validate_public_intervening(condition)?;
+                if let Some(quantity) = exact_opponent_creature_power_exists(condition) {
+                    if !matches!(&self.intervening, Some(InterveningCondition::Public {
+                        condition: PublicCondition::ObjectMatches { subject: ConditionSubject::Source, predicate }
+                    }) if *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Enchantment], ..ObjectPredicate::default() })) {
+                        return Err(EventError::Unsupported("state power trigger requires an exact source enchantment guard"));
+                    }
+                    quantity.validate().map_err(EventError::Dependency)?;
+                } else {
+                    validate_public_intervening(condition)?;
+                }
             }
             Timing::Step {
                 step,
@@ -2192,6 +2396,13 @@ impl Subscription {
                     ));
                 }
             }
+            Timing::DayNightChanged => {
+                if self.source != SourceRoster::Battlefield || self.limit.is_some()
+                    || self.intervening.is_some() || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported("day/night toggle requires one battlefield observer"));
+                }
+            }
             Timing::AttachedPlayerDraw | Timing::AttachedOpponentDraw | Timing::ActivePlayerSecondDraw => {
                 if self.source != SourceRoster::Battlefield || self.intervening.is_some()
                     || self.limit.is_some() || self.cardinality != Cardinality::EachMember
@@ -2210,6 +2421,13 @@ impl Subscription {
                     || *ordinal == Some(0)
                 {
                     return Err(EventError::Unsupported("unrepresented draw subscription"));
+                }
+            }
+            Timing::SourceReceivesCombatDamage => {
+                if self.source!=SourceRoster::Battlefield || self.cardinality!=Cardinality::OneOrMore
+                    || self.limit.is_some() || self.intervening.is_some()
+                {
+                    return Err(EventError::Unsupported("combat damage received requires the exact battlefield cohort"));
                 }
             }
             Timing::GoadedCombatDamageToOpponent => {
@@ -2334,6 +2552,25 @@ impl Subscription {
                     ));
                 }
                 predicate.validate().map_err(EventError::Dependency)?;
+            }
+            Timing::Renowned { .. } | Timing::OpponentDrawExceptFirstDrawStep => {
+                if self.source != SourceRoster::Battlefield
+                    || self.cardinality != Cardinality::EachMember
+                    || self.limit.is_some() || self.intervening.is_some()
+                {
+                    return Err(EventError::Unsupported("invalid committed renown or opposing extra draw subscription"));
+                }
+            }
+            Timing::TokensCreated { creatures_only, first_this_turn } => {
+                let supported = match self.cardinality {
+                    Cardinality::EachMember => !*creatures_only && !*first_this_turn,
+                    Cardinality::OneOrMore => *creatures_only != *first_this_turn,
+                };
+                if self.source != SourceRoster::Battlefield
+                    || !supported || self.limit.is_some() || self.intervening.is_some()
+                {
+                    return Err(EventError::Unsupported("invalid token creation subscription"));
+                }
             }
             Timing::SourceTransformedInto { name } => {
                 if self.source != SourceRoster::Battlefield
@@ -3101,6 +3338,7 @@ impl Subscription {
             | Timing::AttachedPlayerDraw
             | Timing::AttachedOpponentDraw
             | Timing::ActivePlayerSecondDraw
+            | Timing::DayNightChanged
             | Timing::Tap { .. }
             | Timing::Library { .. }
             | Timing::Attack { .. }
@@ -3112,13 +3350,16 @@ impl Subscription {
             | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
-            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. } | Timing::SourceReceivesCombatDamage
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
             | Timing::Expend { .. }
             | Timing::SpellCastOrCopy { .. }
             | Timing::Transformed { .. }
             | Timing::SourceTransformedInto { .. }
+            | Timing::TokensCreated { .. }
+            | Timing::OpponentDrawExceptFirstDrawStep
+            | Timing::Renowned { .. }
             | Timing::TurnedFaceUp { .. }
             | Timing::SelfDamageDealt { .. }
             | Timing::DamageDealtToSelf { .. }
@@ -3206,6 +3447,14 @@ pub struct PaidEntryCopyReceipt {
     pub count: u32,
 }
 
+/// An alternate casting method proved on the exact permanent-spell arrival.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryPaidMethod {
+    Surge(EventId),
+    Escape(EventId),
+}
+
 /// Facts are attached only to actual committed move members. LKI is read
 /// from the before window; an entering object uses its new incarnation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -3225,6 +3474,8 @@ pub struct ZoneDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub madness_cast: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_paid_method: Option<EntryPaidMethod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promised_gift: Option<(EventId, SeatId)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped: Option<bool>,
@@ -3239,10 +3490,17 @@ pub struct ZoneDetails {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub entered_face_down: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entered_tapped: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) participants: Option<super::event_context::ZoneChangeParticipants>,
 }
 
 impl ZoneDetails {
+    pub(crate) fn departing_controller(&self) -> Option<SeatId> {
+        self.participants.map(|roles| roles.controller)
+            .or_else(|| self.before.as_ref().map(|facts| facts.controller))
+    }
+
     pub(crate) fn committed_owner(&self) -> Option<SeatId> {
         self.participants.map(|roles| roles.owner)
     }
@@ -3262,6 +3520,7 @@ impl ZoneDetails {
             paid_entry_copy: None,
             unpaid_tribute_link: None,
             madness_cast: None,
+            entry_paid_method: None,
             promised_gift: None,
             equipped,
             blocking_before: None,
@@ -3269,6 +3528,7 @@ impl ZoneDetails {
             sacrificed: false,
             milled: false,
             entered_face_down: false,
+            entered_tapped: None,
             participants,
         }
     }

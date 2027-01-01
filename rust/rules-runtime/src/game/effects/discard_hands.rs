@@ -83,6 +83,15 @@ impl DiscardHandsMove {
             ));
         }
         match path::operation_at(catalog, entry, &self.path)? {
+            Operation::DrawRevealDiscardNonland if self.draw_offset.is_none() => {
+                let actor = entry.object.controller;
+                let objects = revealed_nonland_draws(state, catalog, entry)?;
+                if self.order != [actor] || self.objects != objects
+                    || self.owners != vec![actor; objects.len()]
+                {
+                    return Err(invalid_state("held discard differs from the revealed card draw"));
+                }
+            }
             Operation::ShuffleHandThenDraw { all_players } if self.draw_offset.is_none() => {
                 let (order, owners, objects) = shuffle_snapshot(state, catalog, entry, *all_players)?;
                 if objects.is_empty() || order != self.order || owners != self.owners || objects != self.objects {
@@ -100,9 +109,42 @@ impl DiscardHandsMove {
                 self.validate_random_recipient(state, catalog, entry,
                     &RecipientRef::AnnouncedTarget { slot: 0 }, count)?;
             }
-            Operation::DiscardHands { players: RecipientRef::ContextPlayer, random_count: Some(1) }
+            Operation::DiscardHands {
+                players: players @ (RecipientRef::ContextPlayer | RecipientRef::DeclaredAttack),
+                random_count: Some(1),
+            } if self.draw_offset.is_none() => {
+                self.validate_random_recipient(state, catalog, entry, players, 1)?;
+            }
+            Operation::DiscardHands { players: RecipientRef::ContextPlayer, random_count: None }
                 if self.draw_offset.is_none() => {
-                self.validate_random_recipient(state, catalog, entry, &RecipientRef::ContextPlayer, 1)?;
+                validate_context_discard_player(state, entry, false)?;
+                let order = resolve_live_players_apnap(state, catalog, entry, &RecipientRef::ContextPlayer)?;
+                let mut owners = Vec::new();
+                let mut objects = Vec::new();
+                for &seat in &order {
+                    for card in state.hand_objects(seat).map_err(|error| effect_error(entry, error))? {
+                        owners.push(seat);
+                        objects.push(card);
+                    }
+                }
+                if order != self.order || owners != self.owners || objects != self.objects {
+                    return Err(invalid_state("held event discard lost its exact hand"));
+                }
+            }
+            Operation::DiscardHands { players: players @ RecipientRef::AnnouncedPlayerSet { .. },
+                random_count: None } if self.draw_offset.is_none() => {
+                let order = resolve_live_players_apnap(state, catalog, entry, players)?;
+                let mut owners = Vec::new();
+                let mut objects = Vec::new();
+                for &seat in &order {
+                    for card in state.hand_objects(seat).map_err(|error| effect_error(entry, error))? {
+                        owners.push(seat);
+                        objects.push(card);
+                    }
+                }
+                if order != self.order || owners != self.owners || objects != self.objects {
+                    return Err(invalid_state("held selected-player discard lost its original hands"));
+                }
             }
             Operation::DiscardHandsDrawGreatest if self.draw_offset == Some(0) => {
                 let order = resolve_live_players_apnap(state, catalog, entry, &RecipientRef::AllPlayers)?;
@@ -153,7 +195,9 @@ impl DiscardHandsMove {
             Operation::ShuffleHandThenDraw { .. });
         let greatest = matches!(path::operation_at(catalog, entry, &self.path)?,
             Operation::DiscardHandsDrawGreatest);
-        if shuffle || greatest {
+        if shuffle || greatest || matches!(path::operation_at(catalog, entry, &self.path)?,
+            Operation::DrawRevealDiscardNonland)
+        {
             self.validate(state, catalog, entry)?;
         }
         let progress = events::resume_zone_change(state, catalog, self.continuation, selected)
@@ -195,6 +239,9 @@ pub(super) fn execute(
         return Err(invalid_state("random discard count must be positive"));
     }
     let actor = entry.object.controller;
+    if *players == RecipientRef::ContextPlayer && random_count.is_none() {
+        validate_context_discard_player(state, entry, false)?;
+    }
     let order = if random_count.is_some() {
         resolve_random_players(state, catalog, entry, players)?
     } else {
@@ -282,6 +329,51 @@ pub(super) fn execute_wheel(
         greatest,
         progress,
     )
+}
+
+fn revealed_nonland_draws(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Vec<ObjectRef>, Error> {
+    let actor = entry.object.controller;
+    let anchor = super::draws::reveal_draw_anchor(state, entry)
+        .ok_or_else(|| invalid_state("draw reveal has no resolving anchor"))?;
+    let mut result = Vec::new();
+    for row in events::events_after(state, anchor) {
+        let EventKind::HandRevealed { owner, contents } = &row.kind else { continue; };
+        let Some(draw) = row.cause.and_then(|id| events::event_at(state, id)) else { continue; };
+        if draw.cause.and_then(|id| events::event_at(state, id))
+            .is_none_or(|movement| movement.cause != Some(anchor)) { continue; }
+        let [card] = contents.as_slice() else {
+            return Err(invalid_state("draw reveal has more than one drawn occurrence"));
+        };
+        if *owner != actor || !events::drawn_card_matches(state, actor, card.object, draw.id)
+            || state.object(card.object)?.definition != card.definition
+        {
+            return Err(invalid_state("draw reveal lacks its authoritative hand occurrence"));
+        }
+        let definition = catalog.card(&card.definition)
+            .ok_or_else(|| invalid_state("revealed drawn card lost its definition"))?;
+        if !definition.has_type(crate::game::artifacts::CardType::Land) {
+            result.push(card.object);
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn execute_revealed_draws(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let objects = revealed_nonland_draws(state, catalog, entry)?;
+    if objects.is_empty() { return Ok(completed(true)); }
+    let actor = entry.object.controller;
+    let owners = vec![actor; objects.len()];
+    let path = InstructionPath::flat(0)
+        .ok_or_else(|| invalid_state("draw reveal lost its sole instruction path"))?;
+    let (proposals, options, _) = build_batch(state, entry, actor, &objects)?;
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+        .map_err(|error| effect_error(entry, error))?;
+    finish_commit(state, catalog, entry, path, actor, vec![actor], owners,
+        objects, None, false, progress)
 }
 
 fn shuffle_snapshot(
@@ -488,19 +580,34 @@ fn draw_wheel_cards(
 fn resolve_random_players(
     state: &State, catalog: &Catalog, entry: &StackEntry, players: &RecipientRef,
 ) -> Result<Vec<SeatId>, Error> {
-    if matches!(players, RecipientRef::ContextPlayer) {
-        let events::TriggerContext::Damage { event } = entry.trigger_context else {
-            return Err(invalid_state("damage discard lacks the damage event"));
-        };
-        if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
-            || !matches!(events::event_at(state, event).map(|row| &row.kind),
-                Some(EventKind::Damage { source, target: events::DamageTarget::Player(_), dealt, .. })
-                    if source.object.is_some() && source.object == entry.object.source && *dealt > 0)
-        {
-            return Err(invalid_state("damage discard needs the original positive player damage"));
-        }
+    if *players == RecipientRef::ContextPlayer {
+        validate_context_discard_player(state, entry, true)?;
     }
     resolve_live_players_apnap(state, catalog, entry, players)
+}
+
+fn validate_context_discard_player(state: &State, entry: &StackEntry, random: bool) -> Result<(), Error> {
+    use events::TriggerContext;
+    let event = match entry.trigger_context {
+        TriggerContext::Damage { event } => event,
+        TriggerContext::ActualStep { event, .. } if random => event,
+        _ => return Err(invalid_state("event discard lacks a damage or upkeep receipt")),
+    };
+    let agrees = entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        && match (entry.trigger_context, events::event_at(state, event).map(|row| &row.kind)) {
+            (TriggerContext::Damage { .. }, Some(EventKind::Damage {
+                source, target: events::DamageTarget::Player(target), dealt, ..
+            })) => source.object.is_some() && source.object == entry.object.source && *dealt > 0
+                && (random || *target != entry.object.controller),
+            (TriggerContext::ActualStep { .. }, Some(EventKind::Scheduler(scheduler::SchedulerEvent::StepBegan {
+                step: scheduler::Step::Upkeep, ..
+            }))) => random,
+            _ => false,
+        };
+    if !agrees {
+        return Err(invalid_state("event discard differs from its original positive hit or upkeep"));
+    }
+    Ok(())
 }
 
 fn resolve_live_players_apnap(

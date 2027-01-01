@@ -47,6 +47,7 @@ pub(super) fn reconcile(
         _ if label == "gift of chaos" => false,
         AbilityKind::Activated { activation } => {
             activation_caption(ability, activation, source, line, clause)
+                || checked_reminder_caption(ability, activation, source, line, clause)
         }
         _ => static_caption(ability, source, clause),
     };
@@ -181,6 +182,30 @@ fn gift_of_chaos_caption(
         && activation_caption(ability, activation, source, catalog_line, catalog_clause)
 }
 
+/// A catalog may omit only the reminder text of these executable scoped activations.
+fn checked_reminder_caption(
+    ability: &AbilityDefinition, activation: &ActivationSpec, source: &AbilityIR,
+    line: &str, clause: &str,
+) -> bool {
+    use _np_rules_native::game::artifacts::instruction::CastBenefit;
+    const GOAD_REMINDER: &str = " (Until your next turn, that creature attacks each combat if able and attacks a player other than you if able.)";
+    const CREATURE_CASCADE_REMINDER: &str = " (When you next cast a creature spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)";
+    let reminder = match ability.instructions.as_slice() {
+        [Operation::Goad { target: 0, rest_of_game: false }]
+            if source.has_capability("combat.goad.fixed_instruction")
+                && clause.ends_with(GOAD_REMINDER) => GOAD_REMINDER,
+        [Operation::GrantCastBenefits { benefits }]
+            if benefits == &[CastBenefit::CreatureCascade]
+                && source.has_capability("casting.ability.temporary_cascade_grant")
+                && source.has_capability("trigger.keyword.cascade")
+                && clause.ends_with(CREATURE_CASCADE_REMINDER) => CREATURE_CASCADE_REMINDER,
+        _ => return false,
+    };
+    let (Some(catalog_line), Some(catalog_clause)) =
+        (line.strip_suffix(reminder), clause.strip_suffix(reminder)) else { return false };
+    activation_caption(ability, activation, source, catalog_line, catalog_clause)
+}
+
 fn activation_caption(
     ability: &AbilityDefinition,
     activation: &ActivationSpec,
@@ -258,6 +283,12 @@ fn static_caption(ability: &AbilityDefinition, source: &AbilityIR, clause: &str)
                     == "If an opponent would gain life, that player loses that much life instead."
         }
         AbilityKind::CastCost { modifier } => {
+            if let Some(CastPriceRule::OptionalLifeColoredReduction { color }) = modifier.rule {
+                use crate::lowering::costs::optional_life_color::{HANDLER, printed_clause};
+                return handler(HANDLER)
+                    && printed_clause(color).as_deref() == Some(clause)
+                    && modifier.validate().is_ok();
+            }
             if let Some(amount) = clause
                 .strip_prefix("The second spell you cast each turn costs {")
                 .and_then(|rest| rest.strip_suffix("} less to cast."))
@@ -406,6 +437,37 @@ mod tests {
         source.handlers[0]["ability"]["line_index"] = json!(0);
         ability.instructions.clear();
         assert!(!check(&source, &ability));
+    }
+
+    #[test]
+    fn reminder_caption_keeps_catalog_price_and_exact_goad_duration() {
+        use crate::lowering::make_ability;
+        use _np_rules_native::game::artifacts::TargetRequirement;
+        use serde_json::json;
+        let short = "Challenge — {1}: Goad target creature.";
+        let reminder = " (Until your next turn, that creature attacks each combat if able and attacks a player other than you if able.)";
+        let line = format!("{short}{reminder}");
+        let (_, clause) = caption(&line).unwrap();
+        let activation: ActivationSpec = serde_json::from_value(json!({
+            "timing":"priority","cost":{"mana":{"generic":1,"colored":[0,0,0,0,0,0]},
+                "tap_source":false,"sacrifice_source":false},"result":{"kind":"stack"}
+        })).unwrap();
+        let source: AbilityIR = serde_json::from_value(json!({
+            "event":"activate","active_zone":"battlefield","effects":[{"op":"goad","card":"$target.0"}],
+            "provenance":{"source_span":{"line":1}},
+            "capability_dependencies":["combat.goad.fixed_instruction"],
+            "handlers":[{"handler_id":"activation.catalog.pinned.v1","event":"activate","schema_version":1,
+                "ability":{"line_index":0,"oracle_line":short,"cost_text":"{1}",
+                    "effect_text":"Goad target creature.","mana_ability":false}}]
+        })).unwrap();
+        let mut ability = make_ability(
+            "goad".into(), AbilityKind::Activated { activation: activation.clone() },
+            vec![TargetRequirement::Creature], vec![Operation::Goad { target:0, rest_of_game:false }],
+            None, vec![], None,
+        );
+        assert!(checked_reminder_caption(&ability, &activation, &source, &line, clause));
+        ability.instructions = vec![Operation::Goad { target:0, rest_of_game:true }];
+        assert!(!checked_reminder_caption(&ability, &activation, &source, &line, clause));
     }
 
     #[test]

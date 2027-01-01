@@ -227,6 +227,8 @@ pub enum DamageBatchFollowup {
     GainLifeEqualToDealt,
     GainLifeEqualToExcessDealt,
     ExileDealtCreaturesOnDeath,
+    TapOriginalRecipients,
+    BoostSourceOnDinosaurDamage,
 }
 
 impl DamageBatch {
@@ -237,7 +239,14 @@ impl DamageBatch {
         matches!(self.amount, AmountExpr::Fixed(1..)) && match followup {
             DamageBatchFollowup::GainLifeEqualToDealt => self.recipients == [RecipientRef::Opponents],
             // Only the separately admitted single-target damage operation can request this result.
-            DamageBatchFollowup::GainLifeEqualToExcessDealt => false,
+            DamageBatchFollowup::GainLifeEqualToExcessDealt | DamageBatchFollowup::BoostSourceOnDinosaurDamage => false,
+            DamageBatchFollowup::TapOriginalRecipients => self.amount == AmountExpr::Fixed(1)
+                && matches!(self.recipients.as_slice(), [RecipientRef::Battlefield { predicate }]
+                    if *predicate == (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                        controller: super::ControllerRelation::Opponent,
+                        keywords_all: vec![super::Keyword::Flying], ..Default::default()
+                    })),
             DamageBatchFollowup::ExileDealtCreaturesOnDeath => matches!(self.recipients.as_slice(),
                 [RecipientRef::Battlefield { predicate }] if *predicate == ObjectPredicate {
                     zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
@@ -359,6 +368,11 @@ impl LifeBatch {
     /// losers require schema-v6 (enforced by `Operation::requires_v6()` and
     /// `effects/admission.rs`).
     pub fn has_closed_recipients(&self) -> bool {
+        if matches!(self.losers, RecipientRef::AnnouncedPlayerSet { group: 0 }) {
+            return matches!((&self.amount, &self.gain),
+                (AmountExpr::Fixed(loss), CompanionGain::Simultaneous { amount: AmountExpr::Fixed(gain),
+                    recipient: RecipientRef::Controller }) if *loss > 0 && loss == gain);
+        }
         (self.losers.is_opponent_group()
             || matches!(
                 self.losers,
@@ -432,9 +446,57 @@ pub struct OptionalControlled {
 }
 
 impl OptionalControlled {
+    pub(crate) fn is_defender_draw_and_remove_source(&self) -> bool {
+        self.actor == RecipientRef::ContextPlayer
+            && matches!(self.body.as_slice(), [
+                Operation::Draw { amount: 1 },
+                Operation::RemoveFromCombat {
+                    subject: super::instruction::RemoveFromCombatSubject::AttackingSource,
+                    untap_before: true, untap_after: false,
+                },
+            ])
+    }
+
+    pub(crate) fn is_optional_declared_attacker_token(&self) -> bool {
+        self.actor == RecipientRef::ContextPlayer && matches!(self.body.as_slice(), [
+            Operation::CreateDeclaredAttackerToken { attacking: false, .. },
+        ])
+    }
+
+    pub(crate) fn is_counter_controller_draw(&self) -> bool {
+        self.actor == (RecipientRef::TargetController { slot: 0 })
+            && matches!(self.body.as_slice(), [Operation::DrawFor {
+                amount: 1, recipient: RecipientRef::TargetController { slot: 0 },
+            }])
+    }
+
+    pub(crate) fn is_optional_creature_reveal_draw(&self) -> bool {
+        self.actor == RecipientRef::Controller
+            && matches!(self.body.as_slice(), [Operation::Library {
+                instruction: super::library::LibraryInstruction::RevealTopDrawIfCreature,
+            }])
+    }
+
+    pub(crate) fn is_optional_current_turn_creature_return(&self) -> bool {
+        use super::instruction::{CurrentTurnGraveyardReturn, PublicZoneSelection};
+        self.actor == RecipientRef::Controller && matches!(self.body.as_slice(), [
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::CurrentTurnGraveyard {
+                    scope: CurrentTurnGraveyardReturn::OwnCreaturesToHand,
+                },
+            },
+        ])
+    }
+
     /// These V6 branches resolve under one controller approval. A later
     /// instruction outside the branch still runs when the player declines.
     pub(crate) fn has_controller_trigger_body(&self) -> bool {
+        if self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
+            [Operation::DamageFromBlockedAttacker { target: 0 }, Operation::SuppressOccurrenceCombatDamage]
+            | [Operation::Draw { amount: 1 }, Operation::SuppressOccurrenceCombatDamage],
+        ) {
+            return true;
+        }
         use super::instruction::SetLifeTotalValue;
         use super::private_selection::HandSelection;
         use super::{CounterKind, Keyword};
@@ -535,8 +597,11 @@ impl OptionalControlled {
                     *lifetime != ExileLinkLifetime::ReturnOnSourceDeparture
                 }
                 LinkedExileSubject::BattlefieldSet { .. }
+                | LinkedExileSubject::ZoneEntrant
                 | LinkedExileSubject::CombatDamageSource
                 | LinkedExileSubject::AnnouncedOpponentNonlands
+                | LinkedExileSubject::AnnouncedNonSagaNonlands
+                | LinkedExileSubject::DelayedBlinkSet { .. }
                 | LinkedExileSubject::GraveyardCreatures
                 | LinkedExileSubject::SameNameNonlands { .. } => false,
                 LinkedExileSubject::Targets { slots } => {
@@ -549,7 +614,11 @@ impl OptionalControlled {
             };
 
         self.has_legacy_closed_body()
+            || self.is_counter_controller_draw()
+            || self.is_defender_draw_and_remove_source()
             || self.has_controller_trigger_body()
+            || self.is_optional_current_turn_creature_return()
+            || self.is_optional_creature_reveal_draw()
             || self.is_optional_entry_creature_bounce()
             || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
                 [Operation::RemoveChosenCounters { target: 0, up_to_three: false }]))
@@ -559,6 +628,7 @@ impl OptionalControlled {
                     RecipientRef::TargetController { slot: 0 },
                     [Operation::Library {
                         instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, .. }
+                            | LibraryInstruction::SearchTargetControllerLandWithBasicType { slot: 0 }
                     }]
                 )
             )
@@ -572,6 +642,7 @@ impl OptionalControlled {
                     }]
                 ) if *amount > 0
             )
+            || self.is_optional_declared_attacker_token()
             || (self.actor == RecipientRef::OccurrenceController
                 && matches!(self.body.as_slice(), [Operation::DrawFor {
                     amount: 1, recipient: RecipientRef::OccurrenceController,

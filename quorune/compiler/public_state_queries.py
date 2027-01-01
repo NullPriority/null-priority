@@ -1003,16 +1003,20 @@ def _graveyard_query_count_condition(
         normalized,
         re.IGNORECASE,
     )
-    if presence is None and typed_count is None:
-        return None
-    amount = (
-        1
-        if presence is not None
-        else _positive_condition_amount(typed_count.group("count"))
+    untyped_count = re.fullmatch(
+        rf"(?P<count>{_NUM_WORDS_2}) or more cards are in your graveyard",
+        normalized,
+        re.IGNORECASE,
     )
+    count = typed_count or untyped_count
+    if presence is None and count is None:
+        return None
+    amount = 1 if presence is not None else _positive_condition_amount(count["count"])
     if amount is None:
         return None
-    quality = ((presence or typed_count).group("quality") or "").strip().casefold()
+    quality_match = presence or typed_count
+    quality = ((quality_match["quality"] or "").strip().casefold()
+               if quality_match is not None else "")
     fields: dict[str, Any] = {"zones": ("graveyard",), "token": False}
     if quality == "instant and/or sorcery":
         fields["types_any"] = ("instant", "sorcery")

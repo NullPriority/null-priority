@@ -76,6 +76,8 @@ pub enum LifeReplacementRule {
     LifeTotalCantChange {
         scope: LifeReplacementPlayerScope,
     },
+    /// Alters the life-loss result of damage without changing the damage dealt.
+    ControllerDamageLifeFloor,
 }
 
 impl LifeReplacementRule {
@@ -113,7 +115,8 @@ impl LifeReplacementRule {
             Self::GainToLoss { .. }
             | Self::RadiationLossToGain { .. }
             | Self::GainProhibited { .. }
-            | Self::LifeTotalCantChange { .. } => {}
+            | Self::LifeTotalCantChange { .. }
+            | Self::ControllerDamageLifeFloor => {}
         }
         Ok(())
     }
@@ -403,6 +406,16 @@ pub fn is_life_total_locked(
                 if scope.matches(seat, entry.controller)
         )
     }))
+}
+
+/// The damage owner checks this before any members of the batch mutate the board.
+pub(super) fn has_controller_damage_life_floor(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Result<bool, EventError> {
+    Ok(collect_active_life_rules(state, catalog)?.iter().any(|entry|
+        entry.controller == seat && entry.rule == LifeReplacementRule::ControllerDamageLifeFloor))
 }
 
 /// Resolve all active battlefield static replacement rules affecting a life loss

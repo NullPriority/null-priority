@@ -36,20 +36,21 @@ pub(crate) fn lower_combat_participant_trigger(
         {"event": "creature.attacks", "condition": null},
         {"event": "creature.blocks", "condition": null},
     ]});
+    let single = ability.event_condition.as_ref().is_none_or(Value::is_null)
+        && !ability.has_coverage(super::super::COVERAGE_MULTI_EVENT);
+    let paired = ability.event_condition.as_ref() == Some(&expected)
+        && ability.has_coverage(super::super::COVERAGE_MULTI_EVENT)
+        && ability.has_capability("trigger.subscription.fixed_multi_event");
     if schema_version < 6
         || ability.event != "creature.attacks"
         || ability.active_zone != "battlefield"
-        || !ability
-            .event_condition
-            .as_ref()
-            .is_some_and(|condition| condition == &expected)
+        || !(single || paired)
         || !ability.handlers.is_empty()
         || !ability.modes.is_empty()
         || ability.cost_schema.is_some()
         || ability.target_schema.is_some()
         || ability.trigger_limit.is_some()
         || ability.destination.is_some()
-        || !ability.has_coverage(super::super::COVERAGE_MULTI_EVENT)
         || ability.has_coverage(super::super::COVERAGE_BATCH)
         || ability.has_coverage(super::super::COVERAGE_INTERVENING)
         || ![
@@ -60,7 +61,6 @@ pub(crate) fn lower_combat_participant_trigger(
             "trigger.effect.fixed_event",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
-            "trigger.subscription.fixed_multi_event",
         ]
         .iter()
         .all(|cap| ability.has_capability(cap))
@@ -81,21 +81,21 @@ pub(crate) fn lower_combat_participant_trigger(
         limit: None,
         intervening: None,
     };
-    let event = TriggerEvent::Subscriptions(vec![
-        member(Timing::Attack {
-            subject: AttackSubject::QualifiedBatch {
-                predicate: ObjectPredicate {
-                    zones: vec![Zone::Battlefield],
-                    types_all: vec![CardType::Creature],
-                    ..ObjectPredicate::default()
-                },
-                controller_only: false,
+    let attack = member(Timing::Attack {
+        subject: AttackSubject::QualifiedBatch {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
             },
-        }),
-        member(Timing::Block {
-            subject: BlockSubject::Any,
-        }),
-    ]);
+            controller_only: false,
+        },
+    });
+    let event = if paired {
+        TriggerEvent::Subscriptions(vec![attack, member(Timing::Block { subject: BlockSubject::Any })])
+    } else {
+        TriggerEvent::Subscription(attack)
+    };
     if !event.is_closed() {
         return Err(LoweringError::native(
             "combat participant subscriptions are not closed",
@@ -107,6 +107,27 @@ pub(crate) fn lower_combat_participant_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_combat_participant_damage_rejects_qualified_or_batched_attack_sources() {
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            effects: vec![json!({"op":"damage","source":"$source","target":"$event.permanent_object","amount":1})],
+            capability_dependencies: [
+                "damage.amount.positive", "damage.effect.fixed_referenced_recipient",
+                "damage.result.multitype_permanent", "damage.source.stack_current_or_lki",
+                "trigger.effect.fixed_event", "trigger.event.normalized_public_action", "trigger.placement.apnap",
+            ].map(str::to_owned).to_vec(),
+            ..AbilityIR::default()
+        };
+        assert!(matches!(lower_combat_participant_trigger(6, &ability).unwrap(),
+            Some(TriggerEvent::Subscription(sub)) if sub.cardinality == Cardinality::EachMember));
+        ability.event_condition = Some(json!({"field":"controller","op":"eq","value":"$source.controller"}));
+        assert!(lower_combat_participant_trigger(6, &ability).unwrap().is_none());
+        ability.event_condition = None;
+        ability.coverage = vec![super::super::super::COVERAGE_BATCH.into()];
+        assert!(lower_combat_participant_trigger(6, &ability).unwrap().is_none());
+    }
 
     #[test]
     fn combat_participant_damage_requires_exact_attack_and_block_receivers() {

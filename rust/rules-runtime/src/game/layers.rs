@@ -80,6 +80,7 @@ pub(crate) use facts::{
 };
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
+    apply_citizen_bonus_until_end_of_turn,
     add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, add_while_source_tapped,
     expire_tapped_source_modifiers, set_stack_spell_color, stack_spell_color,
     add_permanent_color_until_end_of_turn,
@@ -88,6 +89,7 @@ pub(crate) use modifiers::{
     station_ability_active,
 };
 pub(crate) use modifiers::{
+    set_basic_land_type_for_duration, expire_on_recipient_controller_untap,
     add_until_controller_next_turn, add_modifier_through_next_turn, add_creature_subtype_set_until_end_of_turn,
     set_controller_creature_bases_to_hand_size,
     expire_dungeon_turn_changes, has_dungeon_turn_change,
@@ -120,6 +122,7 @@ pub use quantities::{
     object_exceeds_reference_stats, public_condition_holds, quantity_stat_deltas, read_quantity,
     read_quantity_wide, read_source_stat, read_target_stat,
 };
+pub(crate) use quantities::public_effect_condition_holds;
 pub(crate) use quantities::{
     current_creature_counts, current_turn_events, players_attacked_by_source, reduce_extended,
     unique_player_maximum,

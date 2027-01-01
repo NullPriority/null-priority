@@ -4,7 +4,12 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+use _np_rules_native::game::artifacts::quantity::{
+    ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
+};
+use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate, TokenDefinition};
+use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -282,7 +287,7 @@ pub(crate) const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 3,
         corpus_cards: 22,
         owner: "lowering/w9_misc_tail.rs",
-        blocker: "PARTIALLY CLOSED HERE (20/22 {op:\"win_game\", player:\"$controller\"} via lower_win_game -> Operation::WinGame); Mechanized Production (shared_artifact_name_win_threshold: 8) and Coalition Victory (controlled_basic_land_and_creature_color_coverage_version: 1) fail closed",
+        blocker: "PARTIALLY CLOSED HERE (20/22 {op:\"win_game\", player:\"$controller\"} via lower_win_game -> Operation::WinGame); exact copy-then-win upkeep uses the maximum controlled artifact name count; Coalition Victory remains held",
     },
     MiscTailGap {
         opcode: "retarget_stack_item",
@@ -473,9 +478,7 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str], op: &str) -> 
 /// - `player`: `"$controller"`
 /// - `targets`: empty
 ///
-/// Mechanized Production (`shared_artifact_name_win_threshold`) and Coalition
-/// Victory (`controlled_basic_land_and_creature_color_coverage_version`) fail
-/// closed until those win-condition predicates are modeled.
+/// Evaluate the printed coverage and shared-name thresholds as distinct win conditions.
 pub(crate) fn lower_win_game(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -492,14 +495,108 @@ pub(crate) fn lower_win_game(
         return Err(err("win_game does not accept announced targets"));
     }
     if map.contains_key("shared_artifact_name_win_threshold") {
-        return Err(err(
-            "win_game with `shared_artifact_name_win_threshold` awaits shared-name artifact count check",
-        ));
+        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+        use _np_rules_native::game::artifacts::quantity::{
+            ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+        };
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::state::Zone;
+        use serde_json::json;
+
+        let ability = ctx.current_ability.ok_or_else(|| err("shared name win lacks its upkeep source"))?;
+        let exact = json!({"op":"win_game","player":"$controller","shared_artifact_name_win_threshold":8});
+        let source_condition = json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]});
+        if exact.as_object() != Some(map) || ctx.current_instruction_index != Some(1)
+            || ctx.has_instruction_children() || ctx.current_mode.is_some()
+            || ability.event != "step.begin" || ability.active_zone != "battlefield"
+            || ability.event_condition.as_ref() != Some(&source_condition)
+            || ability.target_schema.is_some() || !ability.modes.is_empty()
+            || !["effect.player.game_win", "token.creation.fixed_copy",
+                "resolution.effect.enchanted_artifact_copy_shared_name_win"]
+                .into_iter().all(|cap| ctx.has_capability(cap))
+            || !matches!(ability.effects.as_slice(), [copy, win] if *win == exact
+                && copy["op"] == "create_token" && copy["quantity"] == 1
+                && copy["controller"] == "$controller"
+                && copy["copy_spec"]["origin"] == "source_attachment"
+                && copy["copy_spec"]["attachment_kind"] == "enchanted"
+                && copy["copy_spec"]["attachment_reference"] == json!({
+                    "kind":"source_attachment","relation":"enchanted_object",
+                    "required_card_type":"artifact","schema_version":2
+                }))
+        {
+            return Err(err("shared artifact name win requires the exact controller upkeep after its enchanted artifact copy"));
+        }
+        return Ok(Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Artifact],
+                        controller: ControllerRelation::ContextController, ..Default::default()
+                    },
+                    reduction: QueryReduction::MaximumNameCount,
+                },
+                minimum: 8,
+            }),
+            then_body: vec![Operation::WinGame { recipient: RecipientRef::Controller }],
+            else_body: Vec::new(),
+        });
     }
-    if map.contains_key("controlled_basic_land_and_creature_color_coverage_version") {
-        return Err(err(
-            "win_game with `controlled_basic_land_and_creature_color_coverage_version` awaits coverage check",
-        ));
+    const COVERAGE: &str = "controlled_basic_land_and_creature_color_coverage_version";
+    if map.contains_key(COVERAGE) {
+        require_exact_keys(map, &["op", "player", COVERAGE], "win_game")?;
+        if map[COVERAGE].as_u64() != Some(1)
+            || str_field(map, "player") != Some("$controller")
+            || !crate::lowering::context::is_spell_source(ctx)
+            || ctx.has_instruction_children()
+            || ctx.current_mode.is_some()
+            || !ctx.current_ability.is_some_and(|ability| {
+                ability.has_capability("effect.player.game_win")
+                    && ability.has_capability("resolution.effect.public_condition")
+                    && matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            })
+        {
+            return Err(err("win_game needs its exact v1 controlled coverage spell"));
+        }
+        return Ok(Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::All {
+                conditions: vec![
+                    PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::BasicLandTypes { scope: ZoneScope::Controller },
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Land],
+                                ..ObjectPredicate::default()
+                            },
+                            reduction: QueryReduction::Count,
+                        },
+                        minimum: 5,
+                    },
+                    PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::Battlefield,
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                controller: ControllerRelation::ContextController,
+                                ..ObjectPredicate::default()
+                            },
+                            reduction: QueryReduction::DistinctColors,
+                        },
+                        minimum: 5,
+                    },
+                ],
+            }),
+            then_body: vec![Operation::WinGame { recipient: RecipientRef::Controller }],
+            else_body: vec![],
+        });
     }
     require_exact_keys(map, &["op", "player"], "win_game")?;
     if str_field(map, "player") != Some("$controller") {
@@ -637,6 +734,34 @@ mod tests {
     }
 
     #[test]
+    fn win_game_coverage_requires_the_exact_resolving_spell() {
+        for (version, enable, accepted) in [(1, true, true), (2, true, false), (1, false, false)] {
+            let node = json!({
+                "op": "win_game", "player": "$controller",
+                "controlled_basic_land_and_creature_color_coverage_version": version
+            });
+            let (record, mut program) = make_ctx_data(vec![node.clone()]);
+            let ability = &mut program.abilities[0];
+            ability.capability_dependencies.push("effect.player.game_win".into());
+            if enable {
+                ability.capability_dependencies.push("resolution.effect.public_condition".into());
+            }
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            let lowered = lower_win_game(&ctx, as_map(&node), &[], &mut Vec::new());
+            assert_eq!(lowered.is_ok(), accepted);
+            if let Ok(operation) = lowered {
+                operation.validate().unwrap();
+                assert!(matches!(operation, Operation::Conditional {
+                    condition: EffectCondition::PublicCondition(PublicCondition::All { conditions }),
+                    then_body, else_body,
+                } if conditions.len() == 2 && else_body.is_empty()
+                    && then_body == [Operation::WinGame { recipient: RecipientRef::Controller }]));
+            }
+        }
+    }
+
+    #[test]
     fn win_game_lowers_controller_and_fails_closed() {
         let ctrl = json!({
             "op": "win_game",
@@ -657,31 +782,79 @@ mod tests {
             }
         );
 
-        // Mechanized Production fails closed.
+        // A shared-name win outside its exact controller upkeep fails closed.
         let mech = json!({
             "op": "win_game",
             "player": "$controller",
             "shared_artifact_name_win_threshold": 8
         });
         assert!(
-            lower_win_game(&ctx, as_map(&mech), &[], &mut derivs)
+            lower_win_game(&base, as_map(&mech), &[], &mut derivs)
                 .unwrap_err()
                 .to_string()
-                .contains("shared_artifact_name_win_threshold")
+                .contains("shared name win lacks its upkeep source")
         );
+        let wrong_source = "shared artifact name win requires the exact controller upkeep after its enchanted artifact copy";
+        assert_eq!(lower_win_game(&ctx, as_map(&mech), &[], &mut derivs)
+            .unwrap_err().message, wrong_source);
 
-        // Coalition Victory fails closed.
+        let copy = json!({
+            "op": "create_token", "quantity": 1, "controller": "$controller",
+            "copy_spec": {
+                "origin": "source_attachment", "attachment_kind": "enchanted",
+                "attachment_reference": {"kind":"source_attachment","relation":"enchanted_object",
+                    "required_card_type":"artifact","schema_version":2},
+                "cleanup":"none", "keyword_duration":"zone_object", "schema_version":10,
+                "temporary_keywords":[],
+                "exception":{"schema_version":1,"add_ability_fragments":[],"add_card_types":[],
+                    "add_keywords":[],"add_subtypes":[],"colors":null,"creature_subtypes":null,
+                    "power":null,"remove_legendary":false,"toughness":null}
+            }
+        });
+        let (upkeep_record, mut upkeep_program) = make_ctx_data(vec![copy, mech.clone()]);
+        let ability = &mut upkeep_program.abilities[0];
+        ability.event = "step.begin".into();
+        ability.active_zone = "battlefield".into();
+        ability.destination = None;
+        ability.event_condition = Some(json!({"all": [
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]}));
+        ability.capability_dependencies = [
+            "effect.player.game_win", "token.creation.fixed_copy",
+            "resolution.effect.enchanted_artifact_copy_shared_name_win",
+        ].map(str::to_owned).to_vec();
+        let lower_upkeep = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&upkeep_record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(1);
+            lower_win_game(&ctx, as_map(&mech), &[], &mut Vec::new())
+        };
+        assert_eq!(lower_upkeep(&upkeep_program).unwrap(), Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Artifact],
+                        controller: ControllerRelation::ContextController, ..Default::default()
+                    },
+                    reduction: QueryReduction::MaximumNameCount,
+                },
+                minimum: 8,
+            }),
+            then_body: vec![Operation::WinGame { recipient: RecipientRef::Controller }],
+            else_body: Vec::new(),
+        });
+        upkeep_program.abilities[0].effects[0]["copy_spec"]["attachment_reference"]["required_card_type"] = json!("creature");
+        assert_eq!(lower_upkeep(&upkeep_program).unwrap_err().message, wrong_source);
+
+        // A detached coverage rider is insufficient.
         let coalition = json!({
             "op": "win_game",
             "player": "$controller",
             "controlled_basic_land_and_creature_color_coverage_version": 1
         });
-        assert!(
-            lower_win_game(&ctx, as_map(&coalition), &[], &mut derivs)
-                .unwrap_err()
-                .to_string()
-                .contains("controlled_basic_land_and_creature_color_coverage_version")
-        );
+        assert!(lower_win_game(&ctx, as_map(&coalition), &[], &mut derivs).is_err());
 
         // Stray target fails closed.
         assert!(

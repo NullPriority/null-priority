@@ -585,7 +585,11 @@ pub(super) fn modify_selection(
     predicate: &ObjectPredicate,
     modifier: &Modifier,
 ) -> Result<bool, Error> {
-    let recipients = layers::select_battlefield(state, catalog, predicate, context(entry))?;
+    let recipients = if predicate.controller_seat == Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer) {
+        bindings::defending_creature_selection(state, catalog, entry, predicate)?
+    } else {
+        layers::select_battlefield(state, catalog, predicate, context(entry))?
+    };
     apply_eot_modifiers(state, catalog, entry, &recipients, EotPayload::Fixed(modifier))
 }
 
@@ -776,7 +780,7 @@ pub(super) fn attach_source(
     let requirements;
     let purpose = if entry.object.kind == StackKind::ActivatedAbility {
         let ability = super::resolution_ability(catalog, entry)?;
-        requirements = super::target_bindings(catalog, ability, entry)?;
+        requirements = super::instruction_target_bindings(catalog, ability, entry)?;
         let slot = entry
             .object
             .targets

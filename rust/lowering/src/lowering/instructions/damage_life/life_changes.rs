@@ -16,6 +16,41 @@ use crate::lowering::quantities::paid_object_activation::{
 };
 use crate::lowering::context::require_exact_keys_in_label as require_exact_keys;
 
+pub(super) fn lower_attacker_controller_life(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use serde_json::json;
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if ability.event != "creature.attacks" || map.get("player") != Some(&json!({
+        "kind":"occurrence_controller_information", "schema_version":1
+    })) {
+        return Ok(None);
+    }
+    require_exact_keys(map, &["op", "player", "delta"], "attacker controller life")?;
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("fixed-typed-effect-public-attack-trigger-v1")
+        || !crate::lowering::attachments::is_aura_face(ctx)
+        || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0) || ctx.current_mode.is_some()
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || ability.event_condition.as_ref() != Some(&json!({
+            "field":"source_attached_player","op":"eq","value":"$context.defender"
+        }))
+        || !["life.change.effect", "attachment.reference.current_or_lki",
+            "resolution.event_player.fixed_result", "resolution.target_controller_information"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+        || map["op"] != "life" || map["delta"].as_i64() != Some(1)
+    {
+        return Err(err("attacker controller life requires the exact enchanted-player attack"));
+    }
+    Ok(Some(Operation::GainLifeAmount {
+        amount: AmountExpr::Fixed(1),
+        recipient: RecipientRef::OccurrenceController,
+    }))
+}
+
 pub(super) fn lower_opposing_entrant_owner_life_loss(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -270,7 +305,8 @@ fn require_ordered_graveyard_target_value(
         || ctx.current_instruction_index != Some(1) || ctx.instruction_child_depth != 0
         || !ctx.has_capability("quantity_expression.graveyard_target_mana_value")
         || !ctx.has_capability("resolution.effect_sequence.fixed_clauses")
-        || !matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }])
+        || !matches!(targets, [target]
+            if crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::is_graveyard_target(target))
     {
         return Err(bad());
     }
@@ -288,6 +324,90 @@ fn require_ordered_graveyard_target_value(
     Ok(())
 }
 
+pub(super) fn lower_qualified_optional_entry_loss(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use crate::lowering::context::str_field;
+    use super::super::helpers::{has_all_caps, req_positive_u32};
+    use serde_json::json;
+    let Some(ability) = ctx.current_ability else { return Ok(None) };
+    let opponent = json!({"field":"controller","op":"ne","value":"$source.controller"});
+    if ctx.schema_version < 6 || ability.event != "creature.enter" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&opponent)
+        || str_field(map, "op") != Some("lose_life") || str_field(map, "player") != Some("$context.controller")
+        || !targets.is_empty() || ability.target_schema.is_some()
+        || ability.trigger_limit.is_some() || !ability.handlers.is_empty() || !ability.modes.is_empty()
+        || ability.cost_schema.is_some() || ctx.current_mode.is_some()
+        || !has_all_caps(ctx, &["life.change.effect", "effect.choice.optional_fixed",
+            "resolution.event_player.fixed_result", "resolution.event_player.optional_opponent_creature_entry_loss",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap"])
+        || !matches!(ability.effects.as_slice(), [parent] if parent == &json!({
+            "op":"offer_optional_effect","player":"$controller","schema_version":11,
+            "effects":[Value::Object(map.clone())]
+        }))
+        || ctx.instruction_child_depth != 1
+    {
+        return Ok(None);
+    }
+    let amount = i32::try_from(req_positive_u32(map, "amount")?)
+        .map_err(|_| err("opponent entry life loss exceeds i32"))?;
+    // Use captured entry facts. The object may change controller before resolution.
+    Ok(Some(Operation::LifeBatch { batch: LifeBatch {
+        amount: AmountExpr::Fixed(amount),
+        losers: RecipientRef::ContextPlayer,
+        gain: CompanionGain::None,
+    }}))
+}
+
+pub(super) fn is_untargeted_life_prohibition_mode(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> bool {
+    let Some(mode) = ctx.current_mode else { return false };
+    let Some(ability) = ctx.current_ability else { return false };
+    let id = format!("mode_{}", usize::from(mode) + 1);
+    targets.is_empty() && ctx.current_instruction_index == Some(0)
+        && ctx.instruction_child_depth == 0 && ability.has_capability("choice.modal.fixed_nonrepeating")
+        && ability.target_schema.as_ref().and_then(|schema| schema.get("modes"))
+            .and_then(|modes| modes.get(id.as_str())).is_some_and(|selected| {
+                selected.get("groups").and_then(Value::as_array).is_some_and(Vec::is_empty)
+                    && matches!(selected.get("effects").and_then(Value::as_array).map(Vec::as_slice),
+                        Some([effect]) if effect.as_object() == Some(map))
+            })
+}
+
+pub(super) fn selected_self_damage_table_life_mode(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> bool {
+    use serde_json::json;
+    use super::super::helpers::has_all_caps;
+    let (Some(ability), Some(mode)) = (ctx.current_ability, ctx.current_mode) else { return false };
+    let Some(schema) = ability.target_schema.as_ref() else { return false };
+    let loss = json!({"op":"lose_life","scope":"all_active_players","amount":1});
+    let gain = json!({"op":"life","scope":"all_active_players","delta":1,"public_life_gain_version":1});
+    let body = |index: u8, effect: &Value| {
+        schema.pointer(&format!("/modes/mode_{}", index + 1)).is_some_and(|branch|
+            branch["groups"].as_array().is_some_and(Vec::is_empty)
+                && matches!(branch["effects"].as_array().map(Vec::as_slice), Some([node]) if node == effect))
+    };
+    ctx.schema_version >= 6 && !ctx.has_instruction_children()
+        && ctx.current_instruction_index == Some(0) && targets.is_empty()
+        && ability.event == "damage.dealt.self" && ability.active_zone == "battlefield"
+        && ability.event_condition.as_ref().is_none_or(Value::is_null)
+        && ability.trigger_limit.is_none() && ability.cost_schema.is_none() && ability.handlers.is_empty()
+        && has_all_caps(ctx,&["choice.modal.fixed_nonrepeating", "life.change.effect",
+            "life.gain.fixed_public_scope", "trigger.event.normalized_damage", "trigger.placement.apnap"])
+        && schema["mode_count"] == 1 && schema["min_modes"] == 1 && schema["max_modes"] == 1
+        && schema["modes"].as_object().is_some_and(|modes| modes.len() == 2)
+        && body(0, &loss) && body(1, &gain)
+        && [loss, gain].get(usize::from(mode)).and_then(Value::as_object) == Some(map)
+}
+
 pub(crate) fn lower_dynamic_amount(
     ctx: &LoweringContext<'_>,
     targets: &[TargetRequirement],
@@ -302,6 +422,9 @@ pub(crate) fn lower_dynamic_amount(
                     || predicate.types_any == [_np_rules_native::game::artifacts::CardType::Creature]))
     {
         return Err(err(format!("{label} target_creature_power requires one battlefield creature")));
+    }
+    if let Some(amount) = crate::lowering::quantities::lower_largest_creature_type_group_amount(ctx, raw)? {
+        return Ok(amount);
     }
     let amount = lower_verified_paid_object_amount(ctx, raw)?;
     if matches!(amount, AmountExpr::Fixed(n) if n <= 0) {
@@ -372,6 +495,35 @@ pub(crate) fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> Lowe
 ///   V6+ battlefield damage/life triggers matching `effects/admission.rs`, and
 ///   `committed_cast_spell_mana_value` is admitted on V6+ battlefield
 ///   `spell.cast` triggers.
+pub(super) fn converge_draw_damage_life(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> bool {
+    use serde_json::json;
+    let amount = json!({"kind":"scalar_effect_amount","origin":"cast_mana_color_count",
+        "schema_version":6,"coefficient":1,"binding_id":null,"characteristic":null,"history_fact":null});
+    let gain = json!({"op":"life","player":"$controller","delta":amount});
+    ctx.schema_version >= 6 && ctx.current_instruction_index == Some(2)
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && targets == [TargetRequirement::Player, TargetRequirement::AnyTarget]
+        && gain.as_object() == Some(map)
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack"
+                && ability.modes.is_empty()
+                && ["quantity_expression.spent_mana_color_count","life.change.effect",
+                    "target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap))
+                && ability.target_schema.as_ref() == Some(&json!({"groups":[
+                    {"categories":["player"],"id":"clause_0","max":1,"min":1,"player_relation":"any","zones":["player"]},
+                    {"categories":["player","permanent"],"id":"clause_1","max":1,"min":1,
+                        "predicate":"damageable","zones":["player","battlefield"]},
+                ]}))
+                && ability.effects == [
+                    json!({"op":"draw","count":amount,"player":"$target_group.clause_0.0","private":true}),
+                    json!({"op":"damage","amount":amount,"source":"$source","target":"$target_group.clause_1.0"}),
+                    gain,
+                ]
+        })
+}
+
 pub(crate) fn lower_life_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -860,6 +1012,35 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
     use crate::lowering::instructions::library_hand::draw::lower_draw_w9;
+
+    #[test]
+    fn enchanted_player_attack_gains_for_the_occurrence_controller() {
+        use crate::lowering::input::FaceIR;
+        let record = CardRecord::default();
+        let program = CardProgram { faces: vec![FaceIR {
+            face_id: "front".into(), type_line: "Enchantment — Aura Curse".into(), ..Default::default()
+        }], ..Default::default() };
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            event_condition: Some(json!({"field":"source_attached_player","op":"eq","value":"$context.defender"})),
+            provenance: json!({"template_id":"fixed-typed-effect-public-attack-trigger-v1"}),
+            effects: vec![json!({"op":"life","delta":1,
+                "player":{"kind":"occurrence_controller_information","schema_version":1}})],
+            capability_dependencies: ["life.change.effect", "attachment.reference.current_or_lki",
+                "resolution.event_player.fixed_result", "resolution.target_controller_information"].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_attacker_controller_life(&ctx, ability.effects[0].as_object().unwrap(), &[])
+        };
+        assert_eq!(lower(&ability).unwrap(), Some(Operation::GainLifeAmount {
+            amount: AmountExpr::Fixed(1), recipient: RecipientRef::OccurrenceController,
+        }));
+        ability.event_condition.as_mut().unwrap()["value"] = json!("$context.player");
+        assert!(lower(&ability).is_err());
+    }
 
     fn test_record(mana_cost: Option<&str>) -> CardRecord {
         let mut val = json!({

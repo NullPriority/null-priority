@@ -667,6 +667,8 @@ pub enum CastPermission {
     GraveyardDiscard { count: u16 },
     PrintedPublicZones {
         zones: Vec<Zone>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        requires_max_speed: bool,
     },
     RestrictedWindow {
         window: CastRestriction,
@@ -1206,7 +1208,7 @@ impl CastPermission {
     /// Return the printed public source zones for `PrintedPublicZones`.
     pub fn printed_public_zones(&self) -> Option<&[Zone]> {
         match self {
-            Self::PrintedPublicZones { zones } => Some(zones.as_slice()),
+            Self::PrintedPublicZones { zones, .. } => Some(zones.as_slice()),
             _ => None,
         }
     }
@@ -1312,7 +1314,7 @@ impl CastPermission {
         match self {
             Self::GraveyardIf { .. } | Self::GraveyardAfterDifferentNameDeath => zone == Zone::Graveyard,
             Self::FlashIf { .. } => zone == Zone::Hand,
-            Self::PrintedPublicZones { zones } => zones.contains(&zone),
+            Self::PrintedPublicZones { zones, .. } => zones.contains(&zone),
             Self::PlayFromTopOfLibrary { .. } => zone == Zone::Library,
             Self::GraveyardDiscard { .. }
             | Self::Flashback { .. }
@@ -1385,6 +1387,7 @@ impl CastPermission {
     /// True when this permission requires pack schema v6 or newer.
     pub const fn requires_v6(&self) -> bool {
         match self {
+            Self::PrintedPublicZones { requires_max_speed: true, .. } => true,
             Self::PrintedFlash
             | Self::Escape { .. }
             | Self::PrintedPublicZones { .. } => false,
@@ -1522,7 +1525,12 @@ impl CastPermission {
             {
                 Err("MayPlayLand exile permission cannot carry a mana cost")
             }
-            Self::PrintedPublicZones { zones }
+            Self::PrintedPublicZones { zones, requires_max_speed: true }
+                if zones != &[Zone::Graveyard] =>
+            {
+                Err("Max speed public casting requires its own graveyard")
+            }
+            Self::PrintedPublicZones { zones, .. }
                 if !matches!(
                     zones.as_slice(),
                     [Zone::Exile] | [Zone::Graveyard] | [Zone::Exile, Zone::Graveyard]
@@ -1796,6 +1804,7 @@ pub enum CastMethod {
     #[default]
     Printed,
     Flashback,
+    GrantedFlashback,
     Escape,
     Evoke,
     Bestow,
@@ -1817,6 +1826,7 @@ pub enum CastMethod {
     LibraryTopLife,
     Overload,
     Cleave,
+    Awaken,
 }
 
 /// CR 702.74a. This is a normal, mandatory self-entry trigger.
@@ -2060,18 +2070,18 @@ impl CastMethod {
 
     /// A committed cast by these methods replaces every departure from the stack.
     pub(crate) const fn exiles_on_stack_departure(self) -> bool {
-        matches!(self, Self::Flashback | Self::JumpStart | Self::Aftermath | Self::Harmonize)
+        matches!(self, Self::Flashback | Self::GrantedFlashback | Self::JumpStart | Self::Aftermath | Self::Harmonize)
     }
 
     /// These routes may have an authored variable mana price.
     pub fn permits_announced_mana_x(self) -> bool {
-        matches!(self, Self::Printed | Self::Harmonize)
+        matches!(self, Self::Printed | Self::GrantedFlashback | Self::Harmonize)
     }
 
     /// True for any printed fixed-mana alternate cost method.
     pub fn is_alternate_mana(&self) -> bool {
         (self.is_printed_permission_method() && !matches!(*self, Self::GraveyardDiscard | Self::JumpStart | Self::Aftermath | Self::Offering))
-            || matches!(*self, Self::Overload | Self::Cleave)
+            || matches!(*self, Self::GrantedFlashback | Self::Overload | Self::Cleave | Self::Awaken)
     }
 
     /// True for alternate cast methods authorized strictly by a printed face
@@ -2128,6 +2138,7 @@ mod tests {
         );
         assert!(
             !CastPermission::PrintedPublicZones {
+                requires_max_speed: false,
                 zones: vec![Zone::Graveyard],
             }
             .requires_v6()

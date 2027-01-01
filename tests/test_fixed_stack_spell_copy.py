@@ -48,6 +48,25 @@ class FixedStackSpellCopyModelCompilerTests(unittest.TestCase):
         return compile_oracle_card(record or self.record(), capability_registry=registry or self.registry,
             capability_profile='commander_review')
 
+    def test_controlled_all_spell_copy_preserves_retarget_and_current_controller(self):
+        from quorune.compiler.fixed_stack_spell_copy import fixed_stack_spell_copy_template
+        from quorune.rules.stack_spell_copy_shapes import fixed_stack_spell_copy_node_capabilities
+
+        text = "Copy target spell you control. You may choose new targets for the copy."
+        _, effects, schema, mechanics = fixed_stack_spell_copy_template(text)
+        self.assertEqual(({"op": "copy_stack_item", "stack": "$target.0"},), effects)
+        self.assertEqual({"zones": ["stack"], "categories": ["spell"], "source_exclusion": True,
+                          "count": 1, "controller_relation": "you"}, schema)
+        self.assertTrue(fixed_stack_spell_copy_node_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanics,
+        ))
+        self.assertFalse(fixed_stack_spell_copy_node_capabilities(
+            effects=effects, target_schema={**schema, "controller_relation": "opposing_controller"},
+            mechanic_ids=mechanics,
+        ))
+        self.assertIsNone(fixed_stack_spell_copy_template(text.replace(" you control", "")))
+        self.assertIsNone(fixed_stack_spell_copy_template("Copy target spell you control."))
+
     def test_fixed_stack_copy_spec_is_closed_and_current_controller_scoped(self):
         for controlled in (False, True):
             spec = FixedStackSpellCopySpec(controlled)

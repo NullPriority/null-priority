@@ -8,7 +8,9 @@ pub(crate) mod counterspell;
 pub(crate) mod emblems;
 pub(crate) mod emblems_emblems_choice;
 pub(crate) mod extra_turn;
+mod optional_draw;
 mod echo_discard;
+mod surveil_transform;
 pub(crate) mod initiative;
 pub(crate) mod monarch_misc_tail;
 pub(crate) mod outcome;
@@ -141,16 +143,49 @@ pub(super) fn lower_offer_optional_payment_with_w7(
     }
 }
 
+pub(super) fn lower_unblocked_optional_draw(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !targets.is_empty()
+        || !ctx.current_ability.is_some_and(|ability| {
+            crate::lowering::triggers::combat::unblocked::is_legacy_unblocked_optional_draw(ability)
+                && ability.effects.first().and_then(Value::as_object) == Some(map)
+        })
+    {
+        return Err(err("optional unblocked draw requires the exact self-attacker occurrence"));
+    }
+    Ok(Operation::OptionalControlled { optional: OptionalControlled {
+        actor: RecipientRef::Controller,
+        body: vec![Operation::Draw { amount: 1 }, Operation::SuppressOccurrenceCombatDamage],
+    }})
+}
+
 pub(super) fn lower_offer_optional_effect(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(operation) = super::damage_life::lower_optional_blocked_attacker_damage(ctx, map, targets)? {
+        return Ok(operation);
+    }
+    if map.contains_key("surveil_graveyard_threshold_optional_transform_version") {
+        return surveil_transform::lower_surveil_transform(ctx, map, targets);
+    }
     if ctx.schema_version < 3 {
         return Err(err("offer_optional_effect requires schema version 3+"));
     }
+    if is_event_zone(ctx, "combat.player_attacked", "battlefield")
+        && str_field(map, "player") == Some("$context.player")
+    {
+        return super::counters_tokens::declared_attack_tokens::optional(ctx, map, targets, derivatives);
+    }
     if let Some(operation) = blocked_attacker::lower_optional_blocked_attacker(ctx, map, targets)? {
+        return Ok(operation);
+    }
+    if let Some(operation) = super::library_hand::search_partition::try_lower_optional_pair(ctx, map, targets)? {
         return Ok(operation);
     }
     if ctx.has_capability("trigger.etb.optional_fight_delayed_die_draw") {
@@ -190,11 +225,16 @@ pub(super) fn lower_offer_optional_effect(
             && cost.get("tap_source").and_then(Value::as_bool) == Some(true));
     let enter_land = land_target && is_event_zone(ctx, "permanent.enter.self", "battlefield")
         && ctx.has_capability("trigger.event.normalized_zone_change");
+    let hand_discard = is_event_zone(ctx, "activate", "hand")
+        && ctx.has_capability("activation.source_zone_change.fixed")
+        && ctx.has_capability("activation.mana_cost.ability_local_public_value")
+        && ctx.current_ability.is_some_and(|ability| ability.effects.len() == 2
+            && ability.cost_schema.as_ref().is_some_and(|cost| cost["discard_source"].as_bool() == Some(true)));
     // Resolve the affected controller's search independently of any later search.
     if let Some(player_obj) = map["player"].as_object() {
         if has_schema_version
             || ctx.schema_version < 6
-            || !(is_spell_source(ctx) || sacrifice_land || enter_land)
+            || !(is_spell_source(ctx) || sacrifice_land || enter_land || hand_discard)
             || targets.len() != 1
             || !is_target_info_ref(player_obj, "target_controller_information")
             || !ctx.has_capability("resolution.target_controller_information")
@@ -264,10 +304,14 @@ pub(super) fn lower_offer_optional_effect(
             .is_some_and(|c| exact_keys(c, &["minimum", "maximum"])
                 && as_u16(&c["minimum"]) == Some(1)
                 && as_u16(&c["maximum"]) == Some(1));
-        let selector_ok = search
-            .get("selector")
-            .and_then(Value::as_object)
-            .is_some_and(is_basic_land_selector);
+        let basic_types = hand_discard && normal_entry && search.get("selector") == Some(&serde_json::json!({
+            "types":["land"], "subtypes_any":["forest","island","mountain","plains","swamp"]
+        }));
+        let selector_ok = if hand_discard {
+            basic_types
+        } else {
+            search.get("selector").and_then(Value::as_object).is_some_and(is_basic_land_selector)
+        };
         if str_field(search, "op") != Some("search")
             || !is_target_info_ref(sp, "target_controller_information")
             || str_field(search, "zone") != Some("library")
@@ -284,7 +328,11 @@ pub(super) fn lower_offer_optional_effect(
             optional: OptionalControlled {
                 actor: RecipientRef::TargetController { slot: 0 },
                 body: vec![Operation::Library {
-                    instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, normal_entry },
+                    instruction: if basic_types {
+                        LibraryInstruction::SearchTargetControllerLandWithBasicType { slot: 0 }
+                    } else {
+                        LibraryInstruction::SearchTargetControllerBasic { slot: 0, normal_entry }
+                    },
                 }],
             },
         });
@@ -467,6 +515,9 @@ pub(super) fn lower_offer_draw(
             },
         });
     }
+    if map.get("event_optional_draw_version").and_then(Value::as_u64) == Some(5) {
+        return optional_draw::defender_draw_and_remove_source(ctx, map, targets);
+    }
     if ctx.schema_version >= 6
         && is_event_zone(ctx, "creature.attacks", "battlefield")
         && targets.is_empty()
@@ -627,6 +678,11 @@ pub(super) fn lower_conditional_with_groups(
     target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.current_ability.is_some_and(|ability|
+        needs_turn_wide_kicked_attack_rule(&ability.effects, map))
+    {
+        return Err(err("kicked turn-wide attack prohibition requires a rule covering creatures arriving later in the turn"));
+    }
     if let Some(version) = map.get("entrant_power_branch_version") {
         use _np_rules_native::game::artifacts::instruction::EntrantPowerEffect;
         let fail = || err("entrant power branch requires its exact creature trigger, role and result");
@@ -645,6 +701,14 @@ pub(super) fn lower_conditional_with_groups(
         let other = serde_json::json!({"all":[controlled,
             {"field":"card","op":"ne","value":"$source.ref"}]});
         let effect = match as_u16(version) {
+            Some(1) if targets.is_empty() && ability.event_condition.as_ref() == Some(&controlled)
+                && map.get("minimum").and_then(as_u16) == Some(3)
+                && map.get("counter_count").and_then(as_u16) == Some(2)
+                && has_all_caps(ctx, &["resolution.effect.entrant_power_branch", "zone.draw.library_to_hand",
+                    "counter.producer.fixed_effect", "counter.producer.fixed_event_object"]) => {
+                require_exact_keys(map, &["op", "player", "entrant_power_branch_version", "minimum", "counter_count"])?;
+                EntrantPowerEffect::DrawAtLeastThreeOtherwiseCounters
+            }
             Some(3) if targets == [TargetRequirement::OpponentPlayer]
                 && str_field(map, "target") == Some("$target.0")
                 && ability.event_condition.as_ref() == Some(&controlled)
@@ -683,6 +747,36 @@ pub(super) fn lower_conditional_with_groups(
     }
 }
 
+#[cfg(test)]
+#[test]
+fn kicked_attack_rule_cannot_use_current_battlefield_snapshot() {
+    use serde_json::json;
+    let prior = json!({"op":"prohibit_casting_until_end_of_turn"});
+    let mut branch=json!({"cast_fact":"$context.kicked","effects":[{
+        "op":"grant_declaration_restriction_until_end_of_turn","restriction":"cant_attack",
+        "set":{"controller_relation":"any","exclude_source":false,
+            "query":{"zones":["battlefield"],"types_all":["creature"]}}
+    }]});
+    assert!(needs_turn_wide_kicked_attack_rule(&[prior.clone(),branch.clone()],branch.as_object().unwrap()));
+    branch["effects"][0]["set"]["controller_relation"]=json!("source_opponents");
+    assert!(!needs_turn_wide_kicked_attack_rule(&[prior,branch.clone()],branch.as_object().unwrap()));
+}
+
+fn needs_turn_wide_kicked_attack_rule(effects: &[Value], branch_map: &Map<String, Value>) -> bool {
+    let [prior, branch] = effects else { return false; };
+    prior.get("op").and_then(Value::as_str) == Some("prohibit_casting_until_end_of_turn")
+        && branch.as_object() == Some(branch_map)
+        && branch.get("cast_fact").and_then(Value::as_str) == Some("$context.kicked")
+        && matches!(branch.get("effects").and_then(Value::as_array).map(Vec::as_slice),
+            Some([effect]) if effect.get("op").and_then(Value::as_str)
+                == Some("grant_declaration_restriction_until_end_of_turn")
+                && effect.get("restriction").and_then(Value::as_str) == Some("cant_attack")
+                && effect.pointer("/set/controller_relation").and_then(Value::as_str) == Some("any")
+                && effect.pointer("/set/exclude_source").and_then(Value::as_bool) == Some(false)
+                && effect.pointer("/set/query/types_all")
+                    == Some(&serde_json::json!(["creature"])))
+}
+
 fn lower_conditional_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -690,6 +784,9 @@ fn lower_conditional_base(
     target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("attack_counter_hand_win") {
+        return outcome::lower_attack_milestone(ctx, map, targets, target_groups);
+    }
     if ctx.schema_version < 4 {
         return Err(err("conditional branch requires schema version 4+"));
     }
@@ -801,17 +898,10 @@ fn lower_conditional_base(
                     crate::lowering::predicates::apply_if_target::lower_night_scope_condition(),
                 ),
                 ConditionTargetClassification::TargetPredicateRequired { kind, scope } => {
-                    let missing = if scope == "night" {
-                        "PublicCondition::IsNight"
-                    } else {
-                        "PublicCondition::TargetMatches"
-                    };
-                    return fail_missing_variant(
-                        format!(
-                            "apply_if_public_condition ({kind}, scope={scope}, condition_target)"
-                        ),
-                        missing,
-                    );
+                    let condition = crate::lowering::predicates::apply_if_target::lower_current_target_branch(
+                        ctx, map, targets, kind, scope,
+                    )?.ok_or_else(|| err(format!("unrepresented current target condition {kind}")))?;
+                    EffectCondition::PublicCondition(condition)
                 }
             }
         } else if map.contains_key("cast_fact") {
@@ -1355,8 +1445,8 @@ pub(super) fn lower_counter_unless_pay(
     if map.get("schema_version").and_then(as_u16) == Some(2)
         && map.get("cost").and_then(|price| price.get("GENERIC")).is_some_and(Value::is_object)
     {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-        let expected = serde_json::json!({
+        use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        let mut expected = serde_json::json!({
             "op": "counter_unless_pay", "schema_version": 2, "stack": "$target.0",
             "player": "$target.current_controller.0",
             "cost": {
@@ -1364,6 +1454,20 @@ pub(super) fn lower_counter_unless_pay(
                 "GENERIC": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}
             }
         });
+        let amount = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+        let amount = if ctx.current_mode.is_some()
+            && map["cost"]["GENERIC"] == serde_json::json!({
+                "kind":"cast_x_effect_amount","schema_version":2,"coefficient":2
+            })
+        {
+            expected["cost"]["GENERIC"] = map["cost"]["GENERIC"].clone();
+            AmountExpr::Adjusted {
+                expr: Box::new(amount),
+                arithmetic: AmountArithmetic { multiplier: 2, ..Default::default() },
+            }
+        } else {
+            amount
+        };
         if !spell_source || targets.len() != 1 || expected.as_object() != Some(map)
             || !ctx.has_capability("stack.counter.controller_payment")
             || !ctx.has_capability("stack.counter.effect")
@@ -1376,7 +1480,7 @@ pub(super) fn lower_counter_unless_pay(
         return Ok(Operation::CounterUnlessPaidAmount {
             target: 0,
             result: None,
-            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            amount,
         });
     }
     if map
@@ -1671,6 +1775,27 @@ pub(super) fn lower_optional_mana_payment(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("upkeep_effect_cost") {
+        let ability=require_ability(ctx)?;
+        let effect=serde_json::json!({"op":"offer_optional_mana_payment","player":"$controller",
+            "schema_version":10,"source":"$source.zone_object",
+            "upkeep_effect_cost":{"kind":"add_mana","schema_version":1,"color":"R","unit_amount":1}});
+        let condition=serde_json::json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]});
+        if ctx.schema_version<6 || effect.as_object()!=Some(map) || !targets.is_empty()
+            || ability.event!="step.begin" || ability.active_zone!="battlefield"
+            || ability.event_condition.as_ref()!=Some(&condition) || ability.target_schema.is_some()
+            || ability.effects.as_slice()!=[effect]
+            || !["counter.producer.cumulative_upkeep_effect_costs","counter.producer.fixed_player_effect",
+                "effect.choice.optional_fixed_mana_payment","mana.production.fixed_resolution",
+                "trigger.source.fixed_maintenance"].into_iter().all(|cap|ability.has_capability(cap))
+        {
+            return Err(err("mana cumulative upkeep requires its exact upkeep choice and source"));
+        }
+        return Ok(Operation::CumulativeUpkeepAddMana {color:_np_rules_native::game::artifacts::ManaColor::Red});
+    }
     if map.contains_key("cumulative_payment") {
         return lower_cumulative_object_payment(ctx, map, targets);
     }
@@ -3514,7 +3639,7 @@ mod tests {
             }
         ));
 
-        // sv 17 current_target_replacement_condition target & night scopes fail closed.
+        // Incomplete v17 branches must remain closed for target and night scopes.
         let sv17_target = json!({
             "op": "apply_if_public_condition",
             "schema_version": 17,
@@ -3538,7 +3663,7 @@ mod tests {
             &mut derivatives,
         )
         .unwrap_err();
-        assert!(err.message.contains("PublicCondition::TargetMatches"));
+        assert!(err.message.contains("current target branch requires"));
 
         let mut sv17_night = sv17_target;
         sv17_night["condition"]["scope"] = json!("night");
@@ -3550,7 +3675,7 @@ mod tests {
             &mut derivatives,
         )
         .unwrap_err();
-        assert!(err.message.contains("PublicCondition::IsNight"));
+        assert!(err.message.contains("current target branch requires"));
 
         // sv 40 target-relative counter/animate shapes fail closed naming TargetMatches.
         let sv40 = json!({
@@ -3573,7 +3698,48 @@ mod tests {
             &mut derivatives,
         )
         .unwrap_err();
-        assert!(err.message.contains("PublicCondition::TargetMatches"));
+        assert!(err.message.contains("current target branch requires"));
+    }
+
+    #[test]
+    fn replacement_branch_checks_exact_public_target_domain_and_day_state() {
+        let schema = json!({"categories":["permanent"],"count":1,"types_any":["creature"],"zones":["battlefield"]});
+        for scope in ["target", "night"] {
+            let queries = if scope == "target" { json!([
+                {"zones":["battlefield"],"subtypes_any":["human"]},
+                {"zones":["battlefield"],"supertypes_all":["legendary"]}
+            ]) } else { json!([]) };
+            let node = json!({
+                "op":"apply_if_public_condition","schema_version":17,"player":"$controller",
+                "condition_target":"$target.0","target_binding":schema,
+                "condition":{"kind":"current_target_replacement_condition","schema_version":1,
+                    "scope":scope,"queries_any":queries},
+                "effects":[{"op":"modify_stats_until_end_of_turn","card":"$target.0","power":3,"toughness":3}],
+                "otherwise_effects":[{"op":"modify_stats_until_end_of_turn","card":"$target.0","power":2,"toughness":2}]
+            });
+            let (record, mut program) = make_spell_ctx_data(vec![node]);
+            let ability = &mut program.abilities[0];
+            ability.target_schema = Some(schema.clone());
+            ability.capability_dependencies = [
+                "resolution.effect.current_target_self_replacement","resolution.effect.public_condition",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "target.revalidate_resolution","card_form.day_night",
+            ].map(str::to_owned).to_vec();
+            let lower = |program: &CardProgram| {
+                let ctx = LoweringContext::new(&record, program, 6);
+                let ability = &program.abilities[0];
+                lower_conditional_base(&ctx.for_ability(ability).unwrap().for_instruction(0),
+                    ability.effects[0].as_object().unwrap(), &[TargetRequirement::Creature], &[], &mut vec![])
+            };
+            let Operation::Conditional { condition: EffectCondition::PublicCondition(condition), then_body, else_body } =
+                lower(&program).unwrap() else { panic!("missing live branch") };
+            assert_eq!(then_body.len(), 1);
+            assert_eq!(else_body.len(), 1);
+            assert!(if scope == "night" { condition == PublicCondition::IsNight }
+                else { matches!(condition, PublicCondition::Any { conditions } if conditions.len() == 2) });
+            program.abilities[0].effects[0]["condition_target"] = json!("$target.1");
+            assert!(lower(&program).is_err());
+        }
     }
 
     #[test]
@@ -4001,6 +4167,39 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn doubled_counter_payment_reads_the_chosen_spells_paid_x() {
+        use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        let mut node = json!({"op":"counter_unless_pay","schema_version":2,
+            "player":"$target.current_controller.0","stack":"$target.0",
+            "cost":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,
+                "GENERIC":{"kind":"cast_x_effect_amount","coefficient":2,"schema_version":2}}});
+        let lower = |node: &Value, modal: bool| {
+            let (mut record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            record.mana_cost = Some("{X}{U}".into());
+            let ability = &mut program.abilities[0];
+            ability.capability_dependencies = [
+                "stack.counter.effect","stack.counter.controller_payment","target.revalidate_resolution",
+                "quantity_expression.declared_effect_amount",
+            ].into_iter().map(String::from).collect();
+            let mut ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            ctx.current_mode = modal.then_some(1);
+            lower_counter_unless_pay(&ctx, node.as_object().unwrap(),
+                &[TargetRequirement::StackSpell { exclude_self:true, predicate:None }], &mut vec![])
+        };
+        assert_eq!(lower(&node, true).unwrap(), Operation::CounterUnlessPaidAmount {
+            target: 0, result: None,
+            amount: AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+                arithmetic: AmountArithmetic { multiplier: 2, ..Default::default() },
+            },
+        });
+        assert!(lower(&node, false).is_err());
+        node["cost"]["GENERIC"]["coefficient"] = json!(3);
+        assert!(lower(&node, true).is_err());
+    }
 
     #[test]
     fn conditional_counter_requires_exact_x_controller_and_result_timing() {

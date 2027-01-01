@@ -120,8 +120,22 @@ fn parse_splice_zone_change(value: &Value, label: &str) -> LoweringResult<Splice
     if exact_str(&map["kind"], &format!("{label}.kind"))? != "zone_change" {
         return Err(err(format!("{label}.kind must be `zone_change`")));
     }
-    if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 1 {
-        return Err(err(format!("{label}.schema_version must be 1")));
+    let version = exact_u32(&map["schema_version"], &format!("{label}.schema_version"))?;
+    if version != 1 {
+        // The v6 producer defines one closed battlefield return cost. Its
+        // actor-relative live color and type restriction remain on the operand.
+        let blue_return = serde_json::json!({
+            "schema_version":6,"kind":"zone_change","choice_field":"return_cards",
+            "count":1,"operation":"return_one_to_owner_hand","predicate":{
+                "zones":["battlefield"],"types_all":["creature"],"types_any":[],"excluded_types":[],
+                "controller":"$actor","owner":null,"colors_all":["U"],"colors_any":[],
+                "subtypes_all":[],"supertypes_all":[],"keywords_all":[],
+                "exclude_ref":null,"include_phased_out":false,"known_to_actor":true,"tapped":null,"token":null,
+            },
+        });
+        if Some(map) != blue_return.as_object() {
+            return Err(err(format!("{label} requires the exact v6 blue creature return cost")));
+        }
     }
     let operation = match exact_str(&map["operation"], &format!("{label}.operation"))? {
         "exile_one_from_graveyard" => SpliceZoneChangeOp::ExileOneFromGraveyard,

@@ -66,6 +66,10 @@ def _quality_fields(value: str) -> dict[str, Any] | None:
             ],
             "types_none": ["land"],
         },
+        "nonbattle permanent": {
+            "types_any": [value for value in _PERMANENT_TYPES if value != "battle"],
+            "types_none": ["battle"],
+        },
         "artifact or creature": {"types_any": ["artifact", "creature"]},
         "artifact or enchantment": {"types_any": ["artifact", "enchantment"]},
         "creature or enchantment": {
@@ -149,6 +153,13 @@ def _quality_fields(value: str) -> dict[str, Any] | None:
     }
 
 
+def reanimation_type_exclusions_supported(group: TargetGroup) -> bool:
+    if set(group.types_none) <= {"creature", "land"}:
+        return True
+    return (group.types_none == ("battle",) and not group.types_all
+            and group.types_any == tuple(kind for kind in _PERMANENT_TYPES if kind != "battle"))
+
+
 @dataclass(frozen=True, slots=True)
 class FixedTargetReanimationTemplate:
     target_schema: Mapping[str, Any]
@@ -168,7 +179,7 @@ class FixedTargetReanimationTemplate:
             or not set((*group.types_any, *group.types_all)).intersection(
                 _PERMANENT_TYPES
             )
-            or set(group.types_none) - {"creature", "land"}
+            or not reanimation_type_exclusions_supported(group)
         ):
             raise ValueError("Reanimation target schema is outside the closed family")
         if type(self.tapped) is not bool or type(self.owner_controls) is not bool:

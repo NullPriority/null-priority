@@ -621,6 +621,11 @@ pub(crate) fn lower_reanimate(
         return Ok(Operation::ReturnCounterlessDeathTapped);
     }
 
+    if map.contains_key("reanimation_subtype_counters")
+        || map.contains_key("own_graveyard_experience_threshold")
+    {
+        return super::reanimation_riders::lower(ctx, map, targets);
+    }
     if let Some(gap) = reanimate_known_gap(map) {
         return Err(err(gap));
     }
@@ -1780,5 +1785,76 @@ mod tests {
                 .message
                 .contains("schema version 6+")
         );
+    }
+}
+
+/// The legacy conditional-entry carrier permits either a card type or a
+/// canonical creature subtype. Keep its subtype path distinct from type-only
+/// entry counters and verify the source-power target envelope.
+pub(crate) fn is_subtype_entry_counter(map: &Map<String, Value>) -> bool {
+    map.get("entry_counter").and_then(|counter| counter.get("required_entry_type"))
+        .and_then(Value::as_str)
+        .is_some_and(|name| _np_rules_native::game::effects::CREATURE_SUBTYPES.binary_search(&name).is_ok())
+}
+
+pub(crate) fn lower_subtype_entry_counter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+    let invalid = || crate::lowering::context::LoweringError::native("subtype entry counter requires exact targeted attack reanimation");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let subtype = map.get("entry_counter").and_then(|counter| counter.get("required_entry_type"))
+        .and_then(Value::as_str).ok_or_else(invalid)?;
+    let expected = serde_json::json!({"op":"reanimate","card":"$target.0","controller":"$controller",
+        "entry_counter":{"amount":1,"counter_name":"+1/+1","required_entry_type":subtype},
+        "schema_version":6,"source":"$stack","tapped":false});
+    if ctx.schema_version < 6 || !is_subtype_entry_counter(map) || expected.as_object() != Some(map)
+        || ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.event_condition.as_ref() != Some(&serde_json::json!({
+            "field":"card","op":"eq","value":"$source.ref"
+        }))
+        || !matches!(targets, [TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }]
+            if predicate.zones == [Zone::Graveyard] && predicate.types_any == [CardType::Creature]
+                && predicate.mana_value == Some(ManaValueFilter::AtMostSourcePower))
+        || !["counter.producer.effect_entry","target.card.mana_value_source_power",
+            "target.revalidate_resolution","zone.reanimate.conditional_entry_counters",
+            "zone.reanimate.fixed_target"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::ReanimateWithSubtypeEntryCounter { subtype: subtype.into() })
+}
+
+#[cfg(test)]
+mod subtype_entry_tests {
+    use super::*;
+    use _np_rules_native::game::artifacts::object_predicate::{ManaValueFilter,ObjectPredicate};
+    use crate::lowering::input::{AbilityIR,CardRecord,CardProgram};
+    use serde_json::json;
+    #[test]
+    fn source_power_reanimation_reserves_the_canonical_creature_subtype_for_entry() {
+        let record=CardRecord::default();
+        let program=CardProgram::default();
+        let ability=AbilityIR { event:"creature.attacks".into(),active_zone:"battlefield".into(),
+            event_condition:Some(json!({"field":"card","op":"eq","value":"$source.ref"})),
+            capability_dependencies:["counter.producer.effect_entry","target.card.mana_value_source_power",
+                "target.revalidate_resolution","zone.reanimate.conditional_entry_counters",
+                "zone.reanimate.fixed_target"].map(str::to_owned).to_vec(),
+            ..AbilityIR::default() };
+        let mut ctx=LoweringContext::new(&record,&program,6);
+        ctx.current_ability=Some(&ability);
+        let targets=[TargetRequirement::OwnGraveyard { predicate:ObjectPredicate {
+            zones:vec![Zone::Graveyard],types_any:vec![CardType::Creature],
+            mana_value:Some(ManaValueFilter::AtMostSourcePower), ..ObjectPredicate::default()
+        },maximum_mana_value:None }];
+        let mut effect=json!({"op":"reanimate","card":"$target.0","controller":"$controller",
+            "entry_counter":{"amount":1,"counter_name":"+1/+1","required_entry_type":"hero"},
+            "schema_version":6,"source":"$stack","tapped":false});
+        assert_eq!(lower_subtype_entry_counter(&ctx,effect.as_object().unwrap(),&targets).unwrap(),
+            Operation::ReanimateWithSubtypeEntryCounter { subtype:"hero".into() });
+        effect["entry_counter"]["required_entry_type"]=json!("legendary");
+        assert!(lower_subtype_entry_counter(&ctx,effect.as_object().unwrap(),&targets).is_err());
     }
 }

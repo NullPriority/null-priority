@@ -125,10 +125,27 @@ fn is_exact_one(value: &Value) -> bool {
 }
 
 fn validate_binding_id(binding: &str) -> bool {
-    (1..=192).contains(&binding.len())
-        && binding
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'))
+    if !(1..=192).contains(&binding.len()) {
+        return false;
+    }
+    if binding.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-')) {
+        return true;
+    }
+    // Named faces may contain spaces. Keep the generated identity framed by
+    // the same face in both fields and a single declared numeric source slot.
+    let mut fields = binding.split(':');
+    let (Some(face), Some(repeated), Some(line), Some(next)) =
+        (fields.next(), fields.next(), fields.next(), fields.next()) else { return false; };
+    if face != repeated || !face.contains(' ') || face.trim() != face
+        || !face.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'-' | 0x27))
+        || !line.strip_prefix('n').and_then(|line| line.parse::<u32>().ok()).is_some_and(|line| line > 0)
+    {
+        return false;
+    }
+    let slot = if next == "scalar" { fields.next().unwrap_or("") } else { next };
+    let Some(hash) = fields.next() else { return false; };
+    slot == "x" && fields.next().is_none() && hash.len() == 24
+        && hash.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte,b'a'..=b'f'))
 }
 
 pub(super) fn amount_binding_id(value: &Value) -> LoweringResult<Option<&str>> {
@@ -187,7 +204,7 @@ fn parse_query_reduction(name: &str, schema_version: u16) -> LoweringResult<Quer
         | "distinct_subtypes"
         | "distinct_colors"
         | "distinct_public_names"
-        | "maximum_mana_value" => {
+        | "maximum_mana_value" | "total_mana_value" => {
             if schema_version < 6 {
                 return Err(LoweringError::native(format!(
                     "reduction `{name}` requires schema version 6+"
@@ -199,6 +216,7 @@ fn parse_query_reduction(name: &str, schema_version: u16) -> LoweringResult<Quer
                 "distinct_colors" => QueryReduction::DistinctColors,
                 "distinct_public_names" => QueryReduction::DistinctPublicNames,
                 "maximum_mana_value" => QueryReduction::MaximumManaValue,
+                "total_mana_value" => QueryReduction::SumManaValue,
                 _ => unreachable!(),
             })
         }
@@ -737,6 +755,25 @@ fn lower_live_battlefield_quantity(
             .map_err(|err| LoweringError::native(err.to_string()))?;
         return Ok(quantity);
     }
+    if schema_version >= 6 && envelope_version == Some(4) {
+        let expected = serde_json::json!({
+            "kind":"live_battlefield_quantity","schema_version":4,"controller_relation":"source_opponents",
+            "exclude_source":false,"query":{"colors_all":[],"colors_any":[],"controller":null,
+                "exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                "known_to_actor":null,"owner":"$controller","subtypes_all":[],"supertypes_all":[],
+                "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]}
+        });
+        if expected.as_object() != Some(map) {
+            return Err(LoweringError::native("owner/controller battlefield query differs from its closed envelope"));
+        }
+        return Ok(QueryQuantity { domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                zones:vec![Zone::Battlefield],controller:ControllerRelation::Opponent,
+                owner:Some(_np_rules_native::game::artifacts::SeatRelation::ContextController),
+                ..Default::default()
+            },
+        });
+    }
     if !has_exact_keys(map, LIVE_BATTLEFIELD_KEYS)
         || !(envelope_version == Some(1)
             || (schema_version >= 6 && matches!(envelope_version, Some(2 | 5 | 6))))
@@ -967,7 +1004,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             ("controlled_creature_auras", Some("object_count")) => {
                 Some((4u32, QueryDomain::ControlledCreatureAuras))
             }
-            ("controller_unspent_mana", Some("object_count")) => {
+            ("controller_unspent_mana" | "controller_green_mana", Some("object_count")) => {
                 Some((4u32, QueryDomain::ControllerUnspentMana))
             }
             ("linked_opponent_hand", Some("object_count")) => {
@@ -994,6 +1031,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
                 | "controller_turn_life_loss"
                 | "controller_transformed_permanents"
                 | "controlled_creature_auras"
+                | "controller_green_mana"
                 | "controller_unspent_mana"
                 | "linked_opponent_hand"
                 | "owned_commanders"
@@ -1049,11 +1087,10 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
                     "unsupported public object-count envelope",
                 ));
             }
-            let quantity = QueryQuantity {
-                domain,
-                predicate: ObjectPredicate::default(),
-                reduction: QueryReduction::Count,
-            };
+            let predicate = if scope_name == "controller_green_mana" {
+                ObjectPredicate { colors_all: vec![ManaColor::Green], ..ObjectPredicate::default() }
+            } else { ObjectPredicate::default() };
+            let quantity = QueryQuantity { domain, predicate, reduction: QueryReduction::Count };
             quantity
                 .validate()
                 .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -1492,7 +1529,7 @@ pub(super) fn lower_stat_reduction(
         }
     };
     let exclude_source = matches!(version, 5 | 7);
-    let predicate = lower_quantity_predicate(
+    let mut predicate = lower_quantity_predicate(
         &map["query"],
         Some(controller),
         if version == 1 { None } else { Some(false) },
@@ -1511,6 +1548,19 @@ pub(super) fn lower_stat_reduction(
             return Err(unsupported());
         }
     }
+    // A kindred noncreature can share the subtype, but it has no power
+    // characteristic. The greatest-power cohort is therefore creatures.
+    if schema_version >= 6 && version == 1 && controller == ControllerRelation::ContextController
+        && matches!(reduction, QueryReduction::Maximum(EffectiveStat::Power))
+        && predicate.types_all.is_empty() && predicate.types_any.is_empty()
+        && predicate.types_none.is_empty() && predicate.subtypes_all.len() == 1
+        && predicate.subtypes_any.is_empty()
+        && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(
+            &predicate.subtypes_all[0],
+        )
+    {
+        predicate.types_all.push(CardType::Creature);
+    }
     let predicate = ObjectPredicate {
         exclude_source: exclude_source || predicate.exclude_source,
         ..predicate
@@ -1524,6 +1574,20 @@ pub(super) fn lower_stat_reduction(
         .validate()
         .map_err(|err| LoweringError::native(err.to_string()))?;
     Ok(quantity)
+}
+
+#[cfg(test)]
+#[test]
+fn greatest_power_of_a_creature_subtype_uses_only_objects_with_power() {
+    let raw = serde_json::json!({"characteristic":"power","controller_relation":"source_controller","query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":["giant"],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]},"reduction":"maximum","schema_version":1});
+    let result = lower_stat_reduction(&raw, "maximum", 6).unwrap();
+    assert_eq!(result.predicate.types_all, [CardType::Creature]);
+    assert_eq!(result.predicate.subtypes_all, ["giant"]);
+    assert_eq!(result.reduction, QueryReduction::Maximum(EffectiveStat::Power));
+
+    let mut bare = raw;
+    bare["query"]["subtypes_all"] = serde_json::json!([]);
+    assert!(lower_stat_reduction(&bare, "maximum", 6).is_err());
 }
 
 fn lower_public_amount(
@@ -2141,6 +2205,16 @@ fn lower_scalar_amount(
         {
             AmountExpr::Captured(BoundAmountRef::CommittedCastXValue)
         }
+        (Some("paid_revealed_creature_characteristic"), 17)
+            if schema_version >= 6 && binding.is_none() =>
+        {
+            let characteristic = match map["characteristic"].as_str() {
+                Some("power") => PaidObjectCharacteristic::Power,
+                Some("mana_value") => PaidObjectCharacteristic::ManaValue,
+                _ => return Err(LoweringError::native("reveal retains creature power or mana value")),
+            };
+            AmountExpr::Captured(BoundAmountRef::PaidRevealedCreature { slot: CostSlotId(0), characteristic })
+        }
         (Some("public_characteristic_aggregate"), 3)
             if map["characteristic"].is_null() && (binding.is_some() || schema_version >= 6) =>
         {
@@ -2182,12 +2256,13 @@ fn lower_scalar_amount(
             // The scalar authority encodes the player set. Death counts include
             // tokens and all players. Discards refer only to the controller.
             let metric = match fact {
-                "cards_discarded" | "creatures_died"
+                "cards_discarded" | "creatures_died" | "damage_received"
                     if binding.is_some() || !is_exact_one(&map["coefficient"]) =>
                 {
                     return Err(LoweringError::native("invalid counted history scalar binding"));
                 }
                 "cards_discarded" => TurnMetric::CardsDiscarded { scope: ZoneScope::Controller },
+                "damage_received" => TurnMetric::ControllerDamageReceived,
                 "creatures_died" => TurnMetric::CreaturesDied { scope: ZoneScope::AllPlayers },
                 _ => parse_turn_metric(fact, ZoneScope::Controller)?,
             };
@@ -2798,6 +2873,16 @@ fn lower_amount_with_slot_binding(
             wrap_amount_arithmetic(AmountExpr::Captured(BoundAmountRef::AnnouncedX), arithmetic)
         }
         Some("cast_x_effect_amount")
+            if schema_version >= 6 && has_exact_keys(map, &["coefficient","kind","schema_version","bonus"])
+                && map["schema_version"].as_u64() == Some(3)
+                && is_exact_one(&map["coefficient"]) && map["bonus"].as_i64() == Some(2) =>
+        {
+            wrap_amount_arithmetic(
+                AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                Some(AmountArithmetic { offset: 2, ..Default::default() }),
+            )
+        }
+        Some("cast_x_effect_amount")
             if schema_version >= 6
                 && has_exact_keys(map, &["coefficient", "kind", "schema_version"])
                 && exact_u32(&map["schema_version"], "cast_x.schema_version").ok() == Some(5)
@@ -3010,6 +3095,40 @@ pub(crate) fn require_source_entry_x(ctx: &super::context::LoweringContext<'_>) 
 /// Lower one exact amount operand with no external paid-cost slot bindings.
 pub fn lower_amount(raw: &Value, schema_version: u16) -> LoweringResult<AmountExpr> {
     lower_amount_with_bindings(raw, None, None, schema_version)
+}
+
+/// The versioned live collection on the printed largest-type mode denotes
+/// the maximum group, rather than the total number of controlled creatures.
+pub(super) fn lower_largest_creature_type_group_amount(
+    ctx: &crate::lowering::context::LoweringContext<'_>, raw: &Value,
+) -> LoweringResult<Option<AmountExpr>> {
+    if raw.get("schema_version").and_then(Value::as_u64) != Some(7)
+        || raw.get("kind").and_then(Value::as_str) != Some("public_query_effect_amount")
+        || !ctx.has_capability("quantity_expression.controlled_creature_type_maximum")
+    {
+        return Ok(None);
+    }
+    let expected = serde_json::json!({
+        "schema_version":7,"kind":"public_query_effect_amount","coefficient":1,
+        "quantity":{"kind":"live_battlefield_quantity","schema_version":1,
+            "controller_relation":"source_controller","exclude_source":false,
+            "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                "types_all":["creature"],"types_any":[],"zones":["battlefield"]}}
+    });
+    if ctx.schema_version < 6 || !crate::lowering::context::is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        || ctx.current_mode.is_none() || *raw != expected
+        || !ctx.face.is_some_and(|face| face.oracle_text.contains(
+            "the greatest number of creatures you control that have a creature type in common"))
+    {
+        return Err(LoweringError::native("largest creature-type quantity differs from its verified modal source"));
+    }
+    Ok(Some(AmountExpr::PublicQuery {
+        quantity: QueryQuantity { domain: QueryDomain::ControllerLargestCreatureTypeGroup,
+            predicate:ObjectPredicate::default(), reduction:QueryReduction::Count },
+        read: ObjectRead::Current,
+    }))
 }
 
 /// Lower paired `+X/+X` public maximum aggregates sharing one exact `binding_id`.
@@ -3240,6 +3359,16 @@ fn lower_v6_public_fact_condition(map: &Map<String, Value>) -> LoweringResult<Pu
                 QueryDomain::TurnHistory(TurnMetric::CommittedCrime { scope: ZoneScope::Controller }),
                 ObjectPredicate::default(), QueryReduction::Count,
             )),
+            ("controller_owns_exiled_card" | "opponent_owns_exiled_card", 1)
+                if fact_param_is_null => Some(count(
+                QueryDomain::Exile { scope: if fact == "controller_owns_exiled_card" {
+                    ZoneScope::Controller
+                } else { ZoneScope::Opponent }},
+                ObjectPredicate { zones:vec![Zone::Exile], token:Some(false), ..Default::default() },
+                QueryReduction::Count,
+            )),
+            ("opponent_land_count_maximum", 4) if fact_param_is_null =>
+                Some(PublicCondition::OpponentLandCountAtLeast { minimum: 4 }),
             ("controller_graveyard_distinct_mana_values", 5) if fact_param_is_null => Some(count(
                 QueryDomain::Graveyard { scope: ZoneScope::Controller },
                 ObjectPredicate { zones: vec![Zone::Graveyard], token: Some(false), ..Default::default() },
@@ -3316,6 +3445,26 @@ fn lower_v6_public_fact_condition(map: &Map<String, Value>) -> LoweringResult<Pu
         condition
             .validate_stable()
             .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+    if fact == "opponent_graveyard_count_at_least" && minimum == 1
+        && map["schema_version"].as_u64() == Some(4)
+    {
+        let count = exact_str(&map["fact_parameter"], "opponent graveyard threshold")?;
+        let threshold = count.parse::<u16>().ok().filter(|n| *n > 0 && n.to_string() == count)
+            .ok_or_else(|| LoweringError::native("opponent graveyard threshold needs a positive count"))?;
+        return Ok(PublicCondition::OpponentGraveyardCountAtLeast { minimum: threshold });
+    }
+    if fact == "controller_attacked_with_subtype_this_turn" {
+        if map["schema_version"].as_u64() != Some(4) {
+            return Err(LoweringError::native("subtype attack history requires its v4 public fact"));
+        }
+        let subtype = exact_str(&map["fact_parameter"], "declared creature subtype")?;
+        let minimum = exact_u32(&map["amount"], "declared subtype attackers")?;
+        let condition = PublicCondition::ControllerAttackedWithSubtypeAtLeast {
+            subtype: subtype.to_owned(), minimum,
+        };
+        condition.validate_stable().map_err(|error| LoweringError::native(error.to_string()))?;
         return Ok(condition);
     }
     let scope = match map.get("fact_parameter") {
@@ -4102,6 +4251,38 @@ fn lower_public_condition_depth(
             {
                 return crate::lowering::predicates::public_state::lower_mapped_public_condition(schema_version, raw);
             }
+            if cond_version == Some(4) && map["fact_parameter"].is_null() {
+                match map["fact"].as_str() {
+                    Some("opponent_hand_empty") if is_exact_one(&map["amount"]) =>
+                        return Ok(PublicCondition::OpponentHasEmptyHand),
+                    Some("current_combat_after_blockers") if is_exact_one(&map["amount"]) =>
+                        return Ok(PublicCondition::CurrentCombatAfterBlockers),
+                    Some("first_combat_before_damage") if is_exact_one(&map["amount"]) =>
+                        return Ok(PublicCondition::FirstCombatBeforeDamage),
+                    Some("source_attacked_battle_this_turn") if is_exact_one(&map["amount"]) =>
+                        return Ok(PublicCondition::SourceAttackedBattleThisTurn),
+                    Some("controller_distinct_creatures_attacked_this_turn") => {
+                        let minimum = exact_u32(&map["amount"], "distinct attacking creatures")?;
+                        if minimum == 0 {
+                            return Err(LoweringError::native("distinct attacker threshold must be positive"));
+                        }
+                        // Keep the already published exact-two definition canonical.
+                        return Ok(if minimum == 2 {
+                            PublicCondition::ControllerAttackedWithTwoDistinctCreatures
+                        } else {
+                            PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { minimum }
+                        });
+                    }
+                    Some("controller_unlocked_room_doors") => {
+                        let minimum = exact_u32(&map["amount"], "unlocked room doors")?;
+                        if minimum == 0 {
+                            return Err(LoweringError::native("unlocked Room door threshold must be positive"));
+                        }
+                        return Ok(PublicCondition::ControllerUnlockedRoomDoorsAtLeast { minimum });
+                    }
+                    _ => {}
+                }
+            }
             return lower_v6_public_fact_condition(map);
         }
     }
@@ -4178,6 +4359,22 @@ fn lower_public_condition_depth(
 
     match map["kind"].as_str() {
         Some("query_count_at_least") if map["predicate"].is_null() => {
+            if schema_version >= 6 && map["quantity"]["reduction"] == "total_counters" {
+                let minimum = exact_u32(&map["amount"], "controlled creature counter threshold")?;
+                let mut raw = map["quantity"].clone();
+                raw["reduction"] = Value::String("object_count".into());
+                let quantity = lower_public_query(&raw, schema_version)?;
+                if minimum == 0 || quantity != (QueryQuantity {
+                    domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                        controller: ControllerRelation::ContextController, ..ObjectPredicate::default()
+                    },
+                }) {
+                    return Err(LoweringError::native("total counter threshold requires controlled creatures"));
+                }
+                return Ok(PublicCondition::ControlledCreatureCounterTotalAtLeast { minimum });
+            }
             let quantity = lower_public_query(&map["quantity"], schema_version)?;
             let minimum = exact_i32(&map["amount"], "condition.amount")?;
             if minimum < 0 || quantity.predicate.power.is_some() {
@@ -4190,9 +4387,9 @@ fn lower_public_condition_depth(
                 quantity,
                 minimum,
             };
-            condition
-                .validate_stable()
-                .map_err(|err| LoweringError::native(err.to_string()))?;
+            if schema_version < 6 || !condition.is_controlled_flying_creature_threshold() {
+                condition.validate_stable().map_err(|err| LoweringError::native(err.to_string()))?;
+            }
             Ok(condition)
         }
         Some("query_count_at_most") if schema_version >= 6 && map["predicate"].is_null() => {
@@ -4269,6 +4466,36 @@ pub(super) fn lower_public_condition_ext(
 /// Lower one stable public condition without attached-recipient context.
 pub fn lower_public_condition(raw: &Value, schema_version: u16) -> LoweringResult<PublicCondition> {
     lower_public_condition_ext(raw, schema_version, false)
+}
+
+#[cfg(test)]
+mod small_history_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn attack_history_and_room_thresholds_bind_their_exact_public_facts() {
+        let lower = |fact, amount| lower_public_condition(&json!({
+            "schema_version":4,"kind":"public_fact_at_least","fact":fact,"amount":amount,
+            "counter_name":null,"fact_parameter":null,"quantity":null,"predicate":null,
+        }),6);
+        assert_eq!(lower("opponent_hand_empty",1).unwrap(),PublicCondition::OpponentHasEmptyHand);
+        assert!(lower("opponent_hand_empty",2).is_err());
+        assert_eq!(lower("controller_unlocked_room_doors",2).unwrap(),
+            PublicCondition::ControllerUnlockedRoomDoorsAtLeast { minimum:2 });
+        assert!(lower("controller_unlocked_room_doors",0).is_err());
+        assert_eq!(lower("controller_distinct_creatures_attacked_this_turn",2).unwrap(),
+            PublicCondition::ControllerAttackedWithTwoDistinctCreatures);
+        assert!(lower("controller_distinct_creatures_attacked_this_turn",0).is_err());
+        assert_eq!(lower("controller_distinct_creatures_attacked_this_turn",3).unwrap(),
+            PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { minimum:3 });
+        assert_eq!(lower("source_attacked_battle_this_turn",1).unwrap(),
+            PublicCondition::SourceAttackedBattleThisTurn);
+        assert_eq!(lower("current_combat_after_blockers",1).unwrap(),PublicCondition::CurrentCombatAfterBlockers);
+        assert_eq!(lower("first_combat_before_damage",1).unwrap(),PublicCondition::FirstCombatBeforeDamage);
+        assert!(lower("first_combat_before_damage",2).is_err());
+        assert!(lower("source_attacked_battle_this_turn",2).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -6760,23 +6987,23 @@ mod tests {
             .is_err()
         );
 
-        // Guul Draz Specter: opponent_hand_empty stays rejected (multiplayer-ambiguous sum).
-        assert!(
-            lower_public_condition(
-                &json!({
-                    "schema_version": 4,
-                    "kind": "public_fact_at_least",
-                    "fact": "opponent_hand_empty",
-                    "fact_parameter": null,
-                    "amount": 1,
-                    "counter_name": null,
-                    "predicate": null,
-                    "quantity": null
-                }),
-                6
-            )
-            .is_err()
-        );
+        // The existential opponent-hand condition has one exact public fact.
+        let mut empty_hand = json!({
+            "schema_version": 4,
+            "kind": "public_fact_at_least",
+            "fact": "opponent_hand_empty",
+            "fact_parameter": null,
+            "amount": 1,
+            "counter_name": null,
+            "predicate": null,
+            "quantity": null
+        });
+        assert_eq!(lower_public_condition(&empty_hand, 6).unwrap(), PublicCondition::OpponentHasEmptyHand);
+        empty_hand["amount"] = json!(2);
+        assert!(lower_public_condition(&empty_hand, 6).is_err());
+        empty_hand["amount"] = json!(1);
+        empty_hand["fact_parameter"] = json!("controller");
+        assert!(lower_public_condition(&empty_hand, 6).is_err());
 
         // Spock, Voice of Reason: live_battlefield_quantity sv=6 with entered_this_turn.
         let spock = json!({
@@ -6952,7 +7179,7 @@ mod tests {
             adjacent[field] = invalid;
             assert!(lower_public_query(&adjacent, 6).is_err(), "accepted {field}");
         }
-        // Unsupported scopes and total_mana_value stay rejected.
+        // An attachment scope still cannot carry a mana-value reduction.
         assert!(
             lower_public_query(
                 &json!({
@@ -6971,24 +7198,33 @@ mod tests {
             )
             .is_err()
         );
-        assert!(
-            lower_public_query(
-                &json!({
-                    "schema_version": 2,
-                    "scope": "controller_zone",
-                    "counter_name": null,
-                    "exclude_source": false,
-                    "exclude_attached_object": false,
-                    "mana_colors": [],
-                    "multiplier": 1,
-                    "offset": 0,
-                    "reduction": "total_mana_value",
-                    "query": { "zones": ["battlefield"] }
-                }),
-                6
-            )
-            .is_err()
+        let mut total = json!({
+            "schema_version": 2,
+            "scope": "controller_zone",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "mana_colors": [],
+            "multiplier": 1,
+            "offset": 0,
+            "reduction": "total_mana_value",
+            "query": { "zones": ["battlefield"] }
+        });
+        assert_eq!(
+            lower_public_query(&total, 6).unwrap(),
+            QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                reduction: QueryReduction::SumManaValue,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                },
+            }
         );
+        assert!(lower_public_query(&total, 5).is_err());
+        total["scope"] = json!("attached_to_source");
+        assert!(lower_public_query(&total, 6).is_err());
     }
 
     #[test]
@@ -8874,6 +9110,19 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn declared_subtype_history_requires_exact_public_fact_and_creature_type() {
+        let mut source_condition = json!({
+            "amount":3,"counter_name":null,"fact":"controller_attacked_with_subtype_this_turn",
+            "fact_parameter":"merfolk","kind":"public_fact_at_least","predicate":null,
+            "quantity":null,"schema_version":4
+        });
+        assert_eq!(lower_public_condition(&source_condition, 6).unwrap(),
+            PublicCondition::ControllerAttackedWithSubtypeAtLeast { subtype: "merfolk".into(), minimum: 3 });
+        source_condition["fact_parameter"] = json!("plains");
+        assert!(lower_public_condition(&source_condition, 6).is_err());
     }
 
     #[test]

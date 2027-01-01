@@ -115,7 +115,8 @@ impl<'a> LibraryForm<'a> {
                 let to_battlefield = match followup {
                     MillFollowup::FilteredMilledToBattlefield { .. }
                     | MillFollowup::ReturnFromOwnGraveyard { .. } => true,
-                    MillFollowup::FilteredMilledToHand { .. }
+                    MillFollowup::OwnGraveyardToHand { .. }
+                    | MillFollowup::FilteredMilledToHand { .. }
                     | MillFollowup::ReturnOneOrSourceCounter { .. }
                     | MillFollowup::FilteredMilledToHandTownLife { .. } => false,
                     MillFollowup::PlayMilledThisTurn
@@ -143,6 +144,7 @@ impl<'a> LibraryForm<'a> {
             | LibraryInstruction::Selection { .. }
             | LibraryInstruction::VariableSelection { .. }
             | LibraryInstruction::Parley { .. }
+            | LibraryInstruction::SearchAndPartition { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::PlayAttackerTopWhileExiled
             | LibraryInstruction::PlayOpponentsTopWhileExiled
@@ -150,7 +152,12 @@ impl<'a> LibraryForm<'a> {
             | LibraryInstruction::PlayOpponentTopThreeNextOwnTurn
             | LibraryInstruction::ShuffleTargetPlayer
             | LibraryInstruction::SearchTargetControllerBasic { .. }
+            | LibraryInstruction::SearchTargetControllerLandWithBasicType { .. }
             | LibraryInstruction::RevealLandOrHand
+            | LibraryInstruction::RevealTopDrawIfCreature
+            | LibraryInstruction::LookAtEachLibraryTop
+            | LibraryInstruction::LookCreatureToHandOrDraw
+            | LibraryInstruction::RevealLandTappedOtherwiseDraw
             | LibraryInstruction::RevealCreatureOrGraveyard
             | LibraryInstruction::RevealDefendingTopLandToHand
             | LibraryInstruction::RevealTopToHandLoseManaValue
@@ -386,6 +393,12 @@ impl<'a> LibraryChoice<'a> {
                     LibrarySelection,
                 };
                 let (zone, kind, title, count, rest_destination) = match operand {
+                    PrivateOperand::SearchDepartedName => (
+                        "library", "search_departed_name", "Choose matching cards to exile", None, None,
+                    ),
+                    PrivateOperand::SearchPartition(presentation) => (
+                        "library", "search_partition", presentation.title(), None, None,
+                    ),
                     PrivateOperand::Hand(HandSelection::RecruitDiscard { .. }) => (
                         "hand","discard","Discard a card to recruit",Some(1),None,
                     ),
@@ -403,7 +416,7 @@ impl<'a> LibraryChoice<'a> {
                         None,
                         None,
                     ),
-                    PrivateOperand::Hand(HandSelection::PutLand) => (
+                    PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandWithSubtypeLife { .. }) => (
                         "hand",
                         "put_land",
                         "Choose a land from your hand",
@@ -441,6 +454,14 @@ impl<'a> LibraryChoice<'a> {
                     PrivateOperand::Hand(HandSelection::PutCreatureOrSpacecraftWithLandCounters) => (
                         "hand", "put_card",
                         "Choose up to one creature or Spacecraft card to enter with counters",
+                        Some(1), None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutFilteredCards { tapped, .. }) => (
+                        "hand", if *tapped { "put_lands_tapped" } else { "put_permanent_cards" },
+                        "Choose cards to put onto the battlefield", None, None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutLandCountBoundedPermanentTapped) => (
+                        "hand", "put_card_tapped", "Choose a permanent card from your hand",
                         Some(1), None,
                     ),
                     PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }) => (

@@ -509,7 +509,11 @@ pub(super) fn lower_conditional_receiver(
         raw.clone()
     };
 
-    if let Some(folded) = fold_singleton_subtypes_all(&working)? {
+    let exact_subtype_intersection = schema_version >= 6
+        && working["types_all"] == serde_json::json!(["creature"])
+        && working["subtypes_all"].as_array().is_some_and(|subtypes| subtypes.len() > 1)
+        && working.get("subtypes_any").is_none_or(|subtypes| is_empty_array(subtypes));
+    if !exact_subtype_intersection && let Some(folded) = fold_singleton_subtypes_all(&working)? {
         working = folded;
     }
 

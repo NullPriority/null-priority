@@ -346,16 +346,34 @@ pub(crate) fn lower_tap_ext(
 pub(crate) fn lower_choose_untap_lands(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("choose_untap_lands requires schema version 6+"));
     }
     if map.contains_key("schema_version") {
-        return Err(err(
-            "choose_untap_lands scheduled schema_version=2 is not yet lowered",
-        ));
+        use serde_json::json;
+        let ability = ctx.current_ability.ok_or_else(|| err("scheduled land untap lacks its source"))?;
+        if !targets.is_empty() || ability.event != "step.begin" || ability.active_zone != "battlefield"
+            || ability.target_schema.as_ref().is_some_and(|value| !value.is_null()) || !ability.modes.is_empty()
+            || !["permanent.untap.effect","permanent.untap.fixed_land_choice",
+                "trigger.event.scheduled_player_result","trigger.placement.apnap"]
+                .iter().all(|capability| ability.has_capability(capability))
+            || ability.event_condition.as_ref() != Some(&json!({"all":[
+                {"field":"step","op":"eq","value":"upkeep"}
+            ]}))
+            || ability.effects.as_slice() != [json!({
+                "op":"choose_untap_lands","schema_version":2,"player":"$context.player",
+                "maximum":1,"controller_scope":"controller"
+            })]
+            || ability.effects[0].as_object() != Some(map)
+        {
+            return Err(err("choose_untap_lands scheduled schema_version=2 requires its exact upkeep participant"));
+        }
+        return Ok(Operation::ChooseUntapLands {
+            maximum:1,controller_scope:UntapLandsControllerScope::ScheduledUpkeepPlayer,
+        });
     }
     require_exact_keys(
         "choose_untap_lands",
@@ -412,6 +430,17 @@ pub(crate) fn lower_prohibit_next_untap_player_scope(
                     .iter().all(|kind|predicate.types_any.contains(kind)))
         && ["continuous.control.fixed_resolution","target.revalidate_resolution","untap.step.prohibit_next_controller",
             "untap.step.prohibit_next_own_lands_after_control"].iter().all(|cap|ctx.has_capability(cap))
+    {
+        return Ok(Operation::ProhibitControllerLandsNextUntap);
+    }
+    if ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children() && ctx.current_instruction_index == Some(1)
+        && targets.is_empty() && expected.as_object() == Some(map)
+        && ctx.has_capability("permanent.destroy.fixed_set")
+        && ctx.has_capability("untap.step.prohibit_next_controller")
+        && ctx.current_ability.is_some_and(|ability| matches!(ability.effects.as_slice(),
+            [first, second] if *second == expected
+            && crate::lowering::instructions::zone_moves::destruction::is_all_creature_destroy_clause(ctx,first)))
     {
         return Ok(Operation::ProhibitControllerLandsNextUntap);
     }

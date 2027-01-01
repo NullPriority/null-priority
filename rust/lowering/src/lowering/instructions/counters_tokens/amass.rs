@@ -21,8 +21,7 @@ use super::support::require_exact_keys;
 /// - `amount`: positive integer (`1..=4`+, lowered to [`AmountExpr::Fixed`]) or a
 ///   closed scalar/query descriptor admitted by `crate::lowering::quantities::lower_amount`.
 ///
-/// Fails closed on schema versions below 6, `cast_amass_version` (*Saruman, the White Hand*),
-/// unexpected fields, empty/untrimmed subtypes, or unsupported amount descriptors.
+/// A versioned committed-cast amount is admitted only for a closed noncreature-cast trigger.
 pub(crate) fn lower_amass(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -31,9 +30,7 @@ pub(crate) fn lower_amass(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "amass")?;
     if map.contains_key("cast_amass_version") {
-        return Err(err(
-            "amass field `cast_amass_version` is unrepresented (fails closed)",
-        ));
+        return lower_committed_cast_amass(ctx,map,targets);
     }
     require_exact_keys(map, &["op", "amount", "subtype"])?;
 
@@ -94,6 +91,32 @@ pub(crate) fn lower_amass(
     })
 }
 
+fn lower_committed_cast_amass(
+    ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("cast amass has no trigger source"))?;
+    let expected = serde_json::json!({
+        "op":"amass","subtype":"Orc","cast_amass_version":1,
+        "amount":{"kind":"scalar_effect_amount","origin":"committed_cast_spell_mana_value",
+            "schema_version":8,"coefficient":1,"characteristic":"mana_value","binding_id":null,"history_fact":null}
+    });
+    let condition = serde_json::json!({"all":[
+        {"field":"controller","op":"eq","value":"$source.controller"},
+        {"not":{"field":"types","op":"contains_any","value":["creature"]}}
+    ]});
+    if ability.event != "spell.cast" || ability.active_zone != "battlefield" || !targets.is_empty()
+        || ctx.instruction_child_depth != 0 || ability.target_schema.is_some() || !ability.modes.is_empty()
+        || ability.event_condition.as_ref() != Some(&condition)
+        || expected.as_object() != Some(map) || ability.effects.as_slice() != [expected]
+        || !["keyword_action.amass.committed_cast_mana_value","keyword_action.amass.fixed",
+            "quantity_expression.cast_spell_mana_value","trigger.event.normalized_spell_cast","trigger.placement.apnap"]
+            .iter().all(|capability| ability.has_capability(capability))
+    {
+        return Err(err("cast amass requires the exact noncreature spell and committed mana value"));
+    }
+    Ok(Operation::Amass { amount:AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),subtype:"Orc".into() })
+}
+
 // ============================================================================
 // Unit tests
 // ============================================================================
@@ -103,6 +126,31 @@ mod tests {
     use super::*;
     use super::super::support::{as_map, make_ctx_data};
     use serde_json::json;
+
+    #[test]
+    fn committed_cast_amass_requires_its_controller_noncreature_filter() {
+        let node = json!({"op":"amass","subtype":"Orc","cast_amass_version":1,
+            "amount":{"kind":"scalar_effect_amount","origin":"committed_cast_spell_mana_value",
+                "schema_version":8,"coefficient":1,"characteristic":"mana_value","binding_id":null,"history_fact":null}});
+        let (record,mut program) = make_ctx_data("spell.cast","battlefield",None,vec![node.clone()]);
+        program.abilities[0].capability_dependencies = [
+            "keyword_action.amass.committed_cast_mana_value","keyword_action.amass.fixed",
+            "quantity_expression.cast_spell_mana_value","trigger.event.normalized_spell_cast","trigger.placement.apnap",
+        ].into_iter().map(str::to_owned).collect();
+        program.abilities[0].event_condition = Some(json!({"all":[
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"not":{"field":"types","op":"contains_any","value":["creature"]}}
+        ]}));
+        let check = |program:&crate::lowering::input::CardProgram| {
+            let ctx = LoweringContext::new(&record,program,6).for_ability(&program.abilities[0]).unwrap();
+            lower_amass(&ctx,as_map(&node),&[],&mut vec![])
+        };
+        assert_eq!(check(&program).unwrap(),Operation::Amass {
+            amount:AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),subtype:"Orc".into(),
+        });
+        program.abilities[0].event_condition.as_mut().unwrap()["all"][0]["op"] = json!("ne");
+        assert!(check(&program).is_err());
+    }
 
     #[test]
     fn amass_lowers_fixed_and_rejects_invalid_forms() {
@@ -151,7 +199,7 @@ mod tests {
             assert!(lower_amass(&ctx_v6, as_map(&ir), &[], &mut derivs).is_err());
         }
 
-        // cast_amass_version (Saruman, the White Hand) fails closed
+        // A version field alone does not authorize committed cast amass.
         let saruman = json!({
             "op": "amass",
             "subtype": "Orc",
@@ -162,7 +210,7 @@ mod tests {
             lower_amass(&ctx_v6, as_map(&saruman), &[], &mut derivs)
                 .unwrap_err()
                 .message
-                .contains("cast_amass_version")
+                .contains("cast amass requires")
         );
 
         // Unexpected key fails closed

@@ -82,6 +82,24 @@ pub(super) fn lower_mana(
     validate_source(map.get("source"))?;
 
     let color = parse_mana_color(&map["color"])?;
+    if map["amount"].get("landfall_subtype_mana").is_some() {
+        let ability=ctx.current_ability.ok_or_else(|| LoweringError::native("landfall mana needs the enclosing trigger"))?;
+        let valid=serde_json::json!({"op":"mana","player":"$controller","source":"$source","color":"R",
+            "amount":{"landfall_subtype_mana":{"schema_version":1,"subtype":"mountain"}}});
+        let condition=serde_json::json!({"field":"controller","op":"eq","value":"$source.controller"});
+        if valid.as_object()!=Some(map) || !_targets.is_empty()
+            || ability.event!="land.enter" || ability.active_zone!="battlefield" || ability.target_schema.is_some()
+            || ability.event_condition.as_ref()!=Some(&condition)
+            || !matches!(ability.effects.as_slice(),[damage,mana]
+                if damage==&serde_json::json!({"op":"damage_each_opponent","source":"$source","amount":1})
+                    && mana.as_object()==Some(map))
+            || !ability.has_capability("trigger.result.landfall_damage_then_subtype_mana")
+            || !ability.has_capability("mana.production.fixed_resolution")
+        {
+            return Err(LoweringError::native("landfall subtype mana requires its exact original controlled land entry"));
+        }
+        return Ok(Operation::AddManaForEntryLandSubtype {color,subtype:"mountain".into()});
+    }
     let amount = if map["amount"].as_str() == Some("original_attacker_power") {
         use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
         use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
@@ -106,11 +124,55 @@ pub(super) fn lower_mana(
             characteristic: PaidObjectCharacteristic::Power,
             read: ObjectRead::CurrentOrDeparture,
         })
+    } else if map["amount"].get("origin").and_then(Value::as_str) == Some("paid_sacrifice_mana_value") {
+        let invalid = || LoweringError::native("paid sacrifice mana requires its own untargeted resolving spell");
+        if !_targets.is_empty()
+            || !super::context::is_spell_source(ctx)
+            || ctx.has_instruction_children()
+            || ctx.current_mode.is_some()
+            || map.len() != 5
+            || recipient.is_some()
+            || map.get("source").and_then(Value::as_str) != Some("$source")
+            || !ctx.current_ability.is_some_and(|ability| {
+                ability.has_capability("mana.production.fixed_resolution")
+                    && matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            })
+        {
+            return Err(invalid());
+        }
+        super::quantities::paid_sacrifice_mana_value(ctx, &map["amount"])?.ok_or_else(invalid)?
     } else {
         lower_mana_amount(ctx, &map["amount"])?
     };
     let retain_until = parse_retention(map.get("retain_until"))?;
-    let spend_restriction = parse_spend_restriction(map.get("spend_restriction"))?;
+    let spend_restriction = if map.get("spend_restriction").and_then(Value::as_str)
+        == Some("mana-spend-rule-v2|noncast_payment")
+    {
+        let invalid = || LoweringError::native("noncast mana requires its exact optional upkeep source");
+        let ability = ctx.current_ability.ok_or_else(invalid)?;
+        let condition = serde_json::json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]});
+        let parent = serde_json::json!({"op":"offer_optional_effect","player":"$controller",
+            "effects":[Value::Object(map.clone())]});
+        if ability.event != "step.begin" || ability.active_zone != "battlefield"
+            || ability.target_schema.is_some() || !_targets.is_empty()
+            || ability.event_condition.as_ref() != Some(&condition)
+            || !ability.has_capability("mana.spend.noncast_payment")
+            || !ability.has_capability("mana.production.fixed_resolution")
+            || !ability.has_capability("effect.choice.optional_fixed")
+            || ability.effects.as_slice() != [parent]
+            || color != ManaColor::Colorless || amount != AmountExpr::Fixed(2)
+            || retain_until != ManaRetention::EndOfStep || recipient.is_some()
+            || map.get("source").and_then(Value::as_str) != Some("$source")
+        {
+            return Err(invalid());
+        }
+        Some(ManaSpendRestriction::NoncastPayment)
+    } else {
+        parse_spend_restriction(map.get("spend_restriction"))?
+    };
 
     let operation = Operation::AddMana {
         color,
@@ -410,6 +472,40 @@ mod tests {
             ..Default::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn fixed_color_mana_binds_one_declared_sacrifice_receipt() {
+        use _np_rules_native::game::artifacts::cost::CostSlotId;
+        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        let node = json!({"op":"mana", "player":"$controller", "source":"$source", "color":"B",
+            "amount":{"binding_id":null, "characteristic":"mana_value", "coefficient":1,
+                "history_fact":null, "kind":"scalar_effect_amount", "origin":"paid_sacrifice_mana_value",
+                "schema_version":12}});
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![
+            "casting.additional_cost.fixed_sacrifice", "mana.production.fixed_resolution",
+            "quantity_expression.paid_sacrifice_mana_value", "quantity_expression.scalar_effect_amount",
+        ], node);
+        program.faces[0].mana_cost = Some("{B}".into());
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(ability).unwrap()
+                .for_instruction(0);
+            lower_mana(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut vec![])
+        };
+        assert!(lower(&program).is_err());
+        program.abilities[0].cost_schema = Some(json!({"additional_costs":[{
+            "schema_version":1, "kind":"sacrifice", "count":1, "choice_field":"sacrifice_cards",
+            "predicate":{"zones":["battlefield"], "controller":"$actor",
+                "known_to_actor":true, "types_any":["creature"]}
+        }]}));
+        assert!(matches!(lower(&program), Ok(Operation::AddMana {
+            color: ManaColor::Black,
+            amount: AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: CostSlotId(0), characteristic: PaidObjectCharacteristic::ManaValue,
+            }), .. })));
+        program.abilities[0].cost_schema.as_mut().unwrap()["additional_costs"][0]["count"] = json!(2);
+        assert!(lower(&program).is_err());
     }
 
     fn run_lower(

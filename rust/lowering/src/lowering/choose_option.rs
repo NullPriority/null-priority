@@ -22,6 +22,9 @@ pub(crate) mod damage_source;
 pub(crate) mod designations;
 pub(crate) mod dungeon;
 pub(crate) mod keep_permanents;
+pub(crate) mod selected_players;
+pub(crate) mod zone_set;
+mod entry_return;
 pub(crate) mod mana_payment;
 pub(crate) mod mana_payment_sacrifice_opt;
 pub(crate) mod modes_emblems_choice;
@@ -2100,6 +2103,10 @@ pub(super) fn lower_controlled_return(
         return Err(err(
             "`choose_objects` controlled_return requires no targets",
         ));
+    }
+
+    if let Some(operation) = entry_return::lower_shared_entry_return(ctx, cr_val)? {
+        return Ok(operation);
     }
 
     let cr_map = cr_val

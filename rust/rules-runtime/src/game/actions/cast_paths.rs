@@ -35,6 +35,7 @@ pub enum OfferedCastRoute {
     PrintedPublicZone,
     GrantedPrinted,
     Flashback,
+    GrantedFlashback,
     Escape,
     Evoke,
     Bestow,
@@ -58,13 +59,16 @@ pub enum OfferedCastRoute {
     GrantedOverload,
     Cleave,
     GrantedCleave,
+    Awaken,
+    GrantedAwaken,
 }
 
 impl OfferedCastRoute {
-    const ALL_NON_PRINTED: [Self; 26] = [
+    const ALL_NON_PRINTED: [Self; 29] = [
         Self::PrintedPublicZone,
         Self::GrantedPrinted,
         Self::Flashback,
+        Self::GrantedFlashback,
         Self::Escape,
         Self::Evoke,
         Self::Bestow,
@@ -88,6 +92,8 @@ impl OfferedCastRoute {
         Self::GrantedOverload,
         Self::Cleave,
         Self::GrantedCleave,
+        Self::Awaken,
+        Self::GrantedAwaken,
     ];
 
     fn alias(self) -> &'static str {
@@ -96,6 +102,7 @@ impl OfferedCastRoute {
             Self::PrintedPublicZone => "printed_public_zone",
             Self::GrantedPrinted => "granted_printed",
             Self::Flashback => "flashback",
+            Self::GrantedFlashback => "granted_flashback",
             Self::Escape => "escape",
             Self::Evoke => "evoke",
             Self::Bestow => "bestow",
@@ -119,6 +126,8 @@ impl OfferedCastRoute {
             Self::GrantedOverload => "granted_overload",
             Self::Cleave => "cleave",
             Self::GrantedCleave => "granted_cleave",
+            Self::Awaken => "awaken",
+            Self::GrantedAwaken => "granted_awaken",
         }
     }
 
@@ -193,6 +202,7 @@ impl CastPath<'_> {
     pub fn offered_route(self) -> OfferedCastRoute {
         match (self.method, self.authority) {
             (CastMethod::Flashback, _) => OfferedCastRoute::Flashback,
+            (CastMethod::GrantedFlashback, _) => OfferedCastRoute::GrantedFlashback,
             (CastMethod::Escape, _) => OfferedCastRoute::Escape,
             (CastMethod::Evoke, _) => OfferedCastRoute::Evoke,
             (CastMethod::Bestow, _) => OfferedCastRoute::Bestow,
@@ -220,6 +230,8 @@ impl CastPath<'_> {
                 OfferedCastRoute::GrantedCleave
             }
             (CastMethod::Cleave, _) => OfferedCastRoute::Cleave,
+            (CastMethod::Awaken, OriginAuthority::GrantedExile(_)) => OfferedCastRoute::GrantedAwaken,
+            (CastMethod::Awaken, _) => OfferedCastRoute::Awaken,
             (CastMethod::Printed, OriginAuthority::PrintedPublicZone) => {
                 OfferedCastRoute::PrintedPublicZone
             }
@@ -1313,6 +1325,24 @@ pub(super) fn validate_overload_receipt(
     Ok(true)
 }
 
+fn validate_awaken_receipt(
+    ability: &AbilityDefinition,
+    paid: Option<&crate::game::artifacts::cost::PaidCostReceipt>,
+    source: ObjectRef,
+    actor: SeatId,
+) -> Result<bool, Error> {
+    let AbilityKind::AwakenedSpell { mana, .. } = ability.kind else { return Ok(false) };
+    let Some(paid) = paid else { return Ok(false) };
+    if paid.payer != actor || paid.declaration.cast_method != CastMethod::Awaken
+        || paid.announced_source.id != source.id
+        || paid.announced_source.incarnation.checked_add(1) != Some(source.incarnation)
+    {
+        return Err(Error::new(ErrorCode::InvalidState, "Awaken payment differs from the original spell"));
+    }
+    validate_alternate_colored_mana(&mana, ability, paid, "Awaken")?;
+    Ok(true)
+}
+
 pub(super) fn validate_cleave_receipt(
     ability: &AbilityDefinition,
     paid: Option<&crate::game::artifacts::cost::PaidCostReceipt>,
@@ -1555,20 +1585,16 @@ fn collect_active_cast_static_rules(
         let mut cached_linked_exile: Option<BTreeSet<String>> = None;
 
         for spec in specs {
-            let source_attached_creature = if spec.player_restriction
-                == Some(StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers)
+            let source_attached_creature = if matches!(spec.player_restriction,
+                Some(StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers
+                    | StaticPlayerRestrictionKind::SourceTurnOpponentsWhileAttachedToCreature))
             {
-                *cached_attached_creature.get_or_insert_with(|| match perm.attached_to {
-                    Some(AttachmentTarget::Object(target)) => {
-                        let reader =
-                            frame.get_or_insert_with(|| CharacteristicRead::new(state, catalog));
-                        reader
-                            .current(target)
-                            .ok()
-                            .flatten()
-                            .is_some_and(|facts| facts.has_type(CardType::Creature))
-                    }
-                    _ => false,
+                *cached_attached_creature.get_or_insert_with(|| {
+                    let Some(link) = crate::game::attachments::current_object_attachment(state, source)
+                        .ok().flatten() else { return false; };
+                    let reader = frame.get_or_insert_with(|| CharacteristicRead::new(state, catalog));
+                    reader.current(link.recipient).ok().flatten()
+                        .is_some_and(|facts| facts.has_type(CardType::Creature))
                 })
             } else {
                 false
@@ -1711,6 +1737,24 @@ fn collect_active_cast_static_rules(
     })
 }
 
+fn had_max_speed_at_cast(
+    state: &State,
+    actor: SeatId,
+    announcement: Option<crate::game::events::EventId>,
+) -> bool {
+    use crate::game::events::{EventKind, event_at, journal};
+    let Some(cast) = announcement.and_then(|id| event_at(state,id)) else { return false; };
+    if !matches!(&cast.kind, EventKind::SpellCast { seat, origin: Zone::Graveyard, .. } if *seat == actor) {
+        return false;
+    }
+    journal(state).iter().rev().filter(|event| event.id < cast.id).find_map(|event| {
+        match &event.kind {
+            EventKind::PlayerSpeedChanged { seat, after, .. } if *seat == actor => Some(*after == 4),
+            _ => None,
+        }
+    }) == Some(true)
+}
+
 fn exile_price_permits(price: PermittedPlayPrice, method: CastMethod) -> bool {
     match price {
         PermittedPlayPrice::WithoutBaseManaCostOnly | PermittedPlayPrice::WithoutBaseManaCostOrLand
@@ -1722,10 +1766,10 @@ fn exile_price_permits(price: PermittedPlayPrice, method: CastMethod) -> bool {
         | PermittedPlayPrice::PrintedAnyType
         | PermittedPlayPrice::Printed
         | PermittedPlayPrice::PrintedSpellOnly => {
-            matches!(method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload)
+            matches!(method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload | CastMethod::Awaken)
         }
         PermittedPlayPrice::PrintedOrWithoutBaseManaCost => matches!(
-            method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload | CastMethod::WithoutManaCost
+            method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload | CastMethod::Awaken | CastMethod::WithoutManaCost
         ),
     }
 }
@@ -1881,6 +1925,7 @@ pub(super) fn paths_for_window<'a>(
         }).collect();
     }
     let hooks = AlternateCastHooks::from_state(state, catalog, player.id, card, definition);
+    let siege_back = resolving == Some(crate::game::scheduler::child_cast::ChildMana::SiegeBack);
     let is_live_foretold = card.zone == Zone::Exile
         && card.owner == player.id
         && card.face_down
@@ -1932,7 +1977,15 @@ pub(super) fn paths_for_window<'a>(
             });
         }
     }
-    for (face_state, face) in castable_faces(definition) {
+    let faces = if siege_back {
+        if card.zone != Zone::Exile || crate::game::effects::siege_defeat::back_spell(definition).is_none() {
+            return Ok(Vec::new());
+        }
+        secondary_face_ref(definition).map(|face| (FaceState::Back, face)).into_iter().collect()
+    } else {
+        castable_faces(definition)
+    };
+    for (face_state, face) in faces {
         let permissions = || {
             face.abilities
                 .iter()
@@ -2009,7 +2062,7 @@ pub(super) fn paths_for_window<'a>(
         // A resolving instruction changes timing and the base price only.
         // Keep the same physical-source, restricted-window and static prohibitions.
         if let Some(mana) = resolving {
-            if face_state == mana.face() && card.owner == player.id && !card.face_down
+            if face_state == mana.face() && (card.owner == player.id || siege_back) && !card.face_down
                 && matches!(card.zone, Zone::Hand | Zone::Exile | Zone::Command)
                 && (card.zone != Zone::Command || card.commander.is_some())
             {
@@ -2078,6 +2131,15 @@ pub(super) fn paths_for_window<'a>(
         }
 
         let printed = |authority| printed_cast_path_for_face(face.mana_cost, authority, face_state);
+        if catalog.schema_version() >= 6 && allow_ordinary_timing
+            && card.zone == Zone::Graveyard && card.owner == player.id && !card.face_down
+            && (face.has_type(CardType::Instant) || face.has_type(CardType::Sorcery))
+            && let Some(mut path) = printed(OriginAuthority::AlternateCost)
+            && super::graveyard_flashback::has_grant(state, catalog, player.id, card.reference(), None)
+        {
+            path.method = CastMethod::GrantedFlashback;
+            paths.push(path);
+        }
         let face_start = paths.len();
         if aftermath {
             if allow_ordinary_timing
@@ -2187,10 +2249,11 @@ pub(super) fn paths_for_window<'a>(
                 Zone::Graveyard | Zone::Exile => {
                     for rule in permissions() {
                         match rule {
-                            CastPermission::PrintedPublicZones { zones }
+                            CastPermission::PrintedPublicZones { zones, requires_max_speed }
                                 if allow_ordinary_timing
                                     && !card.face_down
-                                    && zones.contains(&card.zone) =>
+                                    && zones.contains(&card.zone)
+                                    && (!*requires_max_speed || player.speed == Some(4)) =>
                             {
                                 if let Some(path) = printed(OriginAuthority::PrintedPublicZone) {
                                     paths.push(path);
@@ -2504,6 +2567,18 @@ pub(super) fn paths_for_window<'a>(
                         face: face_state,
                     })
                     .collect();
+                paths.extend(alternates);
+            }
+            if let Some((base, ability)) = face.abilities.iter().find_map(|program| match program.kind {
+                AbilityKind::AwakenedSpell { mana, .. } => Some((mana, program.id.as_str())),
+                _ => None,
+            }) {
+                let alternates: Vec<_> = paths[face_start..].iter()
+                    .filter(|path| path.method == CastMethod::Printed)
+                    .map(|path| CastPath {
+                        method: CastMethod::Awaken, authority: path.authority, base,
+                        alternate_ability: Some(ability), face: face_state,
+                    }).collect();
                 paths.extend(alternates);
             }
             if let Some((base, ability)) =
@@ -2911,6 +2986,13 @@ pub(crate) fn validate_cast_method_receipt(
     }
     let permission = paid.and_then(|receipt| receipt.declaration.play_permission);
     let grant = paid.and_then(|receipt| receipt.granted_play.as_ref());
+    let siege_reverse = card.face_state() == FaceState::Back
+        && crate::game::effects::siege_defeat::back_spell(printed).is_some();
+    if siege_reverse && (method != CastMethod::WithoutManaCost
+        || !paid.is_some_and(|receipt| receipt.declaration.resolution_parent.is_some()))
+    {
+        return Err(invalid("Siege reverse spell requires the committed defeat cast"));
+    }
 
     if card.zone != Zone::Stack
         || card.controller != actor
@@ -2921,6 +3003,8 @@ pub(crate) fn validate_cast_method_receipt(
             != matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
         || (method == CastMethod::Cleave)
             != matches!(ability.kind, AbilityKind::CleavedSpell { .. })
+        || (method == CastMethod::Awaken)
+            != matches!(ability.kind, AbilityKind::AwakenedSpell { .. })
         || (catalog.schema_version() < 5
             && (method != CastMethod::Printed || !matches!(origin, Zone::Hand | Zone::Command)))
     {
@@ -2954,6 +3038,11 @@ pub(crate) fn validate_cast_method_receipt(
         // A play permission establishes the zone of origin, not payment.
         // Use exactly the same alternate-price checks as hand-origin casts.
         match method {
+            CastMethod::Awaken => {
+                if !validate_awaken_receipt(ability, paid, source, actor)? {
+                    return Err(invalid("Granted Awaken lacks its alternate program"));
+                }
+            }
             CastMethod::Cleave => {
                 if !validate_cleave_receipt(ability, paid, source, actor)? {
                     return Err(invalid("Granted cleave lacks its alternate program"));
@@ -2982,7 +3071,7 @@ pub(crate) fn validate_cast_method_receipt(
     }
 
     let active_programs = printed.live_programs(card);
-    let find_permission = |condition: fn(&CastPermission) -> bool| {
+    let find_permission = |condition: &dyn Fn(&CastPermission) -> bool| {
         active_programs.iter().find_map(|def| match &def.kind {
             AbilityKind::CastPermission { permission } if condition(permission) => Some(permission),
             _ => None,
@@ -3032,9 +3121,21 @@ pub(crate) fn validate_cast_method_receipt(
                 && paid.announced_source.id == source.id
                 && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
         }
+        (CastMethod::GrantedFlashback, Zone::Graveyard) if catalog.schema_version() >= 6 => {
+            let paid = paid.ok_or_else(|| invalid("Granted flashback lost its paid receipt"))?;
+            let mana = face.mana_cost.ok_or_else(|| invalid("Granted flashback requires the printed face price"))?;
+            validate_alternate_colored_mana(&mana, ability, paid, "Granted flashback")?;
+            card.owner == actor && paid.payer == actor && paid.ability == ability.id
+                && paid.announced_source.id == source.id
+                && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+                && (face.has_type(CardType::Instant) || face.has_type(CardType::Sorcery))
+                && entry.action_announcement.is_some_and(|event|
+                    super::graveyard_flashback::has_grant(state, catalog, actor, paid.announced_source, Some(event)))
+        }
+        (CastMethod::GrantedFlashback, _) => false,
         (CastMethod::Flashback, Zone::Graveyard) => {
             if let Some(permission) =
-                find_permission(|p| matches!(p, CastPermission::Flashback { .. } | CastPermission::CommanderFlashback { .. }))
+                find_permission(&|p| matches!(p, CastPermission::Flashback { .. } | CastPermission::CommanderFlashback { .. }))
             {
                 if matches!(permission, CastPermission::CommanderFlashback { .. })
                     && !super::commander_flashback::validate_lock(state, entry, source, actor)
@@ -3165,7 +3266,7 @@ pub(crate) fn validate_cast_method_receipt(
         }
         (CastMethod::Spectacle | CastMethod::AlternativeFixedMana, Zone::Hand) => {
             let witnessed_history = method != CastMethod::AlternativeFixedMana
-                || find_permission(|p| matches!(p, CastPermission::AlternativeFixedMana {
+                || find_permission(&|p| matches!(p, CastPermission::AlternativeFixedMana {
                     condition: AlternativeCastCondition::OpponentCastBlueSpell, ..
                 })).is_none()
                 || entry.action_announcement.is_some_and(|announcement|
@@ -3184,10 +3285,23 @@ pub(crate) fn validate_cast_method_receipt(
                 matches!(
                     &def.kind,
                     AbilityKind::CastPermission {
-                        permission: CastPermission::PrintedPublicZones { zones }
+                        permission: CastPermission::PrintedPublicZones { zones, requires_max_speed }
                     } if zones.contains(&origin)
+                        && (!*requires_max_speed || had_max_speed_at_cast(state, actor, entry.action_announcement))
                 )
             }) && validate_overload_receipt(ability, paid, source, actor)?
+        }
+        (CastMethod::Awaken, Zone::Hand) => validate_awaken_receipt(ability, paid, source, actor)?,
+        (CastMethod::Awaken, Zone::Command) => {
+            card.commander.is_some() && validate_awaken_receipt(ability, paid, source, actor)?
+        }
+        (CastMethod::Awaken, Zone::Graveyard | Zone::Exile) => {
+            printed.abilities.iter().any(|def| matches!(&def.kind,
+                AbilityKind::CastPermission {
+                    permission: CastPermission::PrintedPublicZones { zones, requires_max_speed }
+                } if zones.contains(&origin)
+                    && (!*requires_max_speed || had_max_speed_at_cast(state, actor, entry.action_announcement))))
+                && validate_awaken_receipt(ability, paid, source, actor)?
         }
         (CastMethod::Cleave, Zone::Hand) => {
             validate_cleave_receipt(ability, paid, source, actor)?
@@ -3200,8 +3314,9 @@ pub(crate) fn validate_cast_method_receipt(
                 matches!(
                     &def.kind,
                     AbilityKind::CastPermission {
-                        permission: CastPermission::PrintedPublicZones { zones }
+                        permission: CastPermission::PrintedPublicZones { zones, requires_max_speed }
                     } if zones.contains(&origin)
+                        && (!*requires_max_speed || had_max_speed_at_cast(state, actor, entry.action_announcement))
                 )
             }) && validate_cleave_receipt(ability, paid, source, actor)?
         }
@@ -3232,7 +3347,7 @@ pub(crate) fn validate_cast_method_receipt(
         // Conditions authorize announcement. Once the spell is cast, another
         // player may remove the qualifying permanent or graveyard cards.
         (CastMethod::Printed, Zone::Graveyard)
-            if catalog.schema_version() >= 6 && find_permission(|p| matches!(
+            if catalog.schema_version() >= 6 && find_permission(&|p| matches!(
                 p, CastPermission::GraveyardIf { .. } | CastPermission::GraveyardAfterDifferentNameDeath
             )).is_some() =>
         {
@@ -3248,13 +3363,14 @@ pub(crate) fn validate_cast_method_receipt(
                         )))
             })
         }
-        (_, Zone::Graveyard) => find_permission(|p| {
-            matches!(p, CastPermission::PrintedPublicZones { zones }
-                if zones.contains(&Zone::Graveyard))
+        (_, Zone::Graveyard) => find_permission(&|p| {
+            matches!(p, CastPermission::PrintedPublicZones { zones, requires_max_speed }
+                if zones.contains(&Zone::Graveyard)
+                    && (!*requires_max_speed || had_max_speed_at_cast(state, actor, entry.action_announcement)))
         })
         .is_some(),
-        (_, Zone::Exile) => find_permission(|p| {
-            matches!(p, CastPermission::PrintedPublicZones { zones }
+        (_, Zone::Exile) => find_permission(&|p| {
+            matches!(p, CastPermission::PrintedPublicZones { zones, requires_max_speed: false }
                 if zones.contains(&Zone::Exile))
         })
         .is_some(),
@@ -4160,6 +4276,7 @@ mod tests {
                 assigned_target: None,
                 combat_source: subtype.map(|st| CombatDamageSourceFacts {
                     goaded: false,
+                    trample: false,
                     creature: true,
                     subtypes: vec![st.into()],
                     all_creature_types: false,

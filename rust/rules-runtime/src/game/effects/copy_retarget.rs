@@ -2,23 +2,87 @@
 //!
 //! When copying a targeted spell or ability with `StackCopyTargetMode::Retarget`,
 //! the copy's controller may choose new legal targets for each target slot.
-//! If a slot currently has legal candidates containing the original target, the
-//! slot is offered as `min: 1, max: 1` (selecting the original retains it). If
-//! the original target is no longer legal while other legal candidates exist,
-//! the slot is offered as `min: 0, max: 1` (omitting it retains the original
-//! per CR 707.10c). Slots with no legal candidates are omitted and retain their
-//! original target.
+//! A copy retains every target by default. Each slot offers the legal values,
+//! and omitting a slot retains its original target even if it is now illegal.
 
 use super::{invalid_state};
 use crate::game::actions::{self, TargetContext};
 use crate::game::artifacts::{Catalog, TargetRequirement};
-use crate::game::scheduler::{self, StackEntry};
+use crate::game::artifacts::instruction::{Operation, StackCopySource, StackCopyTargetMode};
+use crate::game::scheduler::{self, StackEntry, StackKind};
 use crate::game::state::{SeatId, StackId, State};
 use crate::game::wire::{
     ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection, Target,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+
+pub(super) fn original_for_copy(
+    state: &State,
+    entry: &StackEntry,
+    source: &StackCopySource,
+) -> Result<Option<StackId>, Error> {
+    let original = match source {
+        StackCopySource::Target { slot } => {
+            let Some(bound) =
+                super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+            else {
+                return Ok(None);
+            };
+            match bound {
+                Target::Stack { stack } => stack,
+                _ => {
+                    return Err(invalid_state(
+                        "copy_stack_item target must be a stack item",
+                    ));
+                }
+            }
+        }
+        StackCopySource::EventSpellCopySource => {
+            let spell = match entry.trigger_context {
+                crate::game::events::TriggerContext::Cast { spell, .. } => spell,
+                crate::game::events::TriggerContext::Delayed { event } => {
+                    match crate::game::events::event_at(state, event).map(|row| &row.kind) {
+                        Some(crate::game::events::EventKind::DelayedTriggerFired {
+                            referred, ..
+                        }) => match referred.as_slice() {
+                            [spell] => *spell,
+                            _ => {
+                                return Err(invalid_state(
+                                    "copy_stack_item delayed spell copy requires exactly one referred spell",
+                                ));
+                            }
+                        },
+                        _ => {
+                            return Err(invalid_state(
+                                "copy_stack_item delayed spell copy lacks a DelayedTriggerFired event",
+                            ));
+                        }
+                    }
+                }
+                _ => {
+                    return Err(invalid_state(
+                        "copy_stack_item event spell source requires a cast or delayed trigger context",
+                    ));
+                }
+            };
+            let Some(found) = scheduler::stack(state).iter().find(|e| {
+                e.object.kind == StackKind::Spell && e.object.source == Some(spell)
+            }) else {
+                return Ok(None);
+            };
+            found.id
+        }
+        StackCopySource::ActivationCopySource
+        | StackCopySource::DeclaredAttackCopySource => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "copy_stack_item context source requires TriggerContext StackId binding",
+            ));
+        }
+    };
+    Ok(Some(original))
+}
 
 /// Held prompt state for `Operation::CopyStackItem` with `StackCopyTargetMode::Retarget`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -31,17 +95,31 @@ pub(crate) struct CopyRetargetRequest {
     change_from: Option<Target>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     any_stack_item: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rewrite_original: bool,
 }
 
 impl CopyRetargetRequest {
-    pub(super) fn matches_operation(&self, operation: &crate::game::artifacts::Operation) -> bool {
-        use crate::game::artifacts::Operation;
-        match operation {
+    pub(super) fn matches_operation(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        operation: &Operation,
+    ) -> Result<bool, Error> {
+        if self.rewrite_original {
+            return Ok(*operation == Operation::ChooseNewStackTargets
+                && self.change_from.is_none() && !self.any_stack_item);
+        }
+        Ok(match operation {
             Operation::ChangeSingleSpellTarget => self.change_from.is_some() && !self.any_stack_item,
             Operation::ChangeSingleStackTarget => self.change_from.is_some() && self.any_stack_item,
-            Operation::CopyStackItem { .. } => self.change_from.is_none() && !self.any_stack_item,
+            Operation::CopyStackItem { source, target_mode: StackCopyTargetMode::Retarget } =>
+                self.change_from.is_none() && !self.any_stack_item
+                    && original_for_copy(state, entry, source)? == Some(self.original)
+                    && !scheduler::stack(state).iter().find(|item| item.id == self.original)
+                        .is_none_or(|item| item.targets_checked),
             _ => false,
-        }
+        })
     }
 
     pub(super) fn mandatory(
@@ -54,7 +132,7 @@ impl CopyRetargetRequest {
         let [old] = spell.object.targets.as_slice() else { return Ok(None) };
         let request = Self {
             stack: entry.id, actor: entry.object.controller,
-            original, change_from: Some(*old), any_stack_item,
+            original, change_from: Some(*old), any_stack_item, rewrite_original: false,
         };
         if request.mandatory_options(state, catalog, entry)?.is_empty() { return Ok(None); }
         Ok(Some(request))
@@ -146,7 +224,23 @@ impl CopyRetargetRequest {
             original,
             change_from: None,
             any_stack_item: false,
+            rewrite_original: false,
         }))
+    }
+
+    pub(super) fn prepare_original(
+        state: &State, catalog: &Catalog, entry: &StackEntry, original: StackId,
+    ) -> Result<Option<Self>, Error> {
+        let Some(item) = scheduler::stack(state).iter().find(|item| item.id == original) else {
+            return Ok(None);
+        };
+        if super::original_retarget::slots(state, catalog, item)?.is_empty() {
+            return Ok(None);
+        }
+        let request = Self { stack: entry.id, actor: entry.object.controller, original,
+            change_from: None, any_stack_item: false, rewrite_original: true };
+        request.validate(state, catalog, entry)?;
+        Ok(Some(request))
     }
 
     pub(crate) fn actor(&self) -> SeatId {
@@ -179,6 +273,15 @@ impl CopyRetargetRequest {
                 "copy retarget prompt lost its original stack item",
             ));
         };
+        if self.rewrite_original {
+            if self.change_from.is_some() || self.any_stack_item || orig.targets_checked
+                || entry.id == orig.id || entry.object.targets != [Target::Stack { stack: orig.id }]
+                || super::original_retarget::slots(state, catalog, orig)?.is_empty()
+            {
+                return Err(invalid_state("Optional target change lost its original stack binding"));
+            }
+            return Ok(());
+        }
         if self.change_from.is_some() {
             if self.mandatory_options(state, catalog, entry)?.is_empty() {
                 return Err(invalid_state("Mandatory change lost every legal alternative"));
@@ -196,6 +299,11 @@ impl CopyRetargetRequest {
         entry: &StackEntry,
     ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, catalog, entry)?;
+        if self.rewrite_original {
+            let original = scheduler::stack(state).iter().find(|item| item.id == self.original)
+                .ok_or_else(|| invalid_state("Optional target change lost its stack item"))?;
+            return super::original_retarget::slots(state, catalog, original);
+        }
         if self.change_from.is_some() {
             let options = self.mandatory_options(state, catalog, entry)?.into_iter()
                 .map(|target| ChoiceValue::Target { target }).collect();
@@ -212,19 +320,17 @@ impl CopyRetargetRequest {
             source_stack: None,
         };
         let mut slots = Vec::new();
-        for (index, (req, current)) in reqs.iter().zip(&orig.object.targets).enumerate() {
+        for (index, req) in reqs.iter().enumerate() {
             let candidates = actions::legal_target_candidates(state, catalog, ctx, req)?;
             if candidates.is_empty() {
                 continue;
             }
-            let min = u8::from(candidates.contains(current));
-            let options = candidates
-                .into_iter()
+            let options = candidates.into_iter()
                 .map(|target| ChoiceValue::Target { target })
                 .collect();
             slots.push(ChoiceSlot {
                 id: copy_target_slot_id(index),
-                min: min.into(),
+                min: 0,
                 max: 1,
                 options,
             });
@@ -257,6 +363,10 @@ impl CopyRetargetRequest {
             .iter()
             .find(|e| e.id == self.original)
             .ok_or_else(|| invalid_state("copy retarget prompt lost its original stack item"))?;
+        if self.rewrite_original {
+            let changed = super::original_retarget::read_selection(state, catalog, orig, selection)?;
+            return scheduler::change_stack_targets(state, catalog, entry, self.original, changed);
+        }
         if let Some(old) = self.change_from {
             let choices = self.mandatory_options(state, catalog, entry)?;
             let new = decode_change(selection, &choices)?;
@@ -306,7 +416,6 @@ impl CopyRetargetRequest {
                 continue;
             }
             let input = selection.choices.iter().find(|c| c.slot == slot_id);
-            let original_legal = candidates.contains(&current);
             match input {
                 Some(choice) => match choice.values.as_slice() {
                     [ChoiceValue::Target { target }] => {
@@ -318,7 +427,7 @@ impl CopyRetargetRequest {
                         }
                         chosen.push(*target);
                     }
-                    [] if !original_legal => chosen.push(current),
+                    [] => chosen.push(current),
                     _ => {
                         return Err(slot_error(
                             &slot_id,
@@ -326,18 +435,13 @@ impl CopyRetargetRequest {
                         ));
                     }
                 },
-                None if !original_legal => chosen.push(current),
-                None => {
-                    return Err(slot_error(
-                        &slot_id,
-                        "Missing required copy target choice slot",
-                    ));
-                }
+                None => chosen.push(current),
             }
         }
 
-        let copied =
-            scheduler::copy_stack_item(catalog, state, self.original, self.actor, Some(chosen))?;
+        let copied = scheduler::copy_stack_item_during_resolution(
+            catalog, state, entry, self.original, Some(chosen),
+        )?;
         Ok(copied.is_some())
     }
 }

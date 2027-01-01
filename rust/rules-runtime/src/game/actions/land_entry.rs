@@ -126,7 +126,7 @@ fn card_allows_own_graveyard_land_play(printed: &CardDefinition) -> bool {
         matches!(
             &ability.kind,
             AbilityKind::CastPermission {
-                permission: CastPermission::PrintedPublicZones { zones }
+                permission: CastPermission::PrintedPublicZones { zones, requires_max_speed: false }
             } if zones.contains(&Zone::Graveyard)
         )
     })
@@ -641,6 +641,7 @@ mod tests {
                     format!("{GY_LAND}:gy"),
                     AbilityKind::CastPermission {
                         permission: CastPermission::PrintedPublicZones {
+                            requires_max_speed: false,
                             zones: vec![Zone::Graveyard],
                         },
                     },

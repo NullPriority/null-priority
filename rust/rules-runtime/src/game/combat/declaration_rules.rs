@@ -192,6 +192,7 @@ pub enum DeclarationRestriction {
     CantAttack,
     CantBlock,
     CantAttackOrBlock,
+    CantTransform,
     BlockOnly {
         allow: ObjectPredicate,
     },
@@ -214,6 +215,7 @@ pub enum DeclarationRestriction {
     },
     CantBeBlockedByPowerGreater,
     CantBeBlockedByPowerLess,
+    CantBeBlockedByLessThanGrantSourcePower,
     Flying,
     Shadow,
     Horsemanship,
@@ -242,6 +244,11 @@ pub enum DeclarationRestriction {
     SourceBlockPair { required: bool },
     /// Resolved target-side rule bound to the source incarnation for this turn.
     BoundBlockPair { attacker: ObjectRef, required: bool },
+    /// Resolving instruction captures its own controller as the required player.
+    AttackResolvingControllerIfAble,
+    /// One CR 508.1d requirement, bound to a player for this turn.
+    BoundAttackPlayer { defender: SeatId },
+
     AttackOnlyAlone,
     RequiresTwoOtherAttackers,
     RequiresTwoOtherBlockers,
@@ -275,6 +282,8 @@ pub enum DeclarationRestriction {
         predicate: ObjectPredicate,
     },
     CantBlockPowerGreater,
+    AttackOnlyIfMorePermanents { card_type: CardType },
+    BlockOnlyIfMorePermanents { card_type: CardType },
     CantBeBlockedForDefendingPlayer { condition: DefendingPlayerEvasion },
     CantBeBlockedWhileDefendingPlayerControls {
         predicates_any: Vec<ObjectPredicate>,
@@ -316,6 +325,7 @@ impl DeclarationRestriction {
             }
             Self::CantAttack
             | Self::CantAttackOrBlock
+            | Self::CantTransform
             | Self::BlockOnly { .. }
             | Self::CantBeBlockedBy { .. }
             | Self::CantBeBlockedByColor { .. }
@@ -347,6 +357,8 @@ impl DeclarationRestriction {
             | Self::CanAttackAsThoughHaste
             | Self::SourceBlockPair { .. }
             | Self::BoundBlockPair { .. }
+            | Self::AttackResolvingControllerIfAble
+            | Self::BoundAttackPlayer { .. }
             | Self::AttackOnlyAlone
             | Self::RequiresTwoOtherAttackers
             | Self::RequiresTwoOtherBlockers
@@ -367,6 +379,9 @@ impl DeclarationRestriction {
             | Self::CantAttackUnlessDefendingPlayerControls { .. }
             | Self::CantBlockMatching { .. }
             | Self::CantBlockPowerGreater
+            | Self::AttackOnlyIfMorePermanents { .. }
+            | Self::BlockOnlyIfMorePermanents { .. }
+            | Self::CantBeBlockedByLessThanGrantSourcePower
             | Self::CantBeBlockedForDefendingPlayer { .. }
             | Self::CantBeBlockedWhileDefendingPlayerControls { .. }
             | Self::CantAttackSourceControllerPlayerOnly
@@ -393,6 +408,8 @@ impl DeclarationRestriction {
                 }
                 Ok(())
             }
+            Self::AttackResolvingControllerIfAble | Self::BoundAttackPlayer { .. } =>
+                Err(invalid_rule("directed attacking requires a resolving grant and a then-bound player")),
             Self::SourceBlockPair { .. } | Self::BoundBlockPair { .. } => Err(invalid_rule(
                 "directed blocking is legal only as a targeted temporary resolution grant",
             )),
@@ -406,6 +423,20 @@ impl DeclarationRestriction {
                 Err(invalid_rule("defender permission requires nonnegative power"))
             }
             Self::CantBlock | Self::CantBeBlocked => Ok(()),
+            Self::CantTransform if schema_version == 6 => Ok(()),
+            Self::CantTransform => Err(invalid_rule("transform prohibition requires schema version 6")),
+            Self::AttackOnlyIfMorePermanents { card_type } | Self::BlockOnlyIfMorePermanents { card_type } => {
+                if schema_version != 6 || !matches!(card_type, CardType::Land | CardType::Creature) {
+                    return Err(invalid_rule("participant count comparison requires schema 6 and land or creature"));
+                }
+                Ok(())
+            }
+            Self::CantBeBlockedByLessThanGrantSourcePower => {
+                if schema_version != 6 {
+                    return Err(invalid_rule("source-power block prohibition requires schema 6"));
+                }
+                Ok(())
+            }
             Self::CanBlockTapped
             | Self::CanBlockShadow
             | Self::ReachAgainstDragons
@@ -606,6 +637,11 @@ impl DeclarationRestriction {
                             keywords_all: vec![Keyword::Haste],
                             ..creature.clone()
                         });
+                let defender = schema_version >= 6
+                    && *allow == (ObjectPredicate {
+                        keywords_all: vec![Keyword::Defender],
+                        ..creature.clone()
+                    });
                 let power_at_most = schema_version >= 6
                     && matches!(allow.power, Some(PowerBound::AtMost(_)))
                     && *allow
@@ -613,9 +649,9 @@ impl DeclarationRestriction {
                             power: allow.power,
                             ..creature
                         });
-                if !(subtype || haste || power_at_most) {
+                if !(subtype || haste || defender || power_at_most) {
                     return Err(invalid_rule(
-                        "The admitted exception is one current creature subtype, Haste, or a power upper bound",
+                        "The admitted exception is one current creature subtype, haste, defender, or a power upper bound",
                     ));
                 }
                 Ok(())
@@ -862,6 +898,20 @@ pub(super) fn attacker_allows_own_declaration(
     allows_own_declaration(read, creature)
 }
 
+pub(super) fn controls_more_permanents(
+    read: &CharacteristicRead<'_>, controller: SeatId, other: SeatId, card_type: CardType,
+) -> Result<bool, Error> {
+    let mut counts = [0usize; 2];
+    for card in read.state().battlefield().filter(|card| {
+        !card.phased_out && (card.controller == controller || card.controller == other)
+    }) {
+        if let Some(facts) = read.current(card.reference())? && facts.has_type(card_type) {
+            counts[usize::from(facts.controller != controller)] += 1;
+        }
+    }
+    Ok(counts[0] > counts[1])
+}
+
 /// Test whether `attacker`'s `CantAttackUnlessDefendingPlayerControls` rules permit
 /// attacking a recipient defended by `defender` (CR 508.1d).
 /// Each unphased battlefield permanent controlled by `defender` is counted at most once
@@ -873,6 +923,11 @@ pub(super) fn allows_attacking_defender(
 ) -> Result<bool, Error> {
     for rule in &attacker.declaration_rules {
         match rule {
+            DeclarationRestriction::AttackOnlyIfMorePermanents { card_type } => {
+                if !controls_more_permanents(read, attacker.controller, defender, *card_type)? {
+                    return Ok(false);
+                }
+            }
             DeclarationRestriction::CantAttackUnlessDefendingPlayerPoisoned => {
                 if read.state().player_poison(defender)? == 0 {
                     return Ok(false);
@@ -1245,11 +1300,15 @@ pub fn block_evasion_rejection(
             DeclarationRestriction::CantAttack
             | DeclarationRestriction::CantBlock
             | DeclarationRestriction::CantAttackOrBlock
+            | DeclarationRestriction::CantTransform
             | DeclarationRestriction::BlockOnly { .. }
             | DeclarationRestriction::CantAttackUnlessControllerHasCreature { .. }
             | DeclarationRestriction::CantAttackOrBlockUnlessPowerAtLeast { .. }
             | DeclarationRestriction::CantAttackOrBlockUnless { .. }
             | DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }
+            | DeclarationRestriction::AttackOnlyIfMorePermanents { .. }
+            | DeclarationRestriction::BlockOnlyIfMorePermanents { .. }
+            | DeclarationRestriction::CantBeBlockedByLessThanGrantSourcePower
             | DeclarationRestriction::CantBlockMatching { .. }
             | DeclarationRestriction::CantBlockPowerGreater
             | DeclarationRestriction::CantBeBlockedWhileAttackingAlone
@@ -1274,6 +1333,8 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::CanAttackAsThoughHaste
             | DeclarationRestriction::SourceBlockPair { .. }
             | DeclarationRestriction::BoundBlockPair { .. }
+            | DeclarationRestriction::AttackResolvingControllerIfAble
+            | DeclarationRestriction::BoundAttackPlayer { .. }
             | DeclarationRestriction::AttackOnlyAlone
             | DeclarationRestriction::RequiresTwoOtherAttackers
             | DeclarationRestriction::RequiresTwoOtherBlockers

@@ -593,7 +593,7 @@ mod tests {
 
         let map = node.as_object().unwrap();
         assert!(matches!(
-            lower_upkeep_treasure_damage(&ctx, map, &[]).unwrap(),
+            super::super::lower_damage(&ctx, map, &[], &mut Vec::new()).unwrap(),
             Operation::DamageToAmount {
                 recipient: RecipientRef::Controller,
                 ..
@@ -602,7 +602,7 @@ mod tests {
         ability.event_condition.as_mut().unwrap()["all"][1]["value"] = json!("end");
         let mut ctx = LoweringContext::new(&record, &program, 6);
         ctx.current_ability = Some(&ability);
-        assert!(lower_upkeep_treasure_damage(&ctx, map, &[]).is_err());
+        assert!(super::super::lower_damage(&ctx, map, &[], &mut Vec::new()).is_err());
     }
 
     #[test]
@@ -694,4 +694,59 @@ mod tests {
             assert!(lower_selected_player_gain(&ctx, &node, &[], &[minimum]).is_err());
         }
     }
+}
+
+fn attacking_creature_drain_node() -> Value {
+    json!({"op":"foul_tongue_shriek_attacking_drain", "player":"$controller", "version":1})
+}
+
+/// Recover the declared opponent required by the closed opcode and printed clause.
+pub(in crate::lowering) fn attacking_creature_drain_target(ctx: &LoweringContext<'_>) -> bool {
+    ctx.schema_version >= 6 && is_spell_source(ctx)
+        && ctx.face.is_some_and(|face| face.oracle_text.lines().any(|line|
+            line == "Target opponent loses 1 life for each attacking creature you control. You gain that much life."))
+        && ctx.current_ability.is_some_and(|ability| ability.target_schema.is_none()
+            && ability.modes.is_empty() && ability.effects == [attacking_creature_drain_node()]
+            && ability.has_capability("spell.drain.attacking_creatures_you_control"))
+}
+
+/// Snapshot the controller's current attacking creatures for both parts of the drain.
+pub(in crate::lowering::instructions) fn lower_attacking_creature_drain(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    use _np_rules_native::game::artifacts::{
+        CardType, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
+        object_predicate::{CombatStateFilter, ControllerRelation},
+        quantity::{AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction},
+        recipient::{CompanionGain, LifeBatch},
+    };
+    let expected = attacking_creature_drain_node();
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || targets != [TargetRequirement::OpponentPlayer]
+        || !ctx.has_capability("spell.drain.attacking_creatures_you_control")
+        || !ctx.current_ability.is_some_and(|ability| ability.effects == [expected.clone()])
+        || expected.as_object() != Some(map)
+    {
+        return Err(crate::lowering::context::err("attacking creature drain requires its sole opponent target"));
+    }
+    let amount = AmountExpr::PublicQuery {
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                types_all: vec![CardType::Creature], controller: ControllerRelation::ContextController,
+                combat_state: Some(CombatStateFilter::Attacking), ..Default::default()
+            },
+        },
+        read: ObjectRead::Current,
+    };
+    Ok(Operation::LifeBatch { batch: LifeBatch {
+        amount: amount.clone(),
+        losers: RecipientRef::AnnouncedTarget { slot: 0 },
+        gain: CompanionGain::Simultaneous { amount, recipient: RecipientRef::Controller },
+    } })
 }

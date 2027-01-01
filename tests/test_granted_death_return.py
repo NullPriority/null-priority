@@ -42,6 +42,33 @@ class GrantedDeathReturnCompilerTests(unittest.TestCase):
                 self.assertEqual(outer.span, child.span)
                 self.assertIn('continuous.ability.fixed_keyword_event_grant', outer.capability_dependencies)
 
+    def test_distributive_death_return_preserves_other_nontoken_controlled_recipients(self):
+        registry = load_default_capability_registry()
+        for keyword, counter in (('persist', '-1/-1'), ('undying', '+1/+1')):
+            with self.subTest(keyword=keyword):
+                text = f'Each other nontoken creature you control has {keyword}.'
+                result = compile_oracle_card(query_record(text), capability_registry=registry,
+                    capability_profile='commander_review')
+                self.assertEqual('exact', result.status, result.material_residuals)
+                outer, child = result.faces[0].nodes
+                target = outer.handlers[0]['condition']
+                self.assertEqual('source_controller', target['target_controller'])
+                self.assertTrue(target['exclude_source'])
+                self.assertIs(False, target['predicate']['token'])
+                self.assertEqual(['creature'], target['predicate']['types_all'])
+                self.assertEqual('permanent.graveyard.self', child.event)
+                self.assertEqual(counter, child.event_condition['counter'])
+                self.assertEqual(counter, child.effects[0]['entry_counter'])
+                self.assertEqual(outer.span, child.span)
+        for text in (
+            'Each other nontoken creature you own has persist.',
+            'Each other nontoken creature you control has persist 2.',
+            'Each other nontoken creature you control has persist until end of turn.',
+        ):
+            with self.subTest(text=text):
+                result = compile_oracle_card(query_record(text), capability_registry=registry)
+                self.assertTrue(result.material_residuals)
+
     def test_parameters_unknown_siblings_and_two_keywords_do_not_gain_support(self):
         registry = load_default_capability_registry()
         for text in ('Creatures you control have persist 2.',

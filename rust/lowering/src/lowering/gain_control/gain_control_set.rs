@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::{CardType,ObjectPredicate,TokenDefinition};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::layers::Duration;
@@ -92,6 +92,22 @@ pub(crate) fn lower_gain_control_set(
         return Err(err("expected `gain_control_set` opcode"));
     }
 
+    if map.contains_key("damaged_player_artifact_control_version") {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+        use crate::lowering::triggers::combat::player_hit_results::{gain_hit_players_artifacts,root};
+        if !_targets.is_empty() || !root(ctx,map)
+            || !ctx.current_ability.is_some_and(|ability| gain_hit_players_artifacts(ctx,ability))
+        {
+            return Err(err("damaged player control requires its exact self combat hit and artifact set"));
+        }
+        return Ok(Operation::GainControlSet {
+            predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield],types_all:vec![CardType::Artifact],
+                controller_seat:Some(ControllerSeatBinding::ContextPlayer),..Default::default()
+            },
+            duration:Duration::ZoneObject,untap:false,haste:false,untap_before_control:false,
+        });
+    }
     reject_deferred_subfamilies(map)?;
 
     if map.len() != PREDICATE_SET_KEYS.len()
@@ -481,6 +497,53 @@ mod tests {
     }
 
     #[test]
+    fn damaged_player_artifact_control_uses_exact_committed_player_hit() {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+        let effect = json!({
+            "op": "gain_control_set", "damaged_player_artifact_control_version": 1,
+            "player": "$context.target", "source": "$source",
+        });
+        let mut ability = AbilityIR {
+            event: "damage.dealt.self".into(),
+            active_zone: "battlefield".into(),
+            effects: vec![effect.clone()],
+            event_condition: Some(json!({"all": [
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true},
+                {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+            ]})),
+            capability_dependencies: [
+                "continuous.control.fixed_resolution", "trigger.effect.fixed_event",
+                "trigger.event.normalized_damage",
+            ].map(str::to_owned).to_vec(),
+            ..AbilityIR::default()
+        };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let lower_hit = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_gain_control_set(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(lower_hit(&ability).unwrap(), Operation::GainControlSet {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Artifact],
+                controller_seat: Some(ControllerSeatBinding::ContextPlayer), ..Default::default()
+            },
+            duration: Duration::ZoneObject, untap: false, haste: false, untap_before_control: false,
+        });
+
+        let expected_error = "damaged player control requires its exact self combat hit and artifact set";
+        ability.event_condition.as_mut().unwrap()["all"][0]["value"] = json!("creature");
+        assert_eq!(lower_hit(&ability).unwrap_err().message, expected_error);
+        assert_eq!(
+            lower(6, json!({"op": "gain_control_set", "damaged_player_artifact_control_version": 1}))
+                .unwrap_err().message,
+            expected_error,
+        );
+    }
+
+    #[test]
     fn rejects_pre_v6_invalid_steps_and_deferred_subfamilies() {
         let base = json!({
             "controller": "$controller",
@@ -518,10 +581,6 @@ mod tests {
             (
                 json!({"op": "gain_control_set", "attached_temporary_control_version": 1}),
                 "attached_temporary_control_version",
-            ),
-            (
-                json!({"op": "gain_control_set", "damaged_player_artifact_control_version": 1}),
-                "damaged_player_artifact_control_version",
             ),
             (
                 json!({"op": "gain_control_set", "emblem_cast_target_control_version": 1}),

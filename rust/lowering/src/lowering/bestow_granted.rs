@@ -139,7 +139,17 @@ pub fn is_manifest_aura_source(ctx: &LoweringContext<'_>) -> bool {
             || is_role_synthetic_ability(ability)
             || ability.event != "permanent.enter.self"
             || ability.active_zone != "battlefield"
-            || ability.effects.len() != 1
+            || ability.effects.len() != 1 || !ability.modes.is_empty()
+            || ability.target_schema.is_some()
+            || !ability.has_capability("keyword_action.manifest.card")
+            || !ability.has_capability("keyword_action.manifest.attach_aura")
+        {
+            return false;
+        }
+        let Some(line) = ability.source_line().and_then(|line| line.checked_sub(1))
+            .and_then(|line| face.oracle_text.lines().nth(line as usize)) else { return false; };
+        if crate::lowering::cast_permissions::without_parenthetical_reminder(line).trim()
+            != "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it."
         {
             return false;
         }
@@ -156,8 +166,7 @@ pub fn is_manifest_aura_source(ctx: &LoweringContext<'_>) -> bool {
 
 /// Replacement helper for `lowering/continuous.rs::is_attached_source`.
 ///
-/// Accepts Equipment, v3+ Aura and v6+ Bestow. A manifest ETB alone does not
-/// establish an admitted Aura source until face-down entry is supported.
+/// Also accepts a verified triggered Aura conversion with a face-down precommit.
 pub fn is_attached_or_bestow_source(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
     let face = ctx.face.ok_or_else(|| {
         LoweringError::native("continuous source requires its verified printed face")
@@ -168,12 +177,7 @@ pub fn is_attached_or_bestow_source(ctx: &LoweringContext<'_>) -> LoweringResult
     let aura = ctx.schema_version >= 3
         && card_types.iter().any(|t| t == "enchantment")
         && subtypes.iter().any(|s| s == "aura");
-    if !equipment && !aura && !is_bestow_source(ctx) && is_manifest_aura_source(ctx) {
-        return Err(LoweringError::native(
-            "attached grant needs an admitted manifest Aura entry with face-down precommit",
-        ));
-    }
-    Ok(equipment || aura || is_bestow_source(ctx))
+    Ok(equipment || aura || is_bestow_source(ctx) || is_manifest_aura_source(ctx))
 }
 
 // ---------------------------------------------------------------------------
@@ -588,8 +592,8 @@ mod tests {
         };
         let (record, program) = single_face_program("form", "Enchantment", vec![entry]);
         let ctx = make_ctx(&record, &program, 6);
-        assert!(is_manifest_aura_source(&ctx));
-        assert!(is_attached_or_bestow_source(&ctx).is_err());
+        assert!(!is_manifest_aura_source(&ctx));
+        assert!(!is_attached_or_bestow_source(&ctx).unwrap());
         let (record, program) = single_face_program("aura", "Enchantment — Aura", vec![]);
         assert!(is_attached_or_bestow_source(&make_ctx(&record, &program, 6)).unwrap());
     }

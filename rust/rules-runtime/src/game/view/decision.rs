@@ -380,7 +380,7 @@ fn offer_allocation_mode(
         .iter()
         .find_map(|operation| match operation {
             Operation::AllocatedDamage {
-                allocation: AllocatedDamage::SplitAmount { .. },
+                allocation: AllocatedDamage::SplitAmount { .. } | AllocatedDamage::SplitByAnnouncedX { .. },
             } => Some("split_amount"),
             Operation::AllocatedDamage {
                 allocation: AllocatedDamage::EachTarget { .. },

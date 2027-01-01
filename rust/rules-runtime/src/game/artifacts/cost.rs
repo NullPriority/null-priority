@@ -1247,6 +1247,8 @@ pub enum ObjectCost {
     },
     /// Discard another card from the payer's hand.
     Discard,
+    /// Reveal another creature card without moving it from the payer's hand.
+    RevealCreature { colorless: bool },
     Selected {
         term: SelectedCost,
     },
@@ -1328,6 +1330,7 @@ impl ObjectCost {
             | Self::DiscardMultiple { count, .. } => *count,
             Self::Sacrifice { .. }
             | Self::Discard
+            | Self::RevealCreature { .. }
             | Self::TapOther { .. }
             | Self::CounterPlacement { .. }
             | Self::Blight { .. } => 1,
@@ -1373,6 +1376,7 @@ impl ObjectCost {
             self,
             Self::LifePayment { .. }
                 | Self::AnnouncedXLife
+                | Self::RevealCreature { .. }
                 | Self::Alternative { .. }
                 | Self::TapOther { .. }
                 | Self::TapMultiple { .. }
@@ -1428,6 +1432,7 @@ impl ObjectCost {
             )),
             Self::Sacrifice { .. }
             | Self::Discard
+            | Self::RevealCreature { .. }
             | Self::LifePayment { .. }
             | Self::AnnouncedXLife
             | Self::RemoveCounter { .. }
@@ -1439,6 +1444,10 @@ impl ObjectCost {
 
     pub fn validate(&self, activation: bool) -> Result<(), Error> {
         match self {
+            Self::RevealCreature { .. } if !activation => Ok(()),
+            Self::RevealCreature { .. } => Err(Error::new(
+                ErrorCode::InvalidArtifact, "creature reveal must be an additional spell cost",
+            )),
             Self::Sacrifice { predicate } => {
                 predicate.validate()?;
                 let expected = ObjectPredicate {
@@ -1824,7 +1833,7 @@ impl CostSpec {
     }
 
     pub fn has_announced_x_discard(&self) -> bool {
-        self.announced_x_objects && self.x_units == 0
+        self.announced_x_objects && self.x_units <= 1
             && matches!(self.objects.as_slice(), [ObjectCost::Selected { term }]
                 if term.operation == SelectedOperation::Discard
                     && term.access == PayerAccess::OwnHand
@@ -2006,11 +2015,12 @@ impl CostSpec {
                 (SelectedOperation::Sacrifice, PayerAccess::ControlledBattlefield, SourceRelation::Eligible) =>
                     unit.predicate.as_ref() == Some(&creature),
                 (SelectedOperation::Discard, PayerAccess::OwnHand, SourceRelation::Another) =>
-                    self.x_units == 0 && unit.predicate.as_ref().is_none_or(|p| {
-                        p == &creature || p == &ObjectPredicate {
+                    match unit.predicate.as_ref() {
+                        None => self.x_units == 0,
+                        Some(predicate) => predicate == &creature || predicate == &ObjectPredicate {
                             zones: vec![Zone::Hand], types_all: vec![CardType::Land], ..Default::default()
-                        }
-                    }),
+                        },
+                    },
                 _ => false,
             };
             if !legal || activation || self.x_units > 1 || self.kicker.is_some()
@@ -2035,13 +2045,27 @@ impl CostSpec {
                 "Random discard requires a standalone V6 activation or a one-card spell payment",
             ));
         }
+        // A fixed colored Hybrid symbol is part of the printed mana price.
+        // It neither pays nor changes the required counter-placement object.
+        let counter_price_with_plain_hybrid = !activation && self.extended_mana.as_ref().is_some_and(
+            |mana| mana.x_count == 0 && matches!(mana.symbols.as_slice(),
+                [SpecialManaSymbol::Hybrid { left, right }]
+                    if *left != ManaColor::Colorless && *right != ManaColor::Colorless),
+        );
         if self.objects.iter().any(|term| matches!(term, ObjectCost::CounterPlacement { .. }))
             && (self.objects.len() != 1 || self.x_units != 0 || self.kicker.is_some()
                 || !self.addons.is_empty() || !self.payment_modifiers.is_empty()
-                || has_spell_only_modal_or_gift || has_extended_mana)
+                || has_spell_only_modal_or_gift || (has_extended_mana && !counter_price_with_plain_hybrid))
         {
             return Err(Error::new(ErrorCode::UnsupportedCapability,
                 "counter placement must be the sole additional payment"));
+        }
+        if self.objects.iter().any(|cost| matches!(cost, ObjectCost::RevealCreature { .. }))
+            && (activation || self.objects.len() != 1 || self.x_units != 0 || self.has_kicker()
+                || self.announced_x_objects || !self.addons.is_empty() || !self.payment_modifiers.is_empty()
+                || has_extended_mana || has_spell_only_modal_or_gift || self.random_discard != 0)
+        {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "creature reveal requires one ordinary printed spell price"));
         }
         let alternative_count = self
             .objects
@@ -2333,6 +2357,14 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
     ))
 }
 
+/// The declared payment branch of a supported single printed mana symbol.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PrintedSymbolPayment {
+    Mana { color: super::ManaColor },
+    Life,
+}
+
 /// Choice data bound by the authoritative action declaration. X and optional
 /// price commitments belong on this same declaration when those variants ship.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -2381,6 +2413,10 @@ pub struct CostDeclaration {
     pub waterbend: Option<WaterbendPayment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payer_cost: Option<super::activation_requirements::PayerCostReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colored_life_sources: Vec<crate::game::actions::colored_life::Authority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub printed_symbol: Option<PrintedSymbolPayment>,
 }
 
 /// Locked before payment, independent of subsequent changes to cost modifiers.

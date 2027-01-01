@@ -565,16 +565,19 @@ pub fn observe(
             .iter()
             .find(|slot| slot.id == "selection_cards")
             .ok_or_else(library::unscoped_candidate)?;
-        let zone = match &prompt.operand {
-            super::effects::PrivateOperand::Hand(_) => Zone::Hand,
+        let domain = match &prompt.operand {
+            super::effects::PrivateOperand::Hand(_) => SelectionPreviewDomain::Zone(Zone::Hand),
+            super::effects::PrivateOperand::SearchDepartedName => SelectionPreviewDomain::DepartedName,
             super::effects::PrivateOperand::Library(_)
-            | super::effects::PrivateOperand::VariableSelection { .. } => Zone::Library,
+            | super::effects::PrivateOperand::SearchPartition(_)
+            | super::effects::PrivateOperand::VariableSelection { .. } =>
+                SelectionPreviewDomain::Zone(Zone::Library),
         };
         let options = selection_previews(
             catalog,
             state,
             prompt.owner,
-            zone,
+            domain,
             &prompt.observed,
             &slot.options,
         )?;
@@ -616,7 +619,7 @@ pub fn observe(
             catalog,
             state,
             prompt.owner,
-            zone,
+            SelectionPreviewDomain::Zone(zone),
             prompt.observed,
             library::domain(prompt.instruction.clone(), offer)?,
         )?;
@@ -749,11 +752,17 @@ pub(crate) fn populate_policy_advice(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum SelectionPreviewDomain {
+    Zone(Zone),
+    DepartedName,
+}
+
 fn selection_previews(
     catalog: &Catalog,
     state: &State,
     owner: SeatId,
-    zone: Zone,
+    domain: SelectionPreviewDomain,
     observed: &[ObjectRef],
     options: &[ChoiceValue],
 ) -> Result<Vec<LibraryCandidateView>, Error> {
@@ -770,17 +779,24 @@ fn selection_previews(
             if !observed.contains(object) {
                 return Err(library::unscoped_candidate());
             }
-            let card = match zone {
-                Zone::Library => state.library_candidate(owner, *object).ok(),
+            let card = match domain {
+                SelectionPreviewDomain::DepartedName => state.object(*object).ok()
+                    .filter(|card| card.owner == owner && !card.face_down)
+                    .and_then(|card| match card.zone {
+                        Zone::Library => state.library_candidate(owner, *object).ok(),
+                        Zone::Hand | Zone::Graveyard => Some(card),
+                        _ => None,
+                    }),
+                SelectionPreviewDomain::Zone(Zone::Library) => state.library_candidate(owner, *object).ok(),
                 // The issued mill domain can span multiple players' graveyards.
-                Zone::Graveyard => state
+                SelectionPreviewDomain::Zone(Zone::Graveyard) => state
                     .object(*object)
                     .ok()
-                    .filter(|card| card.zone == zone && !card.face_down),
-                Zone::Hand => state
+                    .filter(|card| card.zone == Zone::Graveyard && !card.face_down),
+                SelectionPreviewDomain::Zone(Zone::Hand) => state
                     .object(*object)
                     .ok()
-                    .filter(|card| card.owner == owner && card.zone == zone),
+                    .filter(|card| card.owner == owner && card.zone == Zone::Hand),
                 _ => None,
             }
             .ok_or_else(library::unscoped_candidate)?;
@@ -1607,7 +1623,9 @@ mod tests {
             target: Target::Object { object },
         }];
         let preview = |state: &State, zone, observed: &[ObjectRef]| {
-            selection_previews(&catalog, state, SeatId(0), zone, observed, &options)
+            selection_previews(
+                &catalog, state, SeatId(0), SelectionPreviewDomain::Zone(zone), observed, &options,
+            )
         };
         assert_eq!(
             preview(&state, Zone::Graveyard, &[object]).unwrap().len(),
@@ -1617,6 +1635,23 @@ mod tests {
         assert!(preview(&state, Zone::Library, &[object]).is_err());
         state.object_mut(object).unwrap().face_down = true;
         assert!(preview(&state, Zone::Graveyard, &[object]).is_err());
+    }
+
+    #[test]
+    fn departed_name_previews_reject_observed_cards_outside_their_owner() {
+        let (catalog, mut state) = preview_fixture(Zone::Graveyard);
+        let owner = SeatId(0);
+        let foreign = state.cards().find(|card| card.owner != owner).unwrap().reference();
+        let local = state.cards().find(|card| card.owner == owner).unwrap().reference();
+        let preview = |state: &State, object, observed: &[ObjectRef]| selection_previews(
+            &catalog, state, owner, SelectionPreviewDomain::DepartedName, observed,
+            &[ChoiceValue::Target { target: Target::Object { object } }],
+        );
+        assert!(preview(&state, local, &[local]).is_ok());
+        assert!(preview(&state, local, &[]).is_err());
+        assert!(preview(&state, foreign, &[foreign]).is_err());
+        let moved = state.move_object(local, Zone::Exile, None).unwrap();
+        assert!(preview(&state, moved, &[moved]).is_err());
     }
 
     #[test]

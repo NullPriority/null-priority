@@ -57,6 +57,82 @@ use super::common::{
 };
 use super::attachment::{parse_form_changes_and_grants, require_attachment_defaults};
 
+pub(super) fn lower_opponent_base_toughness(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    let map = require_handler(
+        handler, "continuous.characteristics.fixed-opponent-base-toughness.v1", 1,
+        EVENT_EVALUATE, &["event", "handler_id", "schema_version", "predicate", "toughness"],
+    )?;
+    require_capabilities(ability, &[CAP_FIXED_SETTING, "continuous.characteristics.fixed_opponent_base_toughness"])?;
+    let value = exact_i32(&map["toughness"], "fixed opponent base toughness")?;
+    let predicate = lower_object_predicate_ext(
+        &map["predicate"], Some(&[Zone::Battlefield]), Some(ControllerRelation::Opponent),
+        Some(false), ctx.schema_version, true, false, false,
+    )?;
+    if ctx.schema_version < 6 || value != 1
+        || predicate != (ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            controller: ControllerRelation::Opponent, ..ObjectPredicate::default()
+        })
+    {
+        return Err(LoweringError::native("fixed opponent setting requires base toughness one on all opposing creatures"));
+    }
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield { predicate },
+        empty_modifier(),
+        ContinuousQualifiers {
+            form_changes: vec![AttachedFormChange::SetBaseToughness { base_toughness: value }],
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+pub(super) fn lower_aura_count_setting(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::quantity::ConditionSubject;
+    let map = require_handler(handler, "continuous.characteristics.fixed-aura-count-setting.v3", 3,
+        EVENT_EVALUATE, &["event","schema_version","handler_id","target","modifier","source_condition"])?;
+    require_capabilities(ability, &[CAP_FIXED_SETTING, "continuous.characteristics.fixed_public_state"])?;
+    let target = has_exact_keys(&map["target"], &["kind","predicate","controller","exclude_source"],
+        "Aura band source setting")?;
+    if ctx.schema_version < 6 || target["kind"] != "source" || !target["controller"].is_null()
+        || target["exclude_source"].as_bool() != Some(false)
+        || !source_face_types(ctx)?.0.iter().any(|t| t == "creature")
+    {
+        return Err(LoweringError::native("Aura band requires the source creature"));
+    }
+    let guard = lower_public_condition_ext(&map["source_condition"], ctx.schema_version, false)?;
+    let aura_count = |quantity: &QueryQuantity| {
+        quantity.domain == QueryDomain::AttachedToSource && quantity.reduction == QueryReduction::Count
+            && [ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment], subtypes_all: vec!["aura".into()],
+                ..ObjectPredicate::default()
+            }, ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment], subtypes_any: vec!["aura".into()],
+                ..ObjectPredicate::default()
+            }].contains(&quantity.predicate)
+    };
+    let has_bound = match guard {
+        PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum } =>
+            minimum > 0 && aura_count(&quantity),
+        PublicCondition::All { conditions } => matches!(conditions.as_slice(), [
+            PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum },
+            PublicCondition::QuantityAtMost { quantity: upper, maximum }
+        ] if minimum == maximum && *minimum > 0 && quantity == upper && aura_count(quantity)),
+        _ => false,
+    };
+    if !has_bound {
+        return Err(LoweringError::native("Aura band must count only Auras attached to its exact source"));
+    }
+    let mut normalized = map.clone();
+    normalized.insert("handler_id".into(), HANDLER_FIXED_SETTING_V2.into());
+    normalized.insert("schema_version".into(), Value::from(2));
+    lower_fixed_setting(ctx, ability, &Value::Object(normalized), true)
+}
+
 pub(super) fn lower_fixed_setting(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -134,9 +210,7 @@ pub(super) fn lower_fixed_setting(
                     )
                 })
             {
-                return Err(LoweringError::native(
-                    "battlefield fixed public setting on instant/sorcery requires an all-zones characteristic-defining ability",
-                ));
+                return characteristic_definition::lower_colorless_spell(ctx, ability, map, target, is_v2);
             }
             bare_creature_predicate()
         }

@@ -185,6 +185,20 @@ fn lower_channel_discard_activation(
     )
 }
 
+pub(in crate::lowering) fn has_discard_source_graveyard_exile(ability: &AbilityIR) -> bool {
+    ability.event == "activate" && ability.active_zone == "hand"
+        && ability.has_capability("activation.source_zone_change.fixed")
+        && ability.has_capability("card.exile.public_graveyard")
+        && ability.has_capability("resolution.effect.fixed_homogeneous_target_set")
+        && ability.has_capability("target.revalidate_resolution")
+        && ability.target_schema.as_ref() == Some(&json!({
+            "categories":["card"],"owner_relation":"any","up_to":2,"zones":["graveyard"]
+        }))
+        && ability.effects == [json!({
+            "op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":2
+        })]
+}
+
 #[allow(clippy::too_many_arguments)]
 fn validate_channel_hand_activation(
     ctx: &LoweringContext<'_>,
@@ -201,7 +215,12 @@ fn validate_channel_hand_activation(
         == Some(ability.key.as_str())
         || is_verified_gain_life_builtin_key(ctx, ability, raw, flags);
     let has_price_options = !requirements.price_options.is_empty();
-    let has_payable_cost = mana_is_nonzero(mana) || life_payment > 0 || has_price_options;
+    let omit_mana = meta.cost_text == "Discard this card"
+        && !flags.sorcery_speed
+        && requirements.is_empty()
+        && announced_x_symbols == 0
+        && has_discard_source_graveyard_exile(ability);
+    let has_payable_cost = mana_is_nonzero(mana) || life_payment > 0 || has_price_options || omit_mana;
     if ctx.schema_version < 6
         || ability.active_zone != "hand"
         || raw.get("zones") != Some(&json!(["hand"]))
@@ -344,7 +363,7 @@ fn lower_forecast_hand_activation(
     }
     expected.insert("activation_limit".into(), raw_limit.clone());
 
-    let supplemental = selected_object_payment(ability, raw.get("choices"), ctx.schema_version)?;
+    let supplemental = selected_object_payment(ctx, ability, raw)?;
     if supplemental.is_some() {
         expected.insert("choices".into(), raw["choices"].clone());
     }

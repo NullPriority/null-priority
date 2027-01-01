@@ -130,6 +130,7 @@ pub enum CombatStateFilter {
     Attacking,
     Blocking,
     AttackingOrBlocking,
+    NeitherAttackingNorBlocking,
     Nonattacking,
     AttackingAlone,
     UnblockedAttacking,
@@ -164,6 +165,7 @@ pub enum StackItemFilter {
     LegendaryOrAbility,
     ColorlessOrTriggered,
     CastFromGraveyard,
+    NotCastFromOwnersHand,
     PrintedManaCostHasX,
     CreaturePowerOrToughnessAtMostTwo,
     TargetsPlayer,
@@ -474,6 +476,7 @@ impl ToughnessBound {
 #[serde(rename_all = "snake_case")]
 pub enum ManaValueFilter {
     Even,
+    Odd,
     Equal(u32),
     AtMost(u32),
     AtLeast(u32),
@@ -490,6 +493,7 @@ impl ManaValueFilter {
     pub fn matches_with_source_power(self, mana_value: u32, source_power: Option<i32>) -> bool {
         match self {
             Self::Even => mana_value % 2 == 0,
+            Self::Odd => mana_value % 2 != 0,
             Self::Equal(bound) => mana_value == bound,
             Self::AtMost(bound) => mana_value <= bound,
             Self::AtLeast(bound) => mana_value >= bound,

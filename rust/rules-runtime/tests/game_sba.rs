@@ -1773,7 +1773,14 @@ mod v6_sba_witnesses {
 
     #[test]
     fn saga_final_chapter_waits_for_pending_trigger_and_persists_across_restore() {
-        let catalog = fixture_catalog_v6(vec![saga_def(SAGA, "Test Saga")]);
+        let mut definition = saga_def(SAGA, "Test Saga");
+        let mut chapter = definition.abilities.last().unwrap().clone();
+        chapter.id = format!("{SAGA}:chapter:3");
+        chapter.kind = AbilityKind::Triggered {
+            event: TriggerEvent::SagaChapter { chapter: 3 },
+        };
+        definition.abilities.push(chapter);
+        let catalog = fixture_catalog_v6(vec![definition]);
         let base = make_state(&catalog, 2, vec![card(SAGA, A, Zone::Hand, false)]);
         let saga_hand = base.cards().next().unwrap().reference();
         let mut entered = base.clone();
@@ -1801,12 +1808,31 @@ mod v6_sba_witnesses {
             SbaProgress::Stable
         );
 
-        // At final chapter, Saga waits while its triggered ability is still pending,
-        // including across a save/restore roundtrip.
-        let at_final_waiting = mutate_state(&catalog, &entered, |s| {
+        // A waiting non-chapter entry trigger cannot postpone sacrifice.
+        let unrelated = mutate_state(&catalog, &entered, |s| {
             set_counters(s, saga, json!({ "lore": 3 }));
             s["cards"][&saga.id.0.to_string()]["saga_final_chapter"] = json!(3);
         });
+        assert!(events::has_waiting_trigger_from(&unrelated, saga));
+        assert!(matches!(
+            sba::prepare(&catalog, &unrelated, &apnap).unwrap(),
+            SbaProgress::Ready(_)
+        ));
+
+        // Cross the actual chapter threshold, then save while it is waiting.
+        let mut at_final_waiting = below_final;
+        let third_lore = events::prepare_resolved_counters(
+            &at_final_waiting,
+            vec![events::ResolvedCounterLeg {
+                object: saga,
+                counter: CounterKind::Lore,
+                direction: events::CounterDirection::Place,
+                amount: 1,
+                cause: None,
+            }],
+        ).unwrap();
+        events::commit_counters_with_catalog(&mut at_final_waiting, &catalog, third_lore).unwrap();
+        assert!(events::has_waiting_trigger_from(&at_final_waiting, saga));
         assert_eq!(
             sba::prepare(&catalog, &at_final_waiting, &apnap).unwrap(),
             SbaProgress::Stable
@@ -1832,6 +1858,7 @@ mod v6_sba_witnesses {
             panic!("at-final Saga trigger should drain cleanly");
         };
         assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].ability, format!("{SAGA}:chapter:3"));
         let SbaProgress::Ready(plan) = sba::prepare(&catalog, &restored, &apnap).unwrap() else {
             panic!("Saga at final chapter with no pending trigger must go to graveyard");
         };

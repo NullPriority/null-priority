@@ -269,6 +269,12 @@ pub(super) fn lower_delayed_trigger_with_companion(
         return lower_next_cast_copy(ctx, spec);
     }
 
+    if map.contains_key("same_turn_spell_cast_counter") || map.contains_key("same_turn_noncreature_keyword") {
+        return lower_saga_cast_rider(ctx, map, targets);
+    }
+    if map.get("turn_creature_cast_draw").and_then(Value::as_u64) == Some(2) {
+        return lower_same_turn_creature_enchantment_draw(ctx, map, targets);
+    }
     if map.get("turn_creature_cast_draw").and_then(Value::as_u64) == Some(1) {
         return lower_same_turn_creature_cast_draw(ctx, map, targets);
     }
@@ -361,6 +367,72 @@ pub(super) fn lower_delayed_trigger_with_companion(
     Err(err(
         "delayed_trigger condition must be next_turn_after_sequence upkeep or ending/end_step",
     ))
+}
+
+fn lower_saga_cast_rider(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<LoweredDelayedTrigger> {
+    use _np_rules_native::game::artifacts::cast_watch::SagaCastRider;
+    let fail = || err("recurring cast rider requires its exact untargeted Saga chapter");
+    let (key, rider) = if map.contains_key("same_turn_spell_cast_counter") {
+        ("same_turn_spell_cast_counter", SagaCastRider::Counter)
+    } else {
+        ("same_turn_noncreature_keyword", SagaCastRider::DoubleStrike)
+    };
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let chapter = ability.event.strip_prefix("saga.chapter.").and_then(|chapter| chapter.parse::<u8>().ok())
+        .ok_or_else(fail)?;
+    if ctx.schema_version < 6 || !rider.valid_chapter(chapter) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || !targets.is_empty() || ability.target_schema.is_some() || ability.active_zone != "battlefield"
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || !map_has_exact_keys(map, &["op", "controller", key])
+        || map["op"] != "delayed_trigger" || map["controller"] != "$controller"
+        || map[key].as_u64() != Some(1)
+        || ![rider.capability(), "counter.producer.saga_lore", "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap", "target.revalidate_resolution"]
+            .into_iter().all(|capability| ctx.has_capability(capability))
+    {
+        return Err(fail());
+    }
+    let companion_ability_id = companion_ability_id(ctx)?;
+    Ok(LoweredDelayedTrigger {
+        schedule: Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SagaCastRider { rider }, ability_id: companion_ability_id.clone(),
+            bind_source: false, object_binding: None,
+        },
+        companion_ability_id,
+        companion_instructions: vec![rider.effect()],
+    })
+}
+
+fn lower_same_turn_creature_enchantment_draw(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<LoweredDelayedTrigger> {
+    if map != serde_json::json!({
+        "op":"delayed_trigger", "controller":"$controller",
+        "entry_types":["creature","enchantment"], "turn_creature_cast_draw":2,
+    }).as_object().unwrap()
+        || !targets.is_empty() || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || !ctx.current_ability.is_some_and(|ability|
+            ability.target_schema.is_none() && matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map)))
+        || !["trigger.delayed.same_turn_creature_enchantment_draw", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap", "zone.draw.library_to_hand"].into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("creature or enchantment entry watcher requires the complete untargeted spell"));
+    }
+    let companion_ability_id = companion_ability_id(ctx)?;
+    Ok(LoweredDelayedTrigger {
+        schedule: Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries,
+            ability_id: companion_ability_id.clone(), bind_source: false, object_binding: None,
+        },
+        companion_ability_id,
+        companion_instructions: vec![Operation::Draw { amount: 1 }],
+    })
 }
 
 fn lower_same_turn_creature_cast_draw(
@@ -887,8 +959,15 @@ fn collect_from_effect_value(
         return Ok(());
     };
     match op {
-        "choose_attacking_token_destinations" => {
-            super::tokens::myriad::lower_choose_attacking_token_destinations(ctx, map, targets, derivatives)?;
+        "choose_attacking_token_destinations" | "populate"
+            if op == "choose_attacking_token_destinations"
+                || map.get("schema_version").and_then(Value::as_u64) == Some(3) =>
+        {
+            if op == "populate" {
+                super::tokens::populate::lower_populate_with_cleanup(ctx, map, targets)?;
+            } else {
+                super::tokens::myriad::lower_choose_attacking_token_destinations(ctx, map, targets, derivatives)?;
+            }
             companions.push(AbilityDefinition {
                 id: companion_ability_id(ctx)?,
                 kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
@@ -914,12 +993,17 @@ fn collect_from_effect_value(
                 return Ok(());
             }
             let lowered = lower_delayed_trigger_with_companion(ctx, map, targets, derivatives)?;
+            let companion_targets = match &lowered.schedule {
+                Operation::ScheduleDelayedTrigger { timing: DelayedScheduleTiming::SagaCastRider { rider }, .. } =>
+                    vec![rider.target()],
+                _ => Vec::new(),
+            };
             companions.push(AbilityDefinition {
                 id: lowered.companion_ability_id,
                 kind: AbilityKind::Triggered {
                     event: TriggerEvent::DelayedBoundary,
                 },
-                targets: Vec::new(),
+                targets: companion_targets,
                 instructions: lowered.companion_instructions,
                 costs: None,
                 modes: Vec::new(),
@@ -1702,14 +1786,6 @@ mod tests {
                 "next_end_step_land_untap_version",
                 "next_end_step_land_untap_version",
             ),
-            (
-                "same_turn_noncreature_keyword",
-                "same_turn_noncreature_keyword",
-            ),
-            (
-                "same_turn_spell_cast_counter",
-                "same_turn_spell_cast_counter",
-            ),
             ("next_creature_cast_haste", "next_creature_cast_haste"),
             (
                 "next_creature_cast_entry_counter",
@@ -1748,6 +1824,51 @@ mod tests {
                     err.message
                 );
             }
+        }
+
+        use _np_rules_native::game::artifacts::cast_watch::SagaCastRider;
+        for (key, chapter, rider) in [
+            ("same_turn_noncreature_keyword", 3, SagaCastRider::DoubleStrike),
+            ("same_turn_spell_cast_counter", 2, SagaCastRider::Counter),
+            ("same_turn_spell_cast_counter", 3, SagaCastRider::Counter),
+        ] {
+            let mut invalid = slowtrip.as_object().unwrap().clone();
+            invalid.insert(key.into(), json!(1));
+            assert_eq!(
+                lower_delayed_trigger(&ctx_v6, &invalid, &[], &mut Vec::new())
+                    .unwrap_err().message,
+                "recurring cast rider requires its exact untargeted Saga chapter",
+            );
+
+            let mut exact = json!({"op": "delayed_trigger", "controller": "$controller"});
+            exact[key] = json!(1);
+            let mut ability = make_ability("saga-rider", &format!("saga.chapter.{chapter}"), "battlefield");
+            ability.capability_dependencies = [
+                rider.capability(), "counter.producer.saga_lore", "trigger.event.normalized_spell_cast",
+                "trigger.placement.apnap", "target.revalidate_resolution",
+            ].map(str::to_owned).to_vec();
+            ability.effects = vec![exact.clone()];
+            let lower = |ability: &AbilityIR, node: &Value| {
+                let ctx = make_ctx(&record, &program, ability, 6, 0);
+                lower_delayed_trigger_with_companion(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+            };
+            let lowered = lower(&ability, &exact).unwrap();
+            assert_eq!(lowered.schedule, Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::SagaCastRider { rider },
+                ability_id: "saga-rider:delayed:0".into(),
+                bind_source: false,
+                object_binding: None,
+            });
+            assert_eq!(lowered.companion_instructions, vec![rider.effect()]);
+            let mut changed_controller = exact.clone();
+            changed_controller["controller"] = json!("$opponent");
+            let mut wrong_controller = ability.clone();
+            wrong_controller.effects = vec![changed_controller.clone()];
+            assert_eq!(lower(&wrong_controller, &changed_controller).unwrap_err().message,
+                "recurring cast rider requires its exact untargeted Saga chapter");
+            ability.event = "saga.chapter.1".into();
+            assert_eq!(lower(&ability, &exact).unwrap_err().message,
+                "recurring cast rider requires its exact untargeted Saga chapter");
         }
 
         // Missing capability, missing stack label and a string cost remain invalid.
@@ -2049,6 +2170,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn ordinary_populate_has_no_delayed_companion_and_incomplete_cleanup_is_denied() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = make_ability("populate", "resolve", "stack");
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+        let mut derivatives = Vec::new();
+        let normal = [json!({"op": "populate", "player": "$controller"})];
+        assert!(collect_delayed_trigger_companions(&ctx, &normal, &[], &mut derivatives)
+            .unwrap().is_empty());
+        let incomplete = [json!({"op": "populate", "schema_version": 3})];
+        assert!(collect_delayed_trigger_companions(&ctx, &incomplete, &[], &mut derivatives)
+            .is_err());
+        assert!(derivatives.is_empty());
     }
 
     #[test]

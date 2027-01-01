@@ -36,6 +36,62 @@ use super::common::{
 use super::query::{lower_conditional_receiver, lower_fixed_query_target};
 use super::attachment::is_empty_array;
 
+pub(super) fn lower_counter_placement_hexproof(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, map: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    require_capabilities(ability, &[
+        "condition.history.fixed_public_query", "condition.history.plus_one_counter_placement",
+        "continuous.ability.fixed_query_keyword_grant", "target.protection.hexproof_permanent",
+    ])?;
+    if map["modifier"] != serde_json::json!({"add_abilities":["Hexproof"]}) {
+        return Err(LoweringError::native("counter-placement grant requires its exact hexproof rider"));
+    }
+    let condition = has_exact_keys(
+        &map["condition"], &["exclude_source", "predicate", "target_controller"],
+        "counter-placement receiver",
+    )?;
+    if condition["exclude_source"].as_bool() != Some(false)
+        || condition["target_controller"].as_str() != Some("source_controller")
+    {
+        return Err(LoweringError::native("counter-placement hexproof requires all controlled creature receivers"));
+    }
+    let predicate = crate::lowering::predicates::lower_object_predicate_ext(
+        &condition["predicate"], Some(&[Zone::Battlefield]), Some(ControllerRelation::ContextController),
+        Some(false), ctx.schema_version, true, false, false,
+    )?;
+    if predicate != (ObjectPredicate {
+        zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+        controller:ControllerRelation::ContextController, ..ObjectPredicate::default()
+    }) {
+        return Err(LoweringError::native("counter-placement hexproof requires a controlled creature predicate"));
+    }
+    build_envelope(
+        ctx, RecipientBinding::Battlefield { predicate },
+        _np_rules_native::game::layers::Modifier { keywords:vec![Keyword::Hexproof], ..empty_modifier() },
+        ContinuousQualifiers { condition: Some(PublicCondition::ControllerPutPlusOneOnRecipientThisTurn),
+            ..Default::default() },
+    )
+}
+
+pub(super) fn lower_combat_counterpart_lifelink(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    require_handler(handler, "continuous.ability.combat-counterpart-lifelink.v1", 1, EVENT_EVALUATE,
+        &["event", "schema_version", "handler_id"])?;
+    require_capabilities(ability, &["continuous.ability.combat_counterpart_lifelink", "damage.result.lifelink"])?;
+    if ctx.schema_version < 6 || !super::common::source_face_types(ctx)?.0.iter().any(|t| t == "creature") {
+        return Err(LoweringError::native("combat counterpart lifelink requires a creature source"));
+    }
+    build_envelope(
+        ctx, RecipientBinding::SourceBlockCounterpartObject {
+            predicate: super::common::bare_creature_predicate(),
+        },
+        _np_rules_native::game::layers::Modifier { keywords: vec![Keyword::Lifelink], ..empty_modifier() },
+        ContinuousQualifiers::default(),
+    )
+}
+
 fn parse_protection_subtype_list(raw: &Value, label: &str) -> LoweringResult<Vec<String>> {
     let items = raw
         .as_array()

@@ -185,6 +185,38 @@ pub(super) fn half_own_cast_x(
     }
 }
 
+pub(super) fn is_exact_commander_x_draw_mode(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    effect: &serde_json::Map<String, serde_json::Value>,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+) -> bool {
+    use _np_rules_native::game::artifacts::TargetRequirement;
+    use serde_json::{Value, json};
+    let Some(ability) = ctx.current_ability else { return false };
+    let Some(schema) = ability.target_schema.as_ref() else { return false };
+    let draw = json!({"op":"draw","player":"$target.0","private":true,
+        "count":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}});
+    let mill = json!({"op":"mill","player":"$target.0",
+        "count":{"kind":"cast_x_effect_amount","coefficient":2,"schema_version":2}});
+    let mode = |id, program| schema.get("modes").and_then(|modes| modes.get(id))
+        .is_some_and(|entry| {
+            entry.get("effects").and_then(Value::as_array).is_some_and(|body| body.as_slice() == [program])
+                && entry.get("groups").and_then(Value::as_array).is_some_and(|g| matches!(g.as_slice(), [target]
+                    if target.get("categories") == Some(&json!(["player"]))
+                        && target.get("zones") == Some(&json!(["player"]))
+                        && target.get("count").and_then(Value::as_u64) == Some(1)
+                        && target.get("player_relation").is_none_or(|relation| relation == "any")))
+        });
+    ctx.schema_version >= 6 && ctx.current_mode == Some(0) && ctx.current_instruction_index == Some(0)
+        && ctx.instruction_child_depth == 0 && ability.event == "resolve" && ability.active_zone == "stack"
+        && targets == [TargetRequirement::Player]
+        && draw.as_object() == Some(effect)
+        && ability.has_capability("choice.modal.commander_cast_x_draw_or_mill")
+        && ability.has_capability("choice.modal.commander_cast_both")
+        && schema.get("cast_mode_limit") == Some(&json!({"condition":"controls_commander","schema_version":1}))
+        && mode("mode_1",draw) && mode("mode_2",mill)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

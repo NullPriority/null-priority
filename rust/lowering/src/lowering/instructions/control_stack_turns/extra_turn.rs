@@ -58,7 +58,7 @@ pub(crate) fn lower_extra_turn_tail(
 
     let recipient = match str_field(map, "player") {
         Some("$controller") => {
-            if !targets.is_empty() {
+            if !targets.is_empty() && !is_destroy_draw_then_extra_turn(ctx, map, targets) {
                 return Err(err(
                     "extra_turn for `$controller` does not accept announced targets",
                 ));
@@ -85,6 +85,37 @@ pub(crate) fn lower_extra_turn_tail(
     };
 
     Ok(Operation::ExtraTurn { recipient })
+}
+
+fn is_destroy_draw_then_extra_turn(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> bool {
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::ObjectPredicate;
+    use _np_rules_native::game::state::Zone;
+    let turn = json!({"op":"extra_turn","player":"$controller","source":"$source"});
+    ctx.schema_version >= 6 && ctx.current_instruction_index == Some(2)
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && turn.as_object() == Some(map)
+        && targets == [TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], ..Default::default()
+        }}, TargetRequirement::Player]
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack"
+                && ability.destination.as_deref() == Some("exile") && ability.modes.is_empty()
+                && ["permanent.destroy.effect","resolution.effect_program.grouped_destroy_draw_extra_turn",
+                    "target.revalidate_resolution","turn.extra.fixed_after_current","zone.draw.library_to_hand",
+                    "zone.exile.resolving_spell"].iter().all(|cap| ability.has_capability(cap))
+                && ability.target_schema.as_ref() == Some(&json!({"groups":[
+                    {"categories":["permanent"],"id":"clause_0","max":1,"min":1,"zones":["battlefield"]},
+                    {"categories":["player"],"id":"clause_1","max":1,"min":1,"player_relation":"any","zones":["player"]},
+                ]}))
+                && ability.effects == [
+                    json!({"op":"destroy","card":"$target_group.clause_0.0"}),
+                    json!({"op":"draw","player":"$target_group.clause_1.0","count":4,"private":true}),
+                    turn,
+                ]
+        })
 }
 
 pub(crate) fn has_grouped_turn_and_return(ability: &crate::lowering::input::AbilityIR) -> bool {
@@ -121,6 +152,43 @@ pub(crate) fn lower_grouped_turn_and_return(
     let index=ctx.current_instruction_index.filter(|&index| ability.effects.get(index)==Some(effect))
         .ok_or_else(bad)?;
     terms.get(index).cloned().ok_or_else(bad)
+}
+
+#[cfg(test)]
+#[test]
+fn grouped_extra_turn_and_return_preserve_independent_bindings() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+
+    let mut ability = AbilityIR {
+        event: "resolve".into(), active_zone: "stack".into(), destination: Some("exile".into()),
+        capability_dependencies: [
+            "target.revalidate_resolution", "turn.extra.fixed_after_current",
+            "permanent.return.owner_hand", "resolution.effect.fixed_homogeneous_target_set",
+            "target.permanent.characteristic_predicate", "zone.exile.resolving_spell",
+        ].into_iter().map(String::from).collect(),
+        effects: vec![json!({"op":"extra_turn","player":"$target_group.clause_0.0","source":"$source"}),
+            json!({"op":"return_permanent_targets_to_owner_hand","cards":"$target_group.clause_1","maximum_targets":1})],
+        target_schema: Some(json!({"groups":[
+            {"categories":["player"],"id":"clause_0","max":1,"min":1,"player_relation":"any","zones":["player"]},
+            {"categories":["permanent"],"id":"clause_1","max":1,"min":0,"types_none":["land"],"zones":["battlefield"]}
+        ]})),
+        ..Default::default()
+    };
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let lower = |ability: &AbilityIR, index| {
+        let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(index);
+        ctx.current_ability = Some(ability);
+        let groups = crate::lowering::targets::lower_target_groups(&ctx, ability.target_schema.as_ref().unwrap())?;
+        lower_grouped_turn_and_return(&ctx, &ability.effects[index], &[], &groups)
+    };
+    assert_eq!(lower(&ability, 0).unwrap(), Operation::ExtraTurn {
+        recipient: RecipientRef::AnnouncedPlayerSet { group: 0 },
+    });
+    assert_eq!(lower(&ability, 1).unwrap(), Operation::ReturnToHandTargets { targets: vec![1] });
+    ability.effects[0]["player"] = json!("$target_group.clause_1.0");
+    assert!(lower(&ability, 0).is_err());
 }
 
 fn lower_opponent_cast_color_turn(

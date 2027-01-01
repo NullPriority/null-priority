@@ -125,6 +125,29 @@ pub(crate) fn lower_move_if_in_zone(
             require_zone_change_counter: true,
         });
     }
+    if map.get("expected_object_identity").and_then(Value::as_str) == Some("$context.discarded_logical_object_id") {
+        let exact = serde_json::json!({
+            "op":"move_if_in_zone","card":"$context.card","destination":"hand",
+            "from":"$context.to","expected_object_identity":"$context.discarded_logical_object_id",
+        });
+        let valid = ctx.current_ability.is_some_and(|ability|
+            ability.event == "card.discarded.opponent_effect.self"
+                && ability.active_zone == "public_discard_destination"
+                && ability.event_condition.is_none() && ability.target_schema.is_none()
+                && matches!(ability.effects.as_slice(), [effect] if effect == &exact)
+                && ["permanent.return.owner_hand","trigger.source.opponent_effect_discard",
+                    "zone.discard.typed_cause","trigger.placement.apnap"]
+                    .iter().all(|cap| ability.has_capability(cap)));
+        if !valid || !targets.is_empty() || ctx.has_instruction_children()
+            || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+            || exact.as_object() != Some(map)
+        {
+            return Err(err("opponent-effect discard return requires its exact arrival identity and owner"));
+        }
+        return Ok(Operation::MoveEventCardToOwnerZone {
+            destination: Zone::Hand, position: None, require_zone_change_counter: true,
+        });
+    }
     if map.contains_key("expected_object_identity") {
         let exact = serde_json::json!({
             "op": "move_if_in_zone", "card": "$context.card",

@@ -43,6 +43,31 @@ fn scoped_slot(mode: ModeId, slot: &str) -> String {
     format!("mode_{}_{slot}", mode.0)
 }
 
+fn occurrence_slot(mode: ModeId, ordinal: u16, slot: &str) -> String {
+    format!("mode_{}_occurrence_{ordinal}_{slot}", mode.0)
+}
+
+fn choice_scope(slot: &str) -> Option<(ModeId, Option<u16>, &str)> {
+    let (mode, target) = slot.strip_prefix("mode_")?.split_once('_')?;
+    let mode = ModeId(parse_canonical_u16(mode)?);
+    if let Some(rest) = target.strip_prefix("occurrence_") {
+        let (ordinal, target) = rest.split_once('_')?;
+        return Some((mode, Some(parse_canonical_u16(ordinal)?), target));
+    }
+    Some((mode, None, target))
+}
+
+fn occurrence_local(ability: &AbilityDefinition) -> bool {
+    // Any artifact that reaches action discovery has passed its versioned admission.
+    crate::game::artifacts::target_plan::uses_occurrence_local_modes(ability, 6)
+}
+
+fn selected_occurrence_slot(branches: &[&ModeDefinition], slot: &str) -> bool {
+    matches!(choice_scope(slot), Some((mode, Some(ordinal), "target_0"))
+        if branches.iter().filter(|branch| branch.id == mode && !branch.targets.is_empty()).count()
+            > usize::from(ordinal))
+}
+
 pub fn mode_id(choice: &ChoiceValue) -> Option<ModeId> {
     let ChoiceValue::Option { id } = choice else {
         return None;
@@ -56,8 +81,8 @@ pub fn mode_target_index(slot: &str) -> Option<(ModeId, usize)> {
 }
 
 pub(super) fn mode_slot_parts(slot: &str) -> Option<(ModeId, &str)> {
-    let (mode, target) = slot.strip_prefix("mode_")?.split_once('_')?;
-    Some((ModeId(parse_canonical_u16(mode)?), target))
+    let (mode, _, target) = choice_scope(slot)?;
+    Some((mode, target))
 }
 
 pub fn offered_modal_branches<'a>(
@@ -720,9 +745,18 @@ fn offer_in_with_rule(
         };
         options.push(option(branch.id));
         for mut slot in slots {
-            slot.id = scoped_slot(branch.id, &slot.id);
-            slot.min = 0;
-            dependent.push(slot);
+            if occurrence_local(ability) {
+                for ordinal in 0..rule.bounds.max {
+                    let mut occurrence = slot.clone();
+                    occurrence.id = occurrence_slot(branch.id, ordinal, &slot.id);
+                    occurrence.min = 0;
+                    dependent.push(occurrence);
+                }
+            } else {
+                slot.id = scoped_slot(branch.id, &slot.id);
+                slot.min = 0;
+                dependent.push(slot);
+            }
         }
     }
     let bounds = rule.bounds;
@@ -788,6 +822,9 @@ fn select_modes_with_rule<'a>(
         chosen_order.push(branch);
     }
     let ordered: Vec<_> = if rule.allow_repeat {
+        if occurrence_local(ability) {
+            chosen_order.sort_by_key(|branch| branch.id);
+        }
         chosen_order
     } else {
         ability
@@ -801,11 +838,21 @@ fn select_modes_with_rule<'a>(
     } else if !ordered.is_empty() {
         return Err(invalid("Non-modal ability cannot accept mode selections"));
     }
-    for input in &selection.choices {
-        if input.slot.starts_with("mode_")
-            && mode_slot_parts(&input.slot).is_none_or(|(id, _)| !selected_set.contains(&id))
+    if occurrence_local(ability) {
+        let mut slots = BTreeSet::new();
+        if selection.choices.iter().filter(|input| input.slot.starts_with("mode_"))
+            .any(|input| !selected_occurrence_slot(&ordered, &input.slot) || !slots.insert(&input.slot))
         {
-            return Err(invalid("A dependent value belongs to an unselected mode"));
+            return Err(invalid("A dependent target belongs to an unselected or duplicate mode occurrence"));
+        }
+    } else {
+        for input in &selection.choices {
+            if input.slot.starts_with("mode_")
+                && !choice_scope(&input.slot).is_some_and(|(id, ordinal, _)|
+                    ordinal.is_none() && selected_set.contains(&id))
+            {
+                return Err(invalid("A dependent value belongs to an unselected mode"));
+            }
         }
     }
     Ok(ordered)
@@ -916,6 +963,31 @@ fn quote_modes_with_used(
                 .updates
                 .push(QuoteDomainUpdate::constrained(mode_slot));
         }
+    }
+    if occurrence_local(ability) {
+        let mut active = 0;
+        let expected_targets: usize = selected.iter().map(|branch| branch.targets.len()).sum();
+        for mut slot in envelope.into_iter().filter(|slot| slot.id != MODE_SLOT) {
+            if selected_occurrence_slot(&selected, &slot.id) {
+                active += 1;
+                slot.min = 1;
+                match choice_values(prefix, &slot.id) {
+                    [] => {
+                        result.complete = false;
+                        result.next.push(slot.clone());
+                    }
+                    [choice] if slot.options.contains(choice) => {}
+                    _ => return Err(invalid("Illegal target for the selected mode occurrence")),
+                }
+                result.updates.push(QuoteDomainUpdate::constrained(&slot));
+            } else {
+                result.updates.push(QuoteDomainUpdate::inactive(slot.id));
+            }
+        }
+        if active != expected_targets {
+            return Err(illegal("A selected mode occurrence has no legal target"));
+        }
+        return Ok(result);
     }
     for slot in envelope {
         if mode_slot_parts(&slot.id)
@@ -1103,8 +1175,20 @@ fn declare_in_with_used(
         damage_shares: Vec::new(),
     };
     let frame = CharacteristicRead::new(state, catalog);
+    let mut ordinals = BTreeMap::<ModeId, u16>::new();
     for branch in branches {
-        let selection = branch_with_paid_x(branch, selection)?;
+        let selection = if occurrence_local(ability) {
+            let ordinal = ordinals.entry(branch.id).or_default();
+            let slot = occurrence_slot(branch.id, *ordinal, "target_0");
+            *ordinal += 1;
+            Selection { choices: if branch.targets.is_empty() {
+                Vec::new()
+            } else {
+                vec![ChoiceInput { slot: "target_0".into(), values: choice_values(selection, &slot).to_vec() }]
+            } }
+        } else {
+            branch_with_paid_x(branch, selection)?
+        };
         result.modes.push(branch.id);
         if branch.target_groups.is_empty() {
             result.targets.extend(announced_scoped_requirements(
@@ -1502,6 +1586,9 @@ pub(super) fn bound_mode_parts_with_rule<'a>(
     validate_mode_bounds_for_rule(rule, ability.modes.len(), modes.len(), true)
         .map_err(|_| saved("Saved modal declaration changed the exact mode count"))?;
     let selected: Vec<_> = if rule.allow_repeat {
+        if occurrence_local(ability) && !modes.is_sorted() {
+            return Err(saved("Saved occurrence-local modes changed printed order"));
+        }
         modes
             .iter()
             .map(|mode| {

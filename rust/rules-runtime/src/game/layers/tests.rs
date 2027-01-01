@@ -264,6 +264,65 @@ fn growth(catalog: &Catalog) -> Modifier {
 }
 
 #[test]
+fn characteristic_definitions_follow_the_source_across_zones_without_changing_identity() {
+    use crate::game::artifacts::{CharacteristicDefinition, fixture_ability, fixture_catalog_v6};
+
+    let mut party = card(BEARS, "Party member", CardType::Creature, ManaColor::Green, 1, 1);
+    party.power = Some(2);
+    party.toughness = Some(2);
+    party.subtypes = vec!["human".into()];
+    party.abilities.push(fixture_ability(
+        format!("{BEARS}:static:front:n1"),
+        AbilityKind::CharacteristicDefinition { definition: CharacteristicDefinition::AdditionalPartyTypes },
+        vec![], vec![],
+    ));
+    let mut chromatic = card(DRAKE, "All colors", CardType::Artifact, ManaColor::Colorless, 4, 0);
+    chromatic.abilities.push(fixture_ability(
+        format!("{DRAKE}:static:front:n1"),
+        AbilityKind::CharacteristicDefinition { definition: CharacteristicDefinition::AllColors },
+        vec![], vec![],
+    ));
+    let mut malformed = party.clone();
+    malformed.abilities[1].targets = vec![TargetRequirement::Creature];
+    assert!(fixture_catalog_v6(vec![malformed]).is_err());
+
+    let catalog = fixture_catalog_v6(vec![party, chromatic]).unwrap();
+    let fixture = Fixture {
+        game_id: "characteristic-definition-zones".into(), seed: 63, first_player: A,
+        config: GameConfig::default(),
+        players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+        cards: [BEARS, DRAKE].into_iter().map(|definition| FixtureCard {
+            definition: definition.into(), owner: A, controller: A, zone: Zone::Hand,
+            tapped: false, commander: false,
+        }).collect(),
+    };
+    let mut state = State::from_fixture(&catalog, fixture).unwrap();
+    let mut member = state.cards().find(|object| object.definition == BEARS).unwrap().reference();
+    let mut artifact = state.cards().find(|object| object.definition == DRAKE).unwrap().reference();
+    for zone in [Zone::Hand, Zone::Battlefield, Zone::Graveyard, Zone::Exile] {
+        assert_eq!(state.object(member).unwrap().zone, zone);
+        let facts = super::forms::early_facts(&state, &catalog, state.object(member).unwrap()).unwrap();
+        for subtype in ["human", "cleric", "rogue", "warrior", "wizard"] {
+            assert!(facts.subtypes.iter().any(|actual| actual == subtype));
+        }
+        assert!(!facts.all_creature_types);
+        let facts = super::forms::early_facts(&state, &catalog, state.object(artifact).unwrap()).unwrap();
+        assert_eq!(facts.colors.len(), 5);
+        assert!(facts.colors.contains(&ManaColor::Blue));
+        assert!(facts.colors.contains(&ManaColor::Red));
+        assert!(catalog.card(DRAKE).unwrap().color_identity.is_empty());
+        let Some(next) = (match zone {
+            Zone::Hand => Some(Zone::Battlefield),
+            Zone::Battlefield => Some(Zone::Graveyard),
+            Zone::Graveyard => Some(Zone::Exile),
+            _ => None,
+        }) else { break };
+        member = state.move_object(member, next, Some(A)).unwrap();
+        artifact = state.move_object(artifact, next, Some(A)).unwrap();
+    }
+}
+
+#[test]
 fn transformed_face_uses_its_live_defined_stats_with_the_same_occurrence() {
     use crate::game::artifacts::{CardFaceDefinition, CardLayout, fixture_catalog_v6};
     use crate::game::state::FaceState;
@@ -564,6 +623,7 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     let applied_turn = state.turn_sequence();
     state.continuous_effects.push(TimedModifier {
         target: future,
+        base_toughness_timestamp: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn,
         modifier: growth(&catalog),
@@ -598,6 +658,7 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
     let (catalog, state) = setup();
     let entry = TimedModifier {
         target: permanent(&state, BEARS),
+        base_toughness_timestamp: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: growth(&catalog),
@@ -648,6 +709,7 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
     assert!(state.continuous_effects.is_empty());
     let entry = TimedModifier {
         target,
+        base_toughness_timestamp: None,
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: Modifier {
@@ -1433,6 +1495,83 @@ fn characteristic_definition_live_life_mana_and_named_counters_read_current_game
             let exile = state.move_object(source, Zone::Exile, None).unwrap();
             let facts = current_characteristics(&state, &catalog, exile).unwrap().unwrap();
             assert_eq!((facts.power, facts.toughness), (Some(33), Some(33)));
+        }
+    }
+}
+
+#[test]
+fn opponent_defining_stats_follow_visible_counts_and_chosen_color_incarnation() {
+    use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+    use crate::game::artifacts::quantity::OpponentCharacteristicMetric as Metric;
+    use crate::game::events::{self, ZoneProgress, ZoneProposal, ZoneSelection};
+    use crate::game::artifacts::EntryRule;
+    let c = SeatId(2);
+    let stats = |state: &State, catalog: &Catalog, object: ObjectRef| {
+        let facts = current_characteristics(state, catalog, object).unwrap()
+            .expect("the exact incarnation must remain present in its current zone");
+        facts.power.zip(facts.toughness)
+            .expect("the characteristic-defining abilities set both stats in all zones")
+    };
+    let hand = |seat, definition: &str| FixtureCard {
+        definition: definition.into(), owner: seat, controller: seat, zone: Zone::Hand,
+        tapped: false, commander: false,
+    };
+    for metric in [Metric::LargestHand, Metric::HalfHighestLifeRoundedUp, Metric::PermanentsOfSourceChosenColor] {
+        let mut subject = card(ADELINE, "Opponent CDA fixture", CardType::Creature, ManaColor::Green, 1, 1);
+        if metric == Metric::PermanentsOfSourceChosenColor {
+            subject.abilities.push(fixture_ability(format!("{ADELINE}:color"),
+                AbilityKind::Entry { rule: EntryRule::ChooseColor }, vec![], vec![]));
+        }
+        for characteristic in [EffectiveStat::Power, EffectiveStat::Toughness] {
+            subject.abilities.push(fixture_ability(format!("{ADELINE}:{characteristic:?}"),
+                AbilityKind::StatDefinition {definition: DefinedStat {
+                    characteristic,
+                    quantity: QueryQuantity { domain: QueryDomain::OpponentCharacteristicValue(metric),
+                        predicate: ObjectPredicate::default(), reduction: QueryReduction::Count },
+                    offset: 0,
+                }}, vec![], vec![]));
+        }
+        let mut definitions = witness_cards();
+        definitions.push(subject);
+        let catalog = fixture_catalog_v6(definitions).unwrap();
+        let mut setup = fixture();
+        setup.cards.retain(|card| card.definition != ANTHEM && card.zone != Zone::Hand);
+        setup.players.push(FixturePlayer { label: "C".into(), life: 41 });
+        setup.cards.extend([hand(A, ADELINE), hand(B, FOREST), hand(B, FOREST), hand(c, FOREST)]);
+        let mut state = State::from_fixture(&catalog, setup).unwrap();
+        let source = state.cards().find(|card| card.definition == ADELINE).unwrap().reference();
+        assert_eq!(state.object(source).unwrap().zone, Zone::Hand);
+        match metric {
+            Metric::LargestHand => {
+                assert_eq!(stats(&state,&catalog,source), (2,2));
+                let extra = state.cards().find(|card| card.zone == Zone::Hand && card.owner == B)
+                    .unwrap().reference();
+                state.move_object(extra, Zone::Graveyard, None).unwrap();
+                assert_eq!(stats(&state,&catalog,source), (1,1));
+            }
+            Metric::HalfHighestLifeRoundedUp => {
+                assert_eq!(stats(&state,&catalog,source), (21,21));
+                state.add_life(c, -4).unwrap();
+                state.add_life(A, 100).unwrap();
+                assert_eq!(stats(&state,&catalog,source), (20,20));
+            }
+            Metric::PermanentsOfSourceChosenColor => {
+                assert_eq!(stats(&state,&catalog,source), (0,0));
+                let enter = ZoneProposal::for_object(&state,source,Zone::Battlefield,Some(A)).unwrap();
+                let ZoneProgress::Awaiting(waiting) = events::prepare_zone_change(&state,&catalog,vec![enter]).unwrap()
+                    else { panic!("expected native color choice"); };
+                let ZoneProgress::Complete(plan) = events::resume_zone_change(&state,&catalog,waiting,
+                    ZoneSelection::ChooseColor { color: ManaColor::Green }).unwrap()
+                    else { panic!("color choice did not finish"); };
+                let arrival = events::commit_zone_change(&mut state,&catalog,plan).unwrap()[0].object;
+                let bear = permanent(&state,BEARS);
+                let initial = stats(&state,&catalog,arrival);
+                state.change_control(bear,B).unwrap();
+                assert_eq!(stats(&state,&catalog,arrival),(initial.0+1,initial.1+1));
+                let exile = state.move_object(arrival,Zone::Exile,None).unwrap();
+                assert_eq!(state.object(exile).unwrap().zone, Zone::Exile);
+                assert_eq!(stats(&state,&catalog,exile),(0,0));
+            }
         }
     }
 }
@@ -2974,6 +3113,33 @@ fn native_real_atlas_and_idol_require_live_controller_conditions() {
         card.controller == A && card.kind == crate::game::state::ObjectKind::Token
     }));
     assert!(!has_offer(&game, &draw_with_idol));
+}
+
+#[test]
+fn land_type_replacement_expires_on_the_current_controllers_untap_and_preserves_older_set() {
+    use crate::game::artifacts::{fixture_catalog_v6,entry::BasicLandType};
+    let land = witness_cards().into_iter().find(|card| card.id == FOREST)
+        .expect("the Forest fixture has its V6 land mana ability");
+    let catalog=fixture_catalog_v6(vec![land]).unwrap();
+    let mut fixture=fixture();
+    fixture.cards.retain(|row| row.definition==FOREST && row.zone==Zone::Battlefield);
+    let mut state=State::from_fixture(&catalog,fixture).unwrap();
+    crate::game::events::enable_event_time(&mut state).unwrap();
+    let subject=permanent(&state,FOREST);
+    set_basic_land_type_for_duration(&mut state,&catalog,&[subject],BasicLandType::Island,Duration::ZoneObject).unwrap();
+    set_basic_land_type_for_duration(&mut state,&catalog,&[subject],BasicLandType::Swamp,Duration::UntilRecipientControllerUntap).unwrap();
+    let types=|state:&State| current_characteristics(state,&catalog,subject).unwrap().unwrap().subtypes;
+    assert!(types(&state).iter().any(|kind|kind.eq_ignore_ascii_case("swamp")));
+    assert!(!types(&state).iter().any(|kind|kind.eq_ignore_ascii_case("island")));
+    state.change_control(subject,B).unwrap();
+    let wire=serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    let mut state=serde_json::from_slice::<Snapshot>(&wire).unwrap().restore(&catalog).unwrap();
+    expire_end_of_turn(&mut state);
+    expire_on_recipient_controller_untap(&mut state,A);
+    assert!(types(&state).iter().any(|kind|kind.eq_ignore_ascii_case("swamp")));
+    expire_on_recipient_controller_untap(&mut state,B);
+    assert!(types(&state).iter().any(|kind|kind.eq_ignore_ascii_case("island")));
+    assert!(!types(&state).iter().any(|kind|kind.eq_ignore_ascii_case("swamp")));
 }
 
 #[test]

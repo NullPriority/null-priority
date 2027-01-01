@@ -428,6 +428,29 @@ def _printed_inset_x(record, face_name, oracle_text):
     return native_announced_inset_text(without_parenthetical_reminder(oracle_text).strip(), re)
 
 
+def _paid_x_split_flying_damage_face(record, face_name: str | None, oracle_text: str) -> bool:
+    from .oracle_source_text import without_parenthetical_reminder
+
+    if record.layout != "split" or len(record.faces) != 2 or not face_name:
+        return False
+    matches = [(index, face) for index, face in enumerate(record.faces) if face.get("name") == face_name]
+    if len(matches) != 1:
+        return False
+    index, face = matches[0]
+    if (face.get("oracle_text") != oracle_text
+            or not re.match(r"(?:Instant|Sorcery)\b", str(face.get("type_line", "")))
+            or not re.fullmatch(r"\{X\}(?:\{[0-9]+\}|\{[WUBRGC]\})+", str(face.get("mana_cost", "")))):
+        return False
+    lines = without_parenthetical_reminder(oracle_text).strip().splitlines()
+    if len(lines) == 2 and index == 1 and lines[0].strip() == "Aftermath":
+        lines = lines[1:]
+    return len(lines) == 1 and re.fullmatch(
+        rf"{re.escape(face_name)} deals X damage to each creature with(?:out)? flying\.",
+        lines[0].strip(),
+        re.IGNORECASE,
+    ) is not None
+
+
 def _library_spell_compiler(record, is_spell, oracle_text, compile_effect):
     from .public_library_pile_templates import public_library_piles_template
     from ..rules.private_opponent_library_cast_shapes import private_opponent_top_two_play_template
@@ -650,7 +673,10 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         return library_compiler
 
     _, symbols = mana_cost_to_vector(record.mana_cost)
-    if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):
+    if is_spell and record.faces and (
+        _printed_inset_x(record, face_name, oracle_text)
+        or _paid_x_split_flying_damage_face(record, face_name, oracle_text)
+    ):
         return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
     available = bool(is_spell and not record.faces and 'X' in symbols
         and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))

@@ -2735,6 +2735,82 @@ fn parse_attacker_characteristics(
 // Focused unit tests
 // ---------------------------------------------------------------------------
 
+// This intervening-if reads effective power at discovery and at resolution.
+// The static-condition parser deliberately cannot read completed statistics.
+pub(super) fn source_attack_power_guard(
+    schema_version: u16,
+    ability: &crate::lowering::input::AbilityIR,
+    clauses: &[&serde_json::Value],
+    guard: &serde_json::Value,
+) -> Option<_np_rules_native::game::events::InterveningCondition> {
+    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use _np_rules_native::game::artifacts::quantity::{
+        ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+    };
+    use _np_rules_native::game::artifacts::CardType;
+    use _np_rules_native::game::events::InterveningCondition;
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+
+    let self_attack = super::super::common::source_object_clause();
+    if schema_version < 6 || clauses.len() != 2
+        || !clauses.iter().any(|clause| **clause == self_attack)
+        || ability.has_coverage(super::super::COVERAGE_BATCH)
+        || !ability.has_coverage(super::super::COVERAGE_INTERVENING)
+        || !ability.has_coverage(super::super::COVERAGE_PUBLIC_STATE_INTERVENING)
+        || !ability.has_capability("trigger.condition.fixed_public_state")
+        || !ability.has_capability("trigger.event.normalized_self_attack")
+    {
+        return None;
+    }
+
+    let minimum = i32::try_from(guard["condition"]["predicate"]["numeric_characteristic"]["value"].as_i64()?)
+        .ok().filter(|minimum| *minimum > 0)?;
+    let expected = json!({
+        "field":"fixed_public_state_condition","op":"truthy","value":true,
+        "condition":{
+            "amount":null,"counter_name":null,"kind":"source_matches_query",
+            "predicate":{
+                "colorless":null,"colors_all":[],"colors_any":[],"commander":null,
+                "controller":null,"exclude_ref":null,"excluded_controllers":[],
+                "excluded_subtypes":[],"excluded_types":[],"include_phased_out":false,
+                "keywords_all":[],"keywords_none":[],"known_to_actor":null,
+                "minimum_color_count":null,"numeric_characteristic":{
+                    "characteristic":"power","comparison":"at_least","value":minimum
+                },"owner":null,"state_predicate":null,"subtypes_all":[],"subtypes_any":[],
+                "supertypes_all":[],"tapped":null,"token":null,
+                "types_all":["creature"],"types_any":[],"zones":["battlefield"]
+            },"quantity":null,"schema_version":2
+        }
+    });
+    if *guard != expected {
+        return None;
+    }
+    Some(InterveningCondition::Public {
+        condition: PublicCondition::All {
+            conditions: vec![
+                PublicCondition::ObjectMatches {
+                    subject: ConditionSubject::Source,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::SourceStat { characteristic: EffectiveStat::Power },
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum,
+                },
+            ],
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

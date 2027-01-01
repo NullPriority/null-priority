@@ -75,6 +75,12 @@ fn resolve_clock_and_expiry(
             };
             Ok((DelayClock::EndOfCombat { turn: due_turn }, next_turn))
         }
+        DelayedScheduleTiming::LinkedReturnNextEndStep => Ok((
+            DelayClock::EndStep { turn: created_turn }, created_turn,
+        )),
+        DelayedScheduleTiming::LinkedReturnNextCombat => Ok((
+            DelayClock::BeginningCombat { turn: created_turn }, created_turn,
+        )),
         DelayedScheduleTiming::NextEndStep => {
             let due_turn = if matches!(step, Step::End | Step::Cleanup) {
                 next_turn
@@ -91,6 +97,15 @@ fn resolve_clock_and_expiry(
                 maximum_mana_value: None,
             },
             created_turn,
+        )),
+        DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries => Ok((
+            DelayClock::SameTurnCreatureOrEnchantmentEntry { turn: created_turn, controller }, created_turn,
+        )),
+        DelayedScheduleTiming::SagaCastRider { rider } => Ok((
+            DelayClock::SameTurnSpellCast {
+                turn: created_turn, caster: controller,
+                scope: rider.scope(), maximum_mana_value: None,
+            }, created_turn,
         )),
         DelayedScheduleTiming::SameTurnNextSpellCast {
             scope,
@@ -203,11 +218,11 @@ fn resolve_delayed_object_binding(
             }
             Some(receipt.arrival)
         }
-        DelayedObjectBinding::SourceDeathArrival => {
+        DelayedObjectBinding::SourceDeathArrival | DelayedObjectBinding::ObservedCreatureDeathArrival => {
             let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
                 return None;
             };
-            if entry.object.source != Some(subject)
+            if (binding == DelayedObjectBinding::SourceDeathArrival && entry.object.source != Some(subject))
                 || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
             {
                 return None;
@@ -284,7 +299,8 @@ fn resolve_delayed_object_binding(
     };
     raw.filter(|&obj| {
         state.object(obj).is_ok_and(|card| !card.face_down && !card.phased_out && match binding {
-            DelayedObjectBinding::SourceDeathArrival | DelayedObjectBinding::PaidSacrificeArrival
+            DelayedObjectBinding::SourceDeathArrival | DelayedObjectBinding::ObservedCreatureDeathArrival
+            | DelayedObjectBinding::PaidSacrificeArrival
             | DelayedObjectBinding::SmallOwnedDeathArrival
             | DelayedObjectBinding::EquippedCreatureDeathArrival =>
                 card.zone == Zone::Graveyard && card.physical.is_some(),
@@ -317,7 +333,15 @@ pub(crate) fn execute_schedule_delayed_trigger(
             ),
         ));
     }
-    let Some(cause_event) = cause(entry).filter(|&id| events::event_at(state, id).is_some()) else {
+    let receipt = if entry.is_copy && matches!(timing,
+        DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries
+            | DelayedScheduleTiming::LinkedReturnNextEndStep | DelayedScheduleTiming::LinkedReturnNextCombat)
+    {
+        entry.public_announcement
+    } else {
+        cause(entry)
+    };
+    let Some(cause_event) = receipt.filter(|&id| events::event_at(state, id).is_some()) else {
         return Err(effect_error(
             entry,
             invalid_state("delayed trigger requires a committed cause event"),
@@ -349,16 +373,38 @@ pub(crate) fn execute_schedule_delayed_trigger(
     {
         return Ok(false);
     }
+    if matches!(timing, DelayedScheduleTiming::LinkedReturnNextEndStep
+        | DelayedScheduleTiming::LinkedReturnNextCombat)
+    {
+        let parent = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id));
+        let child = catalog.ability(ability_id);
+        if !bind_source || object_binding.is_some()
+            || !matches!((parent, child), (Some(parent), Some(child))
+                if crate::game::artifacts::source_slots::verify_scheduled_linked_return(parent, child, 1))
+        {
+            return Err(invalid_state("linked return lost its exact scheduling source"));
+        }
+    }
     if timing == DelayedScheduleTiming::SameTurnNextAttack
         && (bind_source || object_binding.is_some() || scheduler::turn(state).active != entry.object.controller
             || !matches!(scheduler::turn(state).step, Step::PrecombatMain | Step::PostcombatMain))
     {
         return Err(invalid_state("next-attack registration requires controller's main phase and no object"));
     }
-    if timing == DelayedScheduleTiming::SameTurnCreatureCasts
+    if matches!(timing, DelayedScheduleTiming::SameTurnCreatureCasts
+        | DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries)
         && (bind_source || object_binding.is_some() || entry.object.kind != scheduler::StackKind::Spell)
     {
         return Err(invalid_state("creature cast delay needs the resolving spell and no referred object"));
+    }
+    if let DelayedScheduleTiming::SagaCastRider { rider } = timing {
+        let parent = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id));
+        let child = catalog.ability(ability_id);
+        if bind_source || object_binding.is_some() || entry.object.kind != scheduler::StackKind::TriggeredAbility
+            || !matches!((parent, child), (Some(parent), Some(child)) if rider.matches_pair(parent, child))
+        {
+            return Err(invalid_state("recurring cast rider lost its exact Saga authority"));
+        }
     }
     if matches!(timing, DelayedScheduleTiming::SameTurnNextSpellCast { .. })
         && object_binding.is_some()
@@ -392,13 +438,17 @@ pub(crate) fn execute_schedule_delayed_trigger(
         spec,
         cause_event,
         DelayedRegistration {
-            repetition: if timing == DelayedScheduleTiming::SameTurnCreatureCasts {
+            repetition: if matches!(timing, DelayedScheduleTiming::SameTurnCreatureCasts
+                | DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries
+                | DelayedScheduleTiming::SagaCastRider { .. }) {
                 DelayRepetition::EachBoundary
             } else {
                 DelayRepetition::Once
             },
             // Opponents' turns and skipped upkeeps cannot expire this obligation.
-            expires_turn: (timing != DelayedScheduleTiming::NextOwnUpkeep).then_some(expires_turn),
+            expires_turn: (!matches!(timing, DelayedScheduleTiming::NextOwnUpkeep
+                | DelayedScheduleTiming::LinkedReturnNextEndStep
+                | DelayedScheduleTiming::LinkedReturnNextCombat)).then_some(expires_turn),
             referred,
         },
     )
@@ -1398,6 +1448,54 @@ mod tests {
     }
 
     #[test]
+    fn observed_death_returns_other_owned_card_and_ignores_stale_reentry() {
+        let action = DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand;
+        let catalog = fixture_catalog(
+            DelayedScheduleTiming::NextEndStep,
+            vec![Operation::ApplyDelayedReferredObject { action }],
+        );
+        for stale in [false, true] {
+            let (mut state, mut entry, _, source, other) =
+                setup_battlefield_pair(&catalog, Step::PrecombatMain, OPPONENT);
+            let move_to = |state: &mut State, object, zone| {
+                let proposal = events::ZoneProposal::for_object(state, object, zone, None).unwrap();
+                events::move_zone(state, &catalog, proposal).unwrap()
+            };
+            let death = move_to(&mut state, other, Zone::Graveyard);
+            entry.trigger_context = TriggerContext::SubscribedZone { subject: other, event: death.event };
+            entry.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: events::TriggerId(1), cause: death.event, discovery: None,
+            });
+            assert_ne!(source, other);
+            assert_eq!(resolve_delayed_object_binding(&state, &entry, DelayedObjectBinding::ObservedCreatureDeathArrival), Some(death.object));
+            assert!(execute_schedule_delayed_trigger(
+                &mut state, &catalog, &entry, DelayedScheduleTiming::NextEndStep,
+                &DELAYED_ABILITY.into(), false, Some(DelayedObjectBinding::ObservedCreatureDeathArrival),
+            ).unwrap());
+            if stale {
+                let exiled = move_to(&mut state, death.object, Zone::Exile);
+                move_to(&mut state, exiled.object, Zone::Graveyard);
+            }
+            advance_step(&mut state, &catalog, 1, CASTER, Step::End);
+            let fired = last_fired_event_id(&state);
+            let mut frame = delayed_resolution_entry(&entry, fired);
+            frame.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: events::TriggerId(2), cause: fired, discovery: None,
+            });
+            let proposals = super::super::movement_proposals(
+                &state, &catalog, &frame, &Operation::ApplyDelayedReferredObject { action }, None,
+            ).unwrap();
+            if stale {
+                assert!(proposals.is_empty());
+            } else {
+                assert_eq!(proposals.len(), 1);
+                assert_eq!(proposals[0].object, death.object);
+                assert_eq!(proposals[0].destination, Zone::Hand);
+            }
+        }
+    }
+
+    #[test]
     fn fixed_object_destroy_exile_sacrifice_return_and_phase_out_execute() {
         use crate::game::artifacts::recipient::RegenerationPolicy;
         let path = InstructionPath::flat(0).unwrap();
@@ -2297,6 +2395,8 @@ mod tests {
     fn lesson_and_any_scopes_and_copy_retarget_choice_api() {
         use crate::game::artifacts::instruction::NextCastSpellScope;
         use crate::game::effects::copy_retarget::CopyRetargetRequest;
+        use crate::game::scheduler::types::AfterChecks;
+        use crate::game::scheduler::{DriveOutcome, PendingKind, Work, drive_budgeted};
         use crate::game::wire::{ChoiceInput, ChoiceValue, Selection, Target};
 
         const LESSON: &str = "20000000-0000-0000-0000-000000000004";
@@ -2389,16 +2489,32 @@ mod tests {
         assert_eq!(fired_events(&state).len(), 1);
         let original_id = state.scheduler.stack.last().unwrap().id;
         let fired = last_fired_event_id(&state);
-        let resolving = delayed_resolution_entry(&entry, fired);
+        let mut missing_parent = state.clone();
+        // The cast fixture installed the two spells directly. Continue allocating
+        // after their IDs when the scheduler places the actual fired trigger.
+        state.scheduler.next_stack = original_id.0;
+        let mut guard = 0;
+        let (placement, _) = drive_budgeted(
+            &catalog, &mut state,
+            Work::PlaceWaiting { resume: AfterChecks::Priority { anchor: CASTER }, recheck: false },
+            2, &mut guard,
+        ).unwrap();
+        assert!(matches!(placement, DriveOutcome::Suspended(Work::PlaceWaiting { .. })));
+        let (prompt, _) = drive_budgeted(&catalog, &mut state, Work::Resolve, 1, &mut guard).unwrap();
+        assert!(matches!(prompt, DriveOutcome::Suspended(Work::Issue(CASTER, PendingKind::Effect(_)))));
+        let resolving = scheduler::stack(&state).last().unwrap().clone();
+        assert_eq!(resolving.object.kind, StackKind::TriggeredAbility);
+        assert_eq!(resolving.trigger_context, TriggerContext::Delayed { event: fired });
+        assert!(resolving.targets_checked);
 
-        // Prepare retarget prompt, verify round-trip, and reject missing slot.
+        // Prepare the optional retarget prompt, verify round-trip, and reject an unknown slot.
         let req = CopyRetargetRequest::prepare(&state, &catalog, &resolving, original_id)
             .unwrap()
             .expect("targeted Lesson should open retarget prompt");
         let slots = req.slots(&state, &catalog, &resolving).unwrap();
         assert_eq!(slots.len(), 1);
         assert_eq!(slots[0].id, "copy_target_0");
-        assert_eq!(slots[0].min, 1);
+        assert_eq!(slots[0].min, 0);
         assert_eq!(slots[0].max, 1);
         assert!(slots[0].options.contains(&ChoiceValue::Target { target: Target::Player { seat: CASTER } }));
         assert!(slots[0].options.contains(&ChoiceValue::Target { target: Target::Player { seat: OPPONENT } }));
@@ -2409,7 +2525,9 @@ mod tests {
 
         assert!(
             req.clone()
-                .resume(&mut state, &catalog, &resolving, &Selection { choices: vec![] }, CASTER)
+                .resume(&mut state, &catalog, &resolving, &Selection {
+                    choices: vec![ChoiceInput { slot: "unknown_copy_slot".into(), values: vec![] }],
+                }, CASTER)
                 .is_err()
         );
 
@@ -2419,11 +2537,18 @@ mod tests {
                 values: vec![ChoiceValue::Target { target: Target::Player { seat: CASTER } }],
             }],
         };
-        assert!(req.resume(&mut state, &catalog, &resolving, &retargeted, CASTER).unwrap());
-        let copy_entry = state.scheduler.stack.last().unwrap();
+        let before = missing_parent.clone();
+        assert!(req.clone().resume(&mut missing_parent, &catalog, &resolving, &retargeted, CASTER).is_err());
+        assert_eq!(missing_parent, before);
+
+        assert!(req_reopened.resume(&mut state, &catalog, &resolving, &retargeted, CASTER).unwrap());
+        let [_, orig_entry, copy_entry, live_parent] = scheduler::stack(&state) else {
+            panic!("the copy must wait immediately beneath the resolving parent");
+        };
+        assert_eq!(live_parent, &resolving);
         assert!(copy_entry.is_copy);
         assert_eq!(copy_entry.object.targets, vec![Target::Player { seat: CASTER }]);
-        let orig_entry = state.scheduler.stack.iter().find(|e| e.id == original_id).unwrap();
+        assert_eq!(orig_entry.id, original_id);
         assert_eq!(orig_entry.object.targets, vec![Target::Player { seat: OPPONENT }]);
     }
 

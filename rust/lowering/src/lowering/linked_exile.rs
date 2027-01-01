@@ -28,6 +28,8 @@
 //! with explicit diagnostics.
 
 pub(super) mod cohorts;
+pub(super) mod delayed_blink;
+pub(crate) mod activation_pair;
 pub(crate) mod assimilation;
 pub(crate) mod death_copy;
 pub(crate) mod hideaway;
@@ -257,6 +259,77 @@ pub(super) fn is_paired_source_departure_return(prev: &Value, curr: &Value) -> b
     prev_timing == Some("source_departure") && curr_timing == Some("source_departure")
 }
 
+pub(super) fn lower_immediate_subtype_draw(
+    ctx: &LoweringContext<'_>, ability: &super::input::AbilityIR, targets: &[TargetRequirement],
+) -> LoweringResult<Option<Vec<Operation>>> {
+    use serde_json::json;
+    if ability.template_id() != Some("linked-return-matching-creature-subtype-draw-v1") {
+        return Ok(None);
+    }
+    let invalid = || err("subtype draw needs the exact controlled-creature return and printed condition");
+    if ctx.schema_version != 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.modes.is_empty()
+        || !["target.revalidate_resolution", "zone.draw.library_to_hand", "zone.linked_exile_return.fixed",
+            "zone.linked_exile_return.post_return_creature_subtype_draw"].iter().all(|cap| ability.has_capability(cap))
+        || !matches!(targets, [target] if LinkedExileSubject::matches_controlled_creature(target))
+        || !ctx.face.is_some_and(|face| face.oracle_text.trim() ==
+            "Exile target creature you control, then return it to the battlefield under its owner's control. If that creature is a Bird, Frog, Otter, or Rat, draw a card.")
+    {
+        return Err(invalid());
+    }
+    let [exile, returned, draw] = ability.effects.as_slice() else { return Err(invalid()); };
+    let binding = exile.get("binding_id").and_then(Value::as_str)
+        .filter(|binding| !binding.is_empty()).ok_or_else(invalid)?;
+    let spec = json!({"controller":"owner","entry_counters":[],"keywords":[],
+        "schema_version":1,"tapped":false,"timing":"immediate"});
+    if *exile != json!({"binding_id":binding,"cards":"$targets","op":"linked_exile_return","phase":"exile","spec":spec})
+        || *returned != json!({"binding_id":binding,"op":"linked_exile_return","phase":"return","spec":spec})
+        || *draw != json!({"count":1,"op":"draw","player":"$controller",
+            "post_return_creature_subtype_draw":binding,"private":true})
+    {
+        return Err(invalid());
+    }
+    Ok(Some(vec![
+        Operation::LinkedExileSetup { lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            subject: LinkedExileSubject::Targets { slots: vec![0] }},
+        Operation::ReturnLinkedWithSubtypeDraw {
+            subtypes: ["bird","frog","otter","rat"].map(str::to_owned).to_vec(),
+        }
+    ]))
+}
+
+pub(super) fn lower_immediate_first_strike(
+    ctx: &LoweringContext<'_>, ability: &super::input::AbilityIR, targets: &[TargetRequirement],
+) -> LoweringResult<Option<Vec<Operation>>> {
+    use serde_json::json;
+    let Some(spec) = ability.effects.first().and_then(|effect| effect.get("spec")) else { return Ok(None); };
+    if spec["keywords"] != json!(["First Strike"]) {
+        return Ok(None);
+    }
+    let invalid = || err("first-strike return needs the exact controlled-creature blink");
+    if ctx.schema_version != 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.modes.is_empty() || !ability.has_capability("combat.damage.participation.strike_steps")
+        || !ability.has_capability("zone.linked_exile_return.fixed")
+        || !matches!(targets, [target] if LinkedExileSubject::matches_controlled_creature(target))
+        || *spec != json!({"controller":"owner","entry_counters":[],"keywords":["First Strike"],
+            "schema_version":1,"tapped":false,"timing":"immediate"})
+    {
+        return Err(invalid());
+    }
+    let [exile, returned] = ability.effects.as_slice() else { return Err(invalid()); };
+    let binding = exile.get("binding_id").and_then(Value::as_str)
+        .filter(|binding| !binding.is_empty()).ok_or_else(invalid)?;
+    if *exile != json!({"binding_id":binding,"cards":"$targets","op":"linked_exile_return","phase":"exile","spec":spec})
+        || *returned != json!({"binding_id":binding,"op":"linked_exile_return","phase":"return","spec":spec})
+    {
+        return Err(invalid());
+    }
+    Ok(Some(vec![
+        Operation::LinkedExileSetup { lifetime: ExileLinkLifetime::LinkedSourceEffect, subject: LinkedExileSubject::Targets { slots: vec![0] }},
+        Operation::ReturnLinkedWithFirstStrike,
+    ]))
+}
+
 pub(super) fn lower_post_return_subtype_counter(
     ctx: &LoweringContext<'_>,
     ability: &super::input::AbilityIR,
@@ -299,6 +372,34 @@ pub(super) fn lower_post_return_subtype_counter(
             counter: LinkedEntryCounter { kind: CounterKind::PlusOnePlusOne, count: 1 },
         },
     ]))
+}
+
+fn lower_entrant_departure_exile(
+    ctx: &LoweringContext<'_>, ability: &super::input::AbilityIR,
+    map: &Map<String, Value>, spec: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::{artifacts::{AbilityKind, TriggerEvent}, events::EntryComparison};
+    use serde_json::json;
+    let invalid = || err("entrant exile requires its intervening comparison and paired source departure");
+    let binding = req_str(map, "binding_id", "entrant exile")?;
+    if ctx.has_instruction_children() || !targets.is_empty() || ability.target_schema.is_some()
+        || !matches!(ability.effects.as_slice(), [exile, returned]
+            if exile.as_object() == Some(map)
+            && *returned == json!({"op":"linked_exile_return","binding_id":binding,"phase":"return","spec":spec}))
+        || serde_json::to_value(spec).ok() != Some(json!({"controller":"owner","entry_counters":[],"keywords":[],
+            "schema_version":2,"tapped":false,"timing":"source_departure"}))
+        || !["resolution.event_object.fixed_result", "trigger.event.normalized_zone_change",
+            "zone.exile_until_source_departure.fixed", "zone.linked_exile_return.fixed"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) })
+                if sub == EntryComparison::TwoOtherCreatures.subscription())
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::LinkedExileSetup {
+        lifetime: ExileLinkLifetime::ReturnOnSourceDeparture, subject: LinkedExileSubject::ZoneEntrant,
+    })
 }
 
 fn lower_damage_source_blink(
@@ -551,6 +652,9 @@ pub(super) fn lower_linked_exile_setup(
         .ok_or_else(|| err("linked_exile_return (phase: exile) `spec` must be an object"))?;
     validate_spec_keys(spec)?;
     if req_str(map, "cards", "linked exile setup")? == "$event.permanent_object" {
+        if ability.event == "creature.enter" {
+            return lower_entrant_departure_exile(ctx, ability, map, spec, targets);
+        }
         return lower_damage_source_blink(ability, map, spec, targets);
     }
     if spec.contains_key("same_name_scope") {

@@ -10,7 +10,7 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::{lower_modifier_keywords, lower_public_condition_ext};
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
+use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
 use _np_rules_native::game::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
@@ -688,6 +688,26 @@ fn only_decl_filter_value<'a>(value: &'a Value, expected_key: &str) -> Option<&'
 }
 
 
+fn artifact_or_color_allowance(subject: &Value, schema_version: u16) -> LoweringResult<Option<ManaColor>> {
+    if schema_version < 6
+        || !subject.get("types_none").is_some_and(|types| string_list_matches(types, &["Artifact"]))
+    {
+        return Ok(None);
+    }
+    let Some(colors) = subject.get("colors_none").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let [color] = colors.as_slice() else { return Ok(None) };
+    let mut other = subject.clone();
+    other["types_none"] = serde_json::json!([]);
+    other["colors_none"] = serde_json::json!([]);
+    if !is_empty_decl_filter(&other) {
+        return Ok(None);
+    }
+    let color = exact_str(color, "artifact-or-color blocker allowance")?;
+    Ok(Some(parse_non_colorless_color(color, "artifact-or-color blocker allowance")?))
+}
+
 pub(super) fn lower_decl_restriction_rules_and_condition(
     rv: &Map<String, Value>,
     schema_version: u16,
@@ -732,6 +752,22 @@ pub(super) fn lower_decl_restriction_rules_and_condition(
     let raw_condition = rv.get("condition").unwrap_or(&Value::Null);
 
     let (rules, condition) = match template_id {
+        "intrinsic-attacking-alone-evasion-v1" | "attached-attacking-alone-evasion-v1"
+            if schema_version >= 6 && rv.len() == 12
+                && (if is_attached {
+                    template_id == "attached-attacking-alone-evasion-v1"
+                        && rv["scope"] == "attached_option"
+                } else {
+                    template_id == "intrinsic-attacking-alone-evasion-v1"
+                        && rv["scope"] == "source_option"
+                })
+                && mode == "prohibit" && count == 0
+                && string_list_matches(declarations, &["block"])
+                && is_empty_decl_filter(subject) && is_empty_decl_filter(opposing)
+                && *raw_condition == serde_json::json!({"kind":"attacking_alone"}) =>
+        {
+            (vec![DeclarationRestriction::CantBeBlockedWhileAttackingAlone], None)
+        }
         "intrinsic-defending-player-conditional-unblockable-v1"
             if schema_version >= 6
                 && !is_attached
@@ -875,6 +911,15 @@ pub(super) fn lower_decl_restriction_rules_and_condition(
                         DeclarationRestriction::CantAttack,
                         DeclarationRestriction::CantBlock,
                     ]
+                }
+                "intrinsic-attack-only-alone-v1"
+                    if schema_version >= 6 && rv.len() == 12
+                        && rv["scope"] == if is_attached { "attached" } else { "source" }
+                        && mode == "maximum_total_selections" && count == 1
+                        && string_list_matches(declarations, &["attack"])
+                        && is_empty_decl_filter(subject) && is_empty_decl_filter(opposing) =>
+                {
+                    vec![DeclarationRestriction::AttackOnlyAlone]
                 }
                 "intrinsic-attack-not-alone-v1" | "attached-attack-not-alone-v1"
                     if mode == "minimum_total_selections"
@@ -1065,7 +1110,9 @@ pub(super) fn lower_decl_restriction_rules_and_condition(
                         && string_list_matches(declarations, &["block"])
                         && is_empty_decl_filter(opposing) =>
                 {
-                    if let Ok(raw_kws) = only_decl_filter_strings(subject, "keywords_none") {
+                    if let Some(color) = artifact_or_color_allowance(subject, schema_version)? {
+                        vec![DeclarationRestriction::CantBeBlockedExceptArtifactOrColor { color }]
+                    } else if let Ok(raw_kws) = only_decl_filter_strings(subject, "keywords_none") {
                         let mut keywords_none = Vec::with_capacity(raw_kws.len());
                         for name in raw_kws {
                             let kw = keyword_from_name(&name).ok_or_else(|| {
@@ -1774,6 +1821,41 @@ mod tests {
     use super::*;
     use _np_rules_native::game::artifacts::ManaColor;
     use serde_json::json;
+
+    #[test]
+    fn printed_combat_restrictions_keep_exact_attachment_and_blocker_scopes() {
+        let mut rule = json!({
+            "applies_when_condition":true,"condition":{"kind":"attacking_alone"},"count":0,
+            "declarations":["block"],"includes_planeswalkers":false,"matching":{},"opposing":{},
+            "mode":"prohibit","option_relation":null,"scope":"attached_option","subject":{},
+            "template_id":"attached-attacking-alone-evasion-v1"
+        });
+        let lowered = |node: &Value, attached| {
+            lower_decl_restriction_rules_and_condition(node.as_object().unwrap(), 6, attached)
+        };
+        assert_eq!(lowered(&rule, true).unwrap(), (vec![DeclarationRestriction::CantBeBlockedWhileAttackingAlone], None));
+        assert!(lowered(&rule, false).is_err());
+        rule["condition"] = Value::Null;
+        rule["mode"] = json!("maximum_total_selections");
+        rule["count"] = json!(1);
+        rule["declarations"] = json!(["attack"]);
+        rule["scope"] = json!("attached");
+        rule["template_id"] = json!("intrinsic-attack-only-alone-v1");
+        assert_eq!(lowered(&rule, true).unwrap(), (vec![DeclarationRestriction::AttackOnlyAlone], None));
+        assert!(lowered(&rule, false).is_err());
+
+        rule["mode"] = json!("prohibit");
+        rule["count"] = json!(0);
+        rule["declarations"] = json!(["block"]);
+        rule["scope"] = json!("attached_option");
+        rule["template_id"] = json!("attached-allowed-blocker-filter-v1");
+        rule["subject"] = json!({"types_none":["Artifact"],"colors_none":["W"]});
+        assert_eq!(lowered(&rule, true).unwrap(), (
+            vec![DeclarationRestriction::CantBeBlockedExceptArtifactOrColor { color: ManaColor::White }], None,
+        ));
+        rule["subject"]["tapped"] = json!(true);
+        assert!(lowered(&rule, true).is_err());
+    }
 
     #[test]
     fn block_permission_operands_are_scope_specific() {

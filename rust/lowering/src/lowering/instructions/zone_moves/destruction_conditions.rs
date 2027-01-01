@@ -142,7 +142,21 @@ pub(super) fn lower_destroy_target_players_permanents(
     set: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{AbilityKind, ActivationAccess, ActivationResult,
+        ActivationTiming, CardType, ObjectPredicate};
     let followup = map.get("followup");
+    let ability = require_ability(ctx)?;
+    let loyalty = ctx.schema_version >= 6
+        && followup.is_none()
+        && is_event_zone(ctx, "activate", "battlefield")
+        && matches!(
+            crate::lowering::activations::lower_activation(ctx, ability)?,
+            Some(AbilityKind::Activated { activation })
+                if activation.access == ActivationAccess::BattlefieldController
+                    && activation.timing == ActivationTiming::Sorcery
+                    && activation.result == ActivationResult::Stack
+                    && activation.cost.loyalty_delta.is_some_and(|delta| delta < 0)
+        );
     if followup.is_some() {
         require_exact_keys(map, &["op", "set", "source", "followup"])?;
     } else {
@@ -158,9 +172,9 @@ pub(super) fn lower_destroy_target_players_permanents(
         ],
     )?;
     if ctx.schema_version < 6
-        || !is_spell_source(ctx)
+        || (!is_spell_source(ctx) && !loyalty)
         || ctx.instruction_child_depth != 0
-        || require_ability(ctx)?.effects.len() != 1
+        || ability.effects.len() != 1
         || str_field(map, "op") != Some("destroy_all")
         || str_field(map, "source") != Some("$source")
         || str_field(set, "target_controller") != Some("$target.0")
@@ -189,6 +203,11 @@ pub(super) fn lower_destroy_target_players_permanents(
         false,
         false,
     )?;
+    if loyalty && (targets != [TargetRequirement::Player] || predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Land], ..Default::default()
+    })) {
+        return Err(err("loyalty destruction requires all lands controlled by one target player"));
+    }
     let batch = DestructionBatch {
         recipients: RecipientRef::BattlefieldControlledByTarget {
             slot: 0,

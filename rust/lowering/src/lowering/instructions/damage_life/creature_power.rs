@@ -25,6 +25,45 @@ fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> 
     }
 }
 
+pub(super) fn lower_tapped_creature_power_to_its_controller(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    use crate::lowering::context::is_spell_source;
+    let err_frame = || err("creature-to-controller damage needs the original untapped creature and exact tap prelude");
+    let ability = ctx.current_ability.ok_or_else(err_frame)?;
+    let raw = serde_json::json!({"op":"creature_power_damage","kind":"bite",
+        "source":"$target.0","source_lki":null,
+        "target":{"kind":"target_controller_information","schema_version":1,"index":0},
+        "target_must_be_creature":false
+    });
+    let tap = serde_json::json!({"op":"tap","card":"$target.0"});
+    let expected = ObjectPredicate { zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+        tapped: Some(false), ..Default::default() };
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(1)
+        || raw.as_object() != Some(map) || ability.effects != [tap, raw]
+        || !matches!(targets, [TargetRequirement::Object { predicate }] if
+            *predicate == expected || *predicate == (ObjectPredicate {
+                types_any: vec![], types_all: vec![CardType::Creature], ..expected.clone()
+            }))
+        || !["damage.creature_power.prepared_sequence","damage.creature_power.fixed_interaction",
+            "damage.amount.positive","damage.result.player_life","permanent.tap.effect",
+            "resolution.target_controller_information","state_query.permanent.public_state_predicate",
+            "target.revalidate_resolution"].into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err_frame());
+    }
+    Ok(Operation::CreaturePowerDamageBy {
+        source: PowerDamageParticipantRef::Target { slot: 0 },
+        recipient: PowerDamageParticipantRef::ControllerOfTarget { slot: 0 },
+        mode: CreatureDamageMode::OneSided,
+    })
+}
+
 pub(super) fn lower_source_power_damage_to_opposing_caster(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -168,6 +207,51 @@ pub(super) fn lower_simultaneous_creature_self_damage(
 }
 
 /// Use the event subject's current power or its exact battlefield departure.
+pub(in crate::lowering::instructions) fn lower_optional_blocked_attacker_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
+    use crate::lowering::targets::is_creature_target_list;
+    let Some([damage]) = map.get("effects").and_then(Value::as_array).map(Vec::as_slice) else {
+        return Ok(None);
+    };
+    if damage.get("skip_combat_assignment_this_turn") != Some(&Value::Bool(true)) {
+        return Ok(None);
+    }
+    let fail = || err("optional blocked-attacker damage requires its declared creature and target");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !is_creature_target_list(targets)
+        || ability.active_zone != "battlefield" || ability.event != "creature.becomes_blocked"
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || !matches!(ability.event_condition.as_ref(), Some(condition) if
+            *condition == serde_json::json!({"field":"card","op":"eq","value":"$source.ref"})
+            || *condition == serde_json::json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"})
+                && ctx.has_capability("attachment.reference.current_or_lki"))
+        || !["combat.damage.participation.strike_steps","damage.amount.positive",
+            "damage.creature_power.fixed_interaction","damage.result.multitype_permanent",
+            "damage.source.event_object_current_or_lki","damage.source.stack_current_or_lki",
+            "effect.choice.optional_fixed","resolution.event_object.fixed_result","target.revalidate_resolution",
+            "trigger.effect.fixed_event","trigger.event.normalized_public_action","trigger.placement.apnap"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || Some(map) != serde_json::json!({
+            "op":"offer_optional_effect","player":"$controller","effects":[{
+                "kind":"bite","op":"creature_power_damage","schema_version":3,"skip_combat_assignment_this_turn":true,
+                "source":"$context.card","source_lki":"$context.occurrence_power_damage_lki",
+                "target":"$target.0","target_must_be_creature":true,
+            }]
+        }).as_object()
+    {
+        return Err(fail());
+    }
+    Ok(Some(Operation::OptionalControlled { optional: OptionalControlled {
+        actor: RecipientRef::Controller,
+        body: vec![Operation::DamageFromBlockedAttacker { target: 0 },
+            Operation::SuppressOccurrenceCombatDamage],
+    }}))
+}
+
 pub(super) fn lower_occurrence_creature_power_damage(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -185,6 +269,9 @@ pub(super) fn lower_occurrence_creature_power_damage(
     let Some(ability) = ctx.current_ability else {
         return Err(err("occurrence power damage requires its triggering ability"));
     };
+    if let Some(operation) = super::death_power::lower(ctx, ability, map, targets)? {
+        return Ok(operation);
+    }
     if ability.active_zone != "battlefield" || ctx.current_mode.is_some()
         || ctx.has_instruction_children() || ability.effects.len() != 1
         || ability.effects[0].as_object() != Some(map)

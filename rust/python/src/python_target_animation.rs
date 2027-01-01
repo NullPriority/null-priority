@@ -17,6 +17,7 @@ const MANA_FORM: &str = "indefinite_enchantment_mana_value";
 const TEMP: &str = "temporary_flying";
 const BASE: &str = "temporary_nonvehicle_base";
 const INDEFINITE: &str = "indefinite_zero";
+const REQUIRED_ARTIFACT_SPELL: &str = "required_artifact_spell";
 const TARGET: &str = "$target.0";
 const MECHANIC: &str = "fixed-target-artifact-animation";
 const CAPABILITY: &str = "continuous.resolution.target_artifact_animation";
@@ -72,8 +73,11 @@ fn effects<'py>(py: Python<'py>, flavor: &str) -> PyResult<Value<'py>> {
     if flavor == MANA_FORM {
         return tuple(py, &[step(&card, MANA_FORM)?]);
     }
-    if flavor == INDEFINITE {
+    if matches!(flavor, INDEFINITE | REQUIRED_ARTIFACT_SPELL) {
         let counter = fields!(py,"op"=>"place_counters","card"=>TARGET,"counter"=>"+1/+1","amount"=>4,"source"=>"$source");
+        if flavor == REQUIRED_ARTIFACT_SPELL {
+            return tuple(py, &[step(&card, INDEFINITE)?, counter.into_any()]);
+        }
         let children = PyList::new(py, [step(&card, INDEFINITE)?, counter.into_any()])?;
         let choices = fields!(py,"apply"=>children,"decline"=>PyList::empty(py));
         let apply = fields!(py,"id"=>"apply","label"=>"Animate artifact");
@@ -125,6 +129,10 @@ fn shape<'py>(
         own.push("combat.block.flying");
         return Ok((TEMP, caps(py, &own)?));
     }
+    if frozen_shape(items, &effects(py, REQUIRED_ARTIFACT_SPELL)?)? {
+        own.push("counter.producer.fixed_effect");
+        return Ok((REQUIRED_ARTIFACT_SPELL, caps(py, &own)?));
+    }
     if frozen_shape(items, &effects(py, INDEFINITE)?)? {
         own.extend([
             "counter.producer.fixed_effect",
@@ -174,6 +182,12 @@ fn required<'py>(program: &Value<'py>) -> PyResult<(&'static str, Value<'py>)> {
     let battlefield = program.getattr("active_zone")?.eq("battlefield")?;
     let valid = if matches!(shape.0, TEMP | MANA_FORM) {
         event.eq("activate")? && battlefield && condition.is_none()
+    } else if shape.0 == REQUIRED_ARTIFACT_SPELL {
+        event.eq("resolve")?
+            && program.getattr("active_zone")?.eq("stack")?
+            && condition.is_none()
+            && !truth(&program.getattr("handlers")?)?
+            && program.getattr("cost_schema")?.is_none()
     } else {
         event.eq("step.begin")?
             && battlefield

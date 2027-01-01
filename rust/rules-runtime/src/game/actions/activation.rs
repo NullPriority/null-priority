@@ -960,6 +960,7 @@ fn timing_permits(
             || equip_at_instant_permitted(state, catalog, player_id, spec)?),
         // CR 503: "Activate only during upkeep" (any player's upkeep step; stack may be non-empty).
         ActivationTiming::AnyUpkeep => Ok(context.is_some() && turn(state).step == Step::Upkeep),
+        ActivationTiming::EndCombat => Ok(context.is_some() && turn(state).step == Step::EndCombat),
         // CR 504: "Activate only during your draw step" (activator is active player in Draw step).
         ActivationTiming::ActivatorsDrawStep => Ok(context.is_some_and(|ctx| ctx.is_active_player)
             && turn(state).active == player_id
@@ -984,11 +985,12 @@ fn battlefield_available(
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
     let loyalty = is_loyalty_ability(spec);
+    let temporary_grant = crate::game::effects::temporary_activation::definition(catalog, ability).is_some();
     if card.zone != Zone::Battlefield
         || (card.controller != player.id && spec.access != ActivationAccess::BattlefieldAnyPlayer)
         || (spec.timing == ActivationTiming::SourceOpponentsSorcery && card.controller == player.id)
         || card.phased_out
-        || card.face_down
+        || (card.face_down && !temporary_grant)
         || (spec.cost.tap_source && card.tapped)
         || (spec.cost.untap_source && (!card.tapped
             || crate::game::events::attached_untap_prohibited(state, catalog, card.reference())?))
@@ -1020,7 +1022,12 @@ fn battlefield_available(
             ability,
         )?
         .is_some();
-        if !synthesized {
+        if !synthesized
+            && (crate::game::effects::temporary_activation::definition(catalog, ability).is_none()
+                || !crate::game::effects::temporary_activation::active(
+                    &CharacteristicRead::new(state, catalog), card.reference(),
+                )?.iter().any(|candidate| candidate.id == *ability))
+        {
             return Ok(false);
         }
     }
@@ -1087,7 +1094,7 @@ fn battlefield_available(
     {
         return Ok(false);
     }
-    if state.synthetic_token_form(card.reference()).is_some() {
+    if !temporary_grant && state.synthetic_token_form(card.reference()).is_some() {
         return Ok(false);
     }
     let def = definition(catalog, card)?;
@@ -1237,6 +1244,7 @@ pub(super) fn available(
                     ActivationAccess::GraveyardOwner
                         | ActivationAccess::ExileOwner
                         | ActivationAccess::HandOwner
+                        | ActivationAccess::CyclingHand
                 )
                 || !can_pay_life_with_catalog(state, catalog, player.id, spec.cost.life_payment).map_err(Error::from)?)
         {
@@ -1288,14 +1296,14 @@ fn storage_range(color: ManaColor, maximum: u32) -> ChoiceSlot {
 }
 
 fn storage_split(
-    pair: [ManaColor; 2],
+    colors: &[ManaColor],
     available: u32,
     selection: &Selection,
     complete: bool,
 ) -> Result<(ManaBundle, u32), Error> {
     let mut bundle = [0; 6];
     let mut remaining = available;
-    for color in pair {
+    for &color in colors {
         match choice_values(selection, storage_slot(color)) {
             [] if !complete => continue,
             [ChoiceValue::Number { value }] if *value <= remaining => {
@@ -1358,6 +1366,22 @@ fn activation_mana_adjustment_factor(
                 ActivationManaScaling::TargetCreaturePowerAtMost { maximum } => u64::from(power <= *maximum),
                 _ => return Err(reject("Invalid target-power price")),
             })
+        }
+        ActivationManaScaling::AnyOpponentNonbasicLandThreshold {minimum} => {
+            let mut counts=std::collections::BTreeMap::<SeatId,usize>::new();
+            let read=CharacteristicRead::new(state,catalog);
+            for card in state.battlefield() {
+                if card.phased_out {continue;}
+                if let Some(facts)=read.current(card.reference())?
+                    && facts.controller!=actor && !facts.basic && facts.has_type(CardType::Land)
+                    && state.player(facts.controller)?.in_game
+                {
+                    let count=counts.entry(facts.controller).or_default();
+                    *count+=1;
+                    if *count>=usize::from(*minimum) {return Ok(1);}
+                }
+            }
+            Ok(0)
         }
         ActivationManaScaling::PublicCondition { condition } => {
             Ok(u64::from(public_condition_holds(
@@ -1507,10 +1531,18 @@ fn activation_modifier_controller_matches(
     }
 }
 
+enum ActivationPriceAction<'a> {
+    Activating(&'a ActivationSpec),
+    UnlockingRoom,
+}
+
 fn activation_modifier_scope_matches(
     scope: ActivationAbilityScope,
-    spec: &ActivationSpec,
+    action: &ActivationPriceAction<'_>,
 ) -> bool {
+    let ActivationPriceAction::Activating(spec) = action else {
+        return scope == ActivationAbilityScope::RoomUnlock;
+    };
     match scope {
         ActivationAbilityScope::All => true,
         ActivationAbilityScope::Equip => {
@@ -1520,6 +1552,8 @@ fn activation_modifier_scope_matches(
         ActivationAbilityScope::Cycling => spec.access == ActivationAccess::CyclingHand,
         ActivationAbilityScope::Ninjutsu => super::ninjutsu::is_ninjutsu_activation(spec),
         ActivationAbilityScope::Boast => spec.requirements.boast,
+        ActivationAbilityScope::Loyalty => spec.cost.loyalty_delta.is_some(),
+        ActivationAbilityScope::RoomUnlock => false,
     }
 }
 
@@ -1602,6 +1636,19 @@ pub(crate) fn apply_global_activation_cost_modifiers(
     base: ManaCost,
     declared_targets: Option<&[ObjectRef]>,
 ) -> Result<ManaCost, Error> {
+    apply_global_price_modifiers(state,catalog,actor,source,ActivationPriceAction::Activating(spec),base,declared_targets)
+}
+
+pub(super) fn apply_room_unlock_cost_modifiers(
+    state:&State,catalog:&Catalog,actor:SeatId,source:ObjectRef,base:ManaCost,
+) -> Result<ManaCost,Error> {
+    apply_global_price_modifiers(state,catalog,actor,source,ActivationPriceAction::UnlockingRoom,base,Some(&[]))
+}
+
+fn apply_global_price_modifiers(
+    state:&State,catalog:&Catalog,actor:SeatId,source:ObjectRef,action:ActivationPriceAction<'_>,
+    base:ManaCost,declared_targets:Option<&[ObjectRef]>,
+) -> Result<ManaCost,Error> {
     if catalog.schema_version() < 6 {
         return Ok(base);
     }
@@ -1646,7 +1693,7 @@ pub(crate) fn apply_global_activation_cost_modifiers(
             source: Some(provider.reference()),
         };
         for modifier in modifiers {
-            if !activation_modifier_scope_matches(modifier.ability_scope, spec) {
+            if !activation_modifier_scope_matches(modifier.ability_scope, &action) {
                 continue;
             }
             if !activation_modifier_controller_matches(
@@ -2369,12 +2416,10 @@ pub(super) fn quote_stack_payment(
         _ => None,
     };
     let mut split_updates = Vec::new();
-    if let ActivationResult::Mana(output) = &spec.result
-        && let Some(pair) = output.storage_pair()
-    {
+    if let Some(colors) = spec.allocated_storage_colors() {
         let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
-        let (bundle, remaining) = storage_split(pair, count, prefix, complete)?;
-        for color in pair {
+        let (bundle, remaining) = storage_split(colors, count, prefix, complete)?;
+        for &color in colors {
             let slot = storage_range(color, remaining + bundle[color.index()]);
             if let Some(next) = required.iter_mut().find(|next| next.id == slot.id) {
                 *next = slot.clone();
@@ -2465,9 +2510,9 @@ pub(super) fn offer_choices(
                 return Ok(None);
             }
             let mut choices = Vec::new();
-            if let Some(pair) = output.storage_pair() {
+            if let Some(colors) = spec.allocated_storage_colors() {
                 let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
-                choices.extend(pair.map(|color| storage_range(color, count)));
+                choices.extend(colors.iter().copied().map(|color|storage_range(color,count)));
             } else if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output) {
                 if !matches!(
                     output.bound_color_domain(),
@@ -2707,18 +2752,22 @@ fn lookup_activation(
     let card = state
         .object(source)
         .map_err(|_| reject("Activation source is stale"))?;
-    if state.synthetic_token_form(card.reference()).is_some() {
-        return Err(reject("Ability is no longer available"));
-    }
     let def = definition(catalog, card)?;
-    let ability = match def.live_programs(card).iter().find(|ability| ability.id == ability_id) {
+    let printed = (!card.face_down && state.synthetic_token_form(card.reference()).is_none())
+        .then(|| def.live_programs(card).iter().find(|ability| ability.id == ability_id))
+        .flatten();
+    let ability = match printed {
         Some(printed) => printed.clone(),
-        None => synthesized_intrinsic_mana_ability(
-            &CharacteristicRead::new(state, catalog),
-            card,
-            ability_id,
-        )?
-        .ok_or_else(|| reject("The activation no longer belongs to the source"))?,
+        None => {
+            let frame = CharacteristicRead::new(state, catalog);
+            let grant = crate::game::effects::temporary_activation::active(&frame, source)?
+                .into_iter().find(|candidate| candidate.id == ability_id);
+            match grant {
+                Some(granted) => granted.clone(),
+                None => synthesized_intrinsic_mana_ability(&frame, card, ability_id)?
+                    .ok_or_else(|| reject("The activation no longer belongs to the source"))?,
+            }
+        }
     };
     let AbilityKind::Activated { activation: spec } = &ability.kind else {
         return Err(reject("The selected ability cannot be activated"));
@@ -2810,9 +2859,9 @@ fn activate_mana(
     }
     let paid_sacrifice_mana =
         crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output);
-    let preselected_mode = if let Some(pair) = output.storage_pair() {
+    let preselected_mode = if let Some(colors) = spec.allocated_storage_colors() {
         let count = state.counter_kind_count(source, CounterKind::Storage)?;
-        let (bundle, _) = storage_split(pair, count, selection, true)?;
+        let (bundle, _) = storage_split(colors, count, selection, true)?;
         Some((ManaModeId::Bundle(bundle), bundle))
     } else if paid_sacrifice_mana {
         None
@@ -3172,7 +3221,11 @@ fn commit_stack_source_costs(
     } else { window.plan(selection)? };
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     if spec.cost.tap_source {
-        state.set_tapped(source, true).map_err(Error::from)?;
+        if crate::game::effects::temporary_activation::definition(catalog, &ability.id).is_some() {
+            crate::game::events::pay_temporary_activation_tap(state, catalog, source, actor, &ability.id)?;
+        } else {
+            state.set_tapped(source, true).map_err(Error::from)?;
+        }
     }
     if spec.cost.untap_source {
         state.set_tapped(source, false).map_err(Error::from)?;
@@ -4164,12 +4217,12 @@ mod tests {
         ] {
             let select = |one, two| Selection { choices: pair.into_iter().zip([one, two])
                 .map(|(color, value)| ChoiceInput { slot: storage_slot(color).into(), values: vec![ChoiceValue::Number { value }] }).collect() };
-            let (bundle, left) = storage_split(pair, 5, &select(2, 1), true).unwrap();
+            let (bundle, left) = storage_split(&pair, 5, &select(2, 1), true).unwrap();
             assert_eq!((bundle[pair[0].index()], bundle[pair[1].index()], left), (2, 1, 2));
-            assert!(storage_split(pair, 0, &select(0, 0), true).is_ok());
-            assert!(storage_split(pair, 2, &select(2, 1), true).is_err());
-            assert!(storage_split(pair, u32::MAX, &select(u32::MAX, 1), true).is_err());
-            assert!(storage_split(pair, 1, &Selection::default(), true).is_err());
+            assert!(storage_split(&pair, 0, &select(0, 0), true).is_ok());
+            assert!(storage_split(&pair, 2, &select(2, 1), true).is_err());
+            assert!(storage_split(&pair, u32::MAX, &select(u32::MAX, 1), true).is_err());
+            assert!(storage_split(&pair, 1, &Selection::default(), true).is_err());
         }
     }
 
@@ -6576,6 +6629,46 @@ mod tests {
     }
 
     #[test]
+    fn loyalty_tax_only_adjusts_opposing_planeswalker_loyalty_ability_prices() {
+        use crate::game::artifacts::{ObjectPredicate, fixture_ability, fixture_catalog_v6};
+        use crate::game::state::{FixtureCard,ObjectKind};
+        let provider_id="92000000-0000-0000-0000-000000000123";
+        let walker_id="92000000-0000-0000-0000-000000000124";
+        let mut provider=skirk_prospector_def(provider_id,&format!("{provider_id}:act"));
+        provider.abilities.push(fixture_ability(format!("{provider_id}:tax"),
+            AbilityKind::ActivationCost {modifier:ActivationCostModifier {
+                ability_scope:ActivationAbilityScope::Loyalty,
+                affected_controller:AffectedSpellController::Opponents, subject_relation:ActivationSubjectRelation::Query,
+                predicate:ObjectPredicate { zones:vec![Zone::Battlefield],types_all:vec![CardType::Planeswalker],..Default::default() },
+                generic_increase:1,generic_reduction:0,minimum_mana:0,source_is_provider:false,
+                target_condition:None,scale_by_source_power:false,scale_by_controlled_count:None,
+            }},vec![],vec![]));
+        let mut walker=skirk_prospector_def(walker_id,&format!("{walker_id}:act"));
+        walker.card_types=vec![CardType::Planeswalker];
+        walker.subtypes.clear();
+        walker.power=None;
+        walker.toughness=None;
+        walker.abilities.retain(|ability|matches!(ability.kind,AbilityKind::Spell));
+        let spec=loyalty_spec(1);
+        walker.abilities.push(fixture_ability(format!("{walker_id}:loyalty"),
+            AbilityKind::Activated {activation:spec.clone()},vec![],vec![crate::game::artifacts::Operation::GainLife {amount:1}]));
+        let catalog=fixture_catalog_v6(vec![provider,walker]).unwrap();
+        let (mut state,source)=sel_mana_fixture_state(&catalog,"loyalty-payment-scope",&[provider_id]);
+        let walker=state.insert_card(FixtureCard {
+            definition:walker_id.into(),owner:SeatId(1),controller:SeatId(1),zone:Zone::Battlefield,tapped:false,commander:false,
+        },ObjectKind::Card).unwrap();
+        let cost=|state:&State,actor,object,spec:&ActivationSpec|apply_global_activation_cost_modifiers(
+            state,&catalog,actor,object,spec,zero_mana(),Some(&[])).unwrap().generic;
+        assert_eq!(cost(&state,SeatId(1),walker,&spec),1);
+        let mut nonloyal=spec.clone();
+        nonloyal.cost.loyalty_delta=None;
+        assert_eq!(cost(&state,SeatId(1),walker,&nonloyal),0);
+        assert_eq!(cost(&state,SeatId(1),source[0],&spec),0);
+        state.change_control(walker,SeatId(0)).unwrap();
+        assert_eq!(cost(&state,SeatId(0),walker,&spec),0);
+    }
+
+    #[test]
     fn ninjutsu_reduction_uses_the_returning_attacker_payment_scope() {
         use crate::game::artifacts::object_predicate::CombatStateFilter;
         use crate::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
@@ -6855,6 +6948,14 @@ mod tests {
         state.scheduler.turn.step = Step::PrecombatMain;
         assert!(!timing_permits(&state, &catalog, SeatId(0), &spec, false, Some(own_main_empty)).expect("main rejected"));
 
+        spec.timing = ActivationTiming::EndCombat;
+        state.scheduler.turn.step = Step::CombatDamage;
+        assert!(!timing_permits(&state,&catalog,SeatId(0),&spec,false,Some(active_ctx_busy)).unwrap());
+        state.scheduler.turn.step = Step::EndCombat;
+        assert!(timing_permits(&state,&catalog,SeatId(0),&spec,false,Some(active_ctx_busy)).unwrap());
+        assert!(timing_permits(&state,&catalog,SeatId(1),&spec,false,Some(opp_ctx_busy)).unwrap());
+        assert!(!timing_permits(&state,&catalog,SeatId(1),&spec,false,None).unwrap());
+
         // CR 504: ActivatorsDrawStep permits only the active player during Step::Draw.
         spec.timing = ActivationTiming::ActivatorsDrawStep;
         state.scheduler.turn.active = SeatId(0);
@@ -7105,6 +7206,43 @@ mod tests {
         assert_eq!(price(&state, ActivationManaScaling::ControllerModifiedCreatures).generic, 2);
         state.add_counters(refs[1], "+1/+1", 1).unwrap();
         assert_eq!(price(&state, ActivationManaScaling::ControllerModifiedCreatures).generic, 1);
+    }
+
+    #[test]
+    fn nonbasic_land_discount_requires_one_opponent_to_meet_the_threshold() {
+        use crate::game::artifacts::{fixture_catalog_v6, fixture_forest};
+        use crate::game::state::{FixtureCard, GameConfig};
+        let land_id = "93000000-0000-0000-0000-000000000001";
+        let basic_id = "93000000-0000-0000-0000-000000000002";
+        let mut nonbasic = fixture_forest(land_id);
+        nonbasic.basic = false;
+        let catalog = fixture_catalog_v6(vec![nonbasic, fixture_forest(basic_id)]).unwrap();
+        let mut state = State::empty("nonbasic-land-discount".into(), 1, SeatId(0), GameConfig::default(),
+            [("a".into(), 20), ("b".into(), 20), ("c".into(), 20)]).unwrap();
+        let mut place = |id: &str, seat| state.insert_card(FixtureCard {
+            definition: id.into(), owner: seat, controller: seat, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        let source = place(land_id, SeatId(0));
+        place(land_id, SeatId(1));
+        place(land_id, SeatId(1));
+        place(basic_id, SeatId(1));
+        let first = place(land_id, SeatId(2));
+        let second = place(land_id, SeatId(2));
+        let base = ManaCost { generic: 4, colored: [0,0,2,0,0,0] };
+        let price = |state: &State| adjusted_activation_mana(
+            state, &catalog, SeatId(0), source, base,
+            Some(&ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost { generic: 4, colored: [0; 6] },
+                scaling: ActivationManaScaling::AnyOpponentNonbasicLandThreshold { minimum: 4 },
+            }), None,
+        ).unwrap();
+        assert_eq!(price(&state), base);
+        state.change_control(first, SeatId(1)).unwrap();
+        assert_eq!(price(&state), base);
+        state.change_control(second, SeatId(1)).unwrap();
+        assert_eq!(price(&state), ManaCost { generic: 0, ..base });
     }
 
     fn sel_mana_cost_choice(objects: Vec<ObjectRef>) -> Selection {
@@ -7408,6 +7546,51 @@ mod tests {
             vec![Operation::GainLife { amount: 2 }]);
         state.transform_object(&catalog, source).unwrap();
         check(&state, &front, &back);
+    }
+
+    #[test]
+    fn tapped_counter_stock_sacrifice_commits_the_predeparture_quantity() {
+        use crate::game::artifacts::activation::{ManaColorDomain, ScalarManaAmount};
+        use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+        use crate::game::artifacts::{CardType, ManaColor, fixture_catalog_v6};
+        let id = "93000000-0000-0000-0000-000000000420";
+        let ability_id = format!("{id}:ab1");
+        let mut artifact = skirk_prospector_def(id, &ability_id);
+        artifact.card_types = vec![CardType::Artifact];
+        artifact.subtypes.clear();
+        artifact.power = None;
+        artifact.toughness = None;
+        let ability = artifact.abilities.iter_mut().find(|ability| ability.id == ability_id).unwrap();
+        ability.costs = None;
+        let AbilityKind::Activated { activation } = &mut ability.kind else {
+            panic!("mana fixture requires activation")
+        };
+        activation.cost.tap_source = true;
+        activation.cost.sacrifice_source = true;
+        activation.result = ActivationResult::Mana(ManaOutput::Scalar {
+            domain: ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+            amount: ScalarManaAmount::Quantity { quantity: QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter: CounterKind::Charge },
+                predicate: Default::default(), reduction: QueryReduction::Count,
+            }},
+            per_unit: 1,
+        });
+        let catalog = fixture_catalog_v6(vec![artifact]).unwrap();
+        let (mut state, refs) = sel_mana_fixture_state(&catalog, "charge-mana-stock", &[id]);
+        let source = refs[0];
+        let player = SeatId(0);
+        state.add_counters(source,"charge",3).unwrap();
+        let selection = Selection::default();
+        let turn = sel_mana_priority_ctx();
+        activate(&mut state,&catalog,player,turn,source,&ability_id,&selection).unwrap();
+        assert_eq!(state.player(player).unwrap().mana[ManaColor::Colorless.index()],3);
+        assert!(state.object(source).is_err());
+        assert_eq!(state.objects_in(player,Zone::Graveyard).len(),1);
+        assert!(state.mana_source_lots(player).unwrap().iter().all(|lot|lot.reversible.is_none()));
+        assert!(activate(&mut state,&catalog,player,turn,source,&ability_id,&selection).is_err());
+        assert!(crate::game::events::journal(&state).iter().any(|event| matches!(&event.kind,
+            EventKind::ManaProduced { source: actual, bundle,.. }
+                if *actual == source && bundle[ManaColor::Colorless.index()] == 3)));
     }
 
     #[test]

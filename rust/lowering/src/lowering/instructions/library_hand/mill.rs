@@ -104,6 +104,41 @@ fn parse_mill_player_slot_ref(
     .flatten()
 }
 
+pub(super) fn lower_enter_or_attack_land_return(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::{AttackSubject, SubjectRelation, Timing, ZoneTiming};
+    let ability = super::require_ability(ctx)?;
+    let exact = serde_json::json!({"op":"mill","player":"$controller","count":3,
+        "followup":{"kind":"required_owned_land_after_mill","schema_version":1}});
+    let admitted = matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+        Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) })
+            if matches!(subscriptions.as_slice(), [entry, attack]
+                if matches!(entry.timing, Timing::Zone {
+                    transition: ZoneTiming::Enter, subject: SubjectRelation::Source, ..
+                })
+                && matches!(attack.timing, Timing::Attack { subject: AttackSubject::Source, .. })));
+    if ctx.schema_version < 6 || !targets.is_empty() || ability.target_schema.is_some()
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || exact.as_object() != Some(map) || ability.effects != [exact]
+        || !admitted
+        || !["zone.mill.fixed", "zone.mill.required_land_from_current_owned_graveyard",
+            "zone.reanimate.fixed_target", "zone.change.destination_replacement",
+            "trigger.subscription.fixed_multi_event"].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("mill and land return requires the exact self-entry and self-attack subscription"));
+    }
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::MillAndFollowup {
+            count: 3, player: MillPlayer::Controller,
+            followup: MillFollowup::ReturnFromOwnGraveyard {
+                minimum: 1, maximum: 1, tapped: true, predicate: lower_filtered_milled_selector("land")?,
+            },
+        },
+    })
+}
+
 pub(super) fn lower_tap_subject_mill(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {

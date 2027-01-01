@@ -362,6 +362,70 @@ pub(crate) fn lower_defended_attack_draw(
 ///
 /// Returns `Ok(None)` when the ability is not a `combat.player_attacked`
 /// battlefield trigger or when `schema_version < 6`.
+fn lower_opponent_attack_draw_or_cast(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+    use _np_rules_native::game::events::{Cardinality, Subscription};
+    use _np_rules_native::game::state::Zone;
+    use serde_json::json;
+
+    if ability.template_id() != Some("fixed-typed-effect-opponent-attack-draw-cast-v1") {
+        return Ok(None);
+    }
+    let expected = json!({"event_subscriptions":[
+        {"event":"combat.player_attacked","condition":{"all":[
+            {"field":"defender","op":"eq","value":"$source.controller"},
+            {"field":"attacker_count","op":"gte","value":2}
+        ]}},
+        {"event":"card.second_draw","condition":{"field":"player","op":"ne","value":"$source.controller"}},
+        {"event":"spell.cast","condition":{"all":[
+            {"field":"controller","op":"ne","value":"$source.controller"},
+            {"field":"caster_spell_number","op":"eq","value":2}
+        ]}}
+    ]});
+    if schema_version < 6 || ability.has_coverage(COVERAGE_BATCH) || !ability.modes.is_empty()
+        || non_null_opt(&ability.target_schema).is_some()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || condition_opt(ability) != Some(&expected)
+        || ability.effects.as_slice() != [json!({"op":"draw","player":"$controller","count":1,"private":true})]
+        || !["trigger.effect.fixed_event", "trigger.event.direct_player_attack",
+            "trigger.event.normalized_card_draw", "trigger.event.normalized_spell_cast",
+            "trigger.subscription.fixed_multi_event", "zone.draw.library_to_hand"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+    {
+        return Err(LoweringError::native("opponent attack, second draw and second cast require their exact subscriptions"));
+    }
+    let mut cast = Timing::case_controller_nonlegendary_creature_cast();
+    let Timing::SpellCast { predicate, qualified_spell_cast_number, .. } = &mut cast else {
+        unreachable!();
+    };
+    *predicate = ObjectPredicate {
+        zones: vec![Zone::Stack],
+        controller: ControllerRelation::Opponent,
+        ..ObjectPredicate::default()
+    };
+    *qualified_spell_cast_number = Some(2);
+    let timing = [
+        Timing::Attack { subject: AttackSubject::PlayerAttacked {
+            attacker: PlayerAttackedAttacker::Opponent, defender: PlayerAttackedDefender::Controller,
+            min_attackers: 2, per_player: true,
+        }},
+        Timing::Draw { player: PlayerRelation::Opponent, ordinal: Some(2) },
+        cast,
+    ];
+    let event = TriggerEvent::Subscriptions(timing.into_iter().map(|timing| Subscription {
+        source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+        limit: None, intervening: None,
+    }).collect());
+    if !event.is_closed() {
+        return Err(LoweringError::native("opponent attack, draw and cast subscriptions are not closed"));
+    }
+    Ok(Some(AbilityKind::Triggered { event }))
+}
+
 pub(crate) fn lower_player_attacked_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -376,6 +440,9 @@ pub(crate) fn lower_player_attacked_subscription(
         return Err(LoweringError::native(
             "combat.player_attacked trigger_limit is not yet supported",
         ));
+    }
+    if let Some(multi) = lower_opponent_attack_draw_or_cast(schema_version, ability)? {
+        return Ok(Some(multi));
     }
     let condition = condition_opt(ability).ok_or_else(|| {
         LoweringError::native("combat.player_attacked requires an explicit event_condition")
@@ -526,6 +593,37 @@ mod tests {
             coverage: coverage.iter().map(|s| (*s).to_owned()).collect(),
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn opponent_attack_and_second_actions_keep_distinct_receipts() {
+        use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+        let mut ability = make_ability(Some(json!({"event_subscriptions":[
+            {"event":"combat.player_attacked","condition":{"all":[
+                {"field":"defender","op":"eq","value":"$source.controller"},
+                {"field":"attacker_count","op":"gte","value":2}
+            ]}},
+            {"event":"card.second_draw","condition":{"field":"player","op":"ne","value":"$source.controller"}},
+            {"event":"spell.cast","condition":{"all":[
+                {"field":"controller","op":"ne","value":"$source.controller"},
+                {"field":"caster_spell_number","op":"eq","value":2}
+            ]}}
+        ]})), &[]);
+        ability.provenance = json!({"template_id":"fixed-typed-effect-opponent-attack-draw-cast-v1"});
+        ability.effects = vec![json!({"op":"draw","player":"$controller","count":1,"private":true})];
+        ability.capability_dependencies = ["trigger.effect.fixed_event", "trigger.event.direct_player_attack",
+            "trigger.event.normalized_card_draw", "trigger.event.normalized_spell_cast",
+            "trigger.subscription.fixed_multi_event", "zone.draw.library_to_hand"].map(str::to_owned).to_vec();
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) }) =
+            lower_player_attacked_subscription(6, &ability).unwrap() else { panic!("missing opponent witnesses"); };
+        assert!(matches!(subscriptions[0].timing, Timing::Attack { subject: AttackSubject::PlayerAttacked {
+            attacker: PlayerAttackedAttacker::Opponent, defender: PlayerAttackedDefender::Controller,
+            min_attackers: 2, per_player: true,
+        }}));
+        assert!(matches!(subscriptions[1].timing, Timing::Draw { player: PlayerRelation::Opponent, ordinal: Some(2) }));
+        assert!(matches!(subscriptions[2].timing, Timing::SpellCast { qualified_spell_cast_number: Some(2), .. }));
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][0]["condition"]["all"][0]["field"] = json!("player");
+        assert!(lower_player_attacked_subscription(6, &ability).is_err());
     }
 
     #[test]

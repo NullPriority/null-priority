@@ -162,7 +162,9 @@ fn append_tap_with_payment(
         || current.controller != plan.subject.controller
         || current.tapped != plan.tapped
         || current.phased_out
-        || (current.face_down && !represented_face_down_cause(cause))
+        || (current.face_down && !represented_face_down_cause(cause)
+            && !(cause == CommittedTapCause::Cost && payment.is_some()
+                && state.face_down_form(plan.subject.reference).is_some()))
         || (!plan.tapped && matches!(cause, CommittedTapCause::ManaCost { .. }))
     {
         return Err(EventError::Invalid(
@@ -195,6 +197,24 @@ pub(crate) fn pay_selected_tap(
     slot:CostSlotId,occurrence:u16,
 ) -> Result<EventId,EventError> {
     pay_selected_tap_with_cause(state, catalog, object, payer, ability, slot, occurrence, CommittedTapCause::Cost)
+}
+
+pub(crate) fn pay_temporary_activation_tap(
+    state: &mut State, catalog: &Catalog, object: ObjectRef, payer: SeatId, ability: &str,
+) -> Result<EventId, EventError> {
+    if !crate::game::effects::temporary_activation::active(
+        &crate::game::layers::CharacteristicRead::new(state, catalog), object,
+    ).map_err(EventError::Dependency)?.iter().any(|child| child.id == ability) {
+        return Err(EventError::Invalid("temporary tap has no live activation grant"));
+    }
+    let plan = TapPlan::prepare_with_face_down(state, catalog, object, true, true)?
+        .filter(|plan| plan.facts().controller == payer)
+        .ok_or(EventError::Invalid("temporary tap requires the payer's untapped recipient"))?;
+    state.set_tapped(object, true)?;
+    let paid = append_tap_with_payment(state, &plan, CommittedTapCause::Cost,
+        Some(SelectedTapPayment { payer, ability: ability.into(), slot: CostSlotId::SOURCE, occurrence: 0 }))?;
+    publish_tap_observers(state, catalog, paid, &plan, CommittedTapCause::Cost)?;
+    Ok(paid)
 }
 
 /// The caller already validated the full selected power cohort for the

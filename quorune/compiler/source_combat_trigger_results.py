@@ -154,6 +154,23 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
     from ..rules.combat_point_counters import ATTACK_WIN_CONDITION, ATTACK_WIN_TEMPLATE, attack_counter_hand_win_effect
 
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            and body == binding.body):
+        source_result = " ".join(body.casefold().replace("’", "'").split())
+        if source_result == "return it to its owner's hand.":
+            from .self_return_templates import fixed_self_return_effect_template
+
+            return fixed_self_return_effect_template("Return this creature to its owner's hand.").compiled()
+        if allow_optional and source_result == (
+            "you may exile it, then return it to the battlefield transformed under its owner's control."
+        ):
+            from .linked_exile_return_templates import linked_exile_return_effect_template
+
+            return linked_exile_return_effect_template(
+                "You may exile this creature, then return it to the battlefield transformed under its owner's control.",
+                card_name=card_name, source_is_permanent=True, allow_owner_transform=True,
+            )
     if bonuses := _attacking_color_bonuses(binding, body):
         return bonuses
     if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")

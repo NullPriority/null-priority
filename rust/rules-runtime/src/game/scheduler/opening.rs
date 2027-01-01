@@ -411,6 +411,7 @@ fn land_search(operation: &Operation) -> bool {
         Operation::Library {
             instruction: LibraryInstruction::SearchBasicLand { .. }
                 | LibraryInstruction::SearchTargetControllerBasic { .. }
+                | LibraryInstruction::SearchTargetControllerLandWithBasicType { .. }
                 | LibraryInstruction::Selection {
                     selection: LibrarySelection::SearchLand { .. }
                 },

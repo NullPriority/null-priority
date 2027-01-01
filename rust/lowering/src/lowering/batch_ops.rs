@@ -783,6 +783,26 @@ pub fn lower_counter_stack_followup(
         }
     };
 
+    if op == "resolve_stack_counter_followup" && target == 0 && !map.contains_key("counter_destination")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(1)
+        && super::context::is_spell_source(ctx)
+        && ["stack.counter.controller_followup", "stack.counter.effect", "target.revalidate_resolution",
+            "casting.prohibition.resolution_until_end_of_turn"].iter().all(|cap| ctx.has_capability(cap))
+        && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+        && matches!(raw_body.as_slice(), [node] if node == &serde_json::json!({
+            "op":"prohibit_casting_until_end_of_turn","actor":"$controller",
+            "player":"$target.current_controller.0",
+            "restriction":{"player_scope":"target","schema_version":1,"spell_kind":"any"}
+        }))
+    {
+        return Ok(Operation::CounterStackFollowup {
+            target, destination, guard: None, follow_if_uncounterable: true,
+            body: vec![Operation::GrantCastPermission {
+                grant: _np_rules_native::game::artifacts::instruction::CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn,
+            }],
+        });
+    }
+
     // Damage refers to the controller of the original spell even when that
     // spell cannot be countered. The snapshot owner distinguishes illegal targets.
     if op == "resolve_stack_counter_followup" && target == 0
@@ -806,12 +826,47 @@ pub fn lower_counter_stack_followup(
         });
     }
 
+    // Optional draws use the controller of the legal counter target, including
+    // when the spell cannot be countered. The follow-up retains stack facts.
+    if op == "resolve_stack_counter_followup" && target == 0
+        && !map.contains_key("counter_destination")
+        && super::context::is_spell_source(ctx)
+        && ["stack.counter.controller_followup", "stack.counter.effect",
+            "target.revalidate_resolution", "zone.draw.library_to_hand"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+        && raw_body.as_slice() == [serde_json::json!({
+            "op":"offer_draw", "count":1, "private":true,
+            "player":"$target.current_controller.0", "drawer":"$target.current_controller.0"
+        })]
+    {
+        let recipient = RecipientRef::TargetController { slot: 0 };
+        return Ok(Operation::CounterStackFollowup {
+            target, destination, guard: None, follow_if_uncounterable: true,
+            body: vec![Operation::OptionalControlled {
+                optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+                    actor: recipient.clone(),
+                    body: vec![Operation::DrawFor { amount: 1, recipient }],
+                },
+            }],
+        });
+    }
     // "Its controller draws a card" still applies to a legal target that
     // cannot be countered. Missing or illegal targets do not get a followup.
     let follow_if_uncounterable = op == "resolve_stack_counter_followup"
         && target == 0
         && !map.contains_key("counter_destination")
-        && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+        && ctx.current_ability.is_some_and(|ability| {
+            (ability.event == "activate" && ability.active_zone == "battlefield")
+                || (ctx.schema_version >= 6 && ability.event == "resolve" && ability.active_zone == "stack"
+                    && ctx.current_instruction_index == Some(0) && !ctx.has_instruction_children()
+                    && ctx.current_mode.is_none()
+                    && matches!(ability.effects.as_slice(), [first, draw]
+                        if first.as_object() == Some(map) && *draw == serde_json::json!({
+                            "op":"draw","player":"$controller","count":1,"private":true
+                        }))
+                    && ctx.has_capability("target.revalidate_resolution"))
+        })
         && ctx.has_capability("stack.counter.controller_followup")
         && ctx.has_capability("stack.counter.effect")
         && ctx.has_capability("zone.draw.library_to_hand")
@@ -2204,6 +2259,27 @@ mod tests {
         assert!(run(&payload).is_err());
         payload["followups"] = json!([{"op":"tempt_with_the_ring","player":"$controller"}]);
         assert!(run(&payload).is_ok());
+    }
+
+    #[test]
+    fn spell_counter_draw_keeps_original_controller_and_independent_draw() {
+        let node = json!({"op":"resolve_stack_counter_followup","schema_version":1,"stack":"$target.0",
+            "followups":[{"op":"draw","player":"$target.current_controller.0","private":true,"count":1}]});
+        let sibling = json!({"op":"draw","player":"$controller","count":1,"private":true});
+        let (record, mut program) = make_ctx_data("resolve","stack",vec![
+            "stack.counter.controller_followup","stack.counter.effect","zone.draw.library_to_hand","target.revalidate_resolution",
+        ],vec![node.clone(),sibling]);
+        let lower = |program:&CardProgram| {
+            let ctx = LoweringContext::new(&record,program,6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_counter_stack_followup(&ctx,as_map(&node),
+                &[TargetRequirement::StackSpell { exclude_self:true,predicate:None }],&mut vec![])
+        };
+        assert!(matches!(lower(&program).unwrap(),Operation::CounterStackFollowup {
+            follow_if_uncounterable: true, body, ..
+        } if body == [Operation::DrawFor { amount:1,recipient:RecipientRef::TargetController {slot:0} }]));
+        program.abilities[0].effects[1]["player"] = json!("$target.0");
+        assert!(lower(&program).is_err());
     }
 
     #[test]

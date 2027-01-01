@@ -1293,6 +1293,7 @@ fn allocation_group(
     match allocation {
         AllocatedDamage::Split { group, .. }
         | AllocatedDamage::SplitAmount { group, .. }
+        | AllocatedDamage::SplitByAnnouncedX { group, .. }
         | AllocatedDamage::MultiKickerEach { group, .. }
         | AllocatedDamage::EachTarget { group, .. } => Some(*group),
         AllocatedDamage::FixedTargetRoles { .. } => None,

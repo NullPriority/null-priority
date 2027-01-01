@@ -3,6 +3,8 @@
 pub(crate) mod counters;
 pub(crate) mod death_dies_combat;
 pub(crate) mod death_return;
+pub(crate) mod haunt;
+mod entry_cast_population;
 
 pub(crate) mod arrivals;
 
@@ -10,8 +12,12 @@ pub(crate) mod death;
 pub(crate) mod exploit;
 pub(crate) mod mutate;
 pub(crate) mod permanent_graveyard_attached;
+mod controlled_deaths;
+pub(super) mod token_creation;
+pub(super) mod renown;
 mod transforms;
 mod land_threshold;
+pub(crate) mod entrant_sacrifice;
 pub(super) use transforms::{named_source_transform, require_named_transform_producer};
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
@@ -388,6 +394,13 @@ fn entry_comparison(ability: &AbilityIR, node: &Value) -> Option<_np_rules_nativ
             && json_exact_eq(node, &json!({"field":"other_creatures_on_battlefield_at_least","minimum":2,"op":"eq","value":true})) => Some(EntryComparison::TwoOtherCreatures),
         ("permanent.enter", false) if ability.has_coverage("fixed-typed-event-effect-trigger")
             && json_exact_eq(node, &json!({"any":[{"field":"card","op":"eq","value":"$source.ref"},{"all":[{"field":"controller","op":"eq","value":"$source.controller"},{"field":"types","op":"contains_any","value":["creature"]},{"field":"power","op":"ne","value":null},{"field":"toughness","op":"gt","value":"$context.power"}]}]})) => Some(EntryComparison::SelfOrControlledHigherToughness),
+        ("permanent.enter", true) if ability.has_coverage("original-nontoken-entry-not-cast-own-hand")
+            && json_exact_eq(node, &json!({"all":[
+                {"field":"types","op":"contains_any","value":["creature"]},
+                {"field":"token","op":"eq","value":false},
+                {"field":"controller","op":"eq","value":"$source.controller"},
+                {"field":"entrant_not_cast_by_controller_from_own_hand","op":"eq","value":true}
+            ]})) => Some(EntryComparison::ControlledNontokenNotCastFromOwnHand),
         ("permanent.enter", true) if ability.has_coverage("cast_from_nonhand_entry_intervening")
             && json_exact_eq(node, &json!({"all":[{"any":[{"field":"card","op":"eq","value":"$source.ref"},{"all":[{"field":"types","op":"contains_any","value":["creature"]},{"field":"controller","op":"eq","value":"$source.controller"}]}]},{"field":"entrant_cast_by_controller_from_nonhand","op":"eq","value":true}]})) => Some(EntryComparison::SelfOrControlledNonhandCast),
         ("creature.enter", true) if ability.has_coverage("cr-707-copying-objects")
@@ -432,6 +445,9 @@ fn lower_evolve_trigger(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
 fn parse_source_entry_cast_clause(
     map: &serde_json::Map<String, Value>,
 ) -> LoweringResult<InterveningCondition> {
+    if let Some(guard) = entry_cast_population::lower(map)? {
+        return Ok(guard);
+    }
     for key in map.keys() {
         if !matches!(
             key.as_str(),
@@ -578,6 +594,9 @@ pub(super) fn lower_entry_trigger_extension(
         return Ok(None);
     }
     let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if let Some(kind) = entrant_sacrifice::lower(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
     if let Some(kind) = land_threshold::lower(schema_version, ability)? {
         return Ok(Some(kind));
     }
@@ -607,6 +626,13 @@ pub(super) fn lower_entry_trigger_extension(
             && json_exact_eq(condition, &json!({"field":"tribute_unpaid","op":"contains_any","value":["tribute"]}))
         {
             Some(InterveningCondition::TributeUnpaid)
+        } else if schema_version >= 6 && ability.has_coverage(COVERAGE_FRAGMENT)
+            && !ability.has_coverage(COVERAGE_MULTI_EVENT) && !ability.has_coverage(COVERAGE_INTERVENING)
+            && ability.has_coverage("paid-alternative-cast-results")
+            && ability.has_capability("casting.fact.fixed_alternative_paid")
+            && json_exact_eq(condition, &json!({"field":"paid_alternative_cast_method","op":"eq","value":"surge"}))
+        {
+            Some(InterveningCondition::SourceSurgePaid)
         } else if schema_version >= 6 && !has_targets && ability.has_coverage(COVERAGE_FRAGMENT)
             && !ability.has_coverage(COVERAGE_MULTI_EVENT) && !ability.has_coverage(COVERAGE_INTERVENING)
             && ability.has_coverage("gift") && ability.has_capability("casting.additional_cost.gift_card_spell")
@@ -1370,6 +1396,9 @@ pub(super) fn lower_zone_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(kind) = controlled_deaths::lower(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
     if schema_version >= 6 && let Some(kind) = lower_counter_departure(ability)? {
         return Ok(Some(kind));
     }

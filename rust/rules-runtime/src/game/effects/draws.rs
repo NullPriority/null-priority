@@ -81,11 +81,50 @@ impl DrawHold {
         use super::batch::canonical::PreparedCanonicalEffect;
         let current = super::current_instruction(catalog, entry)?
             .ok_or_else(|| invalid_state("held draw has no exact active instruction"))?;
-        let expected_plan: Vec<(SeatId, u32)> = match current.operation {
+        let authored = super::path::operation_at(catalog, entry, path)?;
+        let plan_operand = if matches!(authored, Operation::Library {
+            instruction: crate::game::artifacts::LibraryInstruction::RevealTopDrawIfCreature,
+        }) { authored } else { current.operation };
+        let expected_plan: Vec<(SeatId, u32)> = match plan_operand {
+            Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::LookCreatureToHandOrDraw } => {
+                super::library::require_creature_window_fallback(state,entry)?;
+                vec![(entry.object.controller,1)]
+            }
+
+            Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::RevealTopDrawIfCreature } => {
+                super::library::require_revealed_creature(state, catalog, entry)?;
+                vec![(entry.object.controller,1)]
+            }
+            Operation::DrawRevealDiscardNonland => vec![(entry.object.controller, 1)],
+            Operation::PlaceCountersThenFollowup {
+                followup: crate::game::artifacts::instruction::CounterSetFollowup::EnteredCreaturesDrawAtTwo,
+            } if super::counter_placement::entered_creature_draw_committed(state, entry) =>
+                vec![(entry.object.controller, 1)],
+            Operation::ReturnLinkedWithSubtypeDraw { subtypes } => {
+                if !super::linked_exile::committed_subtype_draw(state, entry, subtypes)? {
+                    return Err(invalid_state("subtype draw lacks its qualifying linked return"));
+                }
+                vec![(entry.object.controller, 1)]
+            }
+            Operation::DrawFromResult { result } =>
+                super::result_draws::plan(state, catalog, entry, *result)?,
             Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::Parley { .. } } =>
                 super::parley::draw_plan(state),
+            Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::RevealLandTappedOtherwiseDraw } =>
+                vec![(entry.object.controller, 1)],
+            Operation::ApplyCreatureModifierPlan {
+                plan: crate::game::artifacts::instruction::CreatureModifierPlan::GrowAndDrawIfToxic,
+            } if super::creature_modifiers::toxic_target(state, catalog, entry)? =>
+                vec![(entry.object.controller, 1)],
             Operation::DrawForSourceDeathCounter { counter } =>
                 vec![(entry.object.controller, super::source_death_counter_amount(state, entry, *counter)?)],
+            Operation::EntrantPower { effect: crate::game::artifacts::instruction::EntrantPowerEffect::DrawAtLeastThreeOtherwiseCounters } => {
+                let entrant = super::entrant_power_subject(state, entry)?;
+                if super::entry_stats(state, catalog, entrant)?.0 < 3 {
+                    return Err(invalid_state("held entrant draw requires the high-power branch"));
+                }
+                vec![(entry.object.controller, 1)]
+            }
             Operation::SelectFromHand {
                 instruction: crate::game::artifacts::HandSelection::BottomThenDraw { event_player, draw_offset, .. }
             } => {
@@ -102,8 +141,17 @@ impl DrawHold {
                     .ok_or_else(|| invalid_state("hand redraw movement count overflow"))?;
                 vec![(seat, draws)]
             }
-            Operation::DrawOpponentHandSurplus =>
-                vec![(entry.object.controller, super::choose_option::hand_surplus_receipt(state, entry, self.committed.iter().filter(|attempt| attempt.drawn.is_some()).count())?)],
+            Operation::DrawOpponentHandSurplus | Operation::DrawTargetOpponentHandSurplus => {
+                let required_opponent = if matches!(current.operation, Operation::DrawTargetOpponentHandSurplus) {
+                    let [crate::game::wire::Target::Player { seat }] = entry.object.targets.as_slice()
+                        else { return Err(invalid_state("draw surplus lost its announced opponent")); };
+                    Some(*seat)
+                } else { None };
+                vec![(entry.object.controller, super::choose_option::hand_surplus_receipt(
+                    state, entry, self.committed.iter().filter(|attempt| attempt.drawn.is_some()).count(),
+                    required_opponent,
+                )?)]
+            }
             Operation::ChooseCardsApnap { selection }
                 if selection.action == crate::game::artifacts::ApnapAction::DiscardDrawCount =>
             {
@@ -216,7 +264,7 @@ impl DrawHold {
                 "held draw remaining recipients disagree with the planned draw order",
             ));
         }
-        let cause = draw_cause(catalog, entry)
+        let cause = draw_cause(state, catalog, entry)
             .ok_or_else(|| invalid_state("held draw has no exact resolving cause"))?;
         // Library departures intentionally redact both references for a draw.
         // Authenticate against the retained private link, never a public from.
@@ -567,12 +615,24 @@ pub(super) fn start_with_replacements(
     Ok(completed(true))
 }
 
-fn draw_cause(catalog: &Catalog, entry: &StackEntry) -> Option<EventId> {
-    if super::venture_wizard::is_room(catalog, entry) {
+fn draw_cause(state: &State, catalog: &Catalog, entry: &StackEntry) -> Option<EventId> {
+    if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        .is_some_and(|ability| ability.instructions == [Operation::DrawRevealDiscardNonland])
+    {
+        reveal_draw_anchor(state, entry)
+    } else if super::venture_wizard::is_room(catalog, entry) || super::linked_exile::copied_subtype_return(catalog, entry) {
         entry.public_announcement
     } else {
         super::cause(entry)
     }
+}
+
+pub(super) fn reveal_draw_anchor(state: &State, entry: &StackEntry) -> Option<EventId> {
+    super::cause(entry).or_else(|| events::journal(state).iter().rev()
+        .find(|row| matches!(row.kind,
+            EventKind::Scheduler(scheduler::SchedulerEvent::StackAdded { stack, .. })
+                if stack == entry.id))
+        .map(|row| row.id))
 }
 
 /// Executes ordered ordinary draws, expanding the initial draw count with
@@ -589,7 +649,7 @@ fn run(
     mut resumed: Option<DrawProgress>,
     remaining: Vec<(SeatId, u32)>,
 ) -> Result<EffectProgress, Error> {
-    let cause = draw_cause(catalog, entry);
+    let cause = draw_cause(state, catalog, entry);
     let total = if committed.is_empty() && resumed.is_none() {
         events::effective_draw_amount(state, catalog, seat, total)
             .map_err(|error| effect_error(entry, error))?
@@ -709,6 +769,23 @@ fn run(
     }
     if super::venture_wizard::is_room(catalog, entry) {
         return super::venture_wizard::finish_draws(state, catalog, entry);
+    }
+    if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id)).is_some_and(
+        |ability| ability.instructions == [Operation::DrawRevealDiscardNonland],
+    ) {
+        for attempt in committed {
+            let Some(draw) = attempt.drawn else { continue; };
+            if !events::drawn_card_matches(state, seat, attempt.arrival, draw) {
+                return Err(invalid_state("draw reveal lost its exact hand occurrence"));
+            }
+            let definition = state.object(attempt.arrival)?.definition.clone();
+            events::publish_hand_disclosure(
+                state, Some(draw), EventKind::HandRevealed { owner: seat,
+                    contents: vec![events::ExileFace { object: attempt.arrival, definition }],
+                },
+            ).map_err(|error| effect_error(entry, error))?;
+        }
+        return super::discard_hands::execute_revealed_draws(state, catalog, entry);
     }
     Ok(completed(true))
 }
@@ -877,6 +954,108 @@ mod tests {
         };
         let mut replay = state.clone();
         assert_eq!(execute(&mut state), execute(&mut replay));
+    }
+
+    #[test]
+    fn combat_result_draw_follows_the_sealed_hit_and_apnap_order() {
+        use crate::game::artifacts::instruction::DrawResultSource;
+        use crate::game::events::{DamageSource, DamageTarget, TriggerContext, TriggerId, TriggerReceiptId};
+        use super::super::result_draws;
+
+        let (catalog, mut state, mut entry) = fixture_setup(&[Zone::Battlefield, Zone::Library, Zone::Library]);
+        let opponent = SeatId(1);
+        state.scheduler.turn.active = opponent;
+        let source = state.battlefield().next().unwrap().reference();
+        let dealt = events::emit(&mut state, EventKind::Damage {
+            source: DamageSource { object: Some(source), controller: CASTER,
+                keywords: Default::default(), colors: Default::default(), protection_creature: Some(true) },
+            target: DamageTarget::Player(opponent), attempted: 4, dealt: 2,
+            combat: true, assigned_target: None, combat_source: None,
+            affected: Some(opponent), equipment: vec![],
+        }).unwrap();
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.source = Some(source);
+        entry.trigger_context = TriggerContext::Damage { event: dealt };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: dealt, discovery: None });
+        let role = DrawResultSource::CombatHitPlayers;
+        assert_eq!(result_draws::plan(&state, &catalog, &entry, role).unwrap(),
+            [(opponent, 2), (CASTER, 2)]);
+        let mut forged = entry.clone();
+        forged.trigger_occurrence = None;
+        assert!(result_draws::plan(&state, &catalog, &forged, role).is_err());
+        result_draws::execute(&mut state, &catalog, &entry, role).unwrap();
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 2);
+        assert!(state.player(opponent).unwrap().attempted_empty_draw);
+    }
+
+    #[test]
+    fn upkeep_result_draw_binds_the_scheduled_player_and_source_counters() {
+        use crate::game::artifacts::{CounterKind, instruction::DrawResultSource};
+        use crate::game::events::{CounterAmountUpdate, TriggerContext, TriggerId, TriggerReceiptId};
+        use crate::game::scheduler::SchedulerEvent;
+        use super::super::result_draws;
+
+        let (catalog, mut state, mut entry) = fixture_setup(&[Zone::Battlefield, Zone::Library]);
+        let opponent = SeatId(1);
+        let source = state.battlefield().next().unwrap().reference();
+        state.commit_counter_amounts(&[CounterAmountUpdate {
+            object: source, counter: CounterKind::PlusOnePlusOne, before: 0, after: 2,
+        }]).unwrap();
+        let event = events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::StepBegan {
+            active: opponent, step: Step::Upkeep,
+        })).unwrap();
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.source = Some(source);
+        entry.trigger_context = TriggerContext::ActualStep { event, turn: 1, source_owner: CASTER };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        let role = DrawResultSource::UpkeepSourceCounters;
+        assert_eq!(result_draws::plan(&state, &catalog, &entry, role).unwrap(), [(opponent, 2)]);
+        let mut wrong = entry.clone();
+        wrong.trigger_context = TriggerContext::None;
+        assert!(result_draws::plan(&state, &catalog, &wrong, role).is_err());
+        result_draws::execute(&mut state, &catalog, &entry, role).unwrap();
+        assert!(state.player(opponent).unwrap().attempted_empty_draw);
+        assert!(!state.player(CASTER).unwrap().attempted_empty_draw);
+    }
+
+    #[test]
+    fn hand_result_draw_publishes_only_the_exact_opponent_hand() {
+        use crate::game::artifacts::ManaColor;
+        use crate::game::artifacts::entry::BasicLandType;
+        use crate::game::artifacts::instruction::DrawResultSource;
+        use crate::game::wire::Target;
+        use super::super::result_draws;
+
+        let (catalog, _, mut entry) = fixture_setup(&[]);
+        let opponent = SeatId(1);
+        let mut red = catalog.card(CARD).unwrap().clone();
+        red.colors = vec![ManaColor::Red];
+        red.color_identity = vec![ManaColor::Red];
+        let catalog = fixture_catalog_v6(vec![red]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "reveal-and-count-fixture".into(), seed: 7, first_player: CASTER,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label:"A".into(), life:20 }, FixturePlayer { label:"B".into(), life:20 },
+            ],
+            cards: [(opponent, Zone::Hand), (CASTER, Zone::Hand), (CASTER, Zone::Library)].into_iter()
+                .map(|(owner, zone)| FixtureCard {
+                    definition: CARD.into(), owner, controller: owner, zone, tapped:false, commander:false,
+                }).collect(),
+        }).unwrap();
+        let anchor = events::emit(&mut state, EventKind::LifeChanged { seat: CASTER, delta: 0 }).unwrap();
+        entry.action_announcement = Some(anchor);
+        entry.object.targets = vec![Target::Player { seat: opponent }];
+        let hand = state.hand_objects(opponent).unwrap();
+        let role = DrawResultSource::RevealedOpponentHand { land: BasicLandType::Mountain };
+        assert!(result_draws::plan(&state, &catalog, &entry, role).is_err());
+        result_draws::execute(&mut state, &catalog, &entry, role).unwrap();
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 2);
+        let revealed = events::events_after(&state, anchor).iter().find_map(|row| match &row.kind {
+            EventKind::HandRevealed { owner, contents } if *owner == opponent => Some(contents),
+            _ => None,
+        }).unwrap();
+        assert_eq!(revealed.iter().map(|face| face.object).collect::<Vec<_>>(), hand);
     }
 
     #[test]

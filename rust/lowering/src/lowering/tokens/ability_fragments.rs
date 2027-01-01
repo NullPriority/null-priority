@@ -547,6 +547,9 @@ pub(crate) fn lower_token_declaration_restriction(
     let obj = value
         .as_object()
         .ok_or_else(|| LoweringError::native("token declaration_restriction must be an object"))?;
+    if let Some(kind) = crate::lowering::combat_restrictions::lower_token_declaration_limit(schema_version, obj)? {
+        return Ok(wrap_ability(token_id, &format!("declaration:{fragment_index}"), kind));
+    }
     let template_id = exact_str(
         obj.get("template_id").unwrap_or(&Value::Null),
         "token declaration_restriction.template_id",
@@ -732,14 +735,26 @@ pub(crate) fn lower_token_query_characteristic_modifier(
     let qty_obj = obj["quantity"].as_object().ok_or_else(|| {
         LoweringError::native("token query_characteristic_modifier.quantity must be an object")
     })?;
-    if qty_obj.get("schema_version").and_then(Value::as_u64) != Some(1)
-        || qty_obj.get("scope").and_then(Value::as_str) != Some("controller_zone")
-    {
-        return Err(LoweringError::native(
-            "token query_characteristic_modifier only supports schema_version 1 controller_zone queries",
-        ));
+    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction, ZoneScope};
+    let version = qty_obj.get("schema_version").and_then(Value::as_u64);
+    let scope = qty_obj.get("scope").and_then(Value::as_str);
+    let named_graveyard = version == Some(7) && scope == Some("all_zones");
+    if !(named_graveyard || (version == Some(1) && scope == Some("controller_zone"))) {
+        return Err(LoweringError::native("unsupported token query characteristic quantity"));
     }
     let quantity = lower_public_query(&obj["quantity"], schema_version)?;
+    if named_graveyard
+        && (!matches!(quantity.domain, QueryDomain::Graveyard { scope: ZoneScope::AllPlayers })
+            || quantity.reduction != QueryReduction::Count || quantity.predicate.literal_name.is_none()
+            || quantity.predicate != (ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                literal_name: quantity.predicate.literal_name.clone(),
+                token: Some(false),
+                ..ObjectPredicate::default()
+            }))
+    {
+        return Err(LoweringError::native("named token modifier requires unqualified graveyard card count"));
+    }
     if quantity.predicate.power.is_some() {
         return Err(LoweringError::native(
             "token query_characteristic_modifier cannot recurse through completed power/toughness",
@@ -2039,6 +2054,61 @@ mod tests {
         })) if modifier.declaration_rules == [DeclarationRestriction::AttackEachCombatIfAble]));
         frag["value"]["condition"] = json!("this_turn");
         assert!(lower(&frag).is_err());
+    }
+
+    #[test]
+    fn token_declaration_limits_preserve_both_minima_and_maximum() {
+        let empty = json!({
+            "additional_stats":[],"colors_any":[],"colors_none":[],"enchanted":null,
+            "goaded":null,"has_any_counter":null,"keywords_any":[],"keywords_none":[],
+            "stat":null,"subtypes_any":[],"subtypes_none":[],"supertypes_any":[],
+            "supertypes_none":[],"tapped":null,"token":null,"types_any":[],"types_none":[]
+        });
+        let mut raw = json!({
+            "template_id":"intrinsic-attack-block-not-alone-v1","applies_when_condition":true,
+            "condition":null,"count":2,"declarations":["attack","block"],"includes_planeswalkers":false,
+            "matching":empty,"opposing":empty,"subject":empty,"mode":"minimum_total_selections",
+            "option_relation":null,"scope":"self"
+        });
+        let lower = |raw:&Value| lower_token_declaration_restriction(6,"token:fixture:0",0,raw);
+        let AbilityKind::QualifiedContinuous {modifier} = lower(&raw).unwrap().kind else { panic!() };
+        assert_eq!(modifier.declaration_rules, vec![
+            DeclarationRestriction::RequiresAnotherAttacker, DeclarationRestriction::RequiresAnotherBlocker
+        ]);
+        raw["declarations"] = json!(["attack"]);
+        assert!(lower(&raw).is_err());
+        raw["declarations"] = json!(["block"]);
+        raw["template_id"] = json!("intrinsic-maximum-blockers-v1");
+        raw["mode"] = json!("maximum_option_uses");
+        raw["scope"] = json!("source_option");
+        raw["count"] = json!(1);
+        let AbilityKind::QualifiedContinuous {modifier} = lower(&raw).unwrap().kind else { panic!() };
+        assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::BlockCap {maximum:1}]);
+        raw["opposing"]["subtypes_none"] = json!(["Cleric"]);
+        assert!(lower(&raw).is_err());
+    }
+
+    #[test]
+    fn named_graveyard_token_scaling_accepts_only_public_card_counts() {
+        use _np_rules_native::game::artifacts::quantity::{QueryDomain, ZoneScope};
+        let mut raw = json!({
+            "schema_version":1,"calculation":"per_matching_object","minimum_count":0,
+            "power":1,"toughness":1,"add_abilities":[],
+            "quantity":{"schema_version":7,"scope":"all_zones","literal_name":"Open Archive",
+                "counter_name":null,"exclude_attached_object":false,"exclude_source":false,
+                "mana_colors":[],"multiplier":1,"offset":0,"reduction":"object_count",
+                "query":{"zones":["graveyard"],"token":false}}
+        });
+        let lower = |raw:&Value| lower_token_query_characteristic_modifier(6,"token:fixture:0",0,raw);
+        let AbilityKind::QualifiedContinuous {modifier} = lower(&raw).unwrap().kind else { panic!() };
+        let q = modifier.quantity.unwrap();
+        assert_eq!(q.quantity.domain,QueryDomain::Graveyard {scope:ZoneScope::AllPlayers});
+        assert_eq!(q.quantity.predicate.literal_name.as_deref(),Some("Open Archive"));
+        raw["quantity"]["query"]["zones"]=json!(["hand"]);
+        assert!(lower(&raw).is_err());
+        raw["quantity"]["query"]["zones"]=json!(["graveyard"]);
+        raw["quantity"]["query"]["types_all"]=json!(["creature"]);
+        assert!(lower(&raw).is_err());
     }
 
     #[test]

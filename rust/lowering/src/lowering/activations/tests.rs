@@ -117,6 +117,63 @@ fn catalog_ability(
 }
 
 #[test]
+fn lowers_compact_selected_time_counter_and_artifact_return_prices() {
+    let time_kind = "remove_one_time_counter_from_controlled_permanent_or_owned_suspended_card";
+    for (kind, card_type, text, mana, tap, capability) in [
+        (time_kind, "permanent",
+            "{1}{R}, Remove a time counter from a permanent you control or suspended card you own",
+            ManaCost { generic: 1, colored: [0, 0, 0, 1, 0, 0] }, false,
+            "activation.selected_counter_removal.fixed"),
+        ("return", "artifact", "{U}, {T}, Return an artifact you control to its owner's hand",
+            ManaCost { generic: 0, colored: [0, 1, 0, 0, 0, 0] }, true,
+            "zone.change.destination_replacement"),
+    ] {
+        let choice = json!({
+            "another":false,"card_type":card_type,"count":1,"kind":kind,"zone":"battlefield",
+        });
+        let mut ability = catalog_ability(
+            mana, text, ActivationFlags { tap_source: tap, sacrifice_source: false, mana_ability: false, sorcery_speed: false },
+            &[("choices", json!([choice.clone()]))],
+            &[("choices", json!([expected_compact_choice(choice.as_object().unwrap())]))],
+            vec![], &[capability],
+            vec![json!({"op":"life","player":"$controller","delta":1})], "battlefield",
+        );
+        let (mut record, mut program) = base_ctx("Artifact Creature", vec![ability.clone()]);
+        let printed = format!("{text}: Effect.");
+        record.oracle_text = printed.clone();
+        program.faces[0].oracle_text = printed;
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.face = program.faces.first();
+        let Some(AbilityKind::Activated { activation }) = lower_activation(&ctx, &ability).unwrap()
+        else { panic!("expected selected stack activation") };
+        assert_eq!(activation.cost.tap_source, tap);
+        let price = lower_object_costs(&ctx, &ability).unwrap().unwrap();
+        if kind == time_kind {
+            assert!(matches!(price.objects.as_slice(), [ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::Time), amount: 1, include_suspended_exile: true, ..
+            }]));
+        } else {
+            assert!(matches!(price.objects.as_slice(), [ObjectCost::Selected { term }]
+                if term.operation == SelectedOperation::ReturnToOwnerHand
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 1
+                    && term.predicate.as_ref().unwrap().types_any == [CardType::Artifact]));
+        }
+
+        let mut mismatched = ability.clone();
+        mismatched.handlers[0]["ability"]["oracle_line"] = json!("{1}: Effect.");
+        assert!(lower_activation(&ctx, &mismatched).is_err());
+        let mut mismatched = ability.clone();
+        mismatched.cost_schema.as_mut().unwrap()["mana"]["GENERIC"] = json!(2);
+        mismatched.handlers[0]["ability"]["mana"]["GENERIC"] = json!(2);
+        assert!(lower_activation(&ctx, &mismatched).is_err());
+        ability.cost_schema.as_mut().unwrap()["choices"][0]["n"] = json!(2);
+        assert!(lower_activation(&ctx, &ability).is_err());
+    }
+}
+
+#[test]
 fn fixed_mana_authority_preserves_hybrid_filter_price_and_bundle_choice() {
     let cost_text = "{R/G}, {T}";
     let effect_text = "Add {R}{R}, {R}{G}, or {G}{G}.";
@@ -2589,7 +2646,19 @@ fn parses_v4_and_v6_mana_spend_restrictions_and_fails_closed() {
             ManaSpendRestriction::AbilityAny,
         ])
     );
-    // Trailing composite clause, negated type, empty/duplicate/unknown qualifier, and invalid type/subtype fail closed.
+    // The two admitted special clauses preserve their exact spell spend roles.
+    for (raw, expected) in [
+        ("mana-restriction-v1|spell.types_none=creature",
+            ManaSpendRestriction::SpellTypesNone(vec![CardType::Creature])),
+        ("commander_spell_only", ManaSpendRestriction::OwnCommanderSpell),
+    ] {
+        let raw = json!(raw);
+        assert_eq!(parse_mana_spend_restriction(6, &raw, true, true).unwrap(), expected);
+        assert!(parse_mana_spend_restriction(5, &raw, true, true).is_err());
+        assert!(parse_mana_spend_restriction(6, &raw, true, false).is_err());
+    }
+
+    // Neighboring negated types and unsupported composite clauses still fail closed.
     for bad in [
         "mana-restriction-v1|ability.any=*|spell.types_any=artifact|extra=1",
         "mana-restriction-v1|ability.any=*|spell.types_any=",
@@ -2598,13 +2667,14 @@ fn parses_v4_and_v6_mana_spend_restrictions_and_fails_closed() {
         "mana-restriction-v1|ability.types_any=bogus",
         "mana-restriction-v1|ability.types_any=artifact|",
         "mana-restriction-v1|ability.any=*|ability.any=*",
-        "mana-restriction-v1|spell.types_none=creature",
+        "mana-restriction-v1|spell.types_none=artifact",
+        "mana-restriction-v1|spell.types_none=creature|ability.any=*",
         "mana-restriction-v1|spell.subtypes_any=",
         "mana-restriction-v1|spell.subtypes_any= ,",
         "mana-restriction-v1|spell.subtypes_any=café",
         "mana-restriction-v1|spell.types_any=",
         "mana-restriction-v1|spell.types_any=bogus",
-        "commander_spell_only",
+        "opponent_commander_spell_only",
     ] {
         assert!(
             parse_mana_spend_restriction(6, &json!(bad), true, true).is_err(),

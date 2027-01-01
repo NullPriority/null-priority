@@ -47,6 +47,8 @@ pub enum PredefinedTokenKind {
     AnyColorMana,
     /// Two-color non-sacrificial mana-producing artifact token (`Heartwood`).
     ChoiceMana,
+    /// Two-color sacrificial mana with an immediate life result.
+    SacrificeChoiceManaLife,
     /// Restricted mana-producing artifact token (`Powerstone`).
     RestrictedMana,
     /// Stack-resolving non-mana ability token (`Food`, `Clue`, `Map`, `Shard`, `Blood`, `Lander`, `Junk`, `Mutagen`).
@@ -284,10 +286,8 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         generic: 0,
         tap_source: true,
         min_version: 6,
-        kind: PredefinedTokenKind::Blocked {
-            reason: "Banana token requires subtype-less predefined token validation and mana ability with immediate life gain side effect (CR 605.1a)",
-        },
-        error: "Banana token lacks subtype-less header and mana-with-life-gain support",
+        kind: PredefinedTokenKind::SacrificeChoiceManaLife,
+        error: "Banana result lacks its exact subtype-less sacrifice and mana-with-life-gain activation",
     },
     PredefinedTokenSpec {
         profile: "tap_sac_three_of_one_color_v1",
@@ -391,6 +391,7 @@ pub(crate) fn predefined_ability_token_by_subtype(
                 spec.kind,
                 PredefinedTokenKind::AnyColorMana
                     | PredefinedTokenKind::ChoiceMana
+                    | PredefinedTokenKind::SacrificeChoiceManaLife
                     | PredefinedTokenKind::RestrictedMana
                     | PredefinedTokenKind::StackAbility
             )
@@ -540,7 +541,10 @@ impl TokenDefinition {
                 && ((self.subtypes == ["aura"] && self.card_types == [CardType::Enchantment]
                     && self.colors == [ManaColor::White] && exact_armor(&self.id,&self.abilities))
                     || (self.subtypes.is_empty() && self.card_types == [CardType::Artifact]
-                        && self.colors.is_empty() && exact_artifact_departure(&self.id,&self.abilities)));
+                        && self.colors.is_empty()
+                        && (exact_artifact_departure(&self.id, &self.abilities)
+                            || exact_predefined_ability_token(
+                                &self.id, &self.card_types, &self.subtypes, &self.abilities, Some(version)))));
         }
         if self.subtypes == ["aura", "role"] {
             return has_address && !self.parent_card.is_empty() && !self.parent_ability.is_empty()
@@ -685,6 +689,24 @@ fn is_valid_compound_creature_token_types(card_types: &[CardType]) -> bool {
         (has_artifact, has_enchantment, has_land),
         (true, false, false) | (false, true, false) | (true, true, false) | (false, false, true)
     )
+}
+
+/// Shared by source-slot verification and live mana production. This
+/// activation pays only by sacrificing the creature, never by tapping it.
+pub(crate) fn is_sacrifice_for_colorless(
+    id: &str,
+    types: &[CardType],
+    child: &AbilityDefinition,
+) -> bool {
+    let mut expected = super::ActivationSpec::from_v1(super::ManaColor::Colorless);
+    expected.cost.tap_source = false;
+    expected.cost.sacrifice_source = true;
+    types == [CardType::Creature]
+        && child.id == format!("{id}:mana:0")
+        && child.kind == (super::AbilityKind::Activated { activation: expected })
+        && child.has_no_extras()
+        && child.target_groups.is_empty()
+        && !child.has_mode_shape()
 }
 
 fn valid_creature_token_abilities(
@@ -848,8 +870,10 @@ fn exact_predefined_ability_token(
     abilities: &[AbilityDefinition],
     min_version_check: Option<u16>,
 ) -> bool {
-    let [subtype] = subtypes else {
-        return false;
+    let subtype = match subtypes {
+        [subtype] if !subtype.is_empty() => subtype.as_str(),
+        [] => "",
+        _ => return false,
     };
     let Some(spec) = predefined_ability_token_by_subtype(subtype) else {
         return false;
@@ -870,6 +894,11 @@ fn exact_predefined_ability_token(
     };
     let is_restricted_mana = spec.kind == PredefinedTokenKind::RestrictedMana;
     let is_choice_mana = spec.kind == PredefinedTokenKind::ChoiceMana;
+    let sacrifice_mana_life = spec.kind == PredefinedTokenKind::SacrificeChoiceManaLife;
+    let expected_requirements = super::activation_requirements::ActivationRequirements {
+        mana_life_gain: sacrifice_mana_life.then_some(super::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice),
+        ..Default::default()
+    };
     let expected_sacrifice = !is_restricted_mana && !is_choice_mana;
     let expected_spend_restriction = is_restricted_mana
         .then_some(ManaSpendRestriction::NonartifactSpellProhibited);
@@ -884,9 +913,17 @@ fn exact_predefined_ability_token(
         || activation.cost.mana.generic != spec.generic
         || activation.cost.mana.colored != [0; 6]
         || activation.spend_restriction != expected_spend_restriction
-        || activation.requirements != Default::default()
+        || activation.requirements != expected_requirements
     {
         return false;
+    }
+
+    if sacrifice_mana_life {
+        return ability.targets.is_empty() && ability.target_groups.is_empty()
+            && !ability.has_mode_shape() && ability.instructions.is_empty()
+            && activation.result == ActivationResult::Mana(ManaOutput::OneFrom(
+                super::activation::ManaColorDomain::FixedColors(vec![ManaColor::Red, ManaColor::Green])
+            )) && activation.validate_for_version(None, 6).is_ok();
     }
 
     match spec.subtype {
@@ -1066,7 +1103,8 @@ pub(crate) fn is_valid_token_card_for_pack(card: &CardDefinition, version: u16) 
                 && card.aura_enchant == Some(armor_enchant(&card.id)) && exact_armor(&card.id,&card.abilities);
         }
         if card.card_types == [CardType::Artifact] && card.subtypes.is_empty() {
-            return card.colors.is_empty() && exact_artifact_departure(&card.id,&card.abilities);
+            return card.colors.is_empty() && (exact_artifact_departure(&card.id, &card.abilities)
+                || is_exact_ability_token_for_pack(card, version));
         }
     }
     if card.subtypes == ["aura", "role"] {
@@ -1288,7 +1326,6 @@ mod tests {
         for profile in [
             "two_transform_incubator_v1",
             "two_tap_sac_draw_card_v1",
-            "tap_sac_red_or_green_gain_two_life_v1",
             "tap_sac_three_of_one_color_v1",
         ] {
             let spec = predefined_token_by_profile(profile).unwrap();
@@ -1530,6 +1567,17 @@ mod tests {
     fn creature_and_artifact_creature_tokens_allow_abilities_in_v6() {
         let token_id = "token:card:resolve:0:0";
         let scion_ability = scion_sacrifice_mana_ability(&format!("{token_id}:mana:0"));
+        assert!(!is_sacrifice_for_colorless(token_id, &[CardType::Creature], &scion_ability));
+        let mut fixed = scion_ability.clone();
+        let AbilityKind::Activated { activation } = &mut fixed.kind else { unreachable!() };
+        activation.result = ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]));
+        assert!(is_sacrifice_for_colorless(token_id, &[CardType::Creature], &fixed));
+        assert!(!is_sacrifice_for_colorless("unrelated", &[CardType::Creature], &fixed));
+        assert!(!is_sacrifice_for_colorless(token_id, &[CardType::Artifact], &fixed));
+        let mut tapped = fixed;
+        let AbilityKind::Activated { activation } = &mut tapped.kind else { unreachable!() };
+        activation.cost.tap_source = true;
+        assert!(!is_sacrifice_for_colorless(token_id, &[CardType::Creature], &tapped));
 
         let creature = make_token(
             vec![CardType::Creature],
@@ -1959,5 +2007,38 @@ mod tests {
         assert!(!back.validate_for_pack(4));
         assert!(back.validate_for_pack(5));
         assert!(back.validate_for_pack(6));
+    }
+}
+
+#[cfg(test)]
+mod sacrifice_life_tests {
+    use super::*;
+
+    #[test]
+    fn subtype_less_sacrifice_mana_requires_the_exact_mana_mode_and_life_rider() {
+        use crate::game::artifacts::{ActivationCost,ActivationSpec,ManaCost};
+        use crate::game::artifacts::activation::{ManaColorDomain,ManaOutput};
+        use crate::game::artifacts::activation_requirements::{ActivationRequirements,ManaLifeGain};
+        let id="fixture:subtype-less-token";
+        let mut ability=crate::game::artifacts::fixture_ability(
+            format!("{id}:mana:0"),
+            AbilityKind::Activated { activation:ActivationSpec {
+                access:ActivationAccess::BattlefieldController,
+                timing:ActivationTiming::Priority,
+                cost:ActivationCost { mana:ManaCost {generic:0,colored:[0;6]},
+                    tap_source:true,sacrifice_source:true,untap_source:false,exile_source:false,discard_source:false,
+                    life_payment:0,energy_payment:0,loyalty_delta:None,crew_power:None,selected_cost:None,station:None },
+                result:ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![ManaColor::Red,ManaColor::Green]))),
+                spend_restriction:None,
+                requirements:ActivationRequirements {mana_life_gain:Some(ManaLifeGain::TwoAfterSourceSacrifice),
+                    ..ActivationRequirements::default()},
+            }},
+            vec![],vec![],
+        );
+        assert!(exact_predefined_ability_token(id,&[CardType::Artifact],&[],std::slice::from_ref(&ability),Some(6)));
+        assert!(!exact_predefined_ability_token(id,&[CardType::Artifact],&[],std::slice::from_ref(&ability),Some(5)));
+        let AbilityKind::Activated {activation}=&mut ability.kind else {unreachable!()};
+        activation.cost.sacrifice_source=false;
+        assert!(!exact_predefined_ability_token(id,&[CardType::Artifact],&[],&[ability],Some(6)));
     }
 }

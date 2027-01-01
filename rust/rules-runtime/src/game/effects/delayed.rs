@@ -6,6 +6,9 @@ use crate::game::state::{ExileDesignationKind, ObjectKind, ObjectRef, SeatId, St
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod arrival_watch;
+pub(crate) use arrival_watch::{prepare_arrival_cut, proves_arrival_firing};
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DelayedTriggerId(pub u64);
@@ -18,8 +21,10 @@ pub struct DelayedTriggerRef(DelayedTriggerId);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "boundary", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DelayClock {
+    SameTurnCreatureOrEnchantmentEntry { turn: u64, controller: SeatId },
     SameTurnAttack { turn: u64, attacker: SeatId },
     EndStep { turn: u64 },
+    BeginningCombat { turn: u64 },
     EndOfCombat { turn: u64 },
     Upkeep { turn: u64, active: SeatId },
     AnyUpkeep { turn: u64 },
@@ -36,6 +41,7 @@ impl DelayClock {
     fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
         match step {
             Step::Upkeep => Some(Self::Upkeep { turn, active }),
+            Step::BeginningCombat => Some(Self::BeginningCombat { turn }),
             Step::EndCombat => Some(Self::EndOfCombat { turn }),
             Step::End => Some(Self::EndStep { turn }),
             _ => None,
@@ -46,10 +52,12 @@ impl DelayClock {
         match self {
             Self::EndStep { turn }
             | Self::EndOfCombat { turn }
+            | Self::BeginningCombat { turn }
             | Self::Upkeep { turn, .. }
             | Self::AnyUpkeep { turn }
             | Self::SameTurnAttack { turn, .. }
-            | Self::SameTurnSpellCast { turn, .. } => turn,
+            | Self::SameTurnSpellCast { turn, .. }
+            | Self::SameTurnCreatureOrEnchantmentEntry { turn, .. } => turn,
         }
     }
 
@@ -59,6 +67,7 @@ impl DelayClock {
                 Self::SameTurnAttack { turn: actual, attacker: active }) => turn == actual && attacker == active,
             (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
             (Self::EndOfCombat { turn }, Self::EndOfCombat { turn: actual }) => actual >= turn,
+            (Self::BeginningCombat { turn }, Self::BeginningCombat { turn: actual }) => actual >= turn,
             (
                 Self::Upkeep { turn, active },
                 Self::Upkeep {
@@ -703,6 +712,21 @@ pub(crate) struct DelayedTrigger {
 }
 
 impl DelayedTrigger {
+    pub(crate) fn exact_linked_boundary_registration(&self, next_combat: bool) -> bool {
+        self.registration.as_ref().is_some_and(|r| {
+            r.repetition == DelayRepetition::Once && r.expiration.is_none() && r.referred.is_empty()
+                && self.clock == if next_combat {
+                    DelayClock::BeginningCombat { turn: r.created_turn }
+                } else {
+                    DelayClock::EndStep { turn: r.created_turn }
+                }
+        })
+    }
+
+    pub(crate) fn repeats(&self) -> bool {
+        self.registration.as_ref().is_some_and(|registration| registration.repetition == DelayRepetition::EachBoundary)
+    }
+
     pub(crate) fn legacy(
         id: DelayedTriggerId,
         clock: DelayClock,
@@ -726,6 +750,7 @@ impl DelayedTrigger {
         spec: TriggerSpec,
         cause: EventId,
         registration: DelayedRegistration,
+        linked_source_history: bool,
     ) -> Result<Self, EventError> {
         let created_after =
             events::journal(state)
@@ -736,7 +761,7 @@ impl DelayedTrigger {
                 ))?;
         let created_turn = state.turn_sequence();
         if let Some(source) = spec.source {
-            if !valid_created_token_group(state, &spec, cause, &registration.referred) {
+            if !linked_source_history && !valid_created_token_group(state, &spec, cause, &registration.referred) {
                 let card = state.object(source)?;
                 if card.definition != spec.card {
                     return Err(EventError::Invalid("delayed source differs from its registered program"));
@@ -825,8 +850,17 @@ impl DelayedTrigger {
         {
             return Err(EventError::Invalid("invalid next-attack registration"));
         }
+        if let DelayClock::SameTurnCreatureOrEnchantmentEntry { turn, controller } = self.clock
+            && (controller != self.spec.controller || self.spec.source.is_some()
+                || !self.registration.as_ref().is_some_and(|r| r.created_turn == turn
+                    && r.expiration == Some(turn) && r.repetition == DelayRepetition::EachBoundary
+                    && r.referred.is_empty()))
+        {
+            return Err(EventError::Invalid("invalid recurring creature or enchantment entry registration"));
+        }
         if let DelayClock::SameTurnSpellCast { turn, caster, scope, maximum_mana_value } = self.clock
-            && scope == NextCastSpellScope::Creature
+            && (matches!(scope, NextCastSpellScope::Creature | NextCastSpellScope::Noncreature)
+                || self.registration.as_ref().is_some_and(|r| r.repetition == DelayRepetition::EachBoundary))
             && (caster != self.spec.controller || self.spec.source.is_some() || maximum_mana_value.is_some()
                 || !self.registration.as_ref().is_some_and(|registration|
                     registration.created_turn == turn && registration.expiration == Some(turn)
@@ -1131,9 +1165,10 @@ pub(crate) fn prepare_cut(
                     .is_ok_and(|card| card.zone == crate::game::state::Zone::Battlefield && !card.phased_out));
             // Priority can recur during cleanup. A duration of "this turn" is
             // still active then, until a later turn actually begins.
-            let expiry_boundary = if matches!(delay.clock, DelayClock::SameTurnSpellCast {
-                scope: NextCastSpellScope::Creature, ..
-            }) {
+            let expiry_boundary = if matches!(delay.clock, DelayClock::SameTurnSpellCast { .. }
+                | DelayClock::SameTurnCreatureOrEnchantmentEntry { .. })
+                && registration.repetition == DelayRepetition::EachBoundary
+            {
                 ActualBoundary { cleanup: false, ..actual }
             } else {
                 actual

@@ -1,0 +1,146 @@
+//! Closed single-card graveyard returns with a printed post-movement rider.
+use crate::lowering::context::{LoweringContext, LoweringResult, err};
+use crate::lowering::targets::lower_targets;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::{Operation, ReanimateCreatureRider};
+use serde_json::{Map, Value, json};
+
+pub(in crate::lowering) fn lower_suspected_return(
+    ctx: &LoweringContext<'_>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    kind: &_np_rules_native::game::artifacts::AbilityKind,
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::AbilityKind;
+
+    let Some(source) = ctx.current_ability else {
+        return Ok(None);
+    };
+    if source.template_id() != Some("reanimate-and-suspect-v1") {
+        return Ok(None);
+    }
+    let schema = json!({"categories": ["card"], "count": 1, "owner_relation": "you",
+        "types_any": ["creature"], "zones": ["graveyard"]});
+    let exact_body = [
+        json!({"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": false}),
+        json!({"op": "suspect_permanent", "card": "$target.0"}),
+    ];
+    if ctx.schema_version != 6
+        || *kind != AbilityKind::Spell
+        || !ctx.is_current_face(source)
+        || !ctx.face.is_some_and(|face| {
+            face.oracle_text
+                == concat!(
+                    "Return target creature card from your graveyard to the battlefield. ",
+                    "Suspect it. (It has menace and can't block.)",
+                )
+        })
+        || source.event != "resolve"
+        || source.active_zone != "stack"
+        || !source.modes.is_empty()
+        || !groups.is_empty()
+        || source.target_schema.as_ref() != Some(&schema)
+        || lower_targets(ctx, &schema)?.as_slice() != targets
+        || source.effects != exact_body
+        || ![
+            "keyword_action.suspect",
+            "target.revalidate_resolution",
+            "zone.reanimate.fixed_target",
+        ]
+        .into_iter()
+        .all(|capability| source.has_capability(capability))
+    {
+        return Err(err(
+            "suspected return requires its exact spell, graveyard target, and ordered result",
+        ));
+    }
+    Ok(Some(Operation::ReanimateOwnCreatureWithRider {
+        rider: ReanimateCreatureRider::Suspect,
+    }))
+}
+
+pub(super) fn lower(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let bad =
+        || err("reanimation rider requires its exact own creature target and printed resolution");
+    let (Some(source), Some(face)) = (ctx.current_ability, ctx.face) else {
+        return Err(bad());
+    };
+    let Some(index) = source.source_line().and_then(|line| line.checked_sub(1)) else {
+        return Err(bad());
+    };
+    let line = face
+        .oracle_text
+        .lines()
+        .nth(index as usize)
+        .ok_or_else(bad)?;
+    let schema = json!({"categories":["card"],"count":1,"owner_relation":"you",
+        "types_any":["creature"],"zones":["graveyard"]});
+    if ctx.schema_version != 6
+        || ctx.record.is_multiface()
+        || face.oracle_text != ctx.record.oracle_text
+        || !ctx.is_current_face(source)
+        || source.key != format!("{}:{}", ctx.record.oracle_id, source.ability_id)
+        || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+        || source.target_schema.as_ref() != Some(&schema)
+        || lower_targets(ctx, &schema)?.as_slice() != targets
+        || source.effects.as_slice() != [Value::Object(map.clone())]
+        || ![
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.reanimate.fixed_target",
+        ]
+        .into_iter()
+        .all(|cap| source.has_capability(cap))
+    {
+        return Err(bad());
+    }
+    let rider = if map.contains_key("own_graveyard_experience_threshold") {
+        if source.event != "step.begin" || source.active_zone != "battlefield"
+            || source.ability_id != format!("trigger:front:n{}",index+1)
+            || line != concat!("At the beginning of your end step, choose target creature card in your graveyard. ",
+                "If that card's mana value is less than or equal to the number of experience counters you have, ",
+                "return it to the battlefield. Otherwise, put it into your hand.")
+            || source.event_condition.as_ref() != Some(&json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":"end_step"},
+            ]}))
+            || !["card.return.own_graveyard_to_owner_hand","zone.return.own_graveyard_experience_threshold",
+                "trigger.effect.fixed_event","trigger.placement.apnap"].into_iter().all(|cap| source.has_capability(cap))
+            || Some(map) != json!({"op":"reanimate","card":"$target.0","controller":"$controller","tapped":false,
+                "own_graveyard_experience_threshold":{"kind":"controller_experience_counter_count","schema_version":1}
+            }).as_object()
+        {
+            return Err(bad());
+        }
+        ReanimateCreatureRider::ExperienceThreshold
+    } else {
+        const PREFIX: &str = "Return target creature card from your graveyard to the battlefield. ";
+        let (rider, subtype) = match line.strip_prefix(PREFIX) {
+            Some("If it's an Angel, put two +1/+1 counters on it.") => {
+                (ReanimateCreatureRider::AngelCounters, "angel")
+            }
+            Some("If it's a Dragon, put two +1/+1 counters on it.") => {
+                (ReanimateCreatureRider::DragonCounters, "dragon")
+            }
+            _ => return Err(bad()),
+        };
+        if source.event != "resolve" || source.active_zone != "stack" || source.ability_id != "spell:front"
+            || !source.has_capability("counter.producer.fixed_effect")
+            || Some(map) != json!({"op":"reanimate","card":"$target.0","controller":"$controller","tapped":false,
+                "schema_version":113,"reanimation_subtype_counters":{
+                    "schema_version":1,"subtype":subtype,"counter":"+1/+1","amount":2
+                }
+            }).as_object()
+        {
+            return Err(bad());
+        }
+        rider
+    };
+    Ok(Operation::ReanimateOwnCreatureWithRider { rider })
+}

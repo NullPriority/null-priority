@@ -39,18 +39,24 @@ enum Phase {
     Land {
         exposure: EventId,
         source: ObjectRef,
+        #[serde(default, skip_serializing_if = "FaceState::is_default")]
+        face: FaceState,
         zone: ZoneContinuation,
     },
+}
+
+pub(super) fn is_program(catalog: &Catalog, program: &super::ProgramRef) -> bool {
+    catalog.dungeon_room(ROOM).is_some_and(|(card, ability)| {
+        card.id == program.card
+            && program.ability.as_ref() == Some(&ability.id)
+            && ability.instructions == [Operation::DungeonRunestoneCaverns]
+    })
 }
 
 pub(super) fn is_room(catalog: &Catalog, parent: &StackEntry) -> bool {
     parent.object.kind == StackKind::TriggeredAbility
         && parent.instruction == 0
-        && catalog.dungeon_room(ROOM).is_some_and(|(card, ability)| {
-            card.id == parent.object.program.card
-                && parent.object.program.ability.as_ref() == Some(&ability.id)
-                && ability.instructions == [Operation::DungeonRunestoneCaverns]
-        })
+        && is_program(catalog, &parent.object.program)
 }
 
 fn room_announcement(
@@ -69,31 +75,79 @@ fn room_announcement(
     else {
         return Err(bad());
     };
-    let cause = row.cause.ok_or_else(bad)?;
-    let Some(EventKind::DungeonEntered {
-        owner,
-        visit,
-        source,
-        ..
-    }) = events::event_at(state, cause).map(|row| &row.kind)
-    else {
-        return Err(bad());
-    };
-    if *stack != id
-        || owner != controller
-        || *source != public.source
-        || visit.room != ROOM
-        || visit.incarnation == 0
-        || catalog.schema_version() != 6
-        || !catalog.dungeon_room(ROOM).is_some_and(|(card, ability)| {
-            public.program.card == card.id
-                && public.program.ability.as_ref() == Some(&ability.id)
-                && ability.instructions == [Operation::DungeonRunestoneCaverns]
-        })
-    {
+    if *stack != id || catalog.schema_version() != 6 || !is_program(catalog, &public.program) {
         return Err(bad());
     }
-    Ok((*controller, *source, cause))
+    let cause = original_room_cause(state, catalog, row, public.source).ok_or_else(bad)?;
+    Ok((*controller, public.source, cause))
+}
+
+fn original_room_cause<'a>(
+    state: &'a State,
+    catalog: &Catalog,
+    mut placed: &'a events::Event,
+    source: ObjectRef,
+) -> Option<EventId> {
+    loop {
+        let EventKind::Scheduler(SchedulerEvent::StackAdded {
+            stack, controller, disclosure: Some(public),
+        }) = &placed.kind else { return None; };
+        let mut announcements = events::journal(state).iter().filter(|event| matches!(
+            &event.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack: id, .. })
+                if id == stack
+        ));
+        if public.source != source
+            || !is_program(catalog, &public.program)
+            || announcements.next().map(|event| event.id) != Some(placed.id)
+            || announcements.next().is_some()
+        {
+            return None;
+        }
+        if let Some(cause) = placed.cause {
+            return events::event_at(state, cause).filter(|event| matches!(
+                &event.kind,
+                EventKind::DungeonEntered { owner, visit, source: entered, .. }
+                    if owner == controller && *entered == source
+                        && visit.room == ROOM && visit.incarnation > 0
+            )).map(|event| event.id);
+        }
+        placed = copy_predecessor(state, *stack, *controller, Some(placed.id))?;
+    }
+}
+
+fn copy_predecessor(
+    state: &State,
+    copy: StackId,
+    actor: SeatId,
+    before: Option<EventId>,
+) -> Option<&events::Event> {
+    let mut proofs = events::journal(state).iter().filter_map(|row| match &row.kind {
+        EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared {
+            stack, original, controller, targets,
+        }) if *stack == copy && *original < copy && *controller == actor
+            && targets.is_empty() && before.is_none_or(|bound| row.id < bound) =>
+            Some((row, *original)),
+        _ => None,
+    });
+    let (proof, original) = proofs.next()?;
+    if proofs.next().is_some() {
+        return None;
+    }
+    let placed = events::event_at(state, proof.cause?)?;
+    (placed.id < proof.id && matches!(&placed.kind,
+        EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if *stack == original
+    )).then_some(placed)
+}
+
+pub(super) fn disclosed_copy(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    source: ObjectRef,
+) -> bool {
+    entry.is_copy && is_room(catalog, entry)
+        && copy_predecessor(state, entry.id, entry.object.controller, entry.public_announcement)
+            .and_then(|placed| original_room_cause(state, catalog, placed, source)).is_some()
 }
 
 fn exact_parent<'a>(
@@ -123,12 +177,16 @@ fn exact_parent<'a>(
         || entry.public_announcement != Some(window.announcement)
         || entry.object.controller != actor
         || entry.object.source != Some(source)
-        || entry.is_copy
         || !entry.reflexive_body.is_empty()
         || !entry.object.targets.is_empty()
         || entry.paid_cost.is_some()
         || entry.previous_effect_result.is_some()
-        || entry.trigger_occurrence.map(|receipt| receipt.cause) != Some(cause)
+        || if entry.is_copy {
+            entry.trigger_occurrence.is_some()
+                || !disclosed_copy(state, catalog, entry, source)
+        } else {
+            entry.trigger_occurrence.map(|receipt| receipt.cause) != Some(cause)
+        }
         || turn(state).priority.is_some()
         || !state.scheduler.passes.is_empty()
     {
@@ -408,6 +466,41 @@ fn playable_land(state: &State, actor: SeatId, source: ObjectRef) -> bool {
     })
 }
 
+const LAND_FACE_SLOT: &str = "runestone_land_face";
+
+fn permitted_land_faces(card: &crate::game::artifacts::CardDefinition) -> Vec<FaceState> {
+    let mut faces = Vec::new();
+    if card.has_type(CardType::Land) {
+        faces.push(FaceState::Front);
+    }
+    if card.layout == CardLayout::ModalDfc && card.secondary_face.as_ref().is_some_and(|back| {
+        back.card_types.contains(&CardType::Land) && back.aura_enchant.is_none()
+    }) {
+        faces.push(FaceState::Back);
+    }
+    faces
+}
+
+fn land_options(exposure: EventId, source: ObjectRef, face: FaceState) -> ZoneOptions {
+    ZoneOptions {
+        declared_back_land: (face == FaceState::Back).then_some(source),
+        ..options(exposure)
+    }
+}
+
+fn selected_land_face(selection: &Selection, allowed: &[FaceState]) -> Result<FaceState, Error> {
+    use crate::game::wire::ChoiceValue;
+    if allowed == [FaceState::Front] && selection.choices.is_empty() {
+        return Ok(FaceState::Front);
+    }
+    let answer = super::choices::exact_option_id(selection, LAND_FACE_SLOT)?;
+    match answer {
+        "front" if allowed.contains(&FaceState::Front) => Ok(FaceState::Front),
+        "back" if allowed.contains(&FaceState::Back) => Ok(FaceState::Back),
+        _ => Err(invalid_state("Runestone land face changed its selected offer")),
+    }
+}
+
 fn zone_offers(zone: &ZoneContinuation) -> Result<Vec<Offer>, Error> {
     Ok(vec![Offer {
         id: OfferId(0),
@@ -439,6 +532,7 @@ pub(super) fn offers(
         Phase::Land {
             exposure,
             source,
+            face,
             zone,
         } => {
             let faces = exposed(
@@ -452,13 +546,13 @@ pub(super) fn offers(
                 .iter()
                 .find(|face| face.object == *source)
                 .and_then(|face| catalog.card(&face.definition))
-                .is_some_and(|card| card.has_type(CardType::Land));
+                .is_some_and(|card| permitted_land_faces(card).contains(face));
             if !exact_land
                 || actor != zone.choice().actor
                 || !faces.iter().any(|face| face.object == *source)
                 || !unspent(state, *exposure, *source)
                 || !playable_land(state, owner, *source)
-                || zone.options() != &options(*exposure)
+                || zone.options() != &land_options(*exposure, *source, *face)
                 || zone.proposals()
                     != proposals(state, owner, &[*source], Zone::Battlefield)?.as_slice()
             {
@@ -494,25 +588,20 @@ pub(super) fn offers(
                     .card(&face.definition)
                     .ok_or_else(|| invalid_state("Exiled definition vanished"))?;
                 if playable_land(state, owner, face.object) {
-                    if card.layout == CardLayout::ModalDfc
-                        && card
-                            .secondary_face
-                            .as_ref()
-                            .is_some_and(|back| back.card_types.contains(&CardType::Land))
-                    {
-                        return Err(Error::unsupported(
-                            "resolution.runestone",
-                            "land face declaration",
-                            "requires a typed back-face land play with ordinary entry replacement",
-                        ));
-                    }
-                    if card.has_type(CardType::Land) {
+                    let land_faces = permitted_land_faces(card);
+                    if !land_faces.is_empty() {
+                        let choices = if land_faces == [FaceState::Front] { Vec::new() } else {
+                            vec![crate::game::wire::ChoiceSlot {
+                                id: LAND_FACE_SLOT.into(), min: 1, max: 1,
+                                options: land_faces.into_iter().map(|face| crate::game::wire::ChoiceValue::Option {
+                                    id: if face == FaceState::Back { "back" } else { "front" }.into(),
+                                }).collect(),
+                            }]
+                        };
                         result.push(Offer {
                             id: OfferId(result.len() as u32),
-                            action: Action::PlayLand {
-                                source: face.object,
-                            },
-                            choices: Vec::new(),
+                            action: Action::PlayLand { source: face.object },
+                            choices,
                         });
                     }
                 }
@@ -634,9 +723,13 @@ pub(super) fn respond(
         }
         (Phase::Play { exposure }, Action::PlayLand { source }) => {
             let actor = parent.object.controller;
+            let card = catalog.card(&state.object(*source)?.definition)
+                .ok_or_else(|| invalid_state("Runestone land lost its definition"))?;
+            let face = selected_land_face(selection, &permitted_land_faces(card))?;
             let moves = proposals(state, actor, &[*source], Zone::Battlefield)?;
-            let progress =
-                events::prepare_zone_with_options(state, catalog, moves, options(exposure))?;
+            let progress = events::prepare_zone_with_options(
+                state, catalog, moves, land_options(exposure, *source, face),
+            )?;
             continue_land(
                 state,
                 catalog,
@@ -644,6 +737,7 @@ pub(super) fn respond(
                 window.announcement,
                 exposure,
                 *source,
+                face,
                 progress,
             )
         }
@@ -664,6 +758,7 @@ pub(super) fn respond(
             Phase::Land {
                 exposure,
                 source,
+                face,
                 zone,
             },
             Action::Choose,
@@ -677,6 +772,7 @@ pub(super) fn respond(
                 window.announcement,
                 exposure,
                 source,
+                face,
                 progress,
             )
         }
@@ -693,12 +789,14 @@ fn continue_land(
     announcement: EventId,
     exposure: EventId,
     source: ObjectRef,
+    face: FaceState,
     progress: ZoneProgress,
 ) -> Result<Work, Error> {
     let phase = match progress {
         ZoneProgress::Awaiting(zone) => Phase::Land {
             exposure,
             source,
+            face,
             zone,
         },
         ZoneProgress::Complete(draft) => {
@@ -713,6 +811,9 @@ fn continue_land(
             let [arrival] = commit_moves(state, catalog, draft, &[source])?
                 .try_into()
                 .map_err(|_| invalid_state("Runestone land lost its exact arrival"))?;
+            if arrival.destination == Zone::Battlefield && state.face_state(arrival.object) != Some(face) {
+                return Err(invalid_state("Runestone land arrived on a face that was not declared"));
+            }
             state.spend_land_play(actor)?;
             let quota_after = u32::from(state.player(actor)?.land_plays_remaining);
             if quota_before.checked_sub(1) != Some(quota_after) {
@@ -735,6 +836,7 @@ fn continue_land(
                     exposure,
                     source,
                     parent: parent.id,
+                    face,
                     quota_before,
                     quota_after,
                 }),
@@ -788,6 +890,7 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                 exposure,
                 source,
                 parent,
+                face: played_face,
                 quota_before,
                 quota_after,
             }) => {
@@ -815,7 +918,7 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                 if !lands.insert((*exposure, *source))
                     || closed.contains(exposure)
                     || child_cast::spent_runestone_source(state, *exposure, *source)
-                    || !card.has_type(CardType::Land)
+                    || !permitted_land_faces(card).contains(played_face)
                     || *seat != actor || timing.active_player != Some(actor)
                     || quota_before.checked_sub(1) != Some(*quota_after)
                     || events::event_time(state, at.id) != Some(timing)

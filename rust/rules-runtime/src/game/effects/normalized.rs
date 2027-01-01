@@ -31,6 +31,41 @@ pub(super) fn prepare(
             "normalized instruction path does not match the active root instruction",
         ));
     }
+    if let crate::game::artifacts::Operation::DrawIfAnotherCreatureDiedAttacking { otherwise_damage } =
+        current.operation
+    {
+        if !path.children().is_empty() || current.mode.is_some() {
+            return Err(invalid_state("death combat result changed its authored path"));
+        }
+        return super::death_combat::prepare(state, catalog, entry, *otherwise_damage).map(Some);
+    }
+    // One legal target lets the spell resolve. Its other clause must still
+    // skip a target that became illegal, even if that incarnation exists.
+    use crate::game::artifacts::{Operation, target_plan::OrderedDrawTargetPlan};
+    if path.children().is_empty()
+        && OrderedDrawTargetPlan::for_body(current.body).is_some()
+        && let Some(slot) = current.operation.target_slot()
+    {
+        let requirement = ability.targets.get(slot)
+            .ok_or_else(|| invalid_state("ordered draw spell lost a declared target slot"))?;
+        let legal = if let Some(target) = bindings::current_bound_target(state, entry, slot)? {
+            super::actions::target_is_legal(
+                state, catalog, bindings::target_context(entry), requirement, &target,
+            )?
+        } else {
+            false
+        };
+        if !legal {
+            use canonical::PreparedCanonicalEffect;
+            return Ok(Some(match current.operation {
+                Operation::DrawFor { .. } | Operation::DrawForAmount { .. } =>
+                    PreparedCanonicalEffect::DrawMany { plan: Vec::new() },
+                Operation::DamageAmount { .. } => PreparedCanonicalEffect::Damage(Vec::new()),
+                Operation::DestructionBatch { .. } => PreparedCanonicalEffect::Destruction(Vec::new()),
+                _ => return Err(invalid_state("ordered draw spell has an unknown targeted clause")),
+            }));
+        }
+    }
     let ability = &ability.id;
     let mode = current.mode;
     let effect = match mode {
@@ -53,8 +88,32 @@ pub(super) fn finish_damage_for_operation(
 ) -> Result<EffectProgress, Error> {
     use crate::game::artifacts::{Operation, recipient::DamageBatchFollowup};
 
+    if let Operation::TargetedDamageWithExcessTreasure {
+        target, token, announced_creature_only, ..
+    } = operation {
+        let events::DamageProgress::Complete(draft) = progress else {
+            return finish_damage(state, catalog, entry, progress);
+        };
+        let announced = if *announced_creature_only {
+            let Some(crate::game::wire::Target::Object { object }) = entry.object.targets.get(usize::from(*target)) else {
+                return Err(invalid_state("excess treasure lost its original creature target"));
+            };
+            Some(*object)
+        } else { None };
+        let count = committed_excess_damage(state, catalog, entry, &draft, announced)?;
+        events::commit_damage_with_catalog_cause(state, catalog, draft, cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+        if count > 0 && state.player(entry.object.controller).is_ok_and(|player| player.in_game) {
+            super::tokens::create_predefined_ability_tokens_with_flags(
+                state, catalog, entry, token, None, count, true, false, None,
+            )?;
+        }
+        return Ok(completed(true));
+    }
+
     let followup = match operation {
         Operation::DamageBatchWithFollowup { followup, .. } => *followup,
+        Operation::DamageEntrantWithDinosaurPower => DamageBatchFollowup::BoostSourceOnDinosaurDamage,
         Operation::TargetedDamageWithLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToDealt,
         Operation::TargetedDamageWithExcessLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToExcessDealt,
         _ => return finish_damage(state, catalog, entry, progress),
@@ -146,11 +205,44 @@ fn finish_damage_with_followup(
         return finish_damage(state, catalog, entry, progress);
     };
     let (gain, marks) = match followup {
+        DamageBatchFollowup::BoostSourceOnDinosaurDamage => {
+            let mut dealt_to_dinosaur = false;
+            for (target, _, _) in draft.original_positive_damage(entry.object.source) {
+                let events::DamageTarget::Object(object) = target else { continue };
+                if crate::game::layers::current_characteristics(state, catalog, object)?
+                    .is_some_and(|facts| facts.all_creature_types
+                        || facts.subtypes.iter().any(|name| name.eq_ignore_ascii_case("dinosaur")))
+                {
+                    dealt_to_dinosaur = true;
+                    break;
+                }
+            }
+            events::commit_damage_with_catalog_cause(state, catalog, draft, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+            if dealt_to_dinosaur
+                && let Some(source) = bindings::live_battlefield_source(state, entry)
+            {
+                crate::game::layers::add_until_end_of_turn(state, catalog, source,
+                    crate::game::layers::Modifier { power: 2, ..Default::default() })?;
+            }
+            return Ok(completed(true));
+        }
+        DamageBatchFollowup::TapOriginalRecipients => {
+            let recipients = draft.originally_proposed_objects();
+            events::commit_damage_with_catalog_cause(state, catalog, draft, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+            let live = recipients.into_iter().filter(|&object| state.object(object).is_ok_and(|card| {
+                card.zone == Zone::Battlefield && !card.phased_out && !card.tapped
+            })).collect::<Vec<_>>();
+            events::commit_public_tap_state_snapshot(state, catalog, &live, true)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(true));
+        }
         DamageBatchFollowup::GainLifeEqualToDealt => {
             (draft.original_dealt_by(entry.object.source).map_err(|error| effect_error(entry, error))?, Vec::new())
         }
         DamageBatchFollowup::GainLifeEqualToExcessDealt => {
-            (committed_excess_damage(state, catalog, entry, &draft)?, Vec::new())
+            (committed_excess_damage(state, catalog, entry, &draft, None)?, Vec::new())
         }
         DamageBatchFollowup::ExileDealtCreaturesOnDeath => (0, draft.original_damaged_creatures()),
     };
@@ -179,12 +271,16 @@ fn finish_damage_with_followup(
 
 /// Compute lethal damage before committing the marks or counter removal. Redirected
 /// original damage measures the actual recipient, and prevention replies remain held.
-fn committed_excess_damage(
+pub(super) fn committed_excess_damage(
     state: &State, catalog: &Catalog, entry: &StackEntry, draft: &events::DamageDraft,
+    only_recipient: Option<crate::game::state::ObjectRef>,
 ) -> Result<u32, Error> {
     let mut dealt = BTreeMap::new();
     for (target, amount, deathtouch) in draft.original_positive_damage(entry.object.source) {
         let events::DamageTarget::Object(object) = target else { continue; };
+        if only_recipient.is_some_and(|original| original != object) {
+            continue;
+        }
         let (total, has_deathtouch) = dealt.entry(object).or_insert((0u32, false));
         *total = total.checked_add(amount).ok_or_else(|| invalid_state("excess damage exceeds u32"))?;
         *has_deathtouch |= deathtouch;
@@ -389,11 +485,12 @@ pub(crate) fn prepare_reanimate_targets(
                 object,
                 kind: counter.kind,
                 count: counter.count,
-                required_type: Some(counter.required_type),
+                required_type: Some(counter.required_type), required_subtype: None,
             });
         }
     }
     let zone_options = ZoneOptions {
+        declared_back_land: None,
         distinct_land_entry: None,
         throne_entry: None,
         fixed_entry_counter: None,

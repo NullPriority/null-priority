@@ -283,6 +283,7 @@ fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Erro
         }
         TriggerContext::Entry { .. }
         | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+        | TriggerContext::DayNightChanged { .. }
         | TriggerContext::Initiative { .. }
         | TriggerContext::Ward { .. }
         | TriggerContext::BlockPair { .. }
@@ -857,7 +858,7 @@ pub(super) fn legal_target_object(
 ) -> Result<Option<ObjectRef>, Error> {
     let ability = super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("operation has no declared target domains"))?;
-    let requirement = super::target_bindings(catalog, Some(ability), entry)?
+    let requirement = super::instruction_target_bindings(catalog, Some(ability), entry)?
         .get(slot)
         .copied()
         .ok_or_else(|| invalid_state("operation has no declared target slot"))?;
@@ -928,6 +929,54 @@ fn sealed_damage_matches_source(
     sealed.object == Some(source) && sealed.controller == controller
 }
 
+fn paid_activation_source_departure<'a>(
+    state: &'a State,
+    ability: &crate::game::artifacts::AbilityDefinition,
+    paid: &crate::game::artifacts::cost::PaidCostReceipt,
+    payment: &crate::game::artifacts::cost::PaidObjectCost,
+) -> Result<Option<&'a events::DepartureReceipt>, Error> {
+    use crate::game::artifacts::cost::ObjectCost;
+    use crate::game::artifacts::selected_cost::SelectedOperation;
+
+    if paid.source_payment.as_ref() == Some(payment) {
+        let (origin, operation) = scheduler::expected_source_cost(ability)?
+            .ok_or_else(|| invalid_state("Activation has no authored source departure cost"))?;
+        let receipt = events::paid_departure(
+            state, payment.object, payment.departure_event, paid.payer, &paid.ability,
+            payment.slot, operation,
+        )?;
+        if receipt.before.origin != origin {
+            return Err(invalid_state("Paid activation source departed its wrong zone"));
+        }
+        return Ok(Some(receipt));
+    }
+    let cost = ability.costs.as_ref()
+        .and_then(|cost| cost.object_with_kicker(payment.slot, paid.declaration.kicker_paid));
+    if let Some(term) = cost.and_then(ObjectCost::to_selected_cost) {
+        let operation = match term.operation {
+            SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+            SelectedOperation::Discard => PaidDepartureKind::Discard,
+            SelectedOperation::Exile => PaidDepartureKind::Exile,
+            SelectedOperation::ReturnToOwnerHand => PaidDepartureKind::ReturnToOwnerHand,
+            SelectedOperation::Tap => return Ok(None),
+        };
+        let receipt = events::paid_selected_departure(
+            state, payment.object, payment.departure_event, paid.payer, &paid.ability,
+            payment.slot, payment.occurrence, operation,
+        )?;
+        return Ok(Some(receipt));
+    }
+    let operation = match cost {
+        Some(ObjectCost::Sacrifice { .. }) => PaidDepartureKind::Sacrifice,
+        Some(ObjectCost::Discard) => PaidDepartureKind::Discard,
+        _ => return Ok(None),
+    };
+    Ok(Some(events::paid_departure(
+        state, payment.object, payment.departure_event, paid.payer, &paid.ability,
+        payment.slot, operation,
+    )?))
+}
+
 pub(super) fn source_facts(
     state: &State,
     catalog: &Catalog,
@@ -949,29 +998,11 @@ pub(super) fn source_facts(
                         "activation source sacrifice names a different object",
                     ));
                 }
-                let kind = if catalog.schema_version() >= 6
-                    && paid.source_payment.as_ref() == Some(payment)
-                    && super::resolution_ability(catalog, entry)?.is_some_and(|ability| {
-                        matches!(&ability.kind, crate::game::artifacts::AbilityKind::Activated { activation }
-                            if activation.access == crate::game::artifacts::ActivationAccess::HandOwner
-                                && activation.cost.discard_source)
-                    })
-                {
-                    PaidDepartureKind::Discard
-                } else {
-                    PaidDepartureKind::Sacrifice
-                };
-                let receipt = events::paid_departure(
-                    state,
-                    source,
-                    payment.departure_event,
-                    paid.payer,
-                    &paid.ability,
-                    payment.slot,
-                    kind,
-                )
-                .map_err(|error| effect_error(entry, error))?;
-                receipt.damage_source().or(paid.source_damage)
+                let ability = super::resolution_ability(catalog, entry)?
+                    .ok_or_else(|| invalid_state("Paid activation source lost its ability"))?;
+                paid_activation_source_departure(state, ability, paid, payment)?
+                    .and_then(events::DepartureReceipt::damage_source)
+                    .or(paid.source_damage)
             } else {
                 paid.source_damage
             }
@@ -1020,6 +1051,38 @@ pub(super) fn live_battlefield_source(state: &State, entry: &StackEntry) -> Opti
             .object(*source)
             .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
     })
+}
+
+pub(super) fn event_plus_one_counter_amount(
+    state: &State, entry: &StackEntry, amount: crate::game::artifacts::instruction::EventPlusOneCounterAmount,
+) -> Result<Option<(ObjectRef, u32)>, Error> {
+    use crate::game::artifacts::instruction::EventPlusOneCounterAmount;
+    let receipt = entry.trigger_occurrence.ok_or_else(|| invalid_state("event counters require a trigger receipt"))?;
+    let (object, count) = match (amount, entry.trigger_context) {
+        (EventPlusOneCounterAmount::CombatDamage, TriggerContext::Damage { event }) if event == receipt.cause => {
+            let Some(EventKind::Damage { source, target: DamageTarget::Player(_), combat: true, dealt, .. }) =
+                events::event_at(state, event).map(|row| &row.kind)
+            else { return Err(invalid_state("event counters require a committed combat damage occurrence")); };
+            let Some(object) = source.object else { return Ok(None); };
+            (object, *dealt)
+        }
+        (EventPlusOneCounterAmount::ExistingOnAttachedAttacker, TriggerContext::Attack { attacker, declaration, .. })
+            if declaration == receipt.cause =>
+        {
+            let Some(EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared { attackers, .. })) =
+                events::event_at(state, declaration).map(|row| &row.kind)
+            else { return Err(invalid_state("event counters require the original attack declaration")); };
+            if !attackers.iter().any(|assignment| assignment.attacker == attacker) {
+                return Err(invalid_state("event counters name a different attacker"));
+            }
+            let count = state.object(attacker).ok()
+                .and_then(|card| card.counters.get("+1/+1").copied()).unwrap_or(0);
+            (attacker, count)
+        }
+        _ => return Err(invalid_state("event counter amount does not match its receipt")),
+    };
+    Ok((count > 0 && state.object(object).is_ok_and(|card|
+        card.zone == Zone::Battlefield && !card.phased_out)).then_some((object, count)))
 }
 
 pub(super) fn event_counter_object(
@@ -1207,6 +1270,7 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         | TriggerContext::Library { event } => *event == receipt.cause,
         TriggerContext::None | TriggerContext::Delayed { .. } | TriggerContext::Ward { .. }
         | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+        | TriggerContext::DayNightChanged { .. }
         | TriggerContext::Initiative { .. } => false,
     };
     if receipt.discovery.is_none()
@@ -1251,6 +1315,35 @@ fn resolve_declared_attack_recipient(
         }
         _ => None,
     }
+}
+
+/// Read the public creature cohort controlled by the defender named by one
+/// sealed declaration. Keep observing the same defender when the attacked
+/// permanent has since left combat.
+pub(super) fn defending_creature_selection(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &crate::game::artifacts::ObjectPredicate,
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::layers::{self, MatchContext};
+
+    let TriggerContext::Attack { recipient, .. } = entry.trigger_context else {
+        return Err(invalid_state("defender creature selection requires a declared attacker"));
+    };
+    let actual = events::attack_recipient_for_trigger(state, &entry.trigger_context)
+        .map_err(|error| effect_error(entry, error))?;
+    let controller = actual.unwrap_or(recipient).defending_player();
+    if !state.player(controller).map_err(invalid_state)?.in_game {
+        return Ok(vec![]);
+    }
+    let mut bound = predicate.clone();
+    bound.controller_seat = None;
+    bound.controller = ControllerRelation::ContextController;
+    layers::select_battlefield(state, catalog, &bound, MatchContext {
+        controller, source: entry.object.source,
+    })
 }
 
 /// The live defending player for an attack trigger's original declaration
@@ -2183,6 +2276,7 @@ mod tests {
                 combat_source: Some(CombatDamageSourceFacts {
                     creature: true,
                     goaded: false,
+                    trample: false,
                     subtypes: vec!["sliver".into()],
                     all_creature_types: false,
                 }),
@@ -2206,6 +2300,80 @@ mod tests {
         assert!(occurrence_controller(&state, &restored).is_err());
         restored.trigger_occurrence = None;
         assert!(occurrence_controller(&state, &restored).is_err());
+    }
+
+    #[test]
+    fn attack_win_uses_the_departed_attackers_twenty_counters() {
+        use super::super::{attack_milestone, resolve_next_instruction};
+        use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, ManaCost, Operation, TriggerEvent,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6};
+        use crate::game::combat::{AttackDeclaration, CombatEvent, DeclaredAttack};
+        use crate::game::events::{self, EventKind};
+        use crate::game::scheduler::ProgramRef;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult};
+
+        let id = "90000000-0000-0000-0000-000000000074";
+        let ability = format!("{id}:attack");
+        let controller = SeatId(0);
+        let other = SeatId(1);
+        let catalog = fixture_catalog_v6(vec![CardDefinition {
+            id: id.into(), name:"Attack threshold fixture".into(),
+            layout: Default::default(), secondary_face:None, card_types:vec![CardType::Creature],
+            legendary:false, basic:false, snow:false, world:false, token:false,
+            subtypes:vec![], power:Some(2), toughness:Some(2), keywords:vec![], colors:vec![],
+            color_identity:vec![], mana_cost:Some(ManaCost {generic:1,colored:[0;6]}),
+            aura_enchant:None, saga_final_chapter:None, source:fixture_card_provenance(),
+            abilities:vec![
+                fixture_ability(format!("{id}:spell:front"), AbilityKind::Spell, vec![],vec![]),
+                fixture_ability(ability.clone(), AbilityKind::Triggered {event:TriggerEvent::SelfAttacked},
+                    vec![],vec![Operation::WinOnAttackTotals]),
+            ],
+        }]).unwrap();
+        use crate::game::state::{State, Zone};
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"attack-win-lki".into(), seed:1, first_player:controller, config:GameConfig::default(),
+            players:vec![FixturePlayer {label:"A".into(),life:40}, FixturePlayer {label:"B".into(),life:40}],
+            cards:vec![FixtureCard {
+                definition:id.into(), owner:controller, controller, zone:Zone::Battlefield,
+                tapped:false, commander:false,
+            }],
+        }).unwrap();
+        let attacker = state.battlefield().next().unwrap().reference();
+        let recipient = AttackRecipient::Player(other);
+        let facts = crate::game::layers::CharacteristicRead::new(&state, &catalog)
+            .current(attacker).unwrap().unwrap();
+        let declaration = events::emit(&mut state, EventKind::Combat(CombatEvent::AttackersDeclared {
+            player:controller, attackers:vec![],
+            declaration:Some(AttackDeclaration{
+                active:controller,
+                members:vec![DeclaredAttack { facts, recipient, commander:None, token:None,
+                    equipment:vec![], attached_attack_sources:vec![], had_counter:false, saddled:false }],
+            }),
+        })).unwrap();
+        let mut entry = triggered_entry(
+            Some(attacker), controller, TriggerContext::Attack {declaration, member:0, attacker, recipient},
+            None, Some(TriggerReceiptId {id:TriggerId(1),cause:declaration,discovery:None}),
+        );
+        entry.object.program = ProgramRef { card:id.into(), ability:Some(ability) };
+        entry.targets_checked = true;
+        state.add_counters(attacker, "+1/+1", 19).unwrap();
+        assert!(!attack_milestone::threshold_met(&state, &entry).unwrap());
+        state.add_counters(attacker, "charge", 1).unwrap();
+        state.scheduler.stack.push(entry.clone());
+        let departure = events::ZoneProposal::for_object(&state, attacker, Zone::Graveyard, None)
+            .unwrap();
+        events::move_zone(&mut state, &catalog, departure).unwrap();
+        let counters = events::departure(&state, attacker)
+            .and_then(|receipt| receipt.counters_before())
+            .unwrap();
+        assert_eq!(counters.get("+1/+1"), Some(&19));
+        assert_eq!(counters.get("charge"), Some(&1));
+        assert!(attack_milestone::threshold_met(&state, &entry).unwrap());
+        let mut forged = entry.clone();
+        forged.trigger_occurrence = None;
+        assert!(attack_milestone::threshold_met(&state, &forged).is_err());
+        resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        assert_eq!(state.result(), Some(GameResult::Winner(controller)));
     }
 
     #[test]

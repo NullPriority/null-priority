@@ -253,6 +253,30 @@ pub(crate) fn lower_manifest(
             return Ok(Operation::ManifestTopWithCounters { amount });
         }
     }
+    if ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && matches!(targets, [TargetRequirement::Creature] | [TargetRequirement::Object { .. }])
+        && let Some(ability) = ctx.current_ability
+        && let [prefix, result] = ability.effects.as_slice()
+        && ctx.current_instruction_index == Some(1)
+        && ctx.has_capability("keyword_action.manifest.card")
+        && result.as_object() == Some(map)
+    {
+        let other = serde_json::json!({"index":0,"kind":"target_controller_information","schema_version":1});
+        for (before, mode, dread) in [("exile_permanent","top",false), ("destroy","dread",true)] {
+            if *prefix == serde_json::json!({"op":before,"card":"$target.0"})
+                && *result == serde_json::json!({"op":"manifest_card","mode":mode,"player":other})
+                && (!dread || ctx.has_capability("keyword_action.manifest_dread"))
+            {
+                return Ok(Operation::ManifestForTargetController { dread });
+            }
+        }
+        if *prefix == serde_json::json!({"op":"return_permanent_targets_to_owner_hand","cards":"$targets","maximum_targets":1})
+            && *result == serde_json::json!({"op":"manifest_card","mode":"dread","player":"$controller"})
+            && ctx.has_capability("keyword_action.manifest_dread")
+        {
+            return Ok(Operation::ManifestDread);
+        }
+    }
     if map.contains_key("manifest_aura_version") {
         if map.contains_key("manifest_attachment_version")
             || map.contains_key("manifest_result_counters")
@@ -295,10 +319,10 @@ pub(crate) fn lower_manifest(
                 targets.len()
             )));
         }
-        if ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self") {
-            return Err(err(
-                "manifest Aura entry requires face-down characteristics before entry planning and trigger publication",
-            ));
+        if ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self")
+            && !crate::lowering::bestow_granted::is_manifest_aura_source(ctx)
+        {
+            return Err(err("manifest Aura entry lacks its verified source and face-down precommit scope"));
         }
         return Ok(Operation::ManifestTopAttachSourceAsAura);
     }
@@ -602,7 +626,7 @@ mod tests {
         let failure = run_handler(
             lower_manifest, 6, "permanent.enter.self", "battlefield", payload, &[],
         ).unwrap_err();
-        assert!(failure.message.contains("before entry planning"));
+        assert!(failure.message.contains("verified source and face-down precommit"));
         let plain = json!({ "op": "manifest_card", "mode": "top", "player": "$controller" });
         assert_eq!(
             run_handler(lower_manifest, 6, "permanent.enter.self", "battlefield", plain, &[]).unwrap(),

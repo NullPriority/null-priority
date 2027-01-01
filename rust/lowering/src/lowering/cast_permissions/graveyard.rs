@@ -39,6 +39,46 @@ pub(crate) fn lower_cast_targeted_graveyard_spell(
 /// Both `Operation::validate()` (`artifacts/instruction.rs:1461`) and
 /// `effects::optional_payment` permit empty `then_body` when `else_body` is non-empty.
 
+pub(crate) fn lower_graveyard_flashback(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+    use _np_rules_native::game::artifacts::CardType;
+    use _np_rules_native::game::state::Zone;
+    let fail = || err("flashback grant requires the exact untargeted spell set or its one own graveyard spell target");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let target = match map.get("op").and_then(Value::as_str) {
+        Some("grant_target_graveyard_flashback") if map.len() == 3 && map.get("card") == Some(&Value::from("$target.0"))
+            && matches!(targets, [TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }]
+                if predicate.zones == [Zone::Graveyard]
+                    && predicate.types_any == [CardType::Instant, CardType::Sorcery]) => Some(0),
+        Some("grant_graveyard_spell_set_flashback") if map.len() == 2 && targets.is_empty()
+            && ability.target_schema.is_none() => None,
+        _ => return Err(fail()),
+    };
+    if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || map.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !matches!((ability.event.as_str(), ability.active_zone.as_str()),
+            ("resolve", "stack") | ("permanent.enter.self" | "spell.cast" | "creature.attacks"
+                | "damage.dealt.self" | "combat.damage.player", "battlefield"))
+        || !ability.handlers.is_empty()
+        || !ctx.has_capability("casting.flashback.fixed_mana")
+        || if target.is_some() {
+            !ctx.has_capability("casting.flashback.target_graveyard_until_cleanup")
+                || !ctx.has_capability("target.revalidate_resolution")
+        } else {
+            !ctx.has_capability("casting.flashback.graveyard_spell_set_until_cleanup")
+        }
+    {
+        return Err(fail());
+    }
+    Ok(Operation::GrantCastPermission { grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target } })
+}
+
 pub(crate) fn lower_grant_owned_graveyard_turn_play(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

@@ -5,7 +5,10 @@ pub(crate) mod damage_damage_ext;
 pub(crate) mod damage_dies_combat;
 
 pub(crate) mod damage;
+pub(crate) mod player_hit_results;
 pub(crate) mod attack;
+mod entry_or_attack;
+pub(crate) mod attached_attack_counters;
 pub(crate) mod participant_damage;
 mod attack_or_target;
 pub(crate) mod declared_attack_draw;
@@ -14,6 +17,7 @@ pub(crate) mod blocks;
 pub(crate) mod player_attacked;
 pub(crate) mod renown;
 pub(crate) mod unblocked;
+pub(crate) mod legacy_attack_results;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, ObjectStatePredicate};
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
@@ -111,6 +115,11 @@ pub(super) fn lower_v6_attack_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if attached_attack_counters::matches_attack(schema_version, ability) {
+        return build_subscription(SourceRoster::Battlefield, Timing::Attack {
+            subject: AttackSubject::SealedAttachedCreature,
+        }, false, None, None).map(Some);
+    }
     if let Some(event) = declared_attack_draw::lower_declaration_draw(schema_version, ability)? {
         return Ok(Some(AbilityKind::Triggered { event }));
     }
@@ -173,7 +182,11 @@ pub(super) fn lower_v6_attack_subscription(
         return Ok(None);
     }
     let intervening = if let Some(&idx) = intervening_indices.first() {
-        let guard = if let Some(raw) = fixed_source_counter_condition(clauses[idx]) {
+        let guard = if let Some(guard) =
+            attack::source_attack_power_guard(schema_version, ability, &clauses, clauses[idx])
+        {
+            guard
+        } else if let Some(raw) = fixed_source_counter_condition(clauses[idx]) {
             let Some(guard) = parse_source_counter_intervening(raw) else {
                 return Err(LoweringError::native(
                     "unsupported source_counter intervening condition on creature.attacks",
@@ -1353,6 +1366,9 @@ pub(super) fn lower_combat_trigger_extension(
     let raw_limit = non_null_opt(&ability.trigger_limit);
     let has_limit = raw_limit.is_some();
     let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if let Some(event) = entry_or_attack::lower(schema_version, ability) {
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
     if let Some(event) = attack_or_target::lower_self_attack_or_spell_target(schema_version, ability)? {
         return Ok(Some(AbilityKind::Triggered { event }));
     }
@@ -1910,6 +1926,49 @@ mod tests {
                 }),
             })
         );
+    }
+
+    #[test]
+    fn lowers_captured_self_attack_power_gate_and_rejects_a_near_miss() {
+        use _np_rules_native::game::artifacts::quantity::EffectiveStat;
+        let condition = json!({"all":[{"field":"card","op":"eq","value":"$source.ref"},{"condition":{"amount":null,"counter_name":null,"kind":"source_matches_query",
+                    "predicate":{"colorless":null,"colors_all":[],"colors_any":[],"commander":null,"controller":null,"exclude_ref":null,"excluded_controllers":[],"excluded_subtypes":[],"excluded_types":[],"include_phased_out":false,"keywords_all":[],"keywords_none":[],"known_to_actor":null,"minimum_color_count":null,
+                        "numeric_characteristic":{"characteristic":"power","comparison":"at_least","value":6},"owner":null,
+                        "state_predicate":null,"subtypes_all":[],"subtypes_any":[],"supertypes_all":[],"tapped":null,"token":null,
+                        "types_all":["creature"],"types_any":[],"zones":["battlefield"]},
+                    "quantity":null,"schema_version":2},"field":"fixed_public_state_condition","op":"truthy","value":true}]});
+        let mut ability = make_combat_ability("creature.attacks", Some(condition),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_PUBLIC_STATE_INTERVENING]);
+        ability.capability_dependencies = ["trigger.condition.fixed_public_state",
+            "trigger.event.normalized_self_attack"].map(str::to_owned).to_vec();
+        let lowered = lower_v6_attack_subscription(6, &ability).unwrap();
+        assert_eq!(lowered, Some(AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject: AttackSubject::Source },
+                cardinality: Cardinality::EachMember, intervening: Some(InterveningCondition::Public {
+                    condition: PublicCondition::All { conditions: vec![
+                        PublicCondition::ObjectMatches {
+                            subject: ConditionSubject::Source,
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source, minimum: 6,
+                            quantity: QueryQuantity {
+                                domain: QueryDomain::SourceStat { characteristic: EffectiveStat::Power },
+                                predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+                            },
+                        },
+                    ]},
+                }), limit: None,
+            }),
+        }));
+        ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["predicate"]
+            ["numeric_characteristic"]["comparison"] = json!("at_most");
+        assert_eq!(lower_v6_attack_subscription(6, &ability).unwrap(), None);
     }
 
     #[test]

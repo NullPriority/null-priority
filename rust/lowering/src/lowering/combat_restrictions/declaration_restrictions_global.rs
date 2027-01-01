@@ -922,3 +922,163 @@ mod tests {
         assert!(lower_matching_companion_minimum(&ctx, trivial_comp.as_object().unwrap()).is_err());
     }
 }
+
+
+pub(super) fn lower_participant_count_comparison(
+    ctx: &super::LoweringContext<'_>,
+    condition: &serde_json::Map<String, serde_json::Value>,
+    declaration: &str,
+    applies_when_condition: bool,
+) -> super::LoweringResult<super::AbilityKind> {
+    use super::{CardType, DeclarationRestriction, LoweringError, Value, is_default_except, self_declaration_ability};
+    let invalid = || LoweringError::native("participant count comparison must compare the same live permanent type");
+    let attack = match (declaration, condition.get("compare_player").and_then(Value::as_str)) {
+        ("attack", Some("defending_player")) => true,
+        ("block", Some("attacking_player")) => false,
+        _ => return Err(invalid()),
+    };
+    let Some([predicate]) = condition.get("predicates_any").and_then(Value::as_array).map(Vec::as_slice) else {
+        return Err(invalid());
+    };
+    let Some(predicate) = predicate.as_object() else { return Err(invalid()) };
+    let card_type = match predicate.get("types_any").and_then(Value::as_array).map(Vec::as_slice) {
+        Some([kind]) if kind.as_str().is_some_and(|label| label.eq_ignore_ascii_case("creature")) => CardType::Creature,
+        Some([kind]) if kind.as_str().is_some_and(|label| label.eq_ignore_ascii_case("land")) => CardType::Land,
+        _ => return Err(invalid()),
+    };
+    if applies_when_condition || condition.len() != 7
+        || condition.get("kind").and_then(Value::as_str) != Some("battlefield_count")
+        || condition.get("player").and_then(Value::as_str) != Some("source_controller")
+        || condition.get("minimum").and_then(Value::as_u64) != Some(1)
+        || !condition.get("maximum").is_some_and(Value::is_null)
+        || condition.get("exclude_source").and_then(Value::as_bool) != Some(false)
+        || !is_default_except(predicate, &["types_any"])
+    {
+        return Err(invalid());
+    }
+    let rule = if attack {
+        DeclarationRestriction::AttackOnlyIfMorePermanents { card_type }
+    } else {
+        DeclarationRestriction::BlockOnlyIfMorePermanents { card_type }
+    };
+    self_declaration_ability(ctx.schema_version, rule)
+}
+
+pub(super) fn lower_opponent_keywordless_block_prohibition(
+    ctx: &super::LoweringContext<'_>, val: &serde_json::Map<String, serde_json::Value>,
+) -> super::LoweringResult<super::AbilityKind> {
+    use super::{
+        ControllerRelation, DeclarationRestriction, Keyword, LoweringError, ObjectPredicate,
+        battlefield_creature_predicate, battlefield_declaration_ability, extract_stat_comparison,
+        get_predicate_parts, has_expected_envelope, is_default_except, is_default_declaration_predicate,
+    };
+    let template = "opponent-keywordless-power-block-prohibition-v1";
+    let invalid = || LoweringError::native("opponent block prohibition requires exact missing keywords and attacker power");
+    if !has_expected_envelope(val, template, "source_opponents", "prohibit", 0, "block", true, true) {
+        return Err(invalid());
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_except(subject, &["keywords_none"])
+        || subject.get("keywords_none") != Some(&serde_json::json!(["Flying", "Reach"]))
+        || !is_default_declaration_predicate(opposing, true, false)
+        || !is_default_declaration_predicate(matching, false, false)
+        || extract_stat_comparison(opposing, template)? != ("power", "le", "fixed", Some(2))
+    {
+        return Err(invalid());
+    }
+    battlefield_declaration_ability(ctx.schema_version,
+        ObjectPredicate {
+            controller: ControllerRelation::Opponent,
+            keywords_none: vec![Keyword::Flying, Keyword::Reach],
+            ..battlefield_creature_predicate()
+        },
+        vec![DeclarationRestriction::CantBlockMatching { predicate: ObjectPredicate {
+            power: Some(super::PowerBound::AtMost(2)), ..battlefield_creature_predicate()
+        }}])
+}
+
+pub(super) fn lower_source_power_block_prohibition(
+    ctx: &super::LoweringContext<'_>, val: &serde_json::Map<String, serde_json::Value>,
+) -> super::LoweringResult<super::AbilityKind> {
+    use super::{
+        ControllerRelation, DeclarationRestriction, LoweringError, ObjectPredicate, Value,
+        battlefield_creature_predicate, battlefield_declaration_ability, extract_stat_comparison,
+        get_predicate_parts, has_expected_envelope, is_default_declaration_predicate,
+    };
+    let template = "source-power-controller-block-prohibition-v1";
+    let invalid = || LoweringError::native("source-power block prohibition requires the source controller's attackers");
+    if val.get("option_relation").and_then(Value::as_str) != Some("source_controller") {
+        return Err(invalid());
+    }
+    let mut envelope = val.clone();
+    envelope.insert("option_relation".into(), Value::Null);
+    if !has_expected_envelope(&envelope, template, "global", "prohibit", 0, "block", true, true) {
+        return Err(invalid());
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, true, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+        || extract_stat_comparison(subject, template)? != ("power", "lt", "source", None)
+    {
+        return Err(invalid());
+    }
+    battlefield_declaration_ability(ctx.schema_version, ObjectPredicate {
+        controller: ControllerRelation::ContextController, ..battlefield_creature_predicate()
+    }, vec![DeclarationRestriction::CantBeBlockedByLessThanGrantSourcePower])
+}
+
+
+pub(crate) fn try_lower_directed_attack(
+    ctx: &super::LoweringContext<'_>, map: &Map<String, Value>, targets: &[super::TargetRequirement],
+) -> super::LoweringResult<Option<super::Operation>> {
+    use super::{CardType, ControllerRelation, LoweringError, Operation, TargetRequirement, Zone};
+    let directed = serde_json::json!({"kind":"attack_each_combat_this_turn", "schema_version":4});
+    if map.get("restriction") != Some(&directed) {
+        return Ok(None);
+    }
+    let exact = serde_json::json!({
+        "op":"grant_declaration_restriction_until_end_of_turn", "card":"$target.0", "restriction":directed
+    });
+    if ctx.schema_version < 6 || exact.as_object() != Some(map) || ctx.instruction_child_depth != 0
+        || !matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.zones == [Zone::Battlefield] && predicate.controller == ControllerRelation::Opponent
+                && (predicate.types_all == [CardType::Creature] || predicate.types_any == [CardType::Creature]))
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "activate" && ability.active_zone == "battlefield"
+            && ability.effects.as_slice() == std::slice::from_ref(&exact)
+            && ability.cost_schema.as_ref().is_some_and(|cost| cost["tap_source"].as_bool() == Some(true))
+            && ability.has_capability("combat.requirement.resolved_attack_this_turn"))
+    {
+        return Err(LoweringError::native("directed attack requires one opponent creature and its tap activation"));
+    }
+    Ok(Some(Operation::GrantDeclarationRestriction {
+        target: 0, restriction: DeclarationRestriction::AttackResolvingControllerIfAble,
+    }))
+}
+
+
+pub(super) fn lower_attached_transform_prohibition(
+    ctx: &super::LoweringContext<'_>, val: &Map<String, Value>,
+) -> super::LoweringResult<super::AbilityKind> {
+    use super::{AbilityKind, DeclarationRestriction, LoweringError, RecipientBinding};
+    let invalid = || LoweringError::native("attached transform prohibition requires exactly attack, block, and transform");
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if ctx.schema_version != 6 || val.len() != 13
+        || val.get("declarations") != Some(&serde_json::json!(["attack", "block"]))
+        || val.get("scope").and_then(Value::as_str) != Some("attached") || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("cant_transform").and_then(Value::as_bool) != Some(true) || val.get("count").and_then(Value::as_u64) != Some(0)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true) || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false) || !val.get("option_relation").is_some_and(Value::is_null)
+        || ![subject, opposing, matching].into_iter().all(|predicate|
+            is_default_declaration_predicate(predicate, false, false))
+    {
+        return Err(invalid());
+    }
+    let AbilityKind::QualifiedContinuous { mut modifier } =
+        self_declaration_ability(ctx.schema_version, DeclarationRestriction::CantAttackOrBlock)?
+    else { return Err(invalid()); };
+    modifier.base.recipients = RecipientBinding::AttachedObject { predicate: battlefield_creature_predicate() };
+    modifier.declaration_rules.push(DeclarationRestriction::CantTransform);
+    modifier.validate(ctx.schema_version).map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(AbilityKind::QualifiedContinuous { modifier })
+}

@@ -16,6 +16,7 @@ pub enum EntryRequirement {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LibraryActionKind {
+    LookedCreatureWindow { looked: u32, bottom: u32, into_hand: bool },
     Scry {
         requested: u32,
         looked: u32,
@@ -50,6 +51,8 @@ pub enum LibraryActionKind {
 impl LibraryActionKind {
     fn validate(self) -> Result<(), EventError> {
         let valid = match self {
+            Self::LookedCreatureWindow { looked, bottom, into_hand } =>
+                looked <= 5 && bottom.saturating_add(u32::from(into_hand)) <= looked,
             Self::Scry {
                 requested,
                 looked,
@@ -91,6 +94,7 @@ impl LibraryActionKind {
     #[allow(dead_code)]
     pub fn is_empty_action(self) -> bool {
         match self {
+            Self::LookedCreatureWindow { looked, .. } => looked == 0,
             Self::Scry { looked, .. } | Self::Surveil { looked, .. } => looked == 0,
             Self::Search {
                 searched,

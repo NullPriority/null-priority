@@ -854,6 +854,7 @@ fn matches_combat_state(
         CombatStateFilter::Attacking => combat.attacking,
         CombatStateFilter::Blocking => combat.blocking,
         CombatStateFilter::AttackingOrBlocking => combat.attacking || combat.blocking,
+        CombatStateFilter::NeitherAttackingNorBlocking => !combat.attacking && !combat.blocking,
         CombatStateFilter::Nonattacking => !combat.attacking,
         CombatStateFilter::AttackingAlone => combat.attacking_alone == Some(true),
         CombatStateFilter::UnblockedAttacking => {
@@ -2298,6 +2299,7 @@ mod tests {
         assert!(matches_filter(&attacker, CombatStateFilter::Attacking, ctx));
         assert!(!matches_filter(&attacker, CombatStateFilter::Blocking, ctx));
         assert!(matches_filter(&attacker, CombatStateFilter::AttackingOrBlocking, ctx));
+        assert!(!matches_filter(&attacker, CombatStateFilter::NeitherAttackingNorBlocking, ctx));
         assert!(!matches_filter(&attacker, CombatStateFilter::Nonattacking, ctx));
         assert!(matches_filter(&attacker, CombatStateFilter::AttackingAlone, ctx));
         assert!(matches_filter(&attacker, CombatStateFilter::UnblockedAttacking, ctx));
@@ -2323,6 +2325,7 @@ mod tests {
         );
         assert!(matches_filter(&blocker, CombatStateFilter::Blocking, ctx));
         assert!(matches_filter(&blocker, CombatStateFilter::Nonattacking, ctx));
+        assert!(!matches_filter(&blocker, CombatStateFilter::NeitherAttackingNorBlocking, ctx));
         assert!(matches_filter(&blocker, CombatStateFilter::BlockingSource, ctx));
         assert!(!matches_filter(&blocker, CombatStateFilter::BlockedBySource, ctx));
         assert!(matches_filter(&blocker, CombatStateFilter::BlockingOrBlockedBySource, ctx));
@@ -2363,6 +2366,7 @@ mod tests {
         let tapped_idle = make_facts(true, Some(CombatFacts::default()));
         assert!(matches_filter(&tapped_idle, CombatStateFilter::BlockingOrTapped, ctx));
         assert!(matches_filter(&tapped_idle, CombatStateFilter::AttackingOrTapped, ctx));
+        assert!(matches_filter(&tapped_idle, CombatStateFilter::NeitherAttackingNorBlocking, ctx));
     }
 
     #[test]

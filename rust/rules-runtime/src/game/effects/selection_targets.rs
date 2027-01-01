@@ -124,12 +124,17 @@ pub(super) fn modify_controller_then_untap(
     entry: &StackEntry,
     power: i32,
     toughness: i32,
+    subtypes: Option<&[String]>,
 ) -> Result<bool, Error> {
-    let predicate = ObjectPredicate {
+    let mut predicate = ObjectPredicate {
         zones: vec![Zone::Battlefield],
-        types_all: vec![crate::game::artifacts::CardType::Creature],
         ..ObjectPredicate::default()
     };
+    if let Some(subtypes) = subtypes {
+        predicate.subtypes_any = subtypes.to_vec();
+    } else {
+        predicate.types_all.push(crate::game::artifacts::CardType::Creature);
+    }
     // Both parts refer to the same objects selected on resolution.
     let recipients = select_matching_for_controller(
         state, catalog, entry, entry.object.controller, &predicate,
@@ -555,7 +560,7 @@ mod tests {
         let stun = events::counter_name(CounterKind::Stun);
         state.object_mut(stunned).unwrap().counters.insert(stun.to_string(), 1);
         let entry = make_entry(&mut state, vec![]);
-        assert!(modify_controller_then_untap(&mut state, &catalog, &entry, 2, 1).unwrap());
+        assert!(modify_controller_then_untap(&mut state, &catalog, &entry, 2, 1, None).unwrap());
         assert!(!state.card(free.id).unwrap().tapped);
         assert!(state.card(stunned.id).unwrap().tapped);
         assert_eq!(state.card(stunned.id).unwrap().counters.get(stun).copied().unwrap_or(0), 0);

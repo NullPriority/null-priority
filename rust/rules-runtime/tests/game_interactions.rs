@@ -1712,6 +1712,139 @@ mod v6_interaction_witnesses {
     }
 
     #[test]
+    fn creature_window_draws_only_after_a_decline_and_restores_the_same_offer() {
+        use _np_rules_native::game::artifacts::LibraryInstruction;
+        use _np_rules_native::game::events::LibraryActionKind;
+        const SPELL: &str = "00000000-0000-1000-8000-000000000881";
+        const CREATURE: &str = "00000000-0000-1000-8000-000000000882";
+        let mut spell = creature_def(SPELL,"Creature Window Spell",1,1,ManaColor::Blue,vec![],vec![]);
+        spell.card_types = vec![CardType::Instant];
+        spell.power = None;
+        spell.toughness = None;
+        spell.mana_cost = Some(ManaCost { generic:0, colored:[0;6] });
+        spell.abilities = vec![spell_ability(SPELL,vec![],vec![Operation::Library {
+            instruction:LibraryInstruction::LookCreatureToHandOrDraw,
+        }])];
+        let catalog = fixture_catalog_v6(vec![
+            spell,creature_def(CREATURE,"Window Creature",1,1,ManaColor::Green,vec![],vec![]),
+        ]);
+        for choose_creature in [true,false] {
+            let mut cards = vec![fixture_card(SPELL,A,Zone::Hand)];
+            cards.extend((0..6).map(|_| fixture_card(CREATURE,A,Zone::Library)));
+            let mut game = game_with(catalog.clone(),cards);
+            let source = find_ref(&game,A,Zone::Hand,SPELL);
+            submit_matching(&mut game,|action| matches!(action,Action::Cast { source:card,.. } if *card==source),vec![]);
+            pass_round(&mut game,[A,B]);
+            assert_eq!(game.decision_owner(),Some(A));
+            assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+            game = Game::restore(catalog.clone(),game.snapshot()).unwrap();
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let slot = &decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap().choices[0];
+            assert_eq!(slot.id,"selection_cards");
+            assert_eq!(slot.options.len(),5);
+            let chosen = if choose_creature { vec![slot.options[0].clone()] } else { vec![] };
+            let result = submit_matching(&mut game, |action| *action == Action::Choose, vec![ChoiceInput{
+                slot:"selection_cards".into(),values:chosen,
+            }]);
+            assert!(result.events.iter().any(|event| matches!(event.kind,EventKind::LibraryAction {
+                actor, action:LibraryActionKind::LookedCreatureWindow { looked:5,into_hand,.. },..
+            } if actor == A && into_hand == choose_creature)));
+            assert_eq!(result.events.iter().any(|event| matches!(event.kind,EventKind::CardDrawn {seat,..} if seat==A)),
+                !choose_creature);
+            assert_eq!(game.trusted_state().objects_in(A,Zone::Hand).len(),1);
+        }
+    }
+
+    #[test]
+    fn revealed_search_partitions_bind_two_principals_and_restore_graveyard_order() {
+        use _np_rules_native::game::artifacts::{LibraryInstruction, RevealedSearchPartition};
+
+        const SEARCH: &str = "00000000-0000-1000-8000-000000000991";
+        const FOUND: [(&str, &str); 4] = [
+            ("00000000-0000-1000-8000-000000000992", "Amber Test"),
+            ("00000000-0000-1000-8000-000000000993", "Blue Test"),
+            ("00000000-0000-1000-8000-000000000994", "Copper Test"),
+            ("00000000-0000-1000-8000-000000000995", "Dusk Test"),
+        ];
+        let cast_choice = || vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        }];
+        let reply = |objects: &[ObjectRef]| vec![ChoiceInput {
+            slot: "selection_cards".into(),
+            values: objects.iter().copied().map(|object|
+                ChoiceValue::Target { target: Target::Object { object } }).collect(),
+        }];
+        for (partition, count, choose) in [
+            (RevealedSearchPartition::ThreeChooseOneForHand, 3, 1),
+            (RevealedSearchPartition::UpToFourDifferentNamesChooseTwoForGraveyard, 4, 2),
+        ] {
+            let mut spell = creature_def(SEARCH, "Revealed Search Fixture", 0, 1,
+                ManaColor::Blue, vec![], vec![]);
+            spell.card_types = vec![CardType::Instant];
+            spell.power = None;
+            spell.toughness = None;
+            spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+            spell.abilities = vec![spell_ability(SEARCH, vec![TargetRequirement::OpponentPlayer],
+                vec![Operation::Library { instruction: LibraryInstruction::SearchAndPartition { partition } }])];
+            let mut definitions = vec![spell];
+            definitions.extend(FOUND.into_iter().map(|(id, name)|
+                creature_def(id, name, 1, 1, ManaColor::Green, vec![], vec![])));
+            let catalog = fixture_catalog_v6(definitions);
+            let mut cards = vec![fixture_card(SEARCH, A, Zone::Hand)];
+            cards.extend(FOUND.into_iter().map(|(id, _)| fixture_card(id, A, Zone::Library)));
+            cards.push(fixture_card(FOUND[0].0, A, Zone::Library));
+            let mut game = game_with(catalog.clone(), cards);
+            let source = find_ref(&game, A, Zone::Hand, SEARCH);
+            submit_matching(&mut game, |action| matches!(action, Action::Cast { source: current, .. }
+                if *current == source), cast_choice());
+            pass_round(&mut game, [A, B]);
+            assert_eq!(game.decision_owner(), Some(A));
+            assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+            game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+
+            let found: Vec<_> = FOUND[..count].iter().map(|(id, _)| find_ref(&game, A, Zone::Library, id)).collect();
+            let second_amber = game.trusted_state().cards().find(|card|
+                card.owner == A && card.zone == Zone::Library && card.definition == FOUND[0].0
+                    && card.reference() != found[0]).unwrap().reference();
+            let bad_reply = if choose == 2 {
+                vec![found[0], second_amber, found[1], found[2]]
+            } else {
+                vec![found[0], found[0], found[1]]
+            };
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let offer = decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap();
+            assert!(game.submit(&Command {
+                pilot: A, expected_revision: decision.revision, decision_id: decision.id, offer_id: offer.id,
+                selection: Selection { choices: reply(&bad_reply) },
+            }).is_err());
+
+            let reveal = submit_matching(&mut game, |action| *action == Action::Choose, reply(&found));
+            assert_eq!(game.decision_owner(), Some(B));
+            assert!(reveal.events.iter().any(|event| matches!(&event.kind,
+                EventKind::SelectedLibraryRevealed { owner, contents } if *owner == A
+                    && contents.len() == found.len() && contents.iter().all(|row| found.contains(&row.object)))));
+            game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+            let offer = decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap();
+            assert!(!offer.choices.iter().flat_map(|slot| &slot.options).any(|value|
+                *value == ChoiceValue::Target { target: Target::Object { object: second_amber } }));
+            submit_matching(&mut game, |action| *action == Action::Choose, reply(&found[..choose]));
+            assert_eq!(game.decision_owner(), Some(A));
+            game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let (grave, hand) = if choose == 1 { (&found[1..], &found[..1]) }
+                else { (&found[..2], &found[2..]) };
+            let order = [grave[1], grave[0]];
+            let committed = submit_matching(&mut game, |action| *action == Action::Choose, reply(&order));
+            assert!(committed.events.iter().any(|event| matches!(event.kind, EventKind::LibraryShuffled { owner } if owner == A)));
+            let actual_grave: Vec<_> = game.trusted_state().objects_in(A, Zone::Graveyard).iter().copied()
+                .filter(|id| order.iter().any(|reference| reference.id == *id)).collect();
+            assert_eq!(actual_grave, vec![order[1].id, order[0].id]);
+            assert!(hand.iter().all(|reference| game.trusted_state().card(reference.id).unwrap().zone == Zone::Hand));
+        }
+    }
+
+    #[test]
     fn aura_detaches_to_graveyard_after_control_change_violates_controller_enchant() {
         let enchant_predicate = ObjectPredicate {
             zones: vec![Zone::Battlefield],

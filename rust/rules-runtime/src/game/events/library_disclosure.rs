@@ -430,7 +430,7 @@ fn authorized_discard(
 
 /// Resolve one owner-specific action. The private member list contains only
 /// publicly identified opponent-effect arrivals. Costs still count toward the batch.
-pub(super) fn discard_receipt(
+pub(crate) fn discard_receipt(
     state: &State,
     event: EventId,
 ) -> Option<(SeatId, Vec<ObjectRef>)> {

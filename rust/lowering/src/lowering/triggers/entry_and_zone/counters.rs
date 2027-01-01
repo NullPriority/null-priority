@@ -13,6 +13,96 @@ use crate::lowering::triggers::common::{
     conjuncts, exact_i32_value, is_atom, parse_normalized_counter_name,
 };
 
+/// The legacy entry envelope omits its source relation. Recover that relation
+/// only from the captured self-entry clause and its closed counter effect.
+pub(in crate::lowering) fn lower_self_entry_counter_adjustment(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+    use crate::lowering::context::LoweringError;
+    use crate::lowering::triggers::common::{battlefield_predicate, build_subscription, eligible_shell};
+    use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use serde_json::json;
+
+    if !ability.has_coverage("etb-each-kind-counter-adjust") {
+        return Ok(None);
+    }
+    let oracle = ctx.face
+        .map(|face| face.oracle_text.as_str())
+        .filter(|oracle| !oracle.is_empty())
+        .unwrap_or(ctx.record.oracle_text.as_str());
+    let clause = ability.source_line().and_then(|line| line.checked_sub(1))
+        .and_then(|line| oracle.lines().nth(line as usize));
+    if ctx.schema_version != 6 || ability.event != "permanent.enter"
+        || ability.template_id() != Some("etb-each-kind-counter-adjust-v1")
+        || clause != Some("When this creature enters, for each kind of counter on target permanent, put another counter of that kind on it or remove one from it.")
+        || !eligible_shell(ability, &["battlefield"], true, true, false, false, false, true)
+        || ability.event_condition.as_ref().is_some_and(|condition| !condition.is_null())
+        || !ability.modes.is_empty()
+        || ability.target_schema.as_ref() != Some(&json!({
+            "categories":["permanent"],"count":1,"zones":["battlefield"]
+        }))
+        || ability.effects.as_slice() != [json!({
+            "op":"adjust_each_counter_kind_on_target","schema_version":1,
+            "source":"$source","target":"$target.0"
+        })]
+        || !["counter.producer.target_each_kind_increment", "counter.removal.fixed_effect",
+            "counter.placement.quantity_replacement", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(LoweringError::native("each-kind counter adjustment requires its printed self-entry clause"));
+    }
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::Zone { transition: ZoneTiming::Enter, subject: SubjectRelation::Source,
+            predicate: battlefield_predicate(), token: None, mana_value_at_most: None, equipped: None },
+        false, None, None,
+    ).map(Some)
+}
+
+#[cfg(test)]
+#[test]
+fn counter_adjustment_binds_the_printed_self_entry_instead_of_any_arrival() {
+    use crate::lowering::context::LoweringContext;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use serde_json::json;
+
+    let mut record = CardRecord {
+        oracle_text: "When this creature enters, for each kind of counter on target permanent, put another counter of that kind on it or remove one from it.".into(),
+        ..Default::default()
+    };
+    let program = CardProgram::default();
+    let mut ability = AbilityIR {
+        event: "permanent.enter".into(), active_zone: "battlefield".into(),
+        target_schema: Some(json!({"categories":["permanent"],"count":1,"zones":["battlefield"]})),
+        provenance: json!({"template_id":"etb-each-kind-counter-adjust-v1","source_span":{"line":1}}),
+        coverage: ["current_ability_fragment_required", "etb-each-kind-counter-adjust"]
+            .into_iter().map(String::from).collect(),
+        capability_dependencies: [
+            "counter.producer.target_each_kind_increment", "counter.removal.fixed_effect",
+            "counter.placement.quantity_replacement", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "target.revalidate_resolution",
+        ].into_iter().map(String::from).collect(),
+        effects: vec![json!({"op":"adjust_each_counter_kind_on_target","schema_version":1,
+            "source":"$source","target":"$target.0"})],
+        ..Default::default()
+    };
+    let lower = |record: &CardRecord, ability: &AbilityIR|
+        crate::lowering::triggers::lower_trigger(&LoweringContext::new(record,&program,6),ability);
+    assert!(matches!(lower(&record, &ability).unwrap(), Some(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(sub),
+    }) if sub.source == SourceRoster::Battlefield && matches!(sub.timing, Timing::Zone {
+        transition: ZoneTiming::Enter, subject: SubjectRelation::Source, ..
+    })));
+    ability.effects[0]["target"] = json!("$target.1");
+    assert!(lower(&record, &ability).is_err());
+    ability.effects[0]["target"] = json!("$target.0");
+    record.oracle_text = record.oracle_text.replace("this creature", "another creature");
+    assert!(lower(&record, &ability).is_err());
+}
+
 #[cfg(test)]
 const RETURN_GY_LKI_KEYS: &[&str] = &[
     "op",

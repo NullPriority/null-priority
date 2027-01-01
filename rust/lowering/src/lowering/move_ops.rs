@@ -18,6 +18,7 @@ use _np_rules_native::game::artifacts::instruction::{
     Operation, PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection, RecipientRef,
 };
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::state::{LibraryPosition, Zone};
 
 use super::context::{LoweringContext, LoweringResult, err};
@@ -271,7 +272,9 @@ pub fn lower_move(
         "graveyard_library_target_version",
         "draw_source_owner_top_version",
         "stack_spell_owner_hand_return",
+        "other_controller_spell_return",
         "opponent_spell_or_nonland_return",
+        "copied_stack_spell_return",
     ];
     require_allowed_keys(map, ALLOWED, "move")?;
 
@@ -316,11 +319,66 @@ pub fn lower_move(
     }
 }
 
+#[cfg(test)]
+#[test]
+fn copied_spell_return_is_held_until_its_declaration_survives_copying() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+    let mut ability = AbilityIR {
+        event: "resolve".into(), active_zone: "stack".into(),
+        capability_dependencies: ["stack.copy.fixed_instant_or_sorcery",
+            "target.revalidate_resolution","zone.change.destination_replacement",CAP_FIXED_OWNER_ZONE_MOVE]
+            .into_iter().map(String::from).collect(),
+        effects: vec![json!({"op":"copy_stack_item","stack":"$target.0"}),
+            json!({"op":"move","card":"$target.0","destination":"hand","copied_stack_spell_return":1})],
+        ..Default::default()
+    };
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let target = TargetRequirement::StackSpell { exclude_self: true,
+        predicate: Some(ObjectPredicate { zones: vec![Zone::Stack],
+            types_any: vec![CardType::Instant, CardType::Sorcery], ..Default::default() }) };
+    let lower = |ability: &AbilityIR| {
+        let mut ctx = LoweringContext::new(&record,&program,6).for_instruction(1);
+        ctx.current_ability = Some(ability);
+        lower_move_target(&ctx, ability.effects[1].as_object().unwrap(), std::slice::from_ref(&target))
+    };
+    assert!(lower(&ability).is_err());
+    ability.effects[0]["stack"] = json!("$target.1");
+    assert!(lower(&ability).is_err());
+}
+
 fn lower_move_target(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if map.contains_key("copied_stack_spell_return") {
+        return Err(err(
+            "copy followed by original spell return requires preserved modes, costs, and grouped target facts",
+        ));
+    }
+    if map.contains_key("other_controller_spell_return") {
+        let exact = serde_json::json!({
+            "op":"move","card":"$target.0","destination":"hand","other_controller_spell_return":1
+        });
+        if ctx.schema_version < 6 || exact.as_object() != Some(map)
+            || ctx.current_mode.is_none() || ctx.current_instruction_index != Some(0)
+            || ctx.has_instruction_children()
+            || !matches!(targets, [target] if target.is_opponent_stack_spell())
+            || !ctx.current_ability.is_some_and(|ability|
+                ability.event == "spell.cast" && ability.active_zone == "battlefield"
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field":"controller","op":"eq","value":"$source.controller"
+                })))
+            || ![CAP_FIXED_OWNER_ZONE_MOVE, "zone.move.other_controller_spell_owner_hand",
+                "choice.modal.optional_single_cast_trigger", "zone.change.destination_replacement",
+                "target.revalidate_resolution"].into_iter().all(|capability| ctx.has_capability(capability))
+        {
+            return Err(err("modal spell return requires the exact other-controller spell and owner hand"));
+        }
+        return Ok(Operation::ReturnSpellToHand { or_creature: false });
+    }
     if map.contains_key("opponent_spell_or_nonland_return") {
         let exact = serde_json::json!({
             "op":"move","card":"$target.0","destination":"hand","opponent_spell_or_nonland_return":1
@@ -558,7 +616,7 @@ pub fn lower_move_source_to_owner_zone(
 /// Lower `discard_whole_hands` / `discard_whole_hand` into `Operation::DiscardHands`
 /// with `random_count: None`.
 pub fn lower_discard_whole_hands(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
@@ -574,6 +632,22 @@ pub fn lower_discard_whole_hands(
     let players_val = map
         .get("players")
         .ok_or_else(|| err("`discard_whole_hands` requires `players`"))?;
+    if players_val == &serde_json::json!(["$context.target"])
+        && ctx.schema_version >= 6 && targets.is_empty() && !ctx.has_instruction_children()
+        && ctx.has_capability("zone.discard.whole_hand")
+        && ctx.has_capability("trigger.event.normalized_damage")
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "damage.dealt.self" && ability.active_zone == "battlefield"
+                && ability.effects.as_slice() == [Value::Object(map.clone())]
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                    {"field":"target_kind","op":"eq","value":"player"},
+                    {"field":"target","op":"ne","value":"$source.controller"},
+                    {"field":"source_logical_object_id","op":"eq","value":"$source.logical_object_id"}
+                ]}))
+        })
+    {
+        return Ok(Operation::DiscardHands { players: RecipientRef::ContextPlayer, random_count: None });
+    }
     let players = parse_discard_players(players_val, targets, "discard_whole_hands")?;
 
     Ok(Operation::DiscardHands {
@@ -604,6 +678,25 @@ pub fn lower_discard_random_cards(
         && let Some(ab) = ctx.current_ability
         && matches!(ab.effects.as_slice(), [node] if node.as_object() == Some(map))
     {
+        let occurrence = match ab.event.as_str() {
+            "step.begin" if ab.has_capability("trigger.event.scheduled_player_result")
+                && map["players"] == serde_json::json!(["$context.player"])
+                && ab.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                    {"field":"step","op":"eq","value":"upkeep"}
+                ]})) => Some(RecipientRef::ContextPlayer),
+            "creature.becomes_blocked" if ab.has_capability("trigger.event.normalized_public_action")
+                && map["players"] == serde_json::json!(["$context.defending_player"])
+                && ab.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field":"card","op":"eq","value":"$source.ref"
+                })) => Some(RecipientRef::DeclaredAttack),
+            _ => None,
+        };
+        if let Some(players) = occurrence
+            && targets.is_empty() && ab.target_schema.is_none() && ab.active_zone == "battlefield"
+            && ab.modes.is_empty() && map["count"].as_u64() == Some(1)
+        {
+            return Ok(Operation::DiscardHands { players, random_count: Some(1) });
+        }
         if map["players"] == serde_json::json!(["$context.target"]) && targets.is_empty()
             && ab.event == "damage.dealt.self" && ab.active_zone == "battlefield"
             && ab.has_capability("trigger.event.normalized_damage")
@@ -1745,6 +1838,29 @@ mod tests {
     }
 
     #[test]
+    fn modal_cast_trigger_spell_return_requires_the_opposing_spell_role() {
+        let (record, mut program) = make_ctx_data("spell.cast", "battlefield", vec![], vec![]);
+        let exact = json!({"op":"move","card":"$target.0","destination":"hand","other_controller_spell_return":1});
+        let ability = &mut program.abilities[0];
+        ability.event = "spell.cast".into();
+        ability.active_zone = "battlefield".into();
+        ability.destination = None;
+        ability.event_condition = Some(json!({"field":"controller","op":"eq","value":"$source.controller"}));
+        ability.capability_dependencies = [CAP_FIXED_OWNER_ZONE_MOVE, "zone.move.other_controller_spell_owner_hand",
+            "choice.modal.optional_single_cast_trigger", "zone.change.destination_replacement",
+            "target.revalidate_resolution"].map(str::to_owned).to_vec();
+        let mut ctx = LoweringContext::new(&record,&program,6).for_instruction(0);
+        ctx.current_ability = Some(&program.abilities[0]);
+        ctx.current_mode = Some(0);
+        let map=exact.as_object().unwrap();
+        assert!(matches!(lower_move(&ctx,map,&[TargetRequirement::opponent_stack_spell()],&mut vec![]).unwrap(),
+            Operation::ReturnSpellToHand { or_creature:false }));
+        assert!(lower_move(&ctx,map,&[TargetRequirement::StackSpell { exclude_self:true,predicate:None }],&mut vec![]).is_err());
+        ctx.current_mode = None;
+        assert!(lower_move(&ctx,map,&[TargetRequirement::opponent_stack_spell()],&mut vec![]).is_err());
+    }
+
+    #[test]
     fn spell_return_versions_match_only_their_exact_domains() {
         let (record, program) = make_ctx_data("resolve", "stack",
             vec!["zone.move.stack_spell_owner_hand", CAP_FIXED_OWNER_ZONE_MOVE,
@@ -1934,6 +2050,53 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn occurrence_discard_keeps_upkeep_and_defender_roles_distinct() {
+        for (event, player, condition, recipient) in [
+            ("step.begin","$context.player",json!({"all":[{"field":"step","op":"eq","value":"upkeep"}]}),
+                RecipientRef::ContextPlayer),
+            ("creature.becomes_blocked","$context.defending_player",json!({"field":"card","op":"eq","value":"$source.ref"}),
+                RecipientRef::DeclaredAttack),
+        ] {
+            let effect = json!({"op":"discard_random_cards","actor":"$controller","players":[player],"count":1});
+            let (record, mut program) = make_ctx_data(event,"battlefield",vec![
+                "zone.discard.fixed_random","trigger.event.scheduled_player_result","trigger.event.normalized_public_action",
+            ],vec![effect.clone()]);
+            program.abilities[0].event_condition = Some(condition);
+            let lower = |program: &CardProgram| {
+                let ctx = LoweringContext::new(&record,program,6)
+                    .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+                lower_discard_random_cards(&ctx,as_map(&effect),&[],&mut vec![])
+            };
+            assert_eq!(lower(&program).unwrap(),Operation::DiscardHands { players:recipient, random_count:Some(1) });
+            program.abilities[0].event_condition = Some(json!({"all":[]}));
+            assert!(lower(&program).is_err());
+        }
+    }
+
+    #[test]
+    fn whole_hand_discard_requires_original_opposing_damage_recipient() {
+        let raw = json!({"op":"discard_whole_hands","actor":"$controller","players":["$context.target"]});
+        let (record, mut program) = make_ctx_data("damage.dealt.self","battlefield",vec![
+            "zone.discard.whole_hand","trigger.event.normalized_damage",
+        ],vec![raw.clone()]);
+        program.abilities[0].event_condition = Some(json!({"all":[
+            {"field":"target_kind","op":"eq","value":"player"},
+            {"field":"target","op":"ne","value":"$source.controller"},
+            {"field":"source_logical_object_id","op":"eq","value":"$source.logical_object_id"}
+        ]}));
+        let lower = |program:&CardProgram| {
+            let ctx = LoweringContext::new(&record,program,6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_discard_whole_hands(&ctx,as_map(&raw),&[],&mut vec![])
+        };
+        assert_eq!(lower(&program).unwrap(),Operation::DiscardHands {
+            players:RecipientRef::ContextPlayer, random_count:None,
+        });
+        program.abilities[0].event_condition.as_mut().unwrap()["all"][1]["value"] = json!("$opponent");
+        assert!(lower(&program).is_err());
     }
 
     #[test]

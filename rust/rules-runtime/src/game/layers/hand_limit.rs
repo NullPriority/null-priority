@@ -521,6 +521,21 @@ mod tests {
     }
 
     #[test]
+    fn printed_hand_limit_eight_and_ten_apply_to_the_live_controller() {
+        for maximum in [8, 10] {
+            let mut source = adjustment_creature(ADVISOR, "Setting", ManaColor::Blue, 2, "controller");
+            source.abilities.last_mut().unwrap().kind = AbilityKind::FixedHandSize { maximum };
+            let catalog = fixture_catalog_v6(vec![source]).unwrap();
+            let mut state = State::from_fixture(&catalog, fixture_with(vec![(ADVISOR, A)])).unwrap();
+            assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Limited(usize::from(maximum)));
+            assert_eq!(hand_limit(&state, &catalog, B).unwrap(), HandLimit::Limited(7));
+            let setting = permanent_ref(&state, ADVISOR);
+            state.object_mut(setting).unwrap().phased_out = true;
+            assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Limited(7));
+        }
+    }
+
+    #[test]
     fn all_player_unlimited_hand_size_applies_until_the_source_leaves() {
         let mut source = reliquary_tower();
         source.abilities.last_mut().unwrap().kind = AbilityKind::UnlimitedHandSizeAllPlayers;

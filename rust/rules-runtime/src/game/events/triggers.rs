@@ -4,7 +4,8 @@ use crate::game::scheduler::apnap_order;
 pub use crate::game::effects::delayed::{
     DelayClock, DelayRepetition, DelayedRegistration, DelayedTriggerId, DelayedTriggerRef,
 };
-use crate::game::effects::delayed::{DelayBoundary, DelayedTrigger, prepare_cut, prepare_spell_cast_cut};
+use crate::game::effects::delayed::{DelayBoundary, DelayCut, DelayedTrigger, prepare_arrival_cut,
+    prepare_cut, prepare_spell_cast_cut, proves_arrival_firing};
 use crate::game::state::{ObjectRef, SeatId, State};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -509,9 +510,10 @@ fn schedule_delay(
             .checked_add(1)
             .ok_or(EventError::Invalid("delay ID exhausted"))?,
     );
+    let linked = linked_boundary_program(catalog, &spec);
     let mut row = match registration {
         Some(registration) => DelayedTrigger::registered(
-            state, id, clock, spec, cause, registration,
+            state, id, clock, spec, cause, registration, linked.is_some(),
         )?,
         None => DelayedTrigger::legacy(id, clock, spec, cause),
     };
@@ -520,6 +522,9 @@ fn schedule_delay(
         return Err(EventError::Invalid("source-bound return needs a source and one graveyard arrival"));
     }
     row.validate_receipt(tail(state))?;
+    validate_saga_cast_rider(state, catalog, &row)?;
+    validate_creature_enchantment_watcher(state, catalog, &row)?;
+    validate_linked_boundary_history(state, &row, linked)?;
     state.events.triggers.last_delay = id.0;
     state.events.triggers.delayed.push(row);
     Ok(id)
@@ -580,7 +585,24 @@ pub(super) fn advance_spell_cast_delays_at(
     let turn = crate::game::scheduler::turn(state).number;
     let owner = &state.events.triggers;
     let cut = prepare_spell_cast_cut(state, &owner.delayed, cast_event, turn, caster, facts)?;
-    owner.reserve_ids(cut.fired.len())?;
+    publish_watched_occurrence(state, cut, cast_event, spell_source)
+}
+
+pub(super) fn advance_entry_delays_at(state: &mut State, event: EventId) -> Result<(), EventError> {
+    if !state.events.triggers.delayed.iter().any(|delay| matches!(
+        delay.clock, DelayClock::SameTurnCreatureOrEnchantmentEntry { .. }
+    )) {
+        return Ok(());
+    }
+    let (cut, entrant) = prepare_arrival_cut(state, &state.events.triggers.delayed, event)?;
+    let Some(entrant) = entrant else { return Ok(()); };
+    publish_watched_occurrence(state, cut, event, entrant)
+}
+
+fn publish_watched_occurrence(
+    state: &mut State, cut: DelayCut, boundary: EventId, subject: ObjectRef,
+) -> Result<(), EventError> {
+    state.events.triggers.reserve_ids(cut.fired.len())?;
     let event_span = cut
         .fired
         .len()
@@ -596,8 +618,8 @@ pub(super) fn advance_spell_cast_delays_at(
                 trigger: delay.id,
                 controller: delay.spec.controller,
                 clock: delay.clock,
-                boundary: Some(cast_event),
-                referred: vec![spell_source],
+                boundary: Some(boundary),
+                referred: vec![subject],
             },
         )?;
         super::occurrences::enqueue_discovery(
@@ -665,6 +687,8 @@ fn registered_firing(state: &State, event: EventId) -> Option<(&DelayedTrigger, 
             delay.clock == *clock
                 && delay.proves_spell_cast_firing(state, *boundary, *clock, referred)
         }
+        DelayClock::SameTurnCreatureOrEnchantmentEntry { .. } =>
+            delay.clock == *clock && proves_arrival_firing(state, delay, *boundary, referred),
         _ => delay.referred() == referred && delay.proves_firing(state, *boundary, *clock),
     };
     valid.then_some((delay, *boundary))
@@ -688,6 +712,133 @@ pub(crate) fn created_token_group_firing<'a>(state: &'a State, entry: &crate::ga
         && entry.object.program.ability.as_deref() == Some(delay.spec.ability.as_str())
         && crate::game::effects::delayed::valid_created_token_group(state, &delay.spec, delay.cause, delay.referred()))
         .then(|| delay.referred())
+}
+
+pub(crate) fn validate_saga_cast_rider_history(state: &State, catalog: &Catalog) -> Result<(), EventError> {
+    for delay in &state.events.triggers.delayed {
+        validate_saga_cast_rider(state, catalog, delay)?;
+        validate_creature_enchantment_watcher(state, catalog, delay)?;
+        validate_linked_boundary_history(state, delay, linked_boundary_program(catalog, &delay.spec))?;
+    }
+    Ok(())
+}
+
+fn linked_boundary_program<'a>(catalog: &'a Catalog, spec: &TriggerSpec)
+    -> Option<(&'a str, bool)>
+{
+    use crate::game::artifacts::instruction::DelayedScheduleTiming;
+    let parent = catalog.ability(spec.ability.strip_suffix(":delayed:1")?)?;
+    let child = catalog.ability(&spec.ability)?;
+    if !crate::game::artifacts::source_slots::verify_scheduled_linked_return(parent, child, 1) {
+        return None;
+    }
+    let [_, Operation::ScheduleDelayedTrigger { timing, .. }] = parent.instructions.as_slice() else {
+        return None;
+    };
+    Some((&parent.id, *timing == DelayedScheduleTiming::LinkedReturnNextCombat))
+}
+
+fn validate_linked_boundary_history(
+    state: &State, delay: &DelayedTrigger, program: Option<(&str, bool)>,
+) -> Result<(), EventError> {
+    use crate::game::scheduler::SchedulerEvent;
+
+    let Some((parent, next_combat)) = program else {
+        if matches!(delay.clock, DelayClock::BeginningCombat { .. }) {
+            return Err(EventError::Invalid("beginning-combat registration lost its linked return pair"));
+        }
+        return Ok(());
+    };
+    let invalid = || EventError::Invalid("linked return registration differs from its source or boundary");
+    let source = delay.spec.source.ok_or_else(invalid)?;
+    let valid_source = state.recognized_incarnation(source)
+        && state.retained_object_definition(source.id) == Some(delay.spec.card.as_str());
+    let valid_origin = super::event_at(state, delay.cause).is_some_and(|row| match &row.kind {
+        EventKind::SpellCast { seat, ability, source: cast, .. }
+        | EventKind::AbilityActivated { seat, ability, source: cast, .. } =>
+            *seat == delay.spec.controller && ability == parent && *cast == source,
+        EventKind::Scheduler(SchedulerEvent::StackAdded {
+            controller, disclosure: Some(disclosure), ..
+        }) => *controller == delay.spec.controller && disclosure.source == source
+            && disclosure.program.card == delay.spec.card
+            && disclosure.program.ability.as_deref() == Some(parent),
+        _ => false,
+    });
+    if valid_source && valid_origin && !delay.requires_live_source
+        && delay.exact_linked_boundary_registration(next_combat)
+    {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
+}
+
+fn validate_creature_enchantment_watcher(
+    state: &State, catalog: &Catalog, delay: &DelayedTrigger,
+) -> Result<(), EventError> {
+    use crate::game::artifacts::instruction::DelayedScheduleTiming;
+    use crate::game::scheduler::SchedulerEvent;
+    let parent_key = delay.spec.ability.strip_suffix(":delayed:0");
+    let parent = parent_key.and_then(|id| catalog.ability(id));
+    let authored = parent.is_some_and(|parent| {
+        matches!(parent.kind, AbilityKind::Spell) && parent.targets.is_empty()
+            && parent.target_groups.is_empty() && !parent.has_mode_shape()
+            && matches!(parent.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries,
+                ability_id, bind_source: false, object_binding: None,
+            }] if ability_id == &delay.spec.ability)
+            && catalog.ability(&delay.spec.ability).is_some_and(|child|
+                child.targets.is_empty() && child.target_groups.is_empty() && !child.has_mode_shape()
+                && child.costs.is_none() && matches!(child.instructions.as_slice(), [Operation::Draw { amount: 1 }]))
+    });
+    let entry_watch = matches!(delay.clock, DelayClock::SameTurnCreatureOrEnchantmentEntry { .. });
+    if !authored && !entry_watch { return Ok(()); }
+    let valid_origin = super::event_at(state, delay.cause).is_some_and(|row| match &row.kind {
+        EventKind::SpellCast { seat, ability, .. } =>
+            *seat == delay.spec.controller && Some(ability.as_str()) == parent_key,
+        EventKind::Scheduler(SchedulerEvent::StackAdded { controller, disclosure: Some(disclosure), .. }) =>
+            *controller == delay.spec.controller && disclosure.program.ability.as_deref() == parent_key,
+        _ => false,
+    });
+    if authored && entry_watch && valid_origin
+        && matches!(delay.clock, DelayClock::SameTurnCreatureOrEnchantmentEntry { turn, .. }
+            if super::event_time(state, delay.cause).is_some_and(|stamp| stamp.turn_sequence == turn))
+    {
+        return Ok(());
+    }
+    Err(EventError::Invalid("saved creature or enchantment entry watcher lost its resolving spell"))
+}
+
+fn validate_saga_cast_rider(state: &State, catalog: &Catalog, delay: &DelayedTrigger) -> Result<(), EventError> {
+    use crate::game::artifacts::instruction::{DelayedScheduleTiming, NextCastSpellScope};
+    let authored = delay.spec.ability.strip_suffix(":delayed:0").and_then(|id| catalog.ability(id))
+        .and_then(|parent| match parent.instructions.as_slice() {
+            [Operation::ScheduleDelayedTrigger { timing: DelayedScheduleTiming::SagaCastRider { rider }, .. }] =>
+                Some((parent, *rider)),
+            _ => None,
+        });
+    let repeated_cast = delay.repeats() && matches!(delay.clock,
+        DelayClock::SameTurnSpellCast { scope, .. } if scope != NextCastSpellScope::Creature);
+    if authored.is_none() && !repeated_cast {
+        return Ok(());
+    }
+    let invalid = || EventError::Invalid("saved recurring cast watcher differs from its Saga chapter occurrence");
+    let (parent, rider) = authored.ok_or_else(invalid)?;
+    let companion = catalog.ability(&delay.spec.ability).ok_or_else(invalid)?;
+    let EventKind::TriggerDiscovered { occurrence } = &super::event_at(state, delay.cause).ok_or_else(invalid)?.kind
+        else { return Err(invalid()); };
+    if !repeated_cast || !rider.matches_pair(parent, companion)
+        || delay.spec.source.is_some() || !delay.referred().is_empty()
+        || occurrence.controller != delay.spec.controller || occurrence.card != delay.spec.card
+        || occurrence.ability != parent.id
+        || !matches!(delay.clock, DelayClock::SameTurnSpellCast {
+            caster, scope, maximum_mana_value: None, turn,
+        } if caster == delay.spec.controller && scope == rider.scope()
+            && super::event_time(state, delay.cause).is_some_and(|stamp| stamp.turn_sequence == turn))
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(super) fn validate_delayed_firings(state: &State) -> Result<(), EventError> {

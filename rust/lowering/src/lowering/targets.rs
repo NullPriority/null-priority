@@ -20,7 +20,7 @@ use _np_rules_native::game::artifacts::action_targets::{
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
     DamageHistoryFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
-    ObjectStatePredicate, SeatRelation, TargetPredicateFilter,
+    ObjectStatePredicate, SeatRelation, StackItemFilter, TargetPredicateFilter,
 };
 use _np_rules_native::game::artifacts::cost::{CastModeLimitCondition, CastModeLimitSpec};
 use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
@@ -476,6 +476,25 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
                 ..ObjectPredicate::default()
             }),
         });
+    }
+    if version >= 6 && serde_json::json!({
+        "categories":["spell"], "count":1, "zones":["stack"],
+        "source_exclusion":true, "predicate":"spell_from_outside_hand",
+    }).as_object() == Some(map) {
+        return Some(TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                target_predicate: Some(TargetPredicateFilter::StackItem(StackItemFilter::NotCastFromOwnersHand)),
+                ..ObjectPredicate::default()
+            }),
+        });
+    }
+    if version >= 6 && serde_json::json!({
+        "categories":["spell"], "count":1, "zones":["stack"],
+        "source_exclusion":true, "controller":"opponent",
+    }).as_object() == Some(map) {
+        return Some(TargetRequirement::opponent_stack_spell());
     }
     // A source-qualified ability and a spell-or-ability union use distinct
     // predicate carriers. Only the former inspects the source's live or last facts.
@@ -1925,6 +1944,9 @@ fn announced_mana_value_domain(
     })?;
     let mut expected = match (limit.get("schema_version").and_then(Value::as_u64),
                               limit.get("scope").and_then(Value::as_str)) {
+        (Some(1), None) if exact_str_list(map, "types_any", &["artifact", "creature", "enchantment"]) =>
+            json!({"categories":["permanent"],"zones":["battlefield"],
+                "types_any":["artifact","creature","enchantment"],"count":1}),
         (Some(1), None) | (Some(7), Some("battlefield_creature")) =>
             json!({"categories":["permanent"],"zones":["battlefield"],
                                  "types_any":["creature"],"count":1}),
@@ -2514,17 +2536,22 @@ fn validate_object_domain(
                         toughness = Some(t);
                         combined_stats_equal = true;
                     }
-                    (Some("power_or_toughness"), Some("at_least")) => {
+                    (Some("power_or_toughness"), Some(comparison @ ("at_least" | "at_most"))) => {
                         use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
+                        let (power, toughness) = if comparison == "at_most" {
+                            (PowerBound::AtMost(bound), ToughnessBound::AtMost(bound))
+                        } else {
+                            (PowerBound::AtLeast(bound), ToughnessBound::AtLeast(bound))
+                        };
                         combined_stats_any = vec![
                             ObjectPredicate {
                                 zones: vec![Zone::Battlefield],
-                                power: Some(PowerBound::AtLeast(bound)),
+                                power: Some(power),
                                 ..ObjectPredicate::default()
                             },
                             ObjectPredicate {
                                 zones: vec![Zone::Battlefield],
-                                toughness: Some(ToughnessBound::AtLeast(bound)),
+                                toughness: Some(toughness),
                                 ..ObjectPredicate::default()
                             },
                         ];
@@ -3376,6 +3403,29 @@ pub(super) fn opponent_graveyard_exile_then_explore(
 }
 
 /// Keep the same-owner contract on the group. Slots index the announced prefix.
+#[cfg(test)]
+#[test]
+fn single_graveyard_paid_x_group_keeps_its_owner_choice() {
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut schema = json!({"categories":["card"],"zones":["graveyard"],
+        "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"},
+        "owner_relation":"any","same_owner":true,
+    });
+    let group = lower_target_group(&ctx, &schema).unwrap();
+    assert!(group.is_exact_x_single_graveyard());
+    schema["same_owner"] = json!(false);
+    assert!(lower_target_group(&ctx, &schema).is_err());
+    schema.as_object_mut().unwrap().remove("same_owner");
+    let unrestricted = lower_target_group(&ctx, &schema).unwrap();
+    assert!(matches!(unrestricted.count, TargetCount::AnnouncedX { up_to: false, .. }));
+    assert!(!unrestricted.same_owner);
+    assert!(!unrestricted.is_exact_x_single_graveyard());
+}
+
 pub(super) fn same_owner_graveyard_exile_slots(
     ctx: &LoweringContext<'_>,
     effect: &Value,
@@ -3391,6 +3441,16 @@ pub(super) fn same_owner_graveyard_exile_slots(
         })
     {
         return Ok(vec![0, 1]);
+    }
+    if ctx.schema_version >= 6 && targets.is_empty()
+        && groups == [TargetGroup::discard_source_graveyard_exile()]
+        && ctx.current_instruction_index == Some(0) && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability| {
+            super::activations::channel::has_discard_source_graveyard_exile(ability)
+                && ability.effects.as_slice() == std::slice::from_ref(effect)
+        })
+    {
+        return Ok(vec![0,1]);
     }
     let maximum = match effect.get("maximum_targets").and_then(Value::as_u64) {
         Some(2) => 2u8,
@@ -3834,6 +3894,23 @@ pub fn lower_targets(
     if schema.get("attack_limit").is_some() {
         return Err(LoweringError::native("attack history needs one retained target group"));
     }
+    if schema.get("excluded_player_seat").is_some() {
+        let attested_cast_trigger = ctx.current_ability.is_some_and(|ability| {
+            ability.event == "spell.cast" && ability.active_zone == "battlefield"
+                && ability.has_capability("target.player.other_than_original_spell_caster")
+                && ability.has_capability("target.revalidate_resolution")
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field": "caster_spell_number", "op": "eq", "value": 1
+                }))
+        });
+        if ctx.schema_version >= 6 && attested_cast_trigger && schema == &serde_json::json!({
+            "categories":["player"], "count":1,
+            "excluded_player_seat":"$context.original_spell_caster", "zones":["player"]
+        }) {
+            return Ok(vec![TargetRequirement::PlayerOtherThanCastActor]);
+        }
+        return Err(LoweringError::native("excluded cast actor requires its exact first-spell trigger"));
+    }
     if schema.get("shared_creature_type").is_some() {
         if ctx.schema_version < 6 || schema != &serde_json::json!({
             "categories":["card"],"count":2,"owner_relation":"you","shared_creature_type":true,
@@ -3947,6 +4024,20 @@ pub fn lower_targets(
 // Modal schema lowering
 // ---------------------------------------------------------------------------
 
+fn commander_relic_sweep(node: &Value) -> bool {
+    *node == serde_json::json!({
+        "op":"damage_fixed_set", "source":"$source",
+        "amount":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1},
+        "groups":[{"kind":"permanents","controller_relation":"any","target_controller":null,
+            "query":{"colorless":null,"colors_all":[],"colors_any":[],"controller":null,
+                "exclude_ref":null,"excluded_controllers":[],"excluded_subtypes":[],"excluded_types":[],
+                "include_phased_out":false,"keywords_all":[],"keywords_none":["flying"],"known_to_actor":null,
+                "minimum_color_count":null,"owner":null,"state_predicate":null,"subtypes_all":[],"subtypes_any":[],
+                "supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],
+                "zones":["battlefield"]}}]
+    })
+}
+
 fn lower_mode_entry(
     ctx: &LoweringContext<'_>,
     ordinal: u32,
@@ -3999,6 +4090,10 @@ fn lower_mode_entry(
     let raw = Value::Object(target_map);
     let (targets, target_groups) = if raw.as_object().is_some_and(Map::is_empty) || target_is_empty_groups {
         (vec![], vec![])
+    } else if ctx.schema_version >= 6 && matches!(effects.as_slice(), [effect]
+        if effect.get("fixed_target_role_damage").is_some())
+    {
+        (Vec::new(), lower_target_groups(ctx, &raw)?)
     } else if ctx.schema_version >= 6
         && super::instructions::modifiers_keywords::stat_changes_modify_multi::requires_modal_creature_modifier_group(&raw, effects)
     {
@@ -4007,6 +4102,10 @@ fn lower_mode_entry(
         && super::instructions::zone_moves::bounce_bounce_multi::requires_ranged_bounce_group(&raw, effects)
     {
         (Vec::new(), lower_target_groups(ctx, &raw)?)
+    } else if ctx.schema_version >= 6 && matches!(effects.as_slice(), [node]
+        if super::instructions::zone_moves::destruction_removal_sac::is_paid_modal_relic_destruction(node))
+    {
+        (vec![], lower_target_groups(ctx, &raw)?)
     } else if ctx.schema_version >= 6
         && super::exact_x_destruction_clause(&raw, effects)
     {
@@ -4018,6 +4117,26 @@ fn lower_mode_entry(
             return Err(LoweringError::native("modal destruction requires exactly X permanents"));
         }
         (Vec::new(), groups)
+    } else if ctx.schema_version >= 6 && matches!(effects.as_slice(), [node]
+        if super::instructions::zone_moves::announced_move::is_modal_twice_x_graveyard_exile(node))
+    {
+        if raw != serde_json::json!({"categories":["card"], "zones":["graveyard"],"owner_relation":"any",
+            "count_parameter":{"coefficient":2,"parameter":"x","schema_version":4,"selection":"up_to"}})
+        {
+            return Err(LoweringError::native("twice-X exile needs an unrestricted graveyard declaration"));
+        }
+        let groups = lower_target_groups(ctx, &raw)?;
+        let [group] = groups.as_slice() else {
+            return Err(LoweringError::native("twice-X exile needs one graveyard declaration"));
+        };
+        let TargetRequirement::Object { predicate } = &group.requirement else {
+            return Err(LoweringError::native("twice-X exile needs the public graveyard object domain"));
+        };
+        let mut group = group.clone();
+        group.requirement = TargetRequirement::AnyGraveyard {
+            predicate: predicate.clone(), maximum_mana_value: None,
+        };
+        (vec![], vec![group])
     } else if ctx.schema_version >= 6
         && raw.get("same_owner").and_then(Value::as_bool) == Some(true)
         && matches!(effects.as_slice(), [node]
@@ -4162,6 +4281,23 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         }
     };
 
+    let legacy_repeatable_three = ctx.schema_version >= 6
+        && map.get("allow_repeat_modes").is_none()
+        && map.get("mode_count").and_then(Value::as_u64) == Some(1)
+        && map.get("min_modes").and_then(Value::as_u64) == Some(1)
+        && map.get("max_modes").and_then(Value::as_u64) == Some(3)
+        && ctx.current_ability.is_some_and(|ability|
+            ability.has_capability("casting.modal.fixed_repeatable_choices"));
+    if legacy_repeatable_three && !ctx.current_ability.is_some_and(|ability| {
+        ability.event == "resolve" && ability.active_zone == "stack"
+            && !ctx.record.is_multiface()
+            && ability.source_line().and_then(|line| line.checked_sub(1))
+                .and_then(|line| ctx.record.oracle_text.lines().nth(line as usize))
+                == Some("Choose three. You may choose the same mode more than once.")
+    }) {
+        return Err(LoweringError::native("repeatable-three modes lack the exact printed choice clause"));
+    }
+    let printed_repeatable_three = legacy_repeatable_three;
     let allow_repeat_modes = match map.get("allow_repeat_modes") {
         None => false,
         Some(value) => {
@@ -4174,10 +4310,17 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         }
     };
 
-    let count = exact_u32(&map["mode_count"], "modes.mode_count")?;
-    let min_modes = match map.get("min_modes") {
-        Some(value) => exact_u32(value, "modes.min_modes")?,
-        None => count,
+    let allow_repeat_modes = allow_repeat_modes || printed_repeatable_three;
+    let count = if printed_repeatable_three {
+        3
+    } else {
+        exact_u32(&map["mode_count"], "modes.mode_count")?
+    };
+    let min_modes = if printed_repeatable_three { 3 } else {
+        match map.get("min_modes") {
+            Some(value) => exact_u32(value, "modes.min_modes")?,
+            None => count,
+        }
     };
     let max_modes = match map.get("max_modes") {
         Some(value) => exact_u32(value, "modes.max_modes")?,
@@ -4253,7 +4396,36 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         branches.push(lower_mode_entry(ctx, ordinal, &modes[&key])?);
     }
 
+    let entwine_with_one_targeted_mode = ctx.schema_version >= 6
+        && count == 1 && min_modes == 1 && max_modes == 2 && !allow_repeat_modes
+        && branches.len() == 2
+        && branches.iter().all(|branch| branch.targets.is_empty())
+        && branches.iter().filter(|branch| !branch.target_groups.is_empty()).count() == 1
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack"
+                && ability.has_capability("casting.additional_cost.entwine_fixed_modes")
+                && ability.cost_schema.as_ref().and_then(|cost| cost.pointer("/entwine/mode_ids"))
+                    == Some(&serde_json::json!(["mode_1","mode_2"]))
+        });
+    let commander_relic_mode = ctx.schema_version >= 6
+        && cast_mode_limit.as_ref().is_some_and(|limit| limit.condition == CastModeLimitCondition::ControlsCommander)
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack"
+                && ability.has_capability("choice.modal.commander_cast_both")
+                && ability.has_capability("target.cardinality.mana_announced_x")
+        })
+        && matches!(branches.as_slice(), [sweep, relics]
+            if sweep.targets.is_empty() && sweep.target_groups.is_empty()
+                && matches!(sweep.effects.as_slice(), [node] if commander_relic_sweep(node))
+                && relics.targets.is_empty() && matches!(relics.target_groups.as_slice(), [group]
+                    if *group == TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+                        predicate: ObjectPredicate { zones: vec![Zone::Battlefield],
+                            types_any: vec![CardType::Artifact, CardType::Enchantment], ..Default::default() },
+                    }, TargetCount::AnnouncedX { minimum:0, coefficient:1, up_to:true }))
+                && matches!(relics.effects.as_slice(), [node] if
+                    super::instructions::zone_moves::destruction_removal_sac::is_paid_modal_relic_destruction(node)));
     if branches.iter().any(|branch| !branch.target_groups.is_empty())
+        && !entwine_with_one_targeted_mode && !commander_relic_mode
         && (min_modes != 1 || max_modes != 1 || allow_repeat_modes)
     {
         return Err(LoweringError::native("ranged counter modes require exactly one selected mode"));
@@ -4261,7 +4433,9 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
     Ok(ModeSchema {
         mode_count: count as u16,
         min_modes: min_modes as u16,
-        max_modes: max_modes as u16,
+        // The producer's upper bound includes the paid Entwine alternative.
+        // The runtime derives that bound from the paid cost receipt.
+        max_modes: if entwine_with_one_targeted_mode { 1 } else { max_modes as u16 },
         allow_repeat_modes,
         distinct_trigger_modes_this_turn,
         cast_mode_limit,
@@ -4302,6 +4476,39 @@ mod tests {
         let (record, program) = test_ctx();
         let ctx = LoweringContext::new(&record, &program, version);
         f(&ctx)
+    }
+
+    #[test]
+    fn legacy_modal_schema_requires_printed_three_and_repeated_modes() {
+        use crate::lowering::input::AbilityIR;
+        let (mut record, program) = test_ctx();
+        record.oracle_text = "Choose three. You may choose the same mode more than once.
+• Draw a card.
+• Gain 1 life.
+• Scry 1.".into();
+        let mode = |effect| json!({"effects":[effect],"groups":[],"mechanics":["fixed"]});
+        let schema = json!({"mode_count":1,"min_modes":1,"max_modes":3,"modes":{
+            "mode_1":mode(json!({"op":"draw","count":1,"player":"$controller","private":true})),
+            "mode_2":mode(json!({"op":"life","delta":1,"player":"$controller"})),
+            "mode_3":mode(json!({"op":"scry","count":1,"player":"$controller"}))
+        }});
+        let mut ability = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(),
+            provenance: json!({"source_span":{"line":1}}),
+            capability_dependencies: vec!["casting.modal.fixed_repeatable_choices".into()],
+            ..Default::default()
+        };
+        let check = |ability| {
+            let mut context = LoweringContext::new(&record, &program, 6);
+            context.current_ability = Some(ability);
+            lower_mode_schema(&context, &schema)
+        };
+        let result = check(&ability).unwrap();
+        assert!(result.allow_repeat_modes);
+        assert_eq!((result.mode_count, result.min_modes, result.max_modes), (3,3,3));
+        let mut wrong_line = ability.clone();
+        wrong_line.provenance["source_span"]["line"] = json!(2);
+        assert!(check(&wrong_line).is_err());
     }
 
     #[test]
@@ -7731,6 +7938,81 @@ mod tests {
     }
 
     #[test]
+    fn announced_x_ceiling_preserves_artifact_creature_enchantment_union() {
+        let mut raw=json!({"categories":["permanent"],"count":1,"zones":["battlefield"],
+            "types_any":["artifact","creature","enchantment"],"announced_mana_value_limit":{
+                "schema_version":1,"comparison":"at_most","parameter":"x"
+            }});
+        with_ctx(6, |ctx| {
+            assert!(matches!(lower_targets(ctx,&raw).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate }] if
+                    predicate.types_any.contains(&CardType::Artifact)
+                    && predicate.types_any.contains(&CardType::Creature)
+                    && predicate.types_any.contains(&CardType::Enchantment)
+                    && predicate.types_any.len() == 3
+                    && predicate.target_predicate == Some(TargetPredicateFilter::ManaValueAtMostAnnouncedX)));
+            raw["types_any"] = json!(["artifact","creature","land"]);
+            assert!(lower_targets(ctx,&raw).is_err());
+        });
+    }
+
+    #[test]
+    fn entwine_retains_one_ranged_target_branch_alongside_the_untargeted_branch() {
+        use crate::lowering::input::AbilityIR;
+        let exact = json!({"mode_count":1,"min_modes":1,"max_modes":2,"modes":{
+            "mode_1":{"effects":[{"op":"place_counters_on_targets","cards":"$targets",
+                "counter":"+1/+1","maximum_targets":2,"amount":1,"source":"$source"}],
+                "groups":[{"id":"mode_1_target_1","categories":["permanent"],
+                    "zones":["battlefield"],"types_any":["creature"],"up_to":2}],
+                "mechanics":["cr-122-counters","cr-115-targets"]},
+            "mode_2":{"effects":[{"op":"proliferate","proliferate_order_version":1}],
+                "groups":[],"mechanics":["proliferate"]}
+        }});
+        let (record,program)=test_ctx();
+        let mut ability=AbilityIR {
+            event:"resolve".into(), active_zone:"stack".into(), trust_level:"trusted".into(),
+            capability_dependencies:vec!["casting.additional_cost.entwine_fixed_modes".into()],
+            cost_schema:Some(json!({"entwine":{"schema_version":1,"mode_ids":["mode_1","mode_2"],
+                "mana":{"B":0,"C":0,"G":0,"GENERIC":3,"R":0,"U":0,"W":1}}})),
+            ..Default::default()
+        };
+        let lower=|ability:&AbilityIR,payload:&Value| {
+            let mut ctx=LoweringContext::new(&record,&program,6);
+            ctx.current_ability=Some(ability);
+            lower_mode_schema(&ctx,payload)
+        };
+        let modes=lower(&ability,&exact).unwrap();
+        assert_eq!((modes.mode_count,modes.min_modes,modes.max_modes),(1,1,1));
+        assert_eq!(modes.branches[0].target_groups[0].count,
+            TargetCount::Range { minimum: 0, maximum: 2 });
+        let mut oversized = exact.clone();
+        oversized["modes"]["mode_1"]["groups"][0]["up_to"] = json!(3);
+        assert!(lower(&ability, &oversized).is_err());
+        assert!(modes.branches[1].targets.is_empty() && modes.branches[1].target_groups.is_empty());
+        let mut missing_mechanics = exact.clone();
+        missing_mechanics["modes"]["mode_1"].as_object_mut().unwrap().remove("mechanics");
+        assert!(lower(&ability,&missing_mechanics).is_err());
+        ability.cost_schema.as_mut().unwrap()["entwine"]["mode_ids"]=json!(["mode_2","mode_1"]);
+        assert!(lower(&ability,&exact).is_err());
+    }
+
+    #[test]
+    fn outside_owners_hand_target_requires_exact_stack_spell_envelope() {
+        let mut source = json!({
+            "categories":["spell"],"count":1,"zones":["stack"],"source_exclusion":true,
+            "predicate":"spell_from_outside_hand",
+        });
+        with_ctx(6, |ctx| {
+            assert!(matches!(lower_targets(ctx,&source).unwrap().as_slice(),
+                [TargetRequirement::StackSpell { exclude_self: true, predicate: Some(predicate) }]
+                    if predicate.target_predicate == Some(TargetPredicateFilter::StackItem(
+                        StackItemFilter::NotCastFromOwnersHand))));
+            source["categories"] = json!(["spell","ability"]);
+            assert!(lower_targets(ctx,&source).is_err());
+        });
+    }
+
+    #[test]
     fn combined_stat_creature_targets_keep_and_or_and_sum_distinct() {
         use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
         let make = |stat: &str, comparison: &str, value: i32| serde_json::json!({
@@ -7753,6 +8035,11 @@ mod tests {
             assert!(matches!(lower_targets(ctx, &sum).unwrap().as_slice(),
                 [TargetRequirement::Object { predicate }] if predicate.target_predicate ==
                     Some(TargetPredicateFilter::TotalPowerAndToughnessAtMost(5))));
+            let at_most = make("power_or_toughness", "at_most", 1);
+            assert!(matches!(lower_targets(ctx, &at_most).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate }] if predicate.any_of.len() == 2
+                    && predicate.any_of[0].power == Some(PowerBound::AtMost(1))
+                    && predicate.any_of[1].toughness == Some(ToughnessBound::AtMost(1))));
             both["numeric_characteristic"]["value"] = json!(true);
             either["numeric_characteristic"]["comparison"] = json!("equal");
             sum["numeric_characteristic"]["extra"] = json!(0);
@@ -8705,5 +8992,70 @@ mod tests {
             });
             assert!(lower_target_groups(ctx, &schema).is_err());
         });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn modal_paid_groups_preserve_commander_choice_and_any_graveyard() {
+    use crate::lowering::input::{AbilityIR, CardRecord, CardProgram};
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    for (commander, schema, caps) in [
+        (true, serde_json::from_str::<Value>(r#"
+            {"cast_mode_limit":{"condition":"controls_commander","schema_version":1},"max_modes":2,"min_modes":1,"mode_count":
+            1,"modes":{"mode_1":{"effects":[{"amount":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":
+            1},"groups":[{"controller_relation":"any","kind":"permanents","query":{"colorless":null,"colors_all":[],"colors_any":
+            [],"controller":null,"exclude_ref":null,"excluded_controllers":[],"excluded_subtypes":[],"excluded_types":
+            [],"include_phased_out":false,"keywords_all":[],"keywords_none":["flying"],"known_to_actor":null,"minimum_color_count":
+            null,"owner":null,"state_predicate":null,"subtypes_all":[],"subtypes_any":[],"supertypes_all":[],"tapped":
+            null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"target_controller":null}],
+            "op":"damage_fixed_set","source":"$source"}],"groups":[],"mechanics":["declared-effect-amount","cr-120-damage"]},
+            "mode_2":{"effects":[{"announced_target_count":true,"cards":"$target_group.target","maximum_targets":{"coefficient":
+            1,"kind":"cast_x_effect_amount","schema_version":1},"op":"destroy_targets"}],"group_scope":"mode","groups":
+            [{"categories":["permanent"],"count_parameter":{"parameter":"x","schema_version":1,"selection":"up_to"},"id":
+            "target","types_any":["artifact","enchantment"],"zones":["battlefield"]}],"mechanics":["destroy","cr-115-targets",
+            "mana-announced-target-set"]}}}
+            "#).unwrap(), ["choice.modal.commander_cast_both", "choice.modal.fixed_nonrepeating", "damage.amount.positive", "damage.batch.fixed_set", "damage.result.multitype_permanent", "damage.source.stack_current_or_lki", "permanent.destroy.effect", "quantity_expression.declared_effect_amount", "resolution.effect.fixed_homogeneous_target_set", "target.cardinality.mana_announced_x", "target.permanent.characteristic_predicate", "target.revalidate_resolution"].into_iter().map(String::from).collect()),
+        (false, serde_json::from_str::<Value>(r#"
+            {"mode_count":1,"modes":{"mode_1":{"categories":["permanent"],"count":1,"effects":[{"card":"$target.0","op":
+            "modify_stats_until_end_of_turn","power":{"coefficient":-1,"kind":"cast_x_effect_amount","schema_version":
+            1},"toughness":{"coefficient":-1,"kind":"cast_x_effect_amount","schema_version":1}},{"delta":{"coefficient":
+            1,"kind":"cast_x_effect_amount","schema_version":1},"op":"life","player":"$controller"}],"mechanics":["declared-effect-amount",
+            "fixed-effect-clause-sequence","cr-611-continuous-effects","cr-115-targets","cr-119-life"],"types_any":["creature"],
+            "zones":["battlefield"]},"mode_2":{"categories":["card"],"count_parameter":{"coefficient":2,"parameter":"x",
+            "schema_version":4,"selection":"up_to"},"effects":[{"announced_target_count":true,"cards":"$targets","maximum_targets":
+            {"coefficient":2,"kind":"cast_x_effect_amount","schema_version":2},"op":"exile_public_graveyard_targets"}],
+            "mechanics":["exile","fixed-public-zone-move","cr-115-targets","mana-announced-target-set","announced-x-shrink-life-or-graveyard-exile-modal"],
+            "owner_relation":"any","zones":["graveyard"]}}}
+            "#).unwrap(), ["card.exile.public_graveyard", "choice.modal.announced_x_shrink_life_or_graveyard_exile", "choice.modal.fixed_one", "continuous.resolution.fixed_characteristics_until_end_of_turn", "life.change.effect", "quantity_expression.declared_effect_amount", "resolution.effect.fixed_homogeneous_target_set", "resolution.effect_sequence.fixed_clauses", "target.cardinality.mana_announced_x", "target.revalidate_resolution"].into_iter().map(String::from).collect()),
+    ] {
+        let mut ability = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(), target_schema: Some(schema),
+            capability_dependencies: caps, ..Default::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_mode_schema(&ctx, ability.target_schema.as_ref().unwrap())
+        };
+        let result = lower(&ability).unwrap();
+        assert_eq!(result.max_modes, if commander { 2 } else { 1 });
+        let group = &result.branches[1].target_groups[0];
+        assert_eq!(group.count, TargetCount::AnnouncedX {
+            minimum: 0, coefficient: if commander { 1 } else { 2 }, up_to: true,
+        });
+        if commander {
+            assert!(matches!(group.requirement, TargetRequirement::Object { .. }));
+            ability.target_schema.as_mut().unwrap()["cast_mode_limit"]["condition"] =
+                serde_json::json!("controls_wizard");
+            ability.target_schema.as_mut().unwrap()["cast_mode_limit"]["schema_version"] =
+                serde_json::json!(2);
+        } else {
+            assert!(matches!(group.requirement, TargetRequirement::AnyGraveyard { .. }));
+            ability.target_schema.as_mut().unwrap()["modes"]["mode_2"]["owner_relation"] =
+                serde_json::json!("you");
+        }
+        assert!(lower(&ability).is_err());
     }
 }

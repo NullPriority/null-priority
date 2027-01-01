@@ -6,11 +6,12 @@
 
 mod catalog;
 mod draw_prices;
-mod channel;
+pub(super) mod channel;
 mod equipment;
 pub(super) use equipment::validate_token_equip_child;
 mod granted;
 pub(super) mod temporary_mana;
+pub(super) mod temporary_bounce;
 mod keywords;
 pub mod mana;
 mod mana_potential;
@@ -181,6 +182,39 @@ fn verified_public_timing(
         .then_some(timing)
 }
 
+pub(super) fn is_public_power_double_body(effects: &[Value]) -> bool {
+    effects == [json!({
+        "op": "apply_source_characteristics_until_end_of_turn", "schema_version": 19,
+        "card": "$source.zone_object", "stat": "power", "factor": 2,
+    })]
+}
+
+fn verified_public_power_double(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    marker: &Value,
+    flags: ActivationFlags,
+    meta: &SourceMeta,
+) -> bool {
+    if ctx.schema_version < 6 || flags.mana_ability || flags.sorcery_speed
+        || ability.active_zone != "battlefield" || ability.target_schema.is_some()
+        || !ability.has_capability("activation.permission.public_battlefield")
+        || !is_valid_public_activation_marker(marker, false)
+        || !is_public_power_double_body(&ability.effects)
+    {
+        return false;
+    }
+    let printed = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+    let Some(line) = printed.lines().nth(meta.line_index as usize) else { return false; };
+    let name = ctx.face.map_or(ctx.record.name.as_str(), |face| face.name.as_str());
+    let short = name.split_once(", ").map_or(name, |(short, _)| short);
+    let exact_effect = |source| format!("Double {source}'s power until end of turn.");
+    (meta.effect_text == exact_effect(name) || meta.effect_text == exact_effect(short)
+        || meta.effect_text == exact_effect("this creature"))
+        && line.trim().strip_suffix(" Any player may activate this ability.")
+            == Some(meta.oracle_line.as_str())
+}
+
 fn parse_wave5a_public_activation_timing(
     value: &Value,
     schema_version: u16,
@@ -258,7 +292,7 @@ pub fn lower_object_costs(
             "selected activation costs require the unique pinned catalog",
         ));
     }
-    let selected = selected_object_payment(ability, catalogs[0].get("choices"), ctx.schema_version)?;
+    let selected = selected_object_payment(ctx, ability, catalogs[0])?;
     if let Some(field) = catalogs[0].get("loyalty_x") {
         if ctx.schema_version < 6 || field != &Value::Bool(true)
             || !has_loyalty_x(ability) || selected.is_some()
@@ -570,7 +604,11 @@ pub fn lower_activation(
             return lower_catalogless_granted_with_choices(ability, cost_map, &supplemental)
                 .map(Some);
         }
-        return granted::lower_catalogless_granted_activation(ctx, ability);
+        let mut lowered = granted::lower_catalogless_granted_activation(ctx, ability)?;
+        if let Some(AbilityKind::Activated { activation }) = &mut lowered {
+            crate::lowering::continuous::public_state_color::bind_activation(ctx, ability, activation)?;
+        }
+        return Ok(lowered);
     }
 
     if catalogs.len() != 1 {
@@ -765,9 +803,10 @@ pub fn lower_activation(
     let mut w8_mana_activation: Option<ActivationSpec> = None;
     let mut fixed_mana_aftermath = None;
     let mut requirements = ActivationRequirements::default();
+    let mut controlled_step_window = None;
 
     if ctx.schema_version >= 5 {
-        supplemental = selected_object_payment(ability, raw.get("choices"), ctx.schema_version)?;
+        supplemental = selected_object_payment(ctx, ability, raw)?;
         if supplemental.is_some() {
             expected.insert("choices".into(), raw["choices"].clone());
         }
@@ -902,6 +941,19 @@ pub fn lower_activation(
                         return Err(LoweringError::native("activation target power price differs from its pinned source line"));
                     }
                 }
+                if let _np_rules_native::game::artifacts::activation_requirements::ActivationManaScaling::
+                    AnyOpponentNonbasicLandThreshold { minimum } = &adjustment.scaling
+                {
+                    let label = "Opponent nonbasic-land activation reduction";
+                    let oracle = super::cast_permissions::verified_front_text(ctx, ability, label)?;
+                    let clause = ". This ability costs {4} less to activate if an opponent controls four or more nonbasic lands.";
+                    if *minimum != 4 || adjustment.mana.generic != 4
+                        || !meta.oracle_line.ends_with(clause)
+                        || oracle.lines().nth(meta.line_index as usize).map(str::trim) != Some(meta.oracle_line.as_str())
+                    {
+                        return Err(LoweringError::native(format!("{label} differs from its pinned source line")));
+                    }
+                }
                 requirements.local_mana_adjustment = Some(adjustment);
                 expected.insert("ability_local_mana_reduction".into(), raw_reduction.clone());
             }
@@ -927,7 +979,12 @@ pub fn lower_activation(
                 LoweringError::native("activation_conditions must be a JSON array")
             })?;
             if !cond_list.is_empty() {
-                lower_activation_conditions(ctx, cond_list, &mut requirements)?;
+                controlled_step_window = requirements::controlled_step_window(ctx, ability, cond_list)?;
+                if controlled_step_window.is_none() {
+                    lower_activation_conditions(ctx, cond_list, &mut requirements)?;
+                } else if graveyard || flags.mana_ability || flags.sorcery_speed {
+                    return Err(LoweringError::native("phase-window action requires a controlled battlefield stack ability"));
+                }
                 if requirements.minimum_source_power.is_some()
                     && (flags.mana_ability || graveyard || !flags.tap_source
                         || !ability.has_capability("activation.condition.fixed_public_state"))
@@ -990,6 +1047,14 @@ pub fn lower_activation(
             }
         }
 
+        if flags.mana_ability && authorities.len()==1
+            && handler_id(authorities[0])==Some(self::mana::EXERT_MANA_SOURCE)
+        {
+            fixed_mana_aftermath = Some(self::mana::lower_exert_mana_source(
+                ctx,ability,authorities[0],raw,&meta,mana,
+            )?);
+            expected.insert("fixed_mana_result".into(),raw["fixed_mana_result"].clone());
+        }
         if flags.mana_ability
             && authorities.len() == 1
             && handler_id(authorities[0]) == Some(FIXED_RESULT)
@@ -1239,6 +1304,16 @@ pub fn lower_activation(
             None
         }
         Some(value) if flags.mana_ability && authorities.len() == 1
+            && handler_id(authorities[0]) == Some(self::mana::EXERT_MANA_SOURCE)
+            && fixed_mana_aftermath.as_ref().is_some_and(|(_, rider)|
+                *rider == _np_rules_native::game::artifacts::activation_requirements::ManaAftermath::ExertSource)
+            && value.as_str() == Some("mana-spend-rule-v2|creature_temporary_haste") =>
+        {
+            Some(ManaSpendRestriction::CreatureCastRider(
+                _np_rules_native::game::artifacts::activation::CreatureCastManaRider::TemporaryHaste
+            ))
+        }
+        Some(value) if flags.mana_ability && authorities.len() == 1
             && self::mana::is_fixed_typed_spend_handler(authorities[0]) =>
         {
             Some(self::mana::parse_fixed_typed_spend_restriction(
@@ -1261,7 +1336,8 @@ pub fn lower_activation(
                     ctx.schema_version,
                     value,
                     flags.mana_ability,
-                    has_mana_spend_restriction_proof(ctx.schema_version, ability, raw),
+                    has_mana_spend_restriction_proof(ctx.schema_version, ability, raw)
+                        || self::mana::has_printed_dragon_storage_restriction(ctx, ability, raw, &meta),
                 )?,
             })
         }
@@ -1459,9 +1535,11 @@ pub fn lower_activation(
         .as_ref()
         .and_then(|schema| schema.get("public_activation"))
     {
-        // The stat multiplier is executable, but the public access grant is
-        // lost when a battlefield activation becomes controller-only.
-        if ability.active_zone == "battlefield"
+        let public_double = verified_public_power_double(ctx, ability, public_activation, flags, &meta);
+        if public_double {
+            source_verified_public_timing = Some(ActivationTiming::Priority);
+        }
+        if !public_double && ability.active_zone == "battlefield"
             && ability.effects.iter().any(|node| {
                 node.get("op").and_then(Value::as_str) == Some("apply_source_characteristics_until_end_of_turn")
                     && node.get("schema_version").and_then(Value::as_u64) == Some(19)
@@ -1518,10 +1596,14 @@ pub fn lower_activation(
                 requirements.source_counter.is_some(),
                 limit_wire.is_some(),
             ));
+    let target_schema_ok = ability.target_schema.as_ref().unwrap_or(&Value::Null)
+        == raw.get("target_schema").unwrap_or(&Value::Null)
+        || (scoped_max_speed && super::max_speed::corroborates_uncopied_activation_targets(
+            ctx, ability, raw.get("target_schema"), flags.sorcery_speed,
+        ));
     if !builtin_key_ok
         || !cost_schema_ok
-        || ability.target_schema.as_ref().unwrap_or(&Value::Null)
-            != raw.get("target_schema").unwrap_or(&Value::Null)
+        || !target_schema_ok
         || (flags.sorcery_speed && loyalty_delta.is_none() && !allow_sorcery_stack)
     {
         return Err(LoweringError::native(
@@ -1667,7 +1749,7 @@ pub fn lower_activation(
         let mana_aftermath = fixed_mana_aftermath.as_ref().map(|(_, rider)| *rider);
         let (output, self_damage, skip_actor_untap) = match chosen_output {
             Some(output) => {
-                if flags.sacrifice_source && !output.is_source_stash_sacrifice_output() {
+                if flags.sacrifice_source && !output.is_source_counter_sacrifice_output() {
                     return Err(LoweringError::native(
                         "dynamic mana output does not support sacrifice_source",
                     ));
@@ -1907,7 +1989,12 @@ pub fn lower_activation(
         ));
     }
 
-    let timing = if let Some(override_timing) = public_activation_timing {
+    if controlled_step_window.is_some() && (public_activation_timing.is_some()
+        || access != ActivationAccess::BattlefieldController)
+    {
+        return Err(LoweringError::native("phase-window action cannot transfer activation access"));
+    }
+    let timing = if let Some(override_timing) = controlled_step_window.or(public_activation_timing) {
         override_timing
     } else if flags.sorcery_speed {
         ActivationTiming::Sorcery

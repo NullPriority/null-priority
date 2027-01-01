@@ -7,6 +7,7 @@
 //! `layers::select_battlefield`, untaps through `events::commit_ordinary_taps`,
 //! and grants until-end-of-turn Layer 6 haste through `layers::add_until_end_of_turn_set`.
 
+use crate::game::SeatId;
 use super::{
     EffectProgress, bindings, cause, completed, effect_error, gain_control, invalid_artifact,
 };
@@ -91,7 +92,7 @@ pub(super) fn execute(
     haste: bool,
     untap_before_control: bool,
 ) -> Result<EffectProgress, Error> {
-    execute_control_set(state, catalog, entry, predicate, duration, untap, haste, untap_before_control, false)
+    execute_control_set(state, catalog, entry, predicate, duration, untap, haste, untap_before_control, false, None)
 }
 
 pub(super) fn restore_to_owners(
@@ -99,13 +100,33 @@ pub(super) fn restore_to_owners(
     catalog: &Catalog,
     entry: &StackEntry,
     required_type: Option<crate::game::artifacts::CardType>,
+    nontoken_only: bool,
 ) -> Result<EffectProgress, Error> {
     let permanents = ObjectPredicate {
         zones: vec![Zone::Battlefield],
         types_all: required_type.into_iter().collect(),
+        token: nontoken_only.then_some(false),
         ..ObjectPredicate::default()
     };
-    execute_control_set(state, catalog, entry, &permanents, Duration::ZoneObject, false, false, false, true)
+    execute_control_set(state, catalog, entry, &permanents, Duration::ZoneObject, false, false, false, true, None)
+}
+
+pub(super) fn give_other_controlled_permanents(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let Some(crate::game::wire::Target::Player { seat }) = bindings::current_bound_target(state, entry, 0)?
+    else { return Ok(completed(false)); };
+    if seat == entry.object.controller {
+        return Err(invalid_artifact("control transfer requires an opponent"));
+    }
+    let permanents = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: crate::game::artifacts::ControllerRelation::ContextController,
+        exclude_source: true,
+        ..ObjectPredicate::default()
+    };
+    execute_control_set(state, catalog, entry, &permanents,
+        Duration::ZoneObject, false, false, false, false, Some(seat))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -119,22 +140,33 @@ fn execute_control_set(
     haste: bool,
     untap_before_control: bool,
     to_owners: bool,
+    chosen_recipient: Option<SeatId>,
 ) -> Result<EffectProgress, Error> {
     validate_gain_control_set_operand(predicate, duration, untap, untap_before_control)?;
 
     let controller = entry.object.controller;
     // CR 800.4b: an effect cannot give control to a player who has left the game.
-    if !to_owners && !state.player(controller).is_ok_and(|player| player.in_game) {
+    if !to_owners && !state.player(chosen_recipient.unwrap_or(controller)).is_ok_and(|player| player.in_game) {
         return Ok(completed(false));
     }
 
     let source = bindings::live_battlefield_source(state, entry);
-    let context = MatchContext { controller, source };
+    let mut predicate = predicate.clone();
+    let selector_controller = if predicate.controller_seat
+        == Some(crate::game::artifacts::object_predicate::ControllerSeatBinding::ContextPlayer)
+    {
+        let (_,damaged)=super::player_hit::player_hit(state,entry,true)?;
+        if !state.player(damaged)?.in_game { return Ok(completed(false)); }
+        predicate.controller_seat=None;
+        predicate.controller=crate::game::artifacts::ControllerRelation::ContextController;
+        damaged
+    } else { controller };
+    let context = MatchContext { controller:selector_controller, source };
 
     // CR 611.2c: capture the exact set of matching live battlefield incarnations
     // before mutating control or tap state (essential for predicates such as
     // Broadcast Takeover's `excluded_controllers: ["$controller"]`).
-    let mut matched = layers::select_battlefield(state, catalog, predicate, context)
+    let mut matched = layers::select_battlefield(state, catalog, &predicate, context)
         .map_err(|error| effect_error(entry, error))?;
     if matched.is_empty() {
         return Ok(completed(false));
@@ -152,7 +184,7 @@ fn execute_control_set(
         let applied_turn = state.turn_sequence();
         let mut pushed = false;
         // All assignments made by the single owner-restoration effect share a timestamp.
-        let restoration_time = if to_owners {
+        let restoration_time = if to_owners || chosen_recipient.is_some() {
             Some(state.next_timestamp().map_err(|error| effect_error(entry, error))?)
         } else {
             None
@@ -168,7 +200,7 @@ fn execute_control_set(
                 ),
                 Err(_) => continue,
             };
-            let controller = if to_owners { owner } else { controller };
+            let controller = if to_owners { owner } else { chosen_recipient.unwrap_or(controller) };
             if !live_target || !state.player(controller).is_ok_and(|player| player.in_game) {
                 continue;
             }
@@ -721,7 +753,7 @@ mod tests {
         let phased = ref_of(&state, B, GIANT);
         state.object_mut(phased).unwrap().phased_out = true;
         assert!(completed_changed(restore_to_owners(
-            &mut state, &catalog, &stack_entry(10, A), Some(CardType::Creature),
+            &mut state, &catalog, &stack_entry(10, A), Some(CardType::Creature), false,
         ).unwrap()));
         assert_eq!(state.object(bear).unwrap().controller, A);
         assert!(state.object(bear).unwrap().tapped);
@@ -745,7 +777,7 @@ mod tests {
         let artifact = ref_of(&state, A, ARTIFACT);
         let phased = ref_of(&state, A, GIANT);
         state.object_mut(phased).unwrap().phased_out = true;
-        assert!(completed_changed(restore_to_owners(&mut state, &catalog, &stack_entry(10, A), None).unwrap()));
+        assert!(completed_changed(restore_to_owners(&mut state, &catalog, &stack_entry(10, A), None, false).unwrap()));
         assert_eq!(state.object(bear).unwrap().controller, A);
         assert!(state.object(bear).unwrap().tapped);
         assert_eq!(state.object(artifact).unwrap().controller, B);

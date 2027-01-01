@@ -1,7 +1,11 @@
 //! Scope an ordinary authored private choice without mutating game state.
 
+mod arrival_hand;
 pub mod hand_inspection;
+mod keep_permanent_types;
+mod shared_entry_return;
 pub mod target_library_inspection;
+use keep_permanent_types::KeepPlan;
 use super::{effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::{
@@ -31,6 +35,8 @@ use std::collections::BTreeSet;
 pub(crate) enum PrivateOperand {
     Library(LibrarySelection),
     Hand(HandSelection),
+    SearchPartition(super::search_partition::Presentation),
+    SearchDepartedName,
     VariableSelection {
         look_count: AmountExpr,
         minimum: u16,
@@ -140,13 +146,25 @@ fn is_executable_hand_selection(selection: HandSelection) -> bool {
 impl PrivateOperand {
     fn of(operation: &Operation) -> Option<Self> {
         match operation {
+            Operation::Library { instruction: LibraryInstruction::LookCreatureToHandOrDraw } =>
+                Some(Self::VariableSelection {
+                    look_count: AmountExpr::Fixed(5), minimum:0, maximum:LibrarySelectionMax::Fixed(1),
+                    predicate_groups:vec![vec![ObjectPredicate {
+                        zones:vec![Zone::Library], types_all:vec![CardType::Creature], ..Default::default()
+                    }]],
+                    selection_policy:VariableSelectionPolicy::UpToMatching,
+                    selected_destination:VariableSelectedDestination::Hand, entry_tapped:false,
+                    public_reveal:false, selected_reveal:true,
+                    remainder_destination:LibraryRestDestination::Bottom, remainder_order:RemainderOrder::Random,
+                }),
             Operation::Library {
                 instruction: LibraryInstruction::Selection { selection },
             } if is_executable_library_selection(selection) => {
                 Some(Self::Library(selection.clone()))
             }
             Operation::Library {
-                instruction: instruction @ LibraryInstruction::SearchTargetControllerBasic { .. },
+                instruction: instruction @ (LibraryInstruction::SearchTargetControllerBasic { .. }
+                    | LibraryInstruction::SearchTargetControllerLandWithBasicType { .. }),
             } => instruction.clone().selection().map(Self::Library),
             Operation::Library {
                 instruction:
@@ -237,6 +255,8 @@ impl PrivateOperand {
             ) => PrivateZoneScope::Library,
             Self::Hand(_) => PrivateZoneScope::Hand,
             Self::VariableSelection { .. } => PrivateZoneScope::LibraryTop { requested: 0 },
+            Self::SearchPartition(_) | Self::SearchDepartedName => PrivateZoneScope::Library,
+
         }
     }
 
@@ -277,6 +297,7 @@ impl PrivateOperand {
                 };
                 (minimum, maximum, false)
             }
+            Self::SearchPartition(_) | Self::SearchDepartedName => (0, 0, false),
             Self::Library(selection) => selection.selection_bounds(eligible),
             Self::Hand(selection) => selection.selection_bounds(eligible),
             Self::VariableSelection {
@@ -528,6 +549,8 @@ pub(super) fn matches_land_selector(
         && match selector {
             None | Some(LandSelector::AnyLand) => true,
             Some(LandSelector::Basic) => definition.basic,
+            Some(LandSelector::HasBasicLandType) => definition.subtypes.iter().any(|subtype|
+                matches!(subtype.as_str(), "plains" | "island" | "swamp" | "mountain" | "forest")),
             Some(LandSelector::Forest) => definition
                 .subtypes
                 .iter()
@@ -620,7 +643,7 @@ fn private_library_owner(
     Ok(actor)
 }
 
-fn evaluate_search_decision(
+pub(super) fn evaluate_search_decision(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
@@ -1065,6 +1088,26 @@ impl PrivateChoice {
             }
             return Ok(result);
         }
+        if let PrivateOperand::Hand(HandSelection::PutFilteredCards { predicate, .. }) = &self.operand {
+            let context = crate::game::layers::MatchContext { controller: self.actor(), source: entry.object.source };
+            let mut candidates = Vec::new();
+            for object in self.presentation_subjects() {
+                if state.object(object).is_ok_and(|card| !card.kind.is_token())
+                    && crate::game::layers::current_characteristics(state, catalog, object)?
+                        .is_some_and(|facts| crate::game::layers::matches(&facts, predicate, context))
+                {
+                    candidates.push(object);
+                }
+            }
+            return Ok(candidates);
+        }
+        let land_count_filter = if matches!(self.operand,
+            PrivateOperand::Hand(HandSelection::PutLandCountBoundedPermanentTapped))
+        {
+            Some(arrival_hand::land_count_bounded_permanent_filter(state, catalog, self.actor())?)
+        } else {
+            None
+        };
         let (land_selector, card_filter) = match &self.operand {
             PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
                 (Some(search.selector), None)
@@ -1074,7 +1117,10 @@ impl PrivateChoice {
                 (None, Some(filter))
             }
             PrivateOperand::Hand(HandSelection::PutCard { filter, .. }) => (None, Some(filter)),
-            PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
+            PrivateOperand::Hand(HandSelection::PutLandCountBoundedPermanentTapped) =>
+                (None, land_count_filter.as_ref()),
+            PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped
+                | HandSelection::PutLandWithSubtypeLife { .. }) => {
                 (None, None)
             }
             _ => return Ok(self.presentation_subjects()),
@@ -1147,8 +1193,11 @@ impl PrivateChoice {
                 .object(reference)
                 .map_err(|error| effect_error(entry, error))?;
             // A hand-to-battlefield card choice cannot select a token pending SBA cleanup.
-            if matches!(self.operand, PrivateOperand::Hand(HandSelection::PutCard { .. }))
-                && card.kind.is_token()
+            if (matches!(self.operand, PrivateOperand::Hand(HandSelection::PutCard { .. }))
+                    && card.kind.is_token())
+                || (matches!(self.operand, PrivateOperand::Hand(HandSelection::PutLandCountBoundedPermanentTapped
+                    | HandSelection::PutLandWithSubtypeLife { .. }))
+                    && !card.kind.is_card())
             {
                 continue;
             }
@@ -1244,6 +1293,80 @@ impl PrivateChoice {
                 })
                 .collect(),
         })
+    }
+
+    fn placement_zones(&self, state: &State, catalog: &Catalog) -> Result<Vec<Zone>, Error> {
+        match self.search_rule() {
+            Some(LibrarySearchRule::RevealedCreatureToHandOrGraveyard) => Ok(vec![Zone::Hand, Zone::Graveyard]),
+            Some(LibrarySearchRule::PlainsTappedOrHandIfBehind)
+                if crate::game::events::subscriptions::opponent_has_more_lands(state, catalog, self.actor())
+                    .map_err(|_| invalid_state("library placement lacks current land counts"))? =>
+            {
+                Ok(vec![Zone::Hand, Zone::Battlefield])
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    pub(super) fn placement_slot(&self, state: &State, catalog: &Catalog) -> Result<Option<ChoiceSlot>, Error> {
+        let zones = self.placement_zones(state, catalog)?;
+        Ok((!zones.is_empty()).then(|| ChoiceSlot {
+            id: "library_search_destination".into(), min: 0, max: 1,
+            options: zones.into_iter().map(|zone| ChoiceValue::Option {
+                id: match zone {
+                    Zone::Hand => "hand",
+                    Zone::Graveyard => "graveyard",
+                    Zone::Battlefield => "battlefield",
+                    _ => unreachable!("closed library destination"),
+                }.into(),
+            }).collect(),
+        }))
+    }
+
+    fn search_destination(
+        &self, state: &State, catalog: &Catalog, count: usize, selection: &Selection,
+    ) -> Result<Option<Zone>, Error> {
+        let zones = self.placement_zones(state, catalog)?;
+        let input = selection.choices.iter()
+            .find(|input| input.slot == "library_search_destination");
+        if count == 0 || zones.is_empty() {
+            return if input.is_none() { Ok(None) } else {
+                Err(invalid_state("search destination has no eligible selected card"))
+            };
+        }
+        if count != 1 {
+            return Err(invalid_state("search placement choice requires exactly one card"));
+        }
+        let Some([ChoiceValue::Option { id }]) = input.map(|input| input.values.as_slice()) else {
+            return Err(Error::new(ErrorCode::InvalidSelection, "Choose the selected card's destination"));
+        };
+        let zone = match id.as_str() {
+            "hand" => Zone::Hand,
+            "graveyard" => Zone::Graveyard,
+            "battlefield" => Zone::Battlefield,
+            _ => return Err(Error::new(ErrorCode::InvalidSelection, "Invalid search destination")),
+        };
+        if !zones.contains(&zone) {
+            return Err(Error::new(ErrorCode::InvalidSelection, "Search destination was not offered"));
+        }
+        Ok(Some(zone))
+    }
+
+    fn apply_search_destination(plan: &mut AcceptedPrivateChoice, zone: Zone) -> Result<(), Error> {
+        let AcceptedPrivateChoice::Search(moves) = plan else {
+            return Err(invalid_state("search destination requires its committed search choice"));
+        };
+        let [movement] = moves.as_mut_slice() else {
+            return Err(invalid_state("search destination requires exactly one move"));
+        };
+        movement.placement = match zone {
+            Zone::Hand => Placement::Hand,
+            Zone::Graveyard => Placement::Graveyard,
+            // Only the conditional Plains route offers battlefield.
+            Zone::Battlefield => Placement::BattlefieldTapped,
+            _ => return Err(invalid_state("search destination escaped the closed placement")),
+        };
+        Ok(())
     }
 
     pub(crate) fn read_selection(
@@ -1399,6 +1522,8 @@ impl PrivateChoice {
             reveal,
         };
         match &self.operand {
+            PrivateOperand::SearchPartition(_) | PrivateOperand::SearchDepartedName =>
+                Err(invalid_state("public search partitions require their own staged choice")),
             PrivateOperand::Library(LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX) => {
                 Ok(AcceptedPrivateChoice::OrderedTop(selected))
             }
@@ -1743,13 +1868,15 @@ impl PrivateChoice {
                         .collect(),
                 ))
             }
-            PrivateOperand::Hand(HandSelection::PutLandTapped) => Ok(AcceptedPrivateChoice::Hand(
+            PrivateOperand::Hand(HandSelection::PutLandTapped
+                | HandSelection::PutLandCountBoundedPermanentTapped) => Ok(AcceptedPrivateChoice::Hand(
                 selected
                     .into_iter()
                     .map(|object| chosen(object, Placement::BattlefieldTapped, false))
                     .collect(),
             )),
-            PrivateOperand::Hand(HandSelection::PutLand) => Ok(AcceptedPrivateChoice::Hand(
+            PrivateOperand::Hand(HandSelection::PutLand
+                | HandSelection::PutLandWithSubtypeLife { .. }) => Ok(AcceptedPrivateChoice::Hand(
                 selected
                     .into_iter()
                     .map(|object| chosen(object, Placement::Battlefield, false))
@@ -1774,7 +1901,8 @@ impl PrivateChoice {
                     .map(|object| chosen(object, Placement::BattlefieldWithLandCounters, false))
                     .collect()))
             }
-            PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }) => {
+            PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }
+                | HandSelection::PutFilteredCards { tapped, .. }) => {
                 let placement = if *tapped {
                     Placement::BattlefieldTapped
                 } else {
@@ -1910,7 +2038,7 @@ fn shuffle_objects(
     Ok(())
 }
 
-fn insert_distinct_name(names: &mut BTreeSet<String>, name: &str) -> bool {
+pub(super) fn insert_distinct_name(names: &mut BTreeSet<String>, name: &str) -> bool {
     let parts = name.split(" // ").map(str::to_lowercase).collect::<Vec<_>>();
     if parts.iter().any(|part| names.contains(part)) {
         return false;
@@ -2014,6 +2142,8 @@ pub(crate) struct PrivateMove {
     selected: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approval: Option<crate::game::scheduler::NativeDecisionReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    search_placement: Option<crate::game::events::EventId>,
     continuation: crate::game::events::ZoneContinuation,
 }
 
@@ -2111,7 +2241,9 @@ impl PrivateChoice {
                     | LibrarySearchRule::PairedForestAndPlains | LibrarySearchRule::TwoBasicLandsWithSharedType
                     | LibrarySearchRule::CreatureCohortManaValueAtMostSix
                     | LibrarySearchRule::ManaValueByControlledLands | LibrarySearchRule::ManaValueByBlackDevotion
-                    | LibrarySearchRule::ColorSharedWithLegendaryCreature))
+                    | LibrarySearchRule::ColorSharedWithLegendaryCreature
+                    | LibrarySearchRule::RevealedCreatureToHandOrGraveyard
+                    | LibrarySearchRule::PlainsTappedOrHandIfBehind))
             {
                 return true;
             }
@@ -2193,7 +2325,7 @@ impl PrivateChoice {
         .map_err(|error| effect_error(entry, error))?;
         let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
             .map_err(|error| effect_error(entry, error))?;
-        self.complete_move(state, catalog, entry, Vec::new(), plan, progress, None)
+        self.complete_move(state, catalog, entry, Vec::new(), plan, progress, None, None)
     }
 
     pub(super) fn commit_reply(
@@ -2211,7 +2343,12 @@ impl PrivateChoice {
         {
             return Ok(super::completed(false));
         }
-        let selected = self.read_selection(state, catalog, entry, selection)?;
+        let cards = Selection {
+            choices: selection.choices.iter()
+                .filter(|input| input.slot != "library_search_destination").cloned().collect(),
+        };
+        let selected = self.read_selection(state, catalog, entry, &cards)?;
+        let search_destination = self.search_destination(state, catalog, selected.len(), selection)?;
         if selected.is_empty()
             && matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard))
             && !self.eligible(state, catalog, entry)?.is_empty()
@@ -2263,11 +2400,15 @@ impl PrivateChoice {
             return Ok(super::completed(false));
         }
         if selected.is_empty()
-            && matches!(&self.operand, PrivateOperand::Hand(hand) if hand.is_collection())
+            && matches!(&self.operand, PrivateOperand::Hand(hand)
+                if hand.is_collection() || matches!(hand, HandSelection::PutFilteredCards { .. }))
         {
             return Ok(super::completed(false));
         }
-        let plan = self.checked_plan(state, catalog, selected.clone())?;
+        let mut plan = self.checked_plan(state, catalog, selected.clone())?;
+        if let Some(destination) = search_destination {
+            Self::apply_search_destination(&mut plan, destination)?;
+        }
         if let AcceptedPrivateChoice::OrderedTop(order) = plan {
             let PrivateZoneScope::LibraryTop { requested } = self.domain.scope() else {
                 return Err(invalid_state("ordered response has lost its looked prefix"));
@@ -2309,12 +2450,23 @@ impl PrivateChoice {
         .map_err(|error| effect_error(entry, error))?;
         let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
             .map_err(|error| effect_error(entry, error))?;
-        let approval = if matches!(progress, events::ZoneProgress::Awaiting(_)) {
+        let approval = if search_destination.is_some() || matches!(progress, events::ZoneProgress::Awaiting(_)) {
             Some(grant.seal_effect_objects(state, entry, &self.path, &selected)?)
         } else {
             None
         };
-        self.complete_move(state, catalog, entry, selected, plan, progress, approval)
+        let search_placement = if let Some(destination) = search_destination {
+            let approval = approval.as_ref().ok_or_else(|| invalid_state("search placement lacks its selected card reply"))?;
+            let cause = approval.committed_effect_objects_event(state, entry, &self.path, &selected)?;
+            Some(events::emit_caused(state, cause, events::EventKind::Scheduler(
+                crate::game::scheduler::SchedulerEvent::LibrarySearchPlacementAccepted {
+                    object: selected[0], destination,
+                },
+            ))?)
+        } else {
+            None
+        };
+        self.complete_move(state, catalog, entry, selected, plan, progress, approval, search_placement)
     }
 
     fn checked_zone_proposals(
@@ -2330,7 +2482,7 @@ impl PrivateChoice {
                 object: proposal.object,
                 kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
                 count: 1,
-                required_type: None,
+                required_type: None, required_subtype: None,
             }));
         }
         Ok((proposals, options, revealed))
@@ -2345,6 +2497,7 @@ impl PrivateChoice {
         plan: AcceptedPrivateChoice,
         progress: crate::game::events::ZoneProgress,
         approval: Option<crate::game::scheduler::NativeDecisionReceipt>,
+        search_placement: Option<crate::game::events::EventId>,
     ) -> Result<super::EffectProgress, Error> {
         use crate::game::events::{self, ZoneProgress};
         let draft = match progress {
@@ -2370,6 +2523,7 @@ impl PrivateChoice {
                             request: self,
                             selected,
                             approval: resolved_approval,
+                            search_placement,
                             continuation,
                         },
                     },
@@ -2484,6 +2638,9 @@ impl PrivateChoice {
                 }
             }
         }
+        if let PrivateOperand::Hand(HandSelection::PutLandWithSubtypeLife { subtype, amount }) = &self.operand {
+            arrival_hand::apply_put_land_life(state, catalog, entry, self.actor(), subtype, *amount, &arrivals)?;
+        }
         if let Some(parcel) = parcel {
             let actual = arrivals
                 .iter()
@@ -2492,6 +2649,19 @@ impl PrivateChoice {
             state
                 .finish_library_parcel(parcel, &actual)
                 .map_err(|error| effect_error(entry, error))?;
+        }
+        if matches!(&self.operand, PrivateOperand::VariableSelection { .. })
+            && matches!(path::operation_at(catalog, entry, &self.path)?,
+                Operation::Library { instruction: LibraryInstruction::LookCreatureToHandOrDraw })
+        {
+            let AcceptedPrivateChoice::SelectTopAndRest { put_bottom, .. } = &plan else {
+                return Err(invalid_state("creature window lost its bottom plan"));
+            };
+            let into_hand = arrivals.iter().any(|arrival|
+                arrival.destination == Zone::Hand && selected.contains(&arrival.previous));
+            return super::library::finish_creature_window(
+                state,catalog,entry,self.domain.subjects().len(),put_bottom.len(),into_hand,
+            );
         }
         if matches!(self.operand, PrivateOperand::Hand(HandSelection::PutCardBack { shuffle:true, .. })) {
             events::shuffle_library_for_effect(state, owner, super::cause(entry))
@@ -2681,6 +2851,39 @@ impl AcceptedPrivateChoice {
 }
 
 impl PrivateMove {
+    fn restored_plan(&self, state: &State, catalog: &Catalog, entry: &StackEntry)
+        -> Result<AcceptedPrivateChoice, Error>
+    {
+        use crate::game::events::{self, EventKind};
+        use crate::game::scheduler::SchedulerEvent;
+        let mut plan = self.request.checked_plan(state, catalog, self.selected.clone())?;
+        let zones = self.request.placement_zones(state, catalog)?;
+        if zones.is_empty() || self.selected.is_empty() {
+            if self.search_placement.is_some() {
+                return Err(invalid_state("saved search placement is outside its offer"));
+            }
+            return Ok(plan);
+        }
+        let approval = self.approval.as_ref().ok_or_else(|| invalid_state("saved search lacks its selected card"))?;
+        let cause = approval.committed_effect_objects_event(state, entry, self.request.path(), &self.selected)?;
+        let event = self.search_placement.and_then(|id| events::event_at(state, id))
+            .ok_or_else(|| invalid_state("saved search lost its accepted destination"))?;
+        let EventKind::Scheduler(SchedulerEvent::LibrarySearchPlacementAccepted { object, destination }) =
+            &event.kind else { return Err(invalid_state("saved search has the wrong placement receipt")); };
+        if event.cause != Some(cause) || cause >= event.id
+            || !events::event_time(state, cause)
+                .is_some_and(|time| events::event_time(state, event.id) == Some(time))
+            || self.selected.as_slice() != [*object] || !zones.contains(destination)
+            || events::events_after(state, cause).iter().filter(|row| row.cause == Some(cause)
+                && matches!(row.kind, EventKind::Scheduler(SchedulerEvent::LibrarySearchPlacementAccepted { .. })))
+                .count() != 1
+        {
+            return Err(invalid_state("saved search changed its authorized placement"));
+        }
+        PrivateChoice::apply_search_destination(&mut plan, *destination)?;
+        Ok(plan)
+    }
+
     pub(super) fn path(&self) -> &InstructionPath {
         self.request.path()
     }
@@ -2724,7 +2927,7 @@ impl PrivateMove {
         }
         self.request.check_subjects(state, entry, &self.selected)?;
         self.request.validate_collection(state, catalog, &self.selected)?;
-        let plan = self.request.checked_plan(state, catalog, self.selected.clone())?;
+        let plan = self.restored_plan(state, catalog, entry)?;
         let (proposals, options, _) = self.request.checked_zone_proposals(state, entry, &plan)?;
         if proposals != self.continuation.proposals() || &options != self.continuation.options() {
             return Err(invalid_state(
@@ -2743,7 +2946,7 @@ impl PrivateMove {
         selected: crate::game::events::ZoneSelection,
     ) -> Result<super::EffectProgress, Error> {
         use crate::game::events;
-        let plan = self.request.checked_plan(state, catalog, self.selected.clone())?;
+        let plan = self.restored_plan(state, catalog, entry)?;
         let progress = events::resume_zone_change(state, catalog, self.continuation, selected)
             .map_err(|error| effect_error(entry, error))?;
         self.request.complete_move(
@@ -2754,6 +2957,7 @@ impl PrivateMove {
             plan,
             progress,
             self.approval,
+            self.search_placement,
         )
     }
 }
@@ -2806,7 +3010,8 @@ fn private_actor(
         Operation::SelectFromHand { instruction: HandSelection::BottomThenDraw { event_player, .. } } =>
             return hand_redraw_player(state, entry, *event_player),
         Operation::Library {
-            instruction: LibraryInstruction::SearchTargetControllerBasic { slot, .. },
+            instruction: LibraryInstruction::SearchTargetControllerBasic { slot, .. }
+                | LibraryInstruction::SearchTargetControllerLandWithBasicType { slot },
         } => {
             return super::batch::bound_player(
                 state,
@@ -2890,6 +3095,13 @@ pub(crate) enum ApnapStep {
     AwaitingMove(ApnapMove),
 }
 
+fn apnap_choice_actor(entry: &StackEntry, action: ApnapAction, seat: SeatId) -> Result<SeatId, Error> {
+    match action {
+        ApnapAction::KeepByType { chooser, .. } => keep_permanent_types::chooser(entry, seat, chooser),
+        _ => Ok(seat),
+    }
+}
+
 fn apnap_destination(action: ApnapAction) -> Result<Zone, Error> {
     Ok(match action {
         ApnapAction::Discard
@@ -2898,17 +3110,19 @@ fn apnap_destination(action: ApnapAction) -> Result<Zone, Error> {
         | ApnapAction::DiscardCompareTypes { .. }
         | ApnapAction::Sacrifice
         | ApnapAction::SacrificeGreatestPower { .. }
+        | ApnapAction::SacrificeGreatestPowerGainLife
         | ApnapAction::DiscardOrLoseLife { .. }
         | ApnapAction::SacrificeOrLoseFour
         | ApnapAction::SacrificeForLife { .. }
         | ApnapAction::KeepThreeSacrificeRest
+        | ApnapAction::KeepByType { .. }
         | ApnapAction::SacrificeUnlessPay { .. }
         | ApnapAction::KeepCreaturesByPower { .. }
         | ApnapAction::SacrificeGreatestManaValue
         | ApnapAction::FirstLandSacrificeTopSource => Zone::Graveyard,
         ApnapAction::LibraryTop => Zone::Library,
         ApnapAction::Exile | ApnapAction::ExileGreatestManaValue => Zone::Exile,
-        ApnapAction::ReturnToHand => Zone::Hand,
+        ApnapAction::ReturnToHand | ApnapAction::ReturnSharedEntryType => Zone::Hand,
         ApnapAction::PlaceCounters { .. } | ApnapAction::CounterAttackChoice { .. } => {
             return Err(invalid_state("Counter choice cannot resume as a zone move"));
         }
@@ -2984,6 +3198,9 @@ fn apnap_eligible_for(
     selection: &ApnapSelection,
     seat: SeatId,
 ) -> Result<Vec<ObjectRef>, Error> {
+    if selection.action == ApnapAction::ReturnSharedEntryType {
+        return shared_entry_return::eligible(state, catalog, entry, seat);
+    }
     if matches!(selection.action,ApnapAction::SacrificeUnlessPay {..}) {
         // The affected player sacrifices a permanent they control, including
         // stolen and face-down permanents, without exposing hidden characteristics.
@@ -3009,7 +3226,8 @@ fn apnap_eligible_for(
     }
     if matches!(
         selection.action,
-        ApnapAction::SacrificeGreatestPower { .. } | ApnapAction::SacrificeGreatestManaValue
+        ApnapAction::SacrificeGreatestPower { .. } | ApnapAction::SacrificeGreatestPowerGainLife
+            | ApnapAction::SacrificeGreatestManaValue
             | ApnapAction::ExileGreatestManaValue | ApnapAction::KeepThreeSacrificeRest
             | ApnapAction::CounterAttackChoice { .. }
     ) {
@@ -3243,6 +3461,19 @@ impl ApnapChoice {
         let progress = Self::begin(state, catalog, entry, path.clone())?;
         if matches!(progress, ApnapStep::Complete(false))
             && let Operation::ChooseCardsApnap { selection } = path::operation_at(catalog, entry, &path)?
+            && matches!(selection.action, ApnapAction::KeepByType { .. })
+        {
+            let order = ordered_apnap_seats(state, catalog, entry, selection)?;
+            let Some(&active) = order.last() else { return Ok(progress) };
+            let chosen = order.iter().map(|&seat| ApnapSeatChoice { seat, selected: vec![] }).collect();
+            let cursor = order.len();
+            return Self {
+                mana: None, stack: entry.id, path, selection: selection.clone(),
+                order, cursor, active, chosen,
+            }.finish_commit(state, catalog, entry, None);
+        }
+        if matches!(progress, ApnapStep::Complete(false))
+            && let Operation::ChooseCardsApnap { selection } = path::operation_at(catalog, entry, &path)?
             && declined_payment(selection.action).is_some()
         {
             let order = ordered_apnap_seats(state, catalog, entry, selection)?;
@@ -3324,7 +3555,9 @@ impl ApnapChoice {
         let mut cursor = 0;
         let mut chosen = Vec::new();
         while let Some(&seat) = order.get(cursor) {
-            let has_choice = if let Some(alt) = &selection.alternative_discard {
+            let has_choice = if let ApnapAction::KeepByType { mode, .. } = selection.action {
+                KeepPlan::read(state, catalog, seat, mode)?.has_choice()
+            } else if let Some(alt) = &selection.alternative_discard {
                 let (eligible, _, fallback_count) =
                     apnap_alternative_discard_sets(state, catalog, entry, selection, alt, seat)?;
                 !eligible.is_empty() && fallback_count > 0
@@ -3343,9 +3576,10 @@ impl ApnapChoice {
             });
             cursor += 1;
         }
-        let Some(&active) = order.get(cursor) else {
+        let Some(&seat) = order.get(cursor) else {
             return Ok(ApnapStep::Complete(false));
         };
+        let active = apnap_choice_actor(entry, selection.action, seat)?;
         Ok(ApnapStep::AwaitingSeat(Self {
             mana:None,
             stack: entry.id,
@@ -3406,6 +3640,27 @@ impl ApnapChoice {
     fn validate_common(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
         self.validate_anchor(state, catalog, entry)?;
         let selection = &self.selection;
+        if let ApnapAction::KeepByType { mode, .. } = selection.action {
+            let cause = super::cause(entry).ok_or_else(|| invalid_state("typed keep choices lack a resolving announcement"))?;
+            let recorded = crate::game::events::events_after(state, cause).iter().filter_map(|event| {
+                if event.cause != Some(cause) { return None; }
+                match event.kind {
+                    crate::game::events::EventKind::PermanentKeptByType { seat, chooser, permanent, role } =>
+                        Some((seat, chooser, role, permanent)),
+                    _ => None,
+                }
+            });
+            let mut expected = Vec::new();
+            for choice in &self.chosen {
+                let plan = KeepPlan::read(state, catalog, choice.seat, mode)?;
+                let actor = apnap_choice_actor(entry, selection.action, choice.seat)?;
+                expected.extend(plan.receipts(&choice.selected)?.into_iter()
+                    .map(|(role, permanent)| (choice.seat, actor, role, permanent)));
+            }
+            if !recorded.eq(expected) {
+                return Err(invalid_state("public permanent type choices changed on restore"));
+            }
+        }
         if matches!(self.selection.action, ApnapAction::KeepCreaturesByPower { .. }) {
             let parent = super::cause(entry).ok_or_else(|| invalid_state("keep choices lack a spell announcement"))?;
             let receipts = crate::game::events::events_after(state, parent).iter().filter_map(|event| {
@@ -3450,6 +3705,12 @@ impl ApnapChoice {
             {
                 if !record.selected.is_empty() {
                     return Err(invalid_state("paying opponent also selected a sacrifice"));
+                }
+                continue;
+            }
+            if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+                if !KeepPlan::read(state, catalog, record.seat, mode)?.valid(&record.selected) {
+                    return Err(invalid_state("saved permanent choice has an invalid type role"));
                 }
                 continue;
             }
@@ -3523,7 +3784,8 @@ impl ApnapChoice {
         let expected_active = self.order.get(self.cursor).copied().ok_or_else(|| {
             invalid_state("APNAP selection cursor is past the ordered seat list")
         })?;
-        if self.active != expected_active || self.chosen.len() != self.cursor
+        if self.active != apnap_choice_actor(entry, self.selection.action, expected_active)?
+            || self.chosen.len() != self.cursor
             || (self.selection.action == ApnapAction::FirstLandSacrificeTopSource
                 && self.chosen.iter().any(|choice| !choice.selected.is_empty()))
         {
@@ -3550,6 +3812,14 @@ impl ApnapChoice {
             ));
         }
         self.validate(state, catalog, entry)?;
+        if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+            let seat = self.order[self.cursor];
+            let (observed, count) = KeepPlan::read(state, catalog, seat, mode)?.offered();
+            return Ok(AuthorizedApnapPrompt {
+                owner: seat, zone: self.selection.zone, action: self.selection.action,
+                hidden: false, count, observed,
+            });
+        }
         let (observed, count) = if let Some(alt) = &self.selection.alternative_discard {
             let (eligible, _, fallback_count) = apnap_alternative_discard_sets(
                 state,
@@ -3593,6 +3863,9 @@ impl ApnapChoice {
         self.validate(state, catalog, entry)?;
         if let Some(mana) = &self.mana {
             return crate::game::actions::resolution_mana_slots(state,catalog,mana);
+        }
+        if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+            return Ok(KeepPlan::read(state, catalog, self.order[self.cursor], mode)?.slots());
         }
         if let Some(alt) = &self.selection.alternative_discard {
             let (eligible, qualifying, fallback_count) = apnap_alternative_discard_sets(
@@ -3709,6 +3982,8 @@ impl ApnapChoice {
                 }
             }
             vec![]
+        } else if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+            KeepPlan::read(state, catalog, self.order[self.cursor], mode)?.decode(selection)?
         } else if let Some(alt) = &self.selection.alternative_discard {
             let (eligible, qualifying, fallback_count) = apnap_alternative_discard_sets(
                 state,
@@ -3745,6 +4020,18 @@ impl ApnapChoice {
             return Err(Error::new(ErrorCode::InvalidSelection, "pay the full card count or decline"));
         }
         validate_kept_power(state, catalog, self.active, self.selection.action, &selected)?;
+        let subject = self.order[self.cursor];
+        if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+            let cause = super::cause(entry).ok_or_else(|| invalid_state("typed keep choices lack a resolving announcement"))?;
+            let plan = KeepPlan::read(state, catalog, subject, mode)?;
+            for (role, permanent) in plan.receipts(&selected)? {
+                crate::game::events::emit_caused(
+                    state, cause, crate::game::events::EventKind::PermanentKeptByType {
+                        seat: subject, chooser: self.active, permanent, role,
+                    },
+                ).map_err(|err| effect_error(entry, err))?;
+            }
+        }
         if matches!(self.selection.action, ApnapAction::KeepCreaturesByPower { .. }) {
             // Unlike hidden hand choices these battlefield decisions are public (CR 101.4).
             for &creature in &selected {
@@ -3756,10 +4043,7 @@ impl ApnapChoice {
                 }.map_err(|e| effect_error(entry, e))?;
             }
         }
-        self.chosen.push(ApnapSeatChoice {
-            seat: self.active,
-            selected,
-        });
+        self.chosen.push(ApnapSeatChoice { seat: subject, selected });
         self.cursor += 1;
         if self.first_land_sacrificer().is_some() {
             return self.finish_commit(state, catalog, entry, None);
@@ -3772,7 +4056,9 @@ impl ApnapChoice {
             return Ok(ApnapStep::AwaitingSeat(self));
         }
         while let Some(&next_seat) = self.order.get(self.cursor) {
-            let has_choice = if let Some(alt) = &self.selection.alternative_discard {
+            let has_choice = if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+                KeepPlan::read(state, catalog, next_seat, mode)?.has_choice()
+            } else if let Some(alt) = &self.selection.alternative_discard {
                 let (eligible, _, fallback_count) = apnap_alternative_discard_sets(
                     state,
                     catalog,
@@ -3795,7 +4081,7 @@ impl ApnapChoice {
                 apnap_bounds(&self.selection, next_count, eligible.len()).maximum > 0
             };
             if has_choice {
-                self.active = next_seat;
+                self.active = apnap_choice_actor(entry, self.selection.action, next_seat)?;
                 return Ok(ApnapStep::AwaitingSeat(self));
             }
             self.chosen.push(ApnapSeatChoice {
@@ -3889,10 +4175,12 @@ impl ApnapChoice {
                 | ApnapAction::DiscardOrLoseLife { .. }
                 | ApnapAction::SacrificeOrLoseFour
                 | ApnapAction::SacrificeGreatestPower { .. }
+        | ApnapAction::SacrificeGreatestPowerGainLife
                 | ApnapAction::KeepCreaturesByPower { .. }
                 | ApnapAction::SacrificeGreatestManaValue
                 | ApnapAction::ExileGreatestManaValue
                 | ApnapAction::KeepThreeSacrificeRest
+                | ApnapAction::KeepByType { .. }
                 | ApnapAction::SacrificeUnlessPay { .. }
                 | ApnapAction::FirstLandSacrificeTopSource
                 | ApnapAction::Exile
@@ -3905,7 +4193,10 @@ impl ApnapChoice {
             // onto the top, so reverse only this player's ordered reply.
             let unchosen;
             let sacrificed;
-            let mut selected = if self.selection.action == ApnapAction::KeepThreeSacrificeRest {
+            let mut selected = if let ApnapAction::KeepByType { mode, .. } = self.selection.action {
+                unchosen = KeepPlan::read(state, catalog, record.seat, mode)?.sacrifice(&record.selected)?;
+                unchosen.iter()
+            } else if self.selection.action == ApnapAction::KeepThreeSacrificeRest {
                 let domain = apnap_eligible_for(state, catalog, entry, &self.selection, record.seat)?;
                 let kept: BTreeSet<_> = record.selected.iter().copied().collect();
                 if kept.len() != domain.len().min(3) || kept.len() != record.selected.len()
@@ -3938,7 +4229,9 @@ impl ApnapChoice {
                 }
                 proposals.push(proposal);
                 owners.push(record.seat);
-                if matches!(self.selection.action, ApnapAction::SacrificeForLife { .. }) {
+                if matches!(self.selection.action,
+                    ApnapAction::SacrificeForLife { .. } | ApnapAction::SacrificeGreatestPowerGainLife)
+                {
                     demands.insert(object, DepartureDemand { effective: true, ..DepartureDemand::default() });
                 } else if retain_demands {
                     demands.insert(object, DepartureDemand::default());
@@ -4089,8 +4382,10 @@ impl ApnapChoice {
                 .map_err(|error| effect_error(entry,error))?;
         }
         let arrivals = if matches!(self.selection.action,
-            ApnapAction::KeepThreeSacrificeRest | ApnapAction::Sacrifice | ApnapAction::SacrificeOrLoseFour | ApnapAction::SacrificeGreatestPower { .. }
+            ApnapAction::KeepThreeSacrificeRest | ApnapAction::KeepByType { .. }
+                | ApnapAction::Sacrifice | ApnapAction::SacrificeOrLoseFour | ApnapAction::SacrificeGreatestPower { .. }
                 | ApnapAction::SacrificeGreatestManaValue | ApnapAction::SacrificeForLife { .. }
+                | ApnapAction::SacrificeGreatestPowerGainLife
                 | ApnapAction::FirstLandSacrificeTopSource)
         {
             events::commit_effect_sacrifices(state, catalog, draft, demands)
@@ -4108,7 +4403,9 @@ impl ApnapChoice {
                 .map_err(|error| effect_error(entry, error))?;
             return self.finish_source_top(state, catalog, entry, arrival.event, progress);
         }
-        if let ApnapAction::SacrificeForLife { target_gains, .. } = self.selection.action {
+        if matches!(self.selection.action,
+            ApnapAction::SacrificeForLife { .. } | ApnapAction::SacrificeGreatestPowerGainLife)
+        {
             let ([arrival], [choice]) = (arrivals.as_slice(), self.chosen.as_slice()) else {
                 return Err(invalid_state("sacrifice life requires one committed departure"));
             };
@@ -4121,11 +4418,17 @@ impl ApnapChoice {
             if facts.controller != choice.seat || !facts.has_type(CardType::Creature) {
                 return Err(invalid_state("sacrifice did not belong to the chooser"));
             }
-            let toughness = facts.toughness.ok_or_else(|| invalid_state("sacrifice lacks toughness"))?;
-            if toughness > 0 {
-                let beneficiary = if target_gains { choice.seat } else { entry.object.controller };
+            let amount = if self.selection.action == ApnapAction::SacrificeGreatestPowerGainLife {
+                facts.power
+            } else {
+                facts.toughness
+            }.ok_or_else(|| invalid_state("sacrifice lacks its committed characteristic"))?;
+            if amount > 0 {
+                let beneficiary = if matches!(self.selection.action, ApnapAction::SacrificeForLife {
+                    target_gains: true, ..
+                }) { choice.seat } else { entry.object.controller };
                 let source = super::bindings::source_facts(state, catalog, entry)?;
-                events::apply_life_gain(state, catalog, beneficiary, toughness as u32, source)
+                events::apply_life_gain(state, catalog, beneficiary, amount as u32, source)
                     .map_err(|error| effect_error(entry, error))?;
             }
         }
@@ -4780,6 +5083,23 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn land_with_a_basic_land_type_does_not_require_the_basic_supertype() {
+        let mut land = CardDefinition {
+            layout: Default::default(), secondary_face: None, snow: false, world: false,
+            id: "6d0ea4f1-8d50-4fc1-8ac1-001bfb75869e".into(),
+            name: "Typed nonbasic land".into(), card_types: vec![CardType::Land],
+            legendary: false, basic: false, token: false, subtypes: vec!["forest".into(), "island".into()],
+            power: None, toughness: None, keywords: vec![], colors: vec![], color_identity: vec![],
+            mana_cost: None, aura_enchant: None, saga_final_chapter: None, abilities: vec![],
+            source: crate::game::artifacts::fixture_card_provenance(),
+        };
+        assert!(matches_land_selector(&land, Some(LandSelector::HasBasicLandType)));
+        assert!(!matches_land_selector(&land, Some(LandSelector::Basic)));
+        land.subtypes = vec!["desert".into()];
+        assert!(!matches_land_selector(&land, Some(LandSelector::HasBasicLandType)));
     }
 
     #[test]
@@ -6707,6 +7027,20 @@ mod tests {
             let pair = make_request(HandSelection::PutCreatureAndLand);
             let creatures = make_request(HandSelection::PutCreatures { up_to_two: false });
             let land_refs = lands.eligible(&hand_state, &catalog, &entry).unwrap();
+            let three = make_request(HandSelection::PutFilteredCards {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand], types_all: vec![CardType::Land], ..Default::default()
+                },
+                maximum: Some(3), tapped: true,
+            });
+            assert_eq!(three.eligible(&hand_state, &catalog, &entry).unwrap(), land_refs);
+            let plan = three.plan(land_refs.clone()).unwrap();
+            let (proposals, options, reveals) = plan.zone_proposals(&hand_state, &entry, owner, owner).unwrap();
+            assert_eq!(options.enters_tapped, land_refs);
+            assert!(reveals.is_empty());
+            assert!(proposals.iter().all(|proposal| proposal.origin == Zone::Hand
+                && proposal.destination == Zone::Battlefield));
+
             let creature_refs = creatures.eligible(&hand_state, &catalog, &entry).unwrap();
             assert_eq!(land_refs.len(), 2);
             assert_eq!(creature_refs.len(), 1);

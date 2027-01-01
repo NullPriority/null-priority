@@ -103,6 +103,26 @@ def resolution_result_is_fixed(effects: Any, mechanic_ids: Any) -> bool:
     return not _DERIVED_RESULT_MECHANICS.intersection(mechanic_ids) and not _contains_derived_result_value(effects)
 
 
+def life_threshold_source_transform_result_is_closed(condition, effects, mechanics, *, resolved=False):
+    """This derived result refers only to the original permanent incarnation."""
+    from .continuous_conditions import FixedPublicStateFact
+
+    if (condition.fact is not FixedPublicStateFact.CONTROLLER_LIFE_ABOVE_STARTING
+            or condition.amount != 10
+            or tuple(mechanics) != ("fixed-activated-source-transform", "cr-701-transform")
+            or len(effects) != 1):
+        return False
+    child = effects[0]
+    if set(child) != {"op", "card", "expected_transform_count"} or child["op"] != "transform":
+        return False
+    card, count = child["card"], child["expected_transform_count"]
+    if resolved:
+        return (card is None or type(card) is str and bool(card) and not card.startswith("$")) and (
+            type(count) is int and count >= 0
+        )
+    return card == "$source.zone_object" and count == "$source.transform_count"
+
+
 FIXED_RESOLUTION_MANA_MECHANIC = 'fixed-resolution-mana'
 
 
@@ -718,6 +738,9 @@ def validate_resolution_condition_instruction(
         not cast_fact and not has_otherwise
         and (
             spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+            or life_threshold_source_transform_result_is_closed(
+                condition, nested, effect["mechanic_ids"], resolved=resolved,
+            )
             or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
             or _fixed_set_damage_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
             or _fixed_set_destroy_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
@@ -740,10 +763,45 @@ def validate_resolution_condition_instruction(
     return condition, tuple(nested)
 
 
+def _hand_count_scry_draw_alternative_is_fixed(effect):
+    """Admit the ordered scry and draw fallback for one closed hand-size branch."""
+    player = effect["player"]
+    draw_four, scry_two, draw_two = (
+        {"op": "draw", "player": player, "count": 4, "private": True},
+        {"op": "scry", "player": player, "count": 2},
+        {"op": "draw", "player": player, "count": 2, "private": True},
+    )
+    return (
+        effect["schema_version"] == RESOLUTION_ALTERNATIVE_SCHEMA_VERSION
+        and not effect["prefix_mechanic_ids"]
+        and effect["condition"] == FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.CONTROLLER_HAND_COUNT_AT_MOST, amount=1,
+        ).to_dict()
+        and tuple(effect["mechanic_ids"]) == ("cr-121-drawing-a-card",)
+        and tuple(effect["otherwise_mechanic_ids"]) == (
+            "fixed-controller-effect-sequence", "scry", "cr-121-drawing-a-card",
+        )
+        and tuple(effect["effects"]) == (draw_four,)
+        and tuple(effect["otherwise_effects"]) == (scry_two, draw_two)
+        and all(
+            type(child["count"]) is int
+            for child in (*effect["effects"], *effect["otherwise_effects"])
+        )
+        and effect["effects"][0]["private"] is True
+        and effect["otherwise_effects"][1]["private"] is True
+    )
+
+
 def _validate_otherwise_program(effect):
     values=effect['otherwise_effects']
     if (not isinstance(values,(list,tuple)) or not 1<=len(values)<=8
             or any(not isinstance(child,Mapping) or child.get('op')==RESOLUTION_CONDITION_OPERATION for child in values)
-            or not _conditional_branch_result_is_fixed(values,effect['otherwise_mechanic_ids'],effect.get('schema_version'),effect.get('source_binding','$source'))
+            or not (
+                _conditional_branch_result_is_fixed(
+                    values, effect["otherwise_mechanic_ids"], effect["schema_version"],
+                    effect.get("source_binding", "$source"),
+                )
+                or _hand_count_scry_draw_alternative_is_fixed(effect)
+            )
             or 'fixed-next-turn-upkeep-draw' in effect['otherwise_mechanic_ids']):
         raise ValueError('Self-replacement default program is malformed or unrepresented')

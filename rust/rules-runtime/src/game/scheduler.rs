@@ -15,12 +15,13 @@ pub(crate) mod locked_allocation;
 mod opening;
 mod opening_hand_redraw;
 mod phase_insertion;
-mod placement;
+pub(crate) mod placement;
 mod policies;
 pub(crate) mod replies;
 mod rule_modes;
 mod stabilization;
 pub(crate) mod suspend;
+mod siege;
 mod runestone;
 mod turn;
 mod turn_agenda;
@@ -64,6 +65,7 @@ pub use turn_agenda::{
     TurnGrantSource, TurnSkipResumeKind,
 };
 pub use types::{
+    LibraryPileReply,
     DecisionRole, Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
     StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
 };
@@ -75,14 +77,14 @@ pub(crate) use choices::{
     decode_damage_source_choice, decode_destruction_replacement, decode_optional_effect,
     destruction_replacement_slot, optional_effect_slot, priority_context,
 };
-pub(crate) use continuation::validate_restored;
+pub(crate) use continuation::{expected_source_cost, validate_restored};
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::{counter_context_stack, counter_stack, return_spell_to_hand};
 pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
 use execution::{drive, run_response};
 pub(crate) use placement::{
-    change_single_target,
-    ProvisionalCast, begin_cast_placement, copy_stack_item, equivalent_trigger_order,
+    change_single_target, change_stack_targets,
+    ProvisionalCast, begin_cast_placement, copy_stack_item_during_resolution, equivalent_trigger_order,
     original_source_transform_cause, public_stack_card, trigger_order_previews,
 };
 pub use placement::stack_note;
@@ -662,7 +664,7 @@ pub(crate) fn quote_payment(
         && let PendingKind::TriggerTarget { trigger, .. } = &pending.kind
     {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         if !trigger.reflexive_body.is_empty() {
             let (_, r_targets, r_groups) =
                 crate::game::effects::reflexive_trigger_parts(&trigger.reflexive_body);
@@ -680,12 +682,12 @@ pub(crate) fn quote_payment(
     }
     if let PendingKind::Runestone(window) = &pending.kind {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         return runestone::quote_payment(state, catalog, window, &offer, &request.prefix);
     }
     if let PendingKind::MiracleCast { parent } = pending.kind {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
             return Err(payment_quote_unavailable());
         }
@@ -693,15 +695,23 @@ pub(crate) fn quote_payment(
     }
     if let PendingKind::CascadeCast { parent, scan } = pending.kind {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
             return Err(payment_quote_unavailable());
         }
         return cascade::payment_quote(state, catalog, parent, scan, actor, &request.prefix);
     }
+    if let PendingKind::SiegeDefeat(decision) = &pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
+            return Err(payment_quote_unavailable());
+        }
+        return siege::payment_quote(state, catalog, decision, actor, &request.prefix);
+    }
     if let PendingKind::SuspendCast { parent } = pending.kind {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
             return Err(payment_quote_unavailable());
         }
@@ -715,7 +725,7 @@ pub(crate) fn quote_payment(
             return Err(payment_quote_unavailable());
         };
         let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
-        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
         return child_cast::quote_declared(
             state, catalog, entry, bounded.child_request(source)?, &request.prefix,
         );
@@ -728,7 +738,7 @@ pub(crate) fn quote_payment(
                 .iter().any(|offer| offer.id == request.offer_id)
             {
                 let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-                validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+                validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
                 return effect.quote_pending_child_cast(state, catalog, entry, &offer, &request.prefix);
             }
             let payment = effect
@@ -742,7 +752,7 @@ pub(crate) fn quote_payment(
         _ => return Err(payment_quote_unavailable()),
     };
     let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-    validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+    validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
     if let Some(payment) = resolution {
         return actions::resolution_mana_quote(state, catalog, payment, &request.prefix);
     }
@@ -847,7 +857,7 @@ fn stage_response_at_pending_decision(
         .iter()
         .find(|offer| offer.id == command.offer_id)
         .ok_or_else(|| Error::new(ErrorCode::UnknownOffer, "Offer is no longer available"))?;
-    validate_reply(offer, &command.selection, ReplyCompleteness::Complete)?;
+    validate_reply(catalog, offer, &command.selection, ReplyCompleteness::Complete)?;
     let event_cursor = events::tail(state);
     let revision = state.advance_revision()?;
     let pending = state

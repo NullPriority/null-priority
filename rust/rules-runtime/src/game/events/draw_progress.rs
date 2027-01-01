@@ -825,6 +825,22 @@ fn first_draw_before_attempts(state: &State, seat: SeatId, drawn: usize) -> bool
     }).take(drawn.saturating_add(1)).count() == drawn
 }
 
+/// Evaluate the first-draw exception against the draw's actual receipt, including extra draw steps.
+pub(super) fn is_draw_beyond_first_own_step(
+    state: &State, drawer: SeatId, event: EventId,
+) -> bool {
+    let Some(time) = super::event_time(state, event) else { return false };
+    if time.step != Step::Draw || time.active_player != Some(drawer) {
+        return time.turn_sequence != 0;
+    }
+    super::journal(state).iter().take_while(|row| row.id < event).any(|row| {
+        matches!(row.kind, EventKind::CardDrawn { seat, facts: Some(_) } if seat == drawer)
+            && super::event_time(state, row.id).is_some_and(|prior| {
+                prior.turn_sequence == time.turn_sequence && prior.step_occurrence == time.step_occurrence
+            })
+    })
+}
+
 /// Applies all `DrawReplacementSpec::MultiplyDraws` entries in order to
 /// `base_amount`, honoring `after_first_in_own_draw_step` against the live turn
 /// and committed `CardDrawn` history.

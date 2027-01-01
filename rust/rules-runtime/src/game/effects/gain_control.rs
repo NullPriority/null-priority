@@ -236,6 +236,36 @@ pub(super) fn give_source_to_unique_maximum(
     result
 }
 
+/// Resolve the original permanent named by the live recipient prompt.
+pub(super) fn chosen_control_subject(
+    state: &State, catalog: &Catalog, entry: &StackEntry, target: ControlTarget,
+) -> Result<Option<ObjectRef>, Error> {
+    match target {
+        ControlTarget::Source => Ok(super::bindings::live_battlefield_source(state, entry)),
+        ControlTarget::Target { slot } =>
+            super::bindings::legal_target_object(state, catalog, entry, usize::from(slot)),
+    }
+}
+
+pub(super) fn transfer_to_chosen_player(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, target: ControlTarget, recipient: SeatId,
+) -> Result<bool, Error> {
+    if recipient == entry.object.controller || !state.player(recipient)?.in_game {
+        return Err(invalid_state("control recipient must be another live player"));
+    }
+    let Some(object) = chosen_control_subject(state, catalog, entry, target)? else {
+        return Ok(false);
+    };
+    let previous_controller = state.object(object)?.controller;
+    let mut journal = std::mem::take(&mut state.control_effects);
+    let result = commit_control_effect(
+        state, &mut journal, entry, object, previous_controller, recipient,
+        Duration::ZoneObject, None, None, None,
+    );
+    state.control_effects = journal;
+    result
+}
+
 /// Resolve and commit one `Operation::GiveControl` instruction.
 ///
 /// Reuses the shared Layer 2 `ControlEffect` journal (CR 613.1b, CR 613.7),
@@ -261,10 +291,10 @@ pub(crate) fn apply_give_control(
     if !matches!(
         recipient,
         RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetController { .. }
-    ) {
-        return Err(invalid_artifact(
-            "give_control recipient must be announced_target or target_controller",
-        ));
+    ) && !(*recipient == RecipientRef::OccurrenceController
+        && target == ControlTarget::Source && duration == Duration::ZoneObject)
+    {
+        return Err(invalid_artifact("give_control recipient has no supported control binding"));
     }
 
     let target_ref = match target {
@@ -2809,6 +2839,39 @@ mod tests {
         assert!(give_source_to_unique_maximum(&mut state, &catalog, &entry, &metric).unwrap());
         assert_eq!(state.object(source).unwrap().controller, C);
         validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
+    }
+
+    #[test]
+    fn combat_damage_dealer_takes_the_source_as_its_current_controller() {
+        use crate::game::events::{CombatDamageSourceFacts, DamageTarget, TriggerContext, TriggerId, TriggerReceiptId};
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(&catalog, A, 3, vec![
+            fixture_card(SOURCE, A, A, Zone::Battlefield),
+            fixture_card(CREATURE, B, B, Zone::Battlefield),
+        ]);
+        let subject = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let dealer = card_ref(&state, B, Zone::Battlefield, CREATURE);
+        let source = events::damage_source_for_object(&state, &catalog, dealer).unwrap().unwrap();
+        let event = events::emit(&mut state, events::EventKind::Damage {
+            source, target: DamageTarget::Player(A), attempted: 2, dealt: 2, combat: true,
+            assigned_target: None, affected: Some(A), equipment: vec![],
+            combat_source: Some(CombatDamageSourceFacts {
+                creature: true, goaded: false, trample: false, subtypes: vec![], all_creature_types: false,
+            }),
+        }).unwrap();
+        let mut entry = give_control_entry(1, A, StackKind::TriggeredAbility, Some(subject), vec![]);
+        entry.trigger_context = TriggerContext::Damage { event };
+        let mut journal = Vec::new();
+        let give = |state: &mut State, journal: &mut Vec<ControlEffect>, entry: &StackEntry| {
+            apply_give_control(state, journal, entry, ControlTarget::Source,
+                &RecipientRef::OccurrenceController, Duration::ZoneObject)
+        };
+        assert!(give(&mut state, &mut journal, &entry).is_err());
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        state.change_control(dealer, C).unwrap();
+        assert!(give(&mut state, &mut journal, &entry).unwrap());
+        assert_eq!(state.object(subject).unwrap().controller, C);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
     }
 
     #[test]

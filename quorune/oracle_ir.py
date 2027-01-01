@@ -183,7 +183,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1303"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1304"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -1138,12 +1138,7 @@ def _typed_whole_spell_face(
         return damage_table
     from .compiler.laezels_acrobatics import compile_laezels_acrobatics_face
 
-    acrobatics = compile_laezels_acrobatics_face(
-        face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if acrobatics is not None:
-        return acrobatics
+    from .compiler.fixed_permanent_spell_faces import compile_fixed_permanent_spell_face
     from .compiler.slaughter_the_strong import compile_slaughter_the_strong_face
     from .compiler.command_the_dreadhorde import compile_command_the_dreadhorde_face
     from .compiler.hostile_negotiations import compile_hostile_negotiations_face
@@ -1152,7 +1147,9 @@ def _typed_whole_spell_face(
     from .compiler.zoyowas_justice import compile_zoyowas_justice_face
     from .compiler.plunge_into_darkness import compile_plunge_into_darkness_face
 
-    for _compile_w12 in (
+    for compile_template in (
+        compile_laezels_acrobatics_face,
+        compile_fixed_permanent_spell_face,
         compile_slaughter_the_strong_face,
         compile_command_the_dreadhorde_face,
         compile_hostile_negotiations_face,
@@ -1161,12 +1158,12 @@ def _typed_whole_spell_face(
         compile_zoyowas_justice_face,
         compile_plunge_into_darkness_face,
     ):
-        _w12_face = _compile_w12(
+        matched_face = compile_template(
             face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         )
-        if _w12_face is not None:
-            return _w12_face
+        if matched_face is not None:
+            return matched_face
     from .compiler.die_table_spell_faces import compile_die_table_spell_face
     if die_table := compile_die_table_spell_face(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text, material_rows=material_rows,

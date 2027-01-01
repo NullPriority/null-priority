@@ -292,6 +292,10 @@ pub(super) fn lower_state_condition_subscription(
             let Some(body) = map.get("state_trigger").and_then(Value::as_object) else {
                 return Ok(None);
             };
+            if let Some(condition) = lower_animation_state_trigger(ability, body) {
+                state_condition = Some(condition);
+                continue;
+            }
             if !has_exact_keys(body, STATE_TRIGGER_BODY_KEYS)
                 || exact_nonneg_i32_value(&body["schema_version"]).is_none_or(|sv| sv <= 0)
             {
@@ -332,6 +336,47 @@ pub(super) fn lower_state_condition_subscription(
     Ok(Some(AbilityKind::Triggered {
         event: TriggerEvent::Subscription(sub),
     }))
+}
+
+/// These authoring envelopes describe public state, separately from the
+/// intervening source-enchantment check on the animation ability.
+fn lower_animation_state_trigger(ability: &AbilityIR, body: &Map<String, Value>) -> Option<PublicCondition> {
+    if !ability.has_capability("trigger.state.fixed_public_condition") {
+        return None;
+    }
+    match body.get("schema_version")?.as_u64()? {
+        8 if has_exact_keys(body, &["schema_version", "opponent_power_at_least"])
+            && ability.has_capability("condition.creature.fixed_numeric_exists") => {
+            let bound = exact_i32_value(&body["opponent_power_at_least"])?;
+            Some(PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        controller: ControllerRelation::Opponent,
+                        types_all: vec![CardType::Creature],
+                        power: Some(PowerBound::AtLeast(bound)),
+                        ..battlefield_predicate()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            })
+        }
+        9 if has_exact_keys(body, STATE_TRIGGER_BODY_KEYS) => {
+            let condition = body.get("condition")?.as_object()?;
+            if !has_exact_keys(condition, &["kind","amount","counter_name","schema_version"])
+                || condition["kind"].as_str() != Some("any_player_hand_count_at_most")
+                || condition["schema_version"].as_u64() != Some(1)
+                || !condition["counter_name"].is_null()
+            {
+                return None;
+            }
+            let maximum = condition["amount"].as_u64()?.try_into().ok()?;
+            Some(PublicCondition::AnyHandCountAtMost { maximum })
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn lower_previous_turn_spell_intervening(
@@ -1310,7 +1355,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unrepresented_state_condition_shapes() {
+    fn animation_state_conditions_require_exact_typed_witnesses() {
         let hand_empty = json!({
             "field": "fixed_public_state_trigger",
             "op": "truthy",
@@ -1326,9 +1371,18 @@ mod tests {
             },
         });
         assert_eq!(
-            lower_state_condition_subscription(6, &make_state_ability(Some(hand_empty))).unwrap(),
+            lower_state_condition_subscription(6, &make_state_ability(Some(hand_empty.clone()))).unwrap(),
             None
         );
+        let mut hand_ability = make_state_ability(Some(hand_empty));
+        hand_ability.capability_dependencies.push("trigger.state.fixed_public_condition".into());
+        assert!(matches!(lower_state_condition_subscription(6, &hand_ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::StateCondition { condition: PublicCondition::AnyHandCountAtMost { maximum: 0 } },
+                ..
+            }) })));
+        hand_ability.event_condition.as_mut().unwrap()["state_trigger"]["condition"]["counter_name"] = json!("charge");
+        assert!(lower_state_condition_subscription(6, &hand_ability).unwrap().is_none());
 
         let opp_power = json!({
             "field": "fixed_public_state_trigger",
@@ -1340,8 +1394,27 @@ mod tests {
             },
         });
         assert_eq!(
-            lower_state_condition_subscription(6, &make_state_ability(Some(opp_power))).unwrap(),
+            lower_state_condition_subscription(6, &make_state_ability(Some(opp_power.clone()))).unwrap(),
             None
         );
+        let guard = json!({ "field":"fixed_public_state_condition", "op":"truthy", "value":true,
+            "condition":{"amount":null,"counter_name":null,"kind":"source_matches_query",
+                "predicate":{"types_all":["enchantment"],"zones":["battlefield"]},
+                "quantity":null,"schema_version":2} });
+        let mut opponent_ability = make_state_ability(Some(json!({"all":[opp_power,guard]})));
+        opponent_ability.capability_dependencies = ["trigger.state.fixed_public_condition",
+            "condition.creature.fixed_numeric_exists"].into_iter().map(str::to_owned).collect();
+        assert!(matches!(lower_state_condition_subscription(6, &opponent_ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::StateCondition { condition: PublicCondition::QuantityAtLeast { quantity, minimum: 1, .. } },
+                ..
+            }) }) if quantity.predicate.controller == ControllerRelation::Opponent
+                && quantity.predicate.types_all == [CardType::Creature]
+                && quantity.predicate.power == Some(PowerBound::AtLeast(4))));
+        let mut wrong_type = opponent_ability.clone();
+        wrong_type.event_condition.as_mut().unwrap()["all"][1]["condition"]["predicate"]["types_all"] = json!(["artifact"]);
+        assert!(lower_state_condition_subscription(6, &wrong_type).unwrap().is_none());
+        opponent_ability.event_condition.as_mut().unwrap()["all"][0]["state_trigger"]["controller"] = json!("any");
+        assert!(lower_state_condition_subscription(6, &opponent_ability).unwrap().is_none());
     }
 }

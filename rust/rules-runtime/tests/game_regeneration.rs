@@ -799,6 +799,148 @@ fn v6_source_sacrifice_search_uses_a_separate_private_reflexive_choice() {
 }
 
 #[test]
+fn v6_defender_untap_uses_the_committed_player_and_current_creature_cohort() {
+    verify_defender_untap_from_attack_event(serde_json::json!({"subscription":{
+        "source":"battlefield","timing":{"kind":"attack","subject":"source"},
+        "cardinality":"each_member","limit":null,"intervening":null
+    }}));
+}
+
+#[test]
+fn v6_legacy_defender_untap_uses_the_committed_attack_receipt() {
+    verify_defender_untap_from_attack_event(serde_json::json!("self_attacked"));
+}
+
+fn verify_defender_untap_from_attack_event(attack_event: serde_json::Value) {
+    let source_id = "70000000-0000-4000-8000-000000000077";
+    let creature_id = "70000000-0000-4000-8000-000000000078";
+    let forest_id = "70000000-0000-4000-8000-000000000079";
+    let trigger = serde_json::json!({
+        "id":format!("{source_id}:trigger:front:untap"),
+        "kind":{"kind":"triggered","event":attack_event},"targets":[],
+        "instructions":[{"op":"set_public_tap_state","tapped":false,"exclude_source":false,
+            "target_player":null,"predicate":{"zones":["battlefield"],"types_all":["creature"],
+                "controller_seat":"defending_player"}}],
+    });
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(source_id, "Untap Source", 2, 2, &[], vec![trigger]),
+        v6_creature_def(creature_id, "Defending Bear", 2, 2, &[], vec![]),
+        v6_forest_def(forest_id),
+    ]);
+    let mut game = v6_game(Arc::clone(&catalog), &[
+        (source_id, A, Zone::Battlefield, false),
+        (creature_id, B, Zone::Battlefield, true),
+        (forest_id, B, Zone::Battlefield, true),
+    ]);
+    let source = reference(&game, A, "Untap Source");
+    let creature = reference(&game, B, "Defending Bear");
+    let forest = reference(&game, B, "Forest");
+    advance(&mut game, Action::DeclareAttackers);
+    issue(&mut game, |action| *action == Action::DeclareAttackers,
+        &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+    pass(&mut game);
+    pass(&mut game);
+    let restored = game.snapshot().restore(&catalog).unwrap();
+    assert!(!restored.object(creature).unwrap().tapped);
+    assert!(restored.object(forest).unwrap().tapped);
+    assert!(restored.object(source).unwrap().tapped);
+}
+
+#[test]
+fn v6_attack_or_block_subtype_guard_checks_the_controller_at_trigger_time() {
+    use _np_rules_native::game::artifacts::TriggerEvent;
+    use _np_rules_native::game::layers;
+
+    let source_id = "70000000-0000-4000-8000-000000000075";
+    let dinosaur_id = "70000000-0000-4000-8000-000000000076";
+    let branch = |timing| serde_json::json!({
+        "source":"battlefield", "timing":timing, "cardinality":"each_member", "limit":null,
+        "intervening":{"kind":"battlefield_count_at_least","minimum":1,"quantity":{
+            "domain":"battlefield","reduction":"count",
+            "predicate":{"zones":["battlefield"],"controller":"context_controller",
+                "subtypes_all":["dinosaur"]}
+        }}
+    });
+    let event = serde_json::json!({"subscriptions":[
+        branch(serde_json::json!({"kind":"attack","subject":"source"})),
+        branch(serde_json::json!({"kind":"block","subject":"source"})),
+    ]});
+    assert!(serde_json::from_value::<TriggerEvent>(event.clone()).unwrap().is_closed());
+    let trigger = serde_json::json!({
+        "id":format!("{source_id}:trigger:front:guard"),
+        "kind":{"kind":"triggered","event":event},"targets":[],
+        "instructions":[{"op":"modify_source","modifier":{"power":1,"toughness":1,"keywords":[]}}],
+    });
+    let mut dinosaur = v6_creature_def(dinosaur_id, "Dinosaur", 4, 4, &["defender"], vec![]);
+    dinosaur["subtypes"] = serde_json::json!(["dinosaur"]);
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(source_id, "Guarded Source", 2, 2, &[], vec![trigger]), dinosaur,
+    ]);
+    for (dinosaur_controller, expected_power) in [(A, 3), (B, 2)] {
+        let mut game = v6_game(Arc::clone(&catalog), &[
+            (source_id, A, Zone::Battlefield, false), (dinosaur_id, dinosaur_controller, Zone::Battlefield, false),
+        ]);
+        let source = reference(&game, A, "Guarded Source");
+        advance(&mut game, Action::DeclareAttackers);
+        issue(&mut game, |action| *action == Action::DeclareAttackers,
+            &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+        if dinosaur_controller == A {
+            pass(&mut game);
+            pass(&mut game);
+        }
+        let restored = game.snapshot().restore(&catalog).unwrap();
+        let facts = layers::current_characteristics(&restored, &catalog, source).unwrap().unwrap();
+        assert_eq!(facts.power, Some(expected_power));
+    }
+}
+
+#[test]
+fn v6_blocked_attacker_choice_preserves_damage_and_same_turn_suppression() {
+    use _np_rules_native::game::combat::CombatEvent;
+    let attacker_id = "70000000-0000-4000-8000-000000000071";
+    let blocker_id = "70000000-0000-4000-8000-000000000072";
+    let trigger = serde_json::json!({
+        "id": format!("{attacker_id}:trigger:front:blocked"),
+        "kind": { "kind": "triggered", "event": { "subscription": {
+            "source":"battlefield", "timing":{"kind":"becomes_blocked","subject":"source"},
+            "cardinality":"each_member", "limit":null, "intervening":null,
+        }}},
+        "targets":["creature"],
+        "instructions":[{"op":"optional_controlled","optional":{"actor":"controller","body":[
+            {"op":"damage_from_blocked_attacker","target":0},
+            {"op":"suppress_occurrence_combat_damage"},
+        ]}}],
+    });
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(attacker_id,"Blocked Source",2,2,&[],vec![trigger]),
+        v6_creature_def(blocker_id,"Large Blocker",3,3,&[],vec![]),
+    ]);
+    for (answer, applied) in [("apply",true),("decline",false)] {
+        let mut game = v6_game(Arc::clone(&catalog), &[
+            (attacker_id,A,Zone::Battlefield,false), (blocker_id,B,Zone::Battlefield,false),
+        ]);
+        let attacker = reference(&game,A,"Blocked Source");
+        let blocker = reference(&game,B,"Large Blocker");
+        advance(&mut game, Action::DeclareAttackers);
+        issue(&mut game, |action| *action == Action::DeclareAttackers,
+            &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+        advance(&mut game, Action::DeclareBlockers);
+        issue(&mut game, |action| *action == Action::DeclareBlockers, &[target(attacker)]);
+        issue(&mut game, |action| matches!(action, Action::ChooseTriggerTargets { .. }), &[target(blocker)]);
+        pass(&mut game);
+        pass(&mut game);
+        let result = issue(&mut game, |action| *action == Action::Choose,
+            &[ChoiceValue::Option { id: answer.into() }]);
+        assert_eq!(result.events.iter().any(|event| matches!(event.kind,
+            EventKind::Combat(CombatEvent::DamageAssignmentSuppressed { source, .. }) if source == attacker)),
+            applied);
+        let restore = game.snapshot().restore(&catalog).unwrap();
+        assert_eq!(restore.object(blocker).unwrap().marked_damage, if applied { 2 } else { 0 });
+        assert_eq!(_np_rules_native::game::combat::damage_suppression_this_turn(&restore).contains(&attacker), applied);
+    }
+}
+
+#[test]
 fn v6_reanimate_target_to_owner_uses_the_graveyard_cards_owner() {
     let actor_id = "70000000-0000-4000-8000-000000000064";
     let target_id = "70000000-0000-4000-8000-000000000065";

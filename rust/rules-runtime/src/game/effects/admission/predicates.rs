@@ -13,6 +13,7 @@ pub(super) fn is_spell_or_triggered(kind: &AbilityKind) -> bool {
         AbilityKind::Spell
             | AbilityKind::OverloadedSpell { .. }
             | AbilityKind::CleavedSpell { .. }
+            | AbilityKind::AwakenedSpell { .. }
             | AbilityKind::Triggered { .. }
     )
 }

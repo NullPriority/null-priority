@@ -335,8 +335,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::CollectiveDamageReply { .. }
             | SchedulerEvent::EffectChoiceAccepted { .. }
             | SchedulerEvent::EffectObjectsAccepted { .. }
+            | SchedulerEvent::LibrarySearchPlacementAccepted { .. }
             | SchedulerEvent::StackConcluded { .. }
-            | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+            | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::StackTargetsChanged { .. } | SchedulerEvent::SpellPlaced { .. }
             | SchedulerEvent::PreparedCopyMade { .. } | SchedulerEvent::CipherCopyMade { .. }
             | SchedulerEvent::HarmonizeCostLocked { .. }
             | SchedulerEvent::CommanderFlashbackLocked { .. }
@@ -345,6 +346,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::RunestoneClosed { .. }
             | SchedulerEvent::StackNoteAuthored { .. }
             | SchedulerEvent::TriggerDeclared { .. }
+            | SchedulerEvent::AwakenCopyDeclared { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
             | SchedulerEvent::WardObserved { .. }
             | SchedulerEvent::WardAnswered { .. }
@@ -362,6 +364,27 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::TurnAgendaInitialized { .. }
             | SchedulerEvent::ExtraTurnDeparted { .. }
             | SchedulerEvent::TurnEntryBegan { .. } => return None,
+            SchedulerEvent::LibraryPileReply { actor: chooser, reply, .. } => {
+                use crate::game::scheduler::LibraryPileReply;
+                let summary = match reply {
+                    LibraryPileReply::Opponent { seat } => format!("{} chose {} to participate.", player(*chooser), player(*seat)),
+                    LibraryPileReply::Take { first_pile } => format!("{} chose the {} pile.",
+                        player(*chooser), if *first_pile { "first" } else { "second" }),
+                    LibraryPileReply::Divide { first } => {
+                        let reveal = event.cause.and_then(|id| events::event_at(state, id))?;
+                        let EventKind::SelectedLibraryRevealed { contents, .. } = &reveal.kind else { return None };
+                        let pile = |inside| {
+                            let names = contents.iter().filter(|face| first.contains(&face.object) == inside)
+                                .filter_map(|face| catalog.card(&face.definition).map(|card| card.name.as_str()))
+                                .collect::<Vec<_>>();
+                            if names.is_empty() { "empty".into() } else { names.join(", ") }
+                        };
+                        format!("{} divided the cards. First pile: {}. Second pile: {}.",
+                            player(*chooser), pile(true), pile(false))
+                    }
+                };
+                ("library.piles", actor(*chooser), summary, 1)
+            }
             SchedulerEvent::ExtraTurnScheduled { entry } => (
                 "turn.extra",
                 actor(entry.player),
@@ -633,6 +656,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} exploited a creature.", player(*controller)),
             1,
         ),
+        EventKind::BecameRenowned { permanent } => (
+            "permanent.renowned",
+            actor(permanent.controller),
+            format!("{} became renowned.", permanent.name),
+            1,
+        ),
         EventKind::BecameMonstrous { controller, amount, .. } => (
             "permanent.designated_monstrous",
             actor(*controller),
@@ -695,7 +724,8 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} undid a mana activation.", player(*seat)),
             0,
         ),
-        EventKind::SpellManaPaid { .. } => return None,
+        EventKind::SpellManaPaid { .. } | EventKind::StaticCastPaymentCommitted { .. }
+        | EventKind::ColoredLifeReductionPaid { .. } | EventKind::PrintedManaSymbolPaid { .. } => return None,
         EventKind::ResolutionManaPaid { payer, spent, .. } => (
             "mana.resolve_payment",
             actor(*payer),
@@ -872,6 +902,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} lost {amount} life.", player(*seat)),
             1,
         ),
+        EventKind::GraveyardFlashbackGranted { actor: seat, cards, .. } => (
+            "graveyard.flashback_granted", actor(*seat),
+            format!("{} gained flashback for {} graveyard card(s).", player(*seat), cards.len()),
+            1,
+        ),
+        EventKind::GraveyardFlashbackExpired { .. } => return None,
         EventKind::SpellModifiersGranted { controller, .. } => (
             "spell.modifiers_granted", actor(*controller),
             format!("{} gained casting benefits this turn.", player(*controller)), 1,
@@ -879,8 +915,15 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         EventKind::AttackerBecameBlocked { .. } => (
             "combat.became_blocked", None, "An attacking creature became blocked.".into(), 1,
         ),
+        EventKind::DayNightChanged { current, .. } => (
+            "game.day_night", None, if current.is_day() { "It became day.".into() }
+                else { "It became night.".into() }, 1,
+        ),
         EventKind::CreatureKept { seat, .. } => (
             "permanent.kept", actor(*seat), format!("{} chose a creature to keep.", player(*seat)), 1,
+        ),
+        EventKind::PermanentKeptByType { chooser, .. } => (
+            "permanent.kept", actor(*chooser), format!("{} chose a permanent to keep.", player(*chooser)), 1,
         ),
         EventKind::PermanentGoaded { goader, .. } => (
             "permanent.goaded",
@@ -1018,9 +1061,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         EventKind::ZoneChanged { .. }
         | EventKind::ZoneCohort { .. }
         | EventKind::TargetsAnnounced { .. }
+        | EventKind::TemporaryActivationGranted { .. }
+        | EventKind::TemporaryGrantCopyDeclared { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::LibraryAction { .. }
         | EventKind::UpkeepAnchored { .. }
+        | EventKind::CastCreatureRevealPaid { .. }
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::RegenerationShieldCreated { .. }
         | EventKind::RegenerationSourceShieldCreated { .. }
@@ -1029,6 +1075,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
         | EventKind::DamageRecipientAttachments { .. }
+        | EventKind::DepartedPlayerArtifactCount { .. }
         | EventKind::CounterPlaced { .. }
         | EventKind::CounterRemoved { .. }
         | EventKind::DamageReplaced { .. }
@@ -1042,9 +1089,11 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             (Some(receipt.attacker), Some(receipt.donor)),
         EventKind::AttackerBecameBlocked { attacker, .. } => (None, Some(*attacker)),
         EventKind::CreatureKept { creature, .. } => (None, Some(*creature)),
+        EventKind::PermanentKeptByType { permanent, .. } => (None, Some(*permanent)),
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
+        EventKind::BecameRenowned { permanent } => (Some(permanent.reference), None),
         EventKind::BecameMonstrous { permanent, .. }
         | EventKind::TurnedFaceUp { permanent, .. }
         | EventKind::ClassLevelChanged { permanent, .. }

@@ -562,6 +562,50 @@ pub fn lower_add_source_types_until_end_of_turn(
     Ok(Operation::AddSourceTypesUntilEndOfTurn { types })
 }
 
+pub(crate) fn lower_target_vehicle_animation(
+    ctx: &super::context::LoweringContext<'_>,
+    effect: &Value,
+    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+    use _np_rules_native::game::state::Zone;
+    let fail = || LoweringError::native("vehicle animation needs its activated ability and one exact Vehicle target");
+    if ctx.schema_version < 6
+        || !["continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.target_vehicle_animation",
+            "target.permanent.characteristic_predicate", "target.revalidate_resolution"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.event == "activate" && ability.active_zone == "battlefield"
+                && ability.effects.as_slice() == std::slice::from_ref(effect)
+                && ability.modes.is_empty()
+        })
+        || effect != &serde_json::json!({
+            "op":"add_types_until_end_of_turn","card":"$target.0","types":["Artifact","Creature"]
+        })
+    {
+        return Err(fail());
+    }
+    let [TargetRequirement::Object { predicate }] = targets else { return Err(fail()) };
+    let unqualified = ObjectPredicate {
+        zones: vec![Zone::Battlefield], subtypes_any: vec!["vehicle".into()],
+        ..ObjectPredicate::default()
+    };
+    let controlled_other = ObjectPredicate {
+        controller: ControllerRelation::ContextController, exclude_source: true, ..unqualified.clone()
+    };
+    if predicate != &unqualified && predicate != &controlled_other {
+        return Err(fail());
+    }
+    Ok(Operation::ModifyTargetCharacteristics {
+        target: 0, until_controller_next_turn: false, derived_base: None, persistent: false,
+        base_power: None, base_toughness: None,
+        card_types: Some(vec![CardType::Artifact, CardType::Creature]),
+        colors: None, subtypes: None, keywords: vec![], retain_types: true,
+        retain_creature_subtypes: false, remove_all_abilities: false,
+    })
+}
+
 /// True when `ability` is a synthetic Crew activated ability lowered by `lowering::activations`.
 pub fn is_synthetic_crew_ability(kind: &AbilityKind, ability: &AbilityIR) -> bool {
     matches!(
@@ -1063,6 +1107,41 @@ mod tests {
         );
         assert!(siege_defeat_trigger_event(&types, &[], 6).is_err());
         assert!(siege_defeat_trigger_event(&types, &subtypes, 5).is_err());
+    }
+
+    #[test]
+    fn vehicle_animation_uses_the_announced_vehicle_without_overwriting_other_types() {
+        use super::super::context::LoweringContext;
+        use super::super::input::CardProgram;
+        use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+        use _np_rules_native::game::state::Zone;
+        let effect = json!({"op":"add_types_until_end_of_turn","card":"$target.0","types":["Artifact","Creature"]});
+        let ability = AbilityIR {
+            event: "activate".into(), active_zone: "battlefield".into(), effects: vec![effect.clone()],
+            capability_dependencies: [
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.target_vehicle_animation",
+                "target.permanent.characteristic_predicate", "target.revalidate_resolution",
+            ].into_iter().map(String::from).collect(),
+            ..AbilityIR::default()
+        };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut context = LoweringContext::new(&record, &program, 6);
+        context.current_ability = Some(&ability);
+        let vehicle = ObjectPredicate { zones: vec![Zone::Battlefield],
+            subtypes_any: vec!["vehicle".into()], ..Default::default() };
+        let controlled = ObjectPredicate {
+            controller: ControllerRelation::ContextController, exclude_source: true, ..vehicle.clone()
+        };
+        for predicate in [vehicle, controlled] {
+            let op = lower_target_vehicle_animation(&context, &effect, &[TargetRequirement::Object { predicate }]).unwrap();
+            assert!(matches!(op, Operation::ModifyTargetCharacteristics {
+                target: 0, retain_types: true, persistent: false, base_power: None,
+                base_toughness: None, card_types: Some(types), ..
+            } if types == [CardType::Artifact, CardType::Creature]));
+        }
+        assert!(lower_target_vehicle_animation(&context, &effect, &[TargetRequirement::Creature]).is_err());
     }
 
     #[test]

@@ -10,6 +10,13 @@ use super::{
     ObjectKind, ObjectRef, PhysicalCardId, SeatId, State, StateError, Zone,
 };
 
+#[derive(Clone, Copy)]
+enum ZoneMoveAuthority<'a> {
+    Ordinary,
+    ConsumedExileGrant(&'a super::ConsumedPlayPermission),
+    SiegeCast,
+}
+
 /// Relative insertion position when moving a card into a library.
 /// Library vectors are ordered bottom = index `0`, top = index `len`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -700,7 +707,7 @@ impl State {
             destination,
             controller,
             false,
-            None,
+            ZoneMoveAuthority::Ordinary,
             library_position,
         )?
         else {
@@ -739,6 +746,16 @@ impl State {
                     "resolved zone event no longer matches the live object",
                 ));
             }
+            let authority = match (movement.play_permission(), movement.is_siege_cast()) {
+                (None, false) => ZoneMoveAuthority::Ordinary,
+                (Some(receipt), false) => ZoneMoveAuthority::ConsumedExileGrant(receipt),
+                (None, true) => ZoneMoveAuthority::SiegeCast,
+                (Some(_), true) => {
+                    return Err(StateError::InvalidMutation(
+                        "zone move has two cast authorities",
+                    ));
+                }
+            };
             plans.push((
                 reference,
                 self.plan_zone_move(
@@ -746,7 +763,7 @@ impl State {
                     movement.destination(),
                     movement.controller(),
                     true,
-                    movement.play_permission(),
+                    authority,
                     movement.library_position(),
                 )?,
             ));
@@ -760,7 +777,7 @@ impl State {
         destination: Zone,
         controller: Option<SeatId>,
         commander_replacement_resolved: bool,
-        play_permission: Option<&super::ConsumedPlayPermission>,
+        authority: ZoneMoveAuthority<'_>,
         library_position: LibraryPosition,
     ) -> Result<Option<ZoneArrival>, StateError> {
         let card = self.object(reference)?;
@@ -786,7 +803,7 @@ impl State {
         if origin == Zone::Outside {
             return Err(StateError::WrongZone(origin));
         }
-        if let Some(receipt) = play_permission {
+        let play_permission = if let ZoneMoveAuthority::ConsumedExileGrant(receipt) = authority {
             if receipt.object() != reference
                 || receipt.actor() != controller
                 || origin != Zone::Exile
@@ -798,8 +815,26 @@ impl State {
                     "zone placement differs from the consumed play permission",
                 ));
             }
+            Some(receipt)
+        } else {
+            None
+        };
+        let siege_cast = matches!(authority, ZoneMoveAuthority::SiegeCast);
+        if siege_cast
+            && (origin != Zone::Exile
+                || destination != Zone::Stack
+                || card.face_down
+                || card.physical.is_none())
+        {
+            return Err(StateError::InvalidMutation(
+                "Siege cast must move its face-up physical card from exile to the stack",
+            ));
         }
-        if destination == Zone::Stack && controller != owner && play_permission.is_none() {
+        if destination == Zone::Stack
+            && controller != owner
+            && play_permission.is_none()
+            && !siege_cast
+        {
             return Err(StateError::Unsupported(
                 "casting an object owned by another player requires its exact consumed exile permission",
             ));
@@ -1551,7 +1586,14 @@ impl State {
             let reference = card.reference();
             plans.push((
                 reference,
-                self.plan_zone_move(reference, Zone::Hand, None, false, None, LibraryPosition::Top)?,
+                self.plan_zone_move(
+                    reference,
+                    Zone::Hand,
+                    None,
+                    false,
+                    ZoneMoveAuthority::Ordinary,
+                    LibraryPosition::Top,
+                )?,
             ));
         }
         let cards = self.commit_zone_plans(plans, false)?;
@@ -1624,7 +1666,7 @@ impl State {
                     Zone::Library,
                     None,
                     false,
-                    None,
+                    ZoneMoveAuthority::Ordinary,
                     LibraryPosition::Top,
                 )?;
                 Ok((reference, plan))
@@ -1683,7 +1725,7 @@ impl State {
                 "land play allowance has no actual grant receipt",
             ));
         }
-        self.validate_stack_play_permissions()?;
+        self.validate_stack_play_permissions(catalog)?;
         self.validate_upkeep_boundaries()?;
         self.config.check()?;
         catalog
@@ -1723,7 +1765,11 @@ impl State {
             .and_then(|()| crate::game::events::validate_turn_occurrences(self))
             .and_then(|()| crate::game::events::validate_regeneration_targets(self))
             .and_then(|()| crate::game::events::validate_event_time(self, catalog))
+            .and_then(|()| crate::game::effects::day_night::validate_journal(self, catalog))
             .and_then(|()| crate::game::effects::spell_grants::validate_journal(self, catalog))
+            .and_then(|()| crate::game::effects::static_payment::validate_history(self, catalog))
+            .and_then(|()| crate::game::actions::colored_life::validate_history(self, catalog))
+            .and_then(|()| crate::game::actions::printed_symbol::validate_history(self, catalog))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
@@ -1970,9 +2016,14 @@ impl State {
             {
                 return Err(StateError::InvalidSnapshot("bestowed form has no exact source or attachment"));
             }
+            let manifested_aura = !card.face_down
+                && card.attachment_timestamp.is_some()
+                && definition.has_manifest_aura_entry(catalog.schema_version())
+                && crate::game::layers::has_granted_enchant_creature(self, card.reference());
             self.validate_object_links(
                 card,
                 card.is_bestowed()
+                    || manifested_aura
                     || enchant.is_some_and(|enchant| enchant.predicate.is_some())
                     || definition
                         .subtypes

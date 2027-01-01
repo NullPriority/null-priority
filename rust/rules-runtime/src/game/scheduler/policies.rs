@@ -511,11 +511,12 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::BeginningPhaseAdvanced { .. }
                 | SchedulerEvent::ExtraCombatAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
+            | SchedulerEvent::AwakenCopyDeclared { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
             | SchedulerEvent::WardObserved { .. }
             | SchedulerEvent::WardAnswered { .. }
                 | SchedulerEvent::StackConcluded { .. }
-                | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+                | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::StackTargetsChanged { .. } | SchedulerEvent::SpellPlaced { .. }
                 | SchedulerEvent::PreparedCopyMade { .. } | SchedulerEvent::CipherCopyMade { .. }
                 | SchedulerEvent::HarmonizeCostLocked { .. }
                 | SchedulerEvent::CommanderFlashbackLocked { .. }
@@ -534,6 +535,7 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::CollectiveDamageReply { .. }
                 | SchedulerEvent::EffectChoiceAccepted { .. }
                 | SchedulerEvent::EffectObjectsAccepted { .. }
+                | SchedulerEvent::LibrarySearchPlacementAccepted { .. }
         )
     )
 }

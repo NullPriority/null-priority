@@ -128,7 +128,7 @@ def source_damage_optional_opposing_fight_result(binding, body: str, *, card_nam
     return fight.compiled(), True
 
 
-def _quality_fields(text: str) -> dict[str, Any] | None:
+def _quality_fields(text: str, *, allow_subtype_exclusion: bool = False) -> dict[str, Any] | None:
     normalized = " ".join(text.casefold().split())
     if not normalized.endswith("creature"):
         return None
@@ -137,10 +137,13 @@ def _quality_fields(text: str) -> dict[str, Any] | None:
     if prefix == "green":
         fields["colors_any"] = ["G"]
     elif prefix:
-        subtype = canonical_creature_subtype(prefix)
+        excluded = prefix.startswith("non-")
+        if excluded and not allow_subtype_exclusion:
+            return None
+        subtype = canonical_creature_subtype(prefix[4:] if excluded else prefix)
         if subtype is None:
             return None
-        fields["subtypes_any"] = [subtype]
+        fields["subtypes_none" if excluded else "subtypes_any"] = [subtype]
     return fields
 
 
@@ -153,8 +156,9 @@ def _creature_group(
     state_counter: bool = False,
     source_exclusion: bool = False,
     allow_subtype_only: bool = False,
+    allow_subtype_exclusion: bool = False,
 ) -> dict[str, Any] | None:
-    fields = _quality_fields(quality)
+    fields = _quality_fields(quality, allow_subtype_exclusion=allow_subtype_exclusion)
     if fields is None and allow_subtype_only:
         subtype = canonical_creature_subtype(quality)
         if subtype is not None:
@@ -393,6 +397,8 @@ def _source_fight(
         relation=_relation(match.group("relation")),
         optional=match.group("article").casefold().startswith("up to one"),
         source_exclusion=match.group("article").casefold().startswith("another"),
+        allow_subtype_exclusion=(source == "$source" and match.group("optional") is not None
+                                 and (match.group("relation") or "").casefold() == " you don't control"),
     )
     if source is None or target is None:
         return None
@@ -750,6 +756,20 @@ def fixed_creature_power_damage_effect_template(
             "target-creature-trample-excess-damage-v1", (trample_bite_effect(),), trample_bite_target_schema(),
             (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
         )
+    if normalized.casefold().replace("’", "'") == (
+        "another target wolf or werewolf you control fights target creature you don't control."
+    ):
+        from ..targets import OPPOSING_CONTROLLER_RELATION
+
+        first = _creature_group(
+            group_id="fighter", quality="creature", relation="you", source_exclusion=True,
+        )
+        del first["types_any"]
+        first["subtypes_any"] = ["wolf", "werewolf"]
+        second = _creature_group(
+            group_id="opponent", quality="creature", relation=OPPOSING_CONTROLLER_RELATION,
+        )
+        return _paired_fight(first, second)
     stat_prep = _STAT_PREP_FIGHT.fullmatch(normalized)
     if stat_prep is not None:
         return _stat_prepared_fight(stat_prep)

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// CR 730: Global day/night game designation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum DayNightDesignation {
+pub enum DayNightDesignation {
     Day,
     Night,
 }
@@ -331,6 +331,13 @@ pub(crate) fn resolve_transform_target(
 /// Validate whether `object` can legally transform right now.
 /// Face-down permanents (CR 712.16) and non-token copies (`ObjectKind::Copy`)
 /// cannot transform.
+fn transform_prohibited(state: &State, catalog: &Catalog, object: ObjectRef) -> Result<bool, Error> {
+    Ok(crate::game::layers::CharacteristicRead::new(state, catalog).current(object)?
+        .is_some_and(|facts| facts.declaration_rules.contains(
+            &crate::game::combat::declaration_rules::DeclarationRestriction::CantTransform,
+        )))
+}
+
 pub(crate) fn can_transform_object(
     state: &State,
     catalog: &Catalog,
@@ -340,7 +347,9 @@ pub(crate) fn can_transform_object(
     let Ok(card) = state.object(object) else {
         return Ok(false);
     };
-    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down
+        || transform_prohibited(state, catalog, object)?
+    {
         return Ok(false);
     }
     match card.kind {
@@ -442,6 +451,9 @@ pub(crate) fn execute_transform_operation(
     let read = crate::game::layers::CharacteristicRead::new(state, catalog);
     let facts = read.current(object).map_err(|error| effect_error(entry, error))?
         .ok_or_else(|| invalid_state("transform target lacks its current characteristics"))?;
+    if facts.declaration_rules.contains(&crate::game::combat::declaration_rules::DeclarationRestriction::CantTransform) {
+        return Ok(completed(false));
+    }
     let changed = match ability_timestamp {
         Some(stamp) => state
             .transform_object_if_untransformed_since(catalog, object, stamp)
@@ -564,6 +576,9 @@ pub(crate) fn execute_transform_with_tracker(
     {
         return Ok(completed(false));
     }
+    if transform_prohibited(state, catalog, object)? {
+        return Ok(completed(false));
+    }
     if let Some(face_state) = tracker.get_mut(object) {
         let next_face = face_state.active_face.toggled();
         let _outcome = transform_permanent_in_place(state, catalog, object, next_face, face_state)
@@ -645,6 +660,9 @@ pub(crate) fn sync_daybound_nightbound(
         .collect();
     let mut outcomes = Vec::with_capacity(to_transform.len());
     for (object, target_face) in to_transform {
+        if transform_prohibited(state, catalog, object)? {
+            continue;
+        }
         if let Some(face_state) = tracker.get_mut(object) {
             outcomes.push(transform_permanent_in_place(
                 state,

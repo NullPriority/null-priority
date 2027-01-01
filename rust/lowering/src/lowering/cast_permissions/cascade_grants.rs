@@ -46,8 +46,8 @@ pub(crate) fn lower(
         "Battlefield Cascade grant",
     )?;
     let (start, end, line) = source_span(ability).ok_or_else(invalid)?;
-    let face = ctx.face.ok_or_else(invalid)?;
-    let printed = char_slice(&face.oracle_text, start, end).ok_or_else(invalid)?;
+    let text=super::verified_front_text(ctx,ability,"Battlefield Cascade grant")?;
+    let printed = char_slice(text, start, end).ok_or_else(invalid)?;
     verify_front_source_line(ctx, ability, line, printed, "Battlefield Cascade grant")?;
     let grant = raw["grant"].as_object().ok_or_else(invalid)?;
     let mut expected_pred = json!({
@@ -57,6 +57,7 @@ pub(crate) fn lower(
         "tapped": null, "token": null, "types_all": [], "types_any": [], "zones": [],
     });
     let mut expected = json!({"instances":1,"minimum_mana_value":null,"origin":null});
+    let mut colorless_compact = None;
     let rule = match without_parenthetical_reminder(printed).trim() {
         "Commander spells you cast have cascade." => {
             let defaults = json!({
@@ -98,6 +99,10 @@ pub(crate) fn lower(
             expected["instances"] = json!(2);
             expected["minimum_mana_value"] = json!(7);
             expected["origin"] = json!("hand");
+            expected_pred["colorless"] = json!(true);
+            expected_pred["excluded_subtypes"] = json!([]);
+            expected_pred["state_predicate"] = Value::Null;
+            colorless_compact = Some(expected_pred.clone());
             let defaults = json!({
                 "colorless":true,"excluded_controllers":[],"excluded_subtypes":[],
                 "keywords_none":[],"minimum_color_count":null,"state_predicate":null,"subtypes_any":[],
@@ -128,7 +133,17 @@ pub(crate) fn lower(
         _ => return Err(invalid()),
     };
     expected["predicate"] = expected_pred;
-    if expected.as_object() != Some(grant) || !rule.validate() {
+    let accepted = expected.as_object() == Some(grant)
+        || colorless_compact.is_some_and(|predicate| {
+            expected["predicate"] = predicate;
+            if expected.as_object() == Some(grant) {
+                return true;
+            }
+            // Compact captures may serialize the empty subtype disjunction explicitly.
+            expected["predicate"]["subtypes_any"] = json!([]);
+            expected.as_object() == Some(grant)
+        });
+    if !accepted || !rule.validate() {
         return Err(invalid());
     }
     Ok(Some(AbilityKind::CascadeGrant { rule }))

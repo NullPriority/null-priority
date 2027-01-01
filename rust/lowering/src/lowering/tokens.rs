@@ -510,6 +510,22 @@ pub(crate) fn lower_predefined_treasure_token(
     Ok(id)
 }
 
+pub(crate) fn paid_toughness_food_nodes() -> (Value, Value) {
+    use serde_json::json;
+    let fixed = json!({
+        "op":"create_token","controller":"$controller","name":"Food Token","quantity":1,
+        "characteristics":{"activated_ability_profile":"two_tap_sac_gain_three_life_v1",
+            "display_text":"{2}, {T}, Sacrifice this token: You gain 3 life.",
+            "literal_token_name_version":1,"type_line":"Token Artifact — Food"}
+    });
+    let mut paid = fixed.clone();
+    paid["quantity"] = json!({"kind":"paid_creature_toughness_food_quantity","schema_version":1,
+        "toughness":{"binding_id":null,"characteristic":"toughness","coefficient":1,"history_fact":null,
+            "kind":"scalar_effect_amount","origin":"paid_activation_creature_stat","schema_version":13}
+    });
+    (fixed, paid)
+}
+
 fn lower_predefined_ability_token(
     ctx: &LoweringContext<'_>,
     chars: &Map<String, Value>,
@@ -545,6 +561,7 @@ fn lower_predefined_ability_token(
     }
     ctx.require_version(spec.min_version, spec.type_line)?;
     let is_heartwood = spec.profile == "tap_red_or_green_mana_v1";
+    let sacrifice_mana_life = spec.kind == PredefinedTokenKind::SacrificeChoiceManaLife;
     require_keys(
         raw_chars,
         PREDEFINED_REQUIRED_KEYS,
@@ -552,7 +569,7 @@ fn lower_predefined_ability_token(
     )?;
     allow_keys(
         raw_chars,
-        if is_heartwood {
+        if is_heartwood || sacrifice_mana_life {
             PREDEFINED_COLORED_KEYS
         } else {
             PREDEFINED_KEYS
@@ -613,6 +630,31 @@ fn lower_predefined_ability_token(
     let has_saga_treasure = spec.profile == "tap_sac_any_color_mana_v1"
         && ctx.has_capability("token.creation.fixed_definition")
         && ctx.has_capability("saga.result.treasure_threshold_sacrifice_dragon");
+    let has_generated_result_authority = ctx.schema_version == 6
+        && ctx.current_instruction_index == Some(0)
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability| {
+            if ability.target_schema.is_some() || !ability.modes.is_empty() {
+                return false;
+            }
+            let [effect] = ability.effects.as_slice() else { return false };
+            match (spec.subtype, ability.event.as_str(), ability.active_zone.as_str()) {
+                ("treasure", "resolve", "stack") => {
+                    ctx.has_capability("library.discover.controller")
+                        && ctx.has_capability("library.discover.tapped_treasure_difference")
+                        && crate::lowering::cast_permissions::impulse::is_tapped_treasure_discover(effect, ctx.schema_version)
+                }
+                ("food", "activate", "battlefield") => {
+                    ctx.has_capability("token.creation.fixed_definition")
+                        && ctx.has_capability("resolution.effect.paid_creature_toughness_food")
+                        && ctx.has_capability("activation.selected_zone_change.fixed")
+                        && ctx.has_capability("quantity_expression.paid_activation_creature_stat")
+                        && ctx.has_capability("quantity_expression.scalar_effect_amount")
+                        && *effect == paid_toughness_food_nodes().1
+                }
+                _ => false,
+            }
+        });
     let has_heartwood_caps = is_heartwood
         && ctx.has_capability("token.creation.fixed_definition")
         && ctx.has_capability("mana.activated.fixed_output")
@@ -623,12 +665,18 @@ fn lower_predefined_ability_token(
     {
         return Err(LoweringError::native(spec.error));
     }
+    if sacrifice_mana_life && !chars.get("colors").is_none_or(|value|
+        value.as_array().is_some_and(Vec::is_empty))
+    {
+        return Err(LoweringError::native(spec.error));
+    }
     if chars["type_line"].as_str() != Some(spec.type_line)
         || !is_version_one(&chars["literal_token_name_version"])
         || chars["display_text"].as_str() != Some(spec.display_text)
         || !(has_investigate_clue
             || has_restricted_powerstone
             || has_saga_treasure
+            || has_generated_result_authority
             || counter_treasure
             || has_heartwood_caps
             || (!is_heartwood
@@ -641,7 +689,7 @@ fn lower_predefined_ability_token(
     let (token_id, parent_ability, instruction_path) = token_id_for_context(ctx)?;
     let (targets, instructions, result, costs) = match spec.subtype {
         "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result(), None),
-        "heartwood" => (
+        subtype if subtype == "heartwood" || sacrifice_mana_life => (
             Vec::new(),
             Vec::new(),
             ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
@@ -751,7 +799,11 @@ fn lower_predefined_ability_token(
                 cost,
                 result,
                 spend_restriction,
-                requirements: Default::default(),
+                requirements: _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements {
+                    mana_life_gain: sacrifice_mana_life.then_some(
+                        _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice),
+                    ..Default::default()
+                },
             },
         },
         targets,
@@ -773,7 +825,7 @@ fn lower_predefined_ability_token(
         name,
         spec.card_types.to_vec(),
         false,
-        vec![spec.subtype.to_string()],
+        (!spec.subtype.is_empty()).then(||spec.subtype.to_string()).into_iter().collect(),
         token_colors,
         None,
         None,
@@ -2472,6 +2524,42 @@ mod tests {
             ..Default::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn subtype_less_sacrifice_mana_derivative_preserves_the_exact_life_rider() {
+        use _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain;
+        use _np_rules_native::game::artifacts::instruction::RecipientRef;
+        let (record, program) = test_record_program(vec![
+            "token.creation.fixed_definition", "mana.activated.fixed_life_gain",
+        ]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let node = json!({
+            "op":"create_token","quantity":1,"controller":"$controller","name":"Banana",
+            "characteristics":{"type_line":"Token Artifact","colors":[],"literal_token_name_version":1,
+                "activated_ability_profile":"tap_sac_red_or_green_gain_two_life_v1",
+                "display_text":"{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life."}
+        });
+        let mut token = lower_fixed_token(&ctx, &node).expect("closed subtype-less mana token");
+        let distributed = json!({"op":"create_distributed_tokens","controller":"$controller",
+            "scope":"each_player","token":node});
+        let mut derivatives = Vec::new();
+        let operation = crate::lowering::instructions::counters_tokens::token_batch::lower_create_distributed_tokens(
+            &ctx, distributed.as_object().unwrap(), &[], &mut derivatives,
+        ).unwrap();
+        assert!(matches!(operation, Operation::CreateToken {
+            count: 1, token: ref id, recipient: Some(RecipientRef::AllPlayers), ..
+        } if id == &token.id));
+        assert_eq!(derivatives.as_slice(), std::slice::from_ref(&token));
+        assert!(token.subtypes.is_empty() && token.validate_for_pack(6));
+        assert!(!token.validate_for_pack(5));
+        let AbilityKind::Activated { activation } = &mut token.abilities[0].kind
+        else { panic!("expected derivative mana activation") };
+        assert_eq!(activation.requirements.mana_life_gain, Some(ManaLifeGain::TwoAfterSourceSacrifice));
+        assert!(activation.cost.tap_source && activation.cost.sacrifice_source);
+        activation.requirements.mana_life_gain = None;
+        assert!(!token.validate_for_pack(6));
     }
 
     #[test]
@@ -4261,7 +4349,7 @@ mod tests {
         });
         assert!(lower_fixed_token(&hw_ctx, &hw_bad_colors).is_err());
 
-        // Honestly blocked: Banana and Lotus stay fail-closed.
+        // The subtype-less sacrifice token still requires its fixed life authority.
         let banana = json!({
             "op": "create_token",
             "controller": "$controller",
@@ -4275,12 +4363,7 @@ mod tests {
                 "display_text": "{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life."
             }
         });
-        assert!(
-            lower_fixed_token(&no_cap_ctx, &banana)
-                .unwrap_err()
-                .message
-                .contains("Banana")
-        );
+        assert!(lower_fixed_token(&no_cap_ctx, &banana).is_err());
 
         let lotus = json!({
             "op": "create_token",

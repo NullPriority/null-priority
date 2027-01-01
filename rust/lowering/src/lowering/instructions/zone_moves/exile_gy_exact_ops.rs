@@ -183,11 +183,42 @@ pub(crate) fn lower_exile_public_graveyard_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     const OP: &str = "exile_public_graveyard_targets";
 
     if let Some(followup) = map.get("followup") {
+        use crate::lowering::context::is_event_zone;
+        use super::super::helpers::has_all_caps;
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use _np_rules_native::game::state::Zone;
+        use serde_json::json;
+        let exact = json!({
+            "op":OP,"cards":"$targets","maximum_targets":1,
+            "followup":{"outcome":"create_one_food","schema_version":1,"scope":"one"}
+        });
+        let public_card = ObjectPredicate { zones: vec![Zone::Graveyard], ..Default::default() };
+        if ctx.schema_version == 6 && is_event_zone(ctx, "activate", "battlefield")
+            && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+            && ctx.current_instruction_index == Some(0)
+            && ctx.current_ability.is_some_and(|ability| ability.effects == [exact.clone()])
+            && exact.as_object() == Some(map)
+            && matches!(targets, [TargetRequirement::Object { predicate }]
+                | [TargetRequirement::AnyGraveyard { predicate, maximum_mana_value: None }]
+                    if *predicate == public_card)
+            && has_all_caps(ctx, &["card.exile.public_graveyard",
+                "card.exile.public_graveyard_targeted_outcomes", "life.change.effect",
+                "resolution.effect.fixed_homogeneous_target_set", "target.revalidate_resolution",
+                "token.creation.fixed_definition"])
+        {
+            let token = json!({
+                "op":"create_token","controller":"$controller","quantity":1,"name":"Food Token",
+                "characteristics":{"activated_ability_profile":"two_tap_sac_gain_three_life_v1",
+                    "display_text":"{2}, {T}, Sacrifice this token: You gain 3 life.",
+                    "literal_token_name_version":1,"type_line":"Token Artifact — Food"}
+            });
+            return super::exile::exile_creature_token_sequence(ctx, &token, derivatives);
+        }
         let outcome = followup
             .as_object()
             .and_then(|o| o.get("outcome"))
@@ -368,6 +399,45 @@ pub(crate) fn lower_choose_target_player_graveyard_exile(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn graveyard_food_requires_the_exact_one_target_followup() {
+        use crate::lowering::context::LoweringContext;
+        use crate::lowering::instructions::zone_moves::destruction::tests::make_ctx_data;
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use _np_rules_native::game::state::Zone;
+        let effect = serde_json::json!({
+            "op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":1,
+            "followup":{"outcome":"create_one_food","schema_version":1,"scope":"one"}
+        });
+        let build = |value: serde_json::Value, targets: &[TargetRequirement]| {
+            let (record, program) = make_ctx_data("activate", "battlefield", vec![
+                "card.exile.public_graveyard", "card.exile.public_graveyard_targeted_outcomes",
+                "life.change.effect", "resolution.effect.fixed_homogeneous_target_set",
+                "target.revalidate_resolution", "token.creation.fixed_definition",
+            ], vec![value.clone()]);
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            let mut tokens = Vec::new();
+            let output = lower_exile_public_graveyard_targets(
+                &ctx, value.as_object().unwrap(), targets, &mut tokens,
+            );
+            (output, tokens)
+        };
+        let targets = [TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Graveyard], ..Default::default()
+        } }];
+        let (op, tokens) = build(effect.clone(), &targets);
+        assert!(matches!(op.unwrap(), Operation::Sequence { .. }));
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].subtypes, ["food"]);
+        assert_eq!(tokens[0].instruction_path.as_ref().unwrap().children()[1].branch, InstructionBranch::Then);
+        let mut wrong = effect.clone();
+        wrong["followup"]["scope"] = serde_json::json!("each");
+        assert!(build(wrong, &targets).0.is_err());
+        assert!(build(effect, &[TargetRequirement::Creature]).0.is_err());
+    }
+
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use _np_rules_native::game::artifacts::CardType;

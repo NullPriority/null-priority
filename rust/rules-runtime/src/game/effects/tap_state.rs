@@ -1,7 +1,7 @@
 //! Execute `Operation::SetPublicTapState` through `events::commit_ordinary_taps`.
 
 use super::{EffectProgress, bindings, completed, effect_error, invalid_state};
-use crate::game::artifacts::{Catalog, ObjectPredicate};
+use crate::game::artifacts::{CardType, Catalog, ObjectPredicate};
 use crate::game::events;
 use crate::game::layers::{self, MatchContext};
 use crate::game::scheduler::StackEntry;
@@ -23,6 +23,13 @@ pub(super) fn execute(
     exclude_source: bool,
     target_player: Option<u8>,
 ) -> Result<EffectProgress, Error> {
+    if predicate.controller_seat == Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer) {
+        let objects = bindings::defending_creature_selection(state, catalog, entry, predicate)?;
+        let emitted = events::commit_public_tap_state_snapshot(
+            state, catalog, &objects, tapped,
+        ).map_err(|error| effect_error(entry, error))?;
+        return Ok(completed(!emitted.is_empty()));
+    }
     let target_seat = match target_player {
         Some(slot) => match bindings::current_bound_target(state, entry, usize::from(slot))? {
             None => return Ok(completed(false)),
@@ -36,6 +43,16 @@ pub(super) fn execute(
         None => None,
     };
 
+    use crate::game::artifacts::object_predicate::ControllerSeatBinding;
+    let contextual=predicate.controller_seat==Some(ControllerSeatBinding::ContextPlayer);
+    let target_seat=if contextual {
+        let player=super::player_hit::grouped_player_hit(state,entry)?;
+        if !state.player(player)?.in_game { return Ok(completed(false)); }
+        Some(player)
+    } else { target_seat };
+    let mut predicate=predicate.clone();
+    if contextual { predicate.controller_seat=None; }
+    let predicate=&predicate;
     let source = bindings::live_battlefield_source(state, entry);
     let context = MatchContext {
         controller: entry.object.controller,
@@ -98,6 +115,40 @@ pub(super) fn execute(
     Ok(completed(!emitted.is_empty()))
 }
 
+/// One revalidated target controls both clauses. Tap events are published
+/// before emptying the pool, and the mana clause also runs with no lands.
+pub(super) fn execute_tap_lands_and_empty_mana(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: u8,
+) -> Result<EffectProgress, Error> {
+    let seat = match bindings::current_bound_target(state, entry, usize::from(target))? {
+        Some(Target::Player { seat }) => seat,
+        None => return Ok(completed(false)),
+        Some(_) => return Err(invalid_state("tap and empty mana requires a player target")),
+    };
+    let mut lands = Vec::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.tapped {
+            continue;
+        }
+        let object = card.reference();
+        if layers::current_characteristics(state, catalog, object)
+            .map_err(|error| effect_error(entry, error))?
+            .is_some_and(|facts| facts.controller == seat && facts.has_type(CardType::Land))
+        {
+            lands.push(object);
+        }
+    }
+    if !lands.is_empty() {
+        events::commit_ordinary_taps(state, catalog, &lands, true, events::CommittedTapCause::Effect)
+            .map_err(|error| effect_error(entry, error))?;
+    }
+    state.empty_mana_pool(seat).map_err(|error| effect_error(entry, error))?;
+    Ok(completed(true))
+}
+
 /// Resolve both clauses against the same incarnation snapshot. A creature
 /// already tapped is still affected by the untap restriction.
 pub(super) fn execute_untap_snapshot(
@@ -139,6 +190,46 @@ pub(super) fn execute_untap_snapshot(
     }
     for &object in &objects {
         if let Some(seat) = named_untap {
+            state.prohibit_actor_untap(object, seat)
+        } else {
+            state.prohibit_next_untap(object, 1)
+        }.map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(completed(!objects.is_empty()))
+}
+
+/// Seal the live incarnation set without changing its tapped state.
+pub(super) fn execute_freeze_snapshot(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    scope: crate::game::artifacts::instruction::UntapSnapshotScope,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::{CardType, CombatStateFilter, ControllerRelation};
+    use crate::game::artifacts::instruction::UntapSnapshotScope;
+
+    let mut predicate = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+    let target = match scope {
+        UntapSnapshotScope::AttackingCreatures => {
+            predicate.types_all = vec![CardType::Creature];
+            predicate.combat_state = Some(CombatStateFilter::Attacking);
+            None
+        }
+        UntapSnapshotScope::TargetPlayerLands | UntapSnapshotScope::TargetOpponentCreaturesAndLands => {
+            let Some(Target::Player { seat }) = bindings::current_bound_target(state, entry, 0)? else {
+                return Ok(completed(false));
+            };
+            predicate.controller = ControllerRelation::ContextController;
+            predicate.types_any = if scope == UntapSnapshotScope::TargetPlayerLands {
+                vec![CardType::Land]
+            } else {
+                vec![CardType::Creature, CardType::Land]
+            };
+            Some(seat)
+        }
+    };
+    let context = MatchContext { controller: target.unwrap_or(entry.object.controller), source: None };
+    let objects = layers::select_battlefield(state, catalog, &predicate, context)?;
+    for &object in &objects {
+        if let Some(seat) = target {
             state.prohibit_actor_untap(object, seat)
         } else {
             state.prohibit_next_untap(object, 1)

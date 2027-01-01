@@ -6,6 +6,50 @@ use super::{
     err, is_spell_source, reanimation, str_field,
 };
 
+pub(in crate::lowering) fn uses_battlefield_then_own_graveyard_return(effects: &[Value]) -> bool {
+    is_destroy_then_optional_graveyard_return(effects) || effects == [
+        serde_json::json!({"op":"bounce","card":"$target_group.clause_0.0"}),
+        serde_json::json!({
+            "op":"return_graveyard_card_to_owner_hand","card":"$target_group.clause_1.0"
+        }),
+    ]
+}
+
+fn is_destroy_then_optional_graveyard_return(effects: &[Value]) -> bool {
+    effects == [
+        serde_json::json!({"op":"destroy","card":"$target_group.clause_0.0"}),
+        serde_json::json!({"op":"return_graveyard_targets_to_owner_hand",
+            "cards":"$target_group.clause_1","maximum_targets":1}),
+    ]
+}
+
+pub(in crate::lowering) fn uses_graveyard_reanimation_target_group(
+    schema: &Value,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    let [effect] = ability.effects.as_slice() else { return false; };
+    if ability.active_zone != "battlefield" {
+        return false;
+    }
+    if ability.event == "damage.dealt"
+        && ability.has_capability("zone.reanimate.fixed_target")
+        && schema.get("min").and_then(Value::as_u64) == Some(0)
+        && schema.get("max").and_then(Value::as_u64) == Some(1)
+    {
+        effect == &serde_json::json!({
+            "op":"reanimate","card":"$target.0","controller":"$target.owner.0","tapped":false,
+        })
+    } else {
+        ability.event == "step.begin"
+            && ability.has_capability("zone.reanimate.returned_creature_counters")
+            && schema.get("up_to").and_then(Value::as_u64) == Some(2)
+            && effect == &serde_json::json!({
+                "op":"reanimate_targets","cards":"$targets","maximum_targets":2,
+                "battlefield_controller":"actor","battlefield_tapped":false,"schema_version":3,
+            })
+    }
+}
+
 pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_return(
     ctx: &LoweringContext<'_>,
     effect: &Value,
@@ -15,7 +59,12 @@ pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_re
     use _np_rules_native::game::artifacts::action_targets::TargetGroup;
     let fail = || err("ordered return requires its declared battlefield and own graveyard roles");
     let ability = require_ability(ctx)?;
-    let body = TargetGroup::battlefield_then_own_graveyard_return(groups).ok_or_else(fail)?;
+    let destroy = is_destroy_then_optional_graveyard_return(&ability.effects);
+    let body = if destroy {
+        TargetGroup::creature_destroy_then_optional_return(groups)
+    } else {
+        TargetGroup::battlefield_then_own_graveyard_return(groups)
+    }.ok_or_else(fail)?;
     let named = ability
         .target_schema
         .as_ref()
@@ -33,7 +82,7 @@ pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_re
         || !has_all_caps(
             ctx,
             &[
-                "permanent.return.owner_hand",
+                if destroy { "permanent.destroy.effect" } else { "permanent.return.owner_hand" },
                 "card.return.own_graveyard_to_owner_hand",
                 "target.revalidate_resolution",
             ],

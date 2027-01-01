@@ -192,7 +192,6 @@ fn eval_public_condition(
         | PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. }
         | PublicCondition::ControllerBelowStartingLife
         | PublicCondition::ControllerAtOrBelowHalfStartingLife
-        | PublicCondition::OpponentHasGreaterMetric { .. }
         | PublicCondition::ControllerLargestCreatureTypeGroup { .. }
         | PublicCondition::NamedEquipmentOnControlledCreature { .. }
         | PublicCondition::ControllerHasOtherNamedCreature { .. }
@@ -284,7 +283,7 @@ fn eval_public_condition(
                 },
             ))
         }
-        other => crate::game::layers::public_condition_holds(
+        other => crate::game::layers::public_effect_condition_holds(
             state,
             catalog,
             other,
@@ -401,7 +400,7 @@ fn spell_cast_announcement<'a>(
     Some((event, origin, seat))
 }
 
-fn cast_during_own_main_phase(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+pub(super) fn cast_during_own_main_phase(state: &State, entry: &StackEntry) -> Result<bool, Error> {
     let Some((event, _origin, seat)) = spell_cast_announcement(state, entry) else {
         return Ok(false);
     };
@@ -597,6 +596,7 @@ fn declared_cast_cost(
                 "without_mana_cost" => CastMethod::WithoutManaCost,
                 "overload" => CastMethod::Overload,
                 "cleave" => CastMethod::Cleave,
+                "awaken" => CastMethod::Awaken,
                 _ => {
                     return Err(unsupported(
                         "declared cast cost kind is not recorded on CostDeclaration",
@@ -631,6 +631,14 @@ pub(super) fn validate_held_conditions(
             if !super::conditional_counter::result_due(state, entry, price, paid_only) {
                 return Err(invalid_state("counter result lacks the exact payment or counter receipt"));
             }
+        }
+        if let Operation::CounterStackFollowup { follow_if_uncounterable: true, body, .. } =
+            operation_at(catalog, entry, &parent)?
+            && matches!(body.as_slice(), [Operation::OptionalControlled { optional }]
+                if optional.is_counter_controller_draw())
+            && !super::counter_followup::optional_draw_receipt_matches(state, entry)
+        {
+            return Err(invalid_state("held counter draw lost its exact stack target or conclusion"));
         }
         if let Operation::CollectiveSourceDamage { opponents_only, .. } = operation_at(catalog, entry, &parent)?
             && !super::choose_option::result_due(state, entry, &parent, *opponents_only)?

@@ -115,6 +115,24 @@ pub fn lower_changeling(
 /// Lower `ability.static.protection.v1` on a `continuous` event, folding any sibling
 /// printed keywords declared in `coverage` and coexisting with a sibling
 /// `ability.trigger.flanking.v1` handler on V6 creatures (`Riftmarked Knight`).
+fn leveler_protection_source(ctx: &LoweringContext<'_>, child: &AbilityIR) -> bool {
+    if ctx.schema_version != 6 || ctx.record.layout != "leveler"
+        || !child.has_capability("continuous.characteristics.leveler_bands")
+        || !child.has_coverage("cr-711-leveler-cards")
+        || !child.has_coverage("current_ability_fragment_required")
+    {
+        return false;
+    }
+    ctx.program.abilities.iter().filter(|owner|
+        ctx.is_current_face(owner) && owner.template_id() == Some("leveler-bands-v1")
+        && super::static_effects::lower_leveler_bands(ctx, owner).is_ok_and(|kind|
+            matches!(kind, AbilityKind::QualifiedContinuous { modifier }
+                if modifier.leveler_bands.as_ref().is_some_and(|bands| bands.bands.iter().any(|band|
+                    band.keywords.contains(&Keyword::Protection)
+                        && band.semantic_keys.contains(&child.key)))))
+    ).count() == 1
+}
+
 pub fn lower_printed_protection(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -212,11 +230,14 @@ pub fn lower_printed_protection(
         }
     }
 
+    let leveler_owned = leveler_protection_source(ctx, ability);
     let mut seen_markers: BTreeSet<String> = BTreeSet::new();
     for tag in &ability.coverage {
         if tag == "generated_oracle_ir"
             || tag == "runtime_static_handler"
             || tag == "activated_ability"
+            || (leveler_owned && matches!(tag.as_str(),
+                "current_ability_fragment_required" | "cr-711-leveler-cards"))
         {
             continue;
         }
@@ -443,7 +464,8 @@ pub fn lower_printed_qualified_hexproof(
     }
     if let Some((body, reminder)) = qualification.split_once(" (") {
         let color = body.strip_prefix("hexproof from ").unwrap_or_default();
-        if !matches!(color, "white" | "blue" | "black" | "red" | "green")
+        if !matches!(color, "white" | "blue" | "black" | "red" | "green"
+            | "monocolored" | "multicolored" | "colorless")
             || reminder != format!(
                 "this creature can't be the target of {color} spells or abilities your opponents control.)"
             )
@@ -789,6 +811,8 @@ fn counter_definition_quantity(raw: &Value, version: u16) -> LoweringResult<Quer
 /// `BasicLandTypes`, `ControllerDevotion`/`ControllerDevotionColors`, `DistinctTypes`,
 /// `DistinctColors`, with `DefinedStat.offset`). Fails closed on Tier 4 tail
 /// (other multipliers, unrecognized sums and counters, other linked collections,
+mod opponent_characteristics;
+
 /// `maximum_zone_size`, `colored_mana_symbols`, `combat_state_basic_land_zone`,
 /// `opponent_chosen_color_permanents`, `literal_name`).
 pub fn lower_power_toughness_definition(
@@ -876,6 +900,18 @@ pub fn lower_power_toughness_definition(
     let qty_map = fv["quantity"].as_object().ok_or_else(|| {
         LoweringError::native("power/toughness definition quantity must be an object")
     })?;
+    if let Some(quantity) = opponent_characteristics::lower(ctx, ability, &fv["quantity"])? {
+        if frag_version != 1 || !define_power || !define_toughness {
+            return Err(LoweringError::native("opponent characteristic value requires both printed stats"));
+        }
+        let mut output = Vec::new();
+        for (label, characteristic) in [("power", EffectiveStat::Power), ("toughness", EffectiveStat::Toughness)] {
+            let definition = DefinedStat { characteristic, quantity: quantity.clone(), offset: 0 };
+            definition.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+            output.push((label.into(), AbilityKind::StatDefinition { definition }));
+        }
+        return Ok(Some(output));
+    }
     // Double the same live public scalar. A hand query must use its size
     // only, never any filter on hidden card identities.
     if qty_map.get("multiplier").and_then(Value::as_i64) == Some(2)
@@ -949,11 +985,21 @@ pub fn lower_power_toughness_definition(
     {
         return Err(LoweringError::native("inconsistent characteristic count operands"));
     }
-    if qty_map.get("literal_name").is_some_and(|v| !v.is_null()) {
-        return Err(LoweringError::native(
-            "literal-name power/toughness definitions are outside Tier 1-3",
-        ));
-    }
+    let literal_named_creatures = if let Some(raw) = qty_map.get("literal_name").filter(|value| !value.is_null()) {
+        let name = exact_str(raw, "characteristic-definition creature name")?;
+        let printed_name = ctx.face.map(|face| face.name.as_str()).filter(|name| !name.is_empty())
+            .unwrap_or(ctx.record.name.as_str());
+        if ctx.schema_version < 6 || frag_version != 1 || !define_power || !define_toughness
+            || name != printed_name || qty_map["scope"] != "all_zones"
+            || qty_map["schema_version"].as_u64() != Some(7)
+            || qty_map["reduction"] != "object_count"
+            || qty_map["offset"].as_i64() != Some(0)
+            || !ability.has_capability("quantity_expression.public_named_count")
+        {
+            return Err(LoweringError::native("literal-name characteristic definition requires its exact all-creatures source name"));
+        }
+        Some(name)
+    } else { None };
     if let Some(mult) = qty_map.get("multiplier").filter(|v| !v.is_null()) {
         if !counter && exact_i32(mult, "pt_definition.quantity.multiplier")? != 1 {
             return Err(LoweringError::native(
@@ -1145,6 +1191,17 @@ pub fn lower_power_toughness_definition(
         lower_public_query(&Value::Object(normalized_qty), ctx.schema_version)?
     };
 
+    if let Some(name) = literal_named_creatures
+        && quantity != (QueryQuantity {
+            domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                literal_name: Some(name.to_owned()), ..ObjectPredicate::default()
+            },
+        })
+    {
+        return Err(LoweringError::native("literal-name characteristic definition requires all creatures with the exact name"));
+    }
     let mut out = Vec::with_capacity(usize::from(define_power) + usize::from(define_toughness));
     let push_axis = |out: &mut Vec<(String, AbilityKind)>,
                      label: &str,
@@ -1483,7 +1540,21 @@ pub fn lower_printed_combat_keyword_triggers(
 }
 
 
-/// Lower `ability.static.query-characteristic-modifier.v1` on a creature source.
+fn station_stat_source(ctx: &LoweringContext<'_>, child: &AbilityIR) -> bool {
+    if ctx.schema_version != 6 || !child.has_capability("continuous.characteristics.station_symbols") {
+        return false;
+    }
+    ctx.program.abilities.iter().filter(|owner|
+        ctx.is_current_face(owner) && owner.template_id() == Some("station-symbol-scopes-v1")
+        && super::static_effects::lower_station_symbols(ctx, owner).is_ok_and(|kind|
+            matches!(kind, AbilityKind::QualifiedContinuous { modifier }
+                if modifier.station_symbols.as_ref().is_some_and(|station| station.symbols.iter().any(|symbol|
+                    symbol.power.is_some() && symbol.toughness.is_some()
+                        && symbol.semantic_keys.contains(&child.key)))))
+    ).count() == 1
+}
+
+/// Lower `ability.static.query-characteristic-modifier.v1` on its exact characteristic receiver.
 pub fn lower_self_query_characteristic_modifier(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1572,9 +1643,11 @@ pub fn lower_self_query_characteristic_modifier(
         };
     let (types, subtypes) = source_face_types(ctx)?;
     let vehicle = ctx.schema_version >= 6 && types == ["artifact"] && subtypes == ["vehicle"];
-    if !types.iter().any(|t| t == "creature") && !vehicle {
+    let spacecraft = types == ["artifact"] && subtypes == ["spacecraft"]
+        && station_stat_source(ctx, ability);
+    if !types.iter().any(|t| t == "creature") && !vehicle && !spacecraft {
         return Err(LoweringError::native(
-            "self query characteristic modifier requires a creature source or an admitted Vehicle",
+            "self query characteristic modifier needs a creature, admitted Vehicle, or exact Station stat owner",
         ));
     }
     let calculation = exact_str(&value["calculation"], "calculation")?;
@@ -1591,6 +1664,28 @@ pub fn lower_self_query_characteristic_modifier(
         predicate: bare_creature_predicate(),
     };
 
+    if spacecraft {
+        use _np_rules_native::game::artifacts::ControllerRelation;
+        let quantity = lower_public_query(&value["quantity"], ctx.schema_version)?;
+        let controlled_artifacts = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Artifact],
+            ..Default::default()
+        };
+        if quantity.domain != QueryDomain::Battlefield || quantity.reduction != QueryReduction::Count
+            || quantity.predicate != controlled_artifacts || frag_version != 1
+            || calculation != "per_matching_object" || minimum_count != 0
+            || (power, toughness) != (1, 0) || !keywords.is_empty()
+        {
+            return Err(LoweringError::native("unsupported Station statistic scaling"));
+        }
+        return build_envelope(ctx, recipients, empty_modifier(), ContinuousQualifiers {
+            quantity: Some(QuantityModifier { quantity, power_per: power, toughness_per: toughness }),
+            ..Default::default()
+        }).map(Some);
+    }
+
     if vehicle {
         use _np_rules_native::game::artifacts::ControllerRelation;
         let quantity = lower_public_query(&value["quantity"], ctx.schema_version)?;
@@ -1598,6 +1693,27 @@ pub fn lower_self_query_characteristic_modifier(
             zones: vec![Zone::Battlefield], controller:ControllerRelation::ContextController,
             subtypes_all:vec!["hamster".into()], ..Default::default()
         };
+        if calculation == "fixed_if_threshold" && frag_version == 1 && minimum_count == 1
+            && (power, toughness) == (0, 0) && keywords == [Keyword::Haste]
+            && quantity == (QueryQuantity {
+                domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                    subtypes_all: vec!["mount".into()], ..ObjectPredicate::default()
+                },
+            })
+            && ability.has_capability("activation.tap_untap_cost.haste")
+            && ability.has_capability("combat.attack.haste")
+        {
+            let condition = with_turn_condition(Some(PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source, quantity, minimum: 1,
+            }))?;
+            return build_envelope(ctx, RecipientBinding::SourceObject {
+                predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() },
+            }, _np_rules_native::game::layers::Modifier { keywords, ..empty_modifier() },
+                ContinuousQualifiers { condition, ..Default::default() },
+            ).map(Some);
+        }
         let supported = match quantity.domain {
             QueryDomain::ControllerLifeTotal => (power,toughness) == (-1,-1)
                 && ability.has_capability("quantity_expression.current_player_value"),
@@ -1678,6 +1794,14 @@ pub fn lower_self_query_characteristic_modifier(
     }
 
     let quantity = lower_continuous_query(raw_qty, ctx.schema_version)?;
+    if quantity.domain == QueryDomain::ControllerUnspentMana
+        && quantity.predicate.colors_all == [ManaColor::Green]
+        && (frag_version != 1 || calculation != "per_matching_object" || minimum_count != 0
+            || (power, toughness) != (1, 1) || !keywords.is_empty()
+            || !ability.has_capability("quantity_expression.controller_unspent_green_mana"))
+    {
+        return Err(LoweringError::native("green mana scaling requires exact creature axes and capability"));
+    }
     // This self-only Layer 7c count needs live Layer 6 keywords. Ordinary
     // stable queries must continue to reject completed-characteristic reads.
     if ctx.schema_version >= 6

@@ -1554,26 +1554,38 @@ pub(crate) fn lower_exile_fixed_library_tops_and_cast(
 
 /// Lower schema-v6 `discover` (CR 701.55 / CR 701.57) into [`Operation::Discover`].
 ///
-/// Admits `schema_version: 1`, `player: "$controller"`, with a fixed positive
-/// integer `amount`. Keeps `schema_version: 2` (`tapped_treasure_difference`,
-/// e.g. Hit the Mother Lode) and dynamic `amount` expressions fail-closed.
+/// The versioned Treasure rider binds its native token to the exact fixed-ceiling source.
 pub(crate) fn lower_discover(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use crate::lowering::cast_permissions::impulse::DiscoverAmountSpec;
     let spec = crate::lowering::cast_permissions::impulse::parse_discover(map, ctx.schema_version)?;
-    if spec.schema_version != 1 {
-        return Err(err(format!(
-            "opcode `discover` (schema_version {}) is unrepresented: tapped_treasure_difference rider is not yet supported on Operation::Discover",
-            spec.schema_version
-        )));
+    if spec.schema_version == 2 {
+        let DiscoverAmountSpec::Fixed(amount) = spec.amount else {
+            return Err(err("tapped_treasure_difference requires a fixed Discover ceiling"));
+        };
+        if !targets.is_empty() || !super::super::super::context::is_spell_source(ctx)
+            || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+            || !ctx.has_capability("library.discover.tapped_treasure_difference")
+            || !ctx.has_capability("library.discover.controller")
+            || !ctx.current_ability.is_some_and(|ability| matches!(ability.effects.as_slice(),
+                [effect] if effect.as_object() == Some(map)))
+        {
+            return Err(err("tapped_treasure_difference requires the exact untargeted Discover spell"));
+        }
+        let token = crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
+        return Ok(Operation::Discover {
+            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(amount)),
+            tapped_treasure_difference: Some(token),
+        });
     }
     match spec.amount {
         DiscoverAmountSpec::Fixed(n) => Ok(Operation::Discover {
             amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(n)),
+            tapped_treasure_difference: None,
         }),
         DiscoverAmountSpec::Dynamic(dyn_spec) => {
             if dyn_spec.kind == "scalar_effect_amount" && dyn_spec.schema_version == 8 {
@@ -1586,7 +1598,7 @@ pub(crate) fn lower_discover(
                         _np_rules_native::game::artifacts::quantity::BoundAmountRef::CommittedCastManaValue,
                     )
                 {
-                    return Ok(Operation::Discover { amount });
+                    return Ok(Operation::Discover { amount, tapped_treasure_difference: None });
                 }
             }
             Err(err(
@@ -3050,6 +3062,7 @@ mod tests {
             lower_discover(&v6_ctx, disc.as_object().unwrap(), &[], &mut derivs).unwrap(),
             Operation::Discover {
                 amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(4),
+                tapped_treasure_difference: None,
             }
         );
         let disc_v2 = json!({

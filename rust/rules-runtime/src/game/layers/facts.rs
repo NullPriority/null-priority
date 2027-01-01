@@ -445,14 +445,15 @@ pub(crate) fn active_granted_abilities(
     let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(Vec::new());
     };
-    if card.face_down {
-        return Ok(Vec::new());
-    }
     let early = early_facts(read.state, read.catalog, card)?;
     let sources = read.static_sources()?;
-    let values = modifiers::current_values(read.state, card, &early, sources)?;
-    Ok(values
-        .granted_abilities)
+    let mut values = modifiers::current_values(read.state, card, &early, sources)?;
+    if card.face_down {
+        values.granted_abilities.retain(|grant| matches!(grant,
+            crate::game::artifacts::continuous::GrantedAbility::TemporaryActivated { .. }
+        ));
+    }
+    Ok(values.granted_abilities)
 }
 
 /// Current Ward instances also include intrinsic face-down and external grants.

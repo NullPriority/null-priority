@@ -229,6 +229,29 @@ impl<'a> LoweringContext<'a> {
         }
     }
 
+    /// Printed mana authority belongs to the current face on a multi-face card.
+    /// Never inherit the front price or trust a mismatched program face.
+    pub(super) fn active_printed_mana_cost(&self) -> Option<&'a str> {
+        if !self.record.is_multiface() {
+            return self.record.mana_cost.as_deref();
+        }
+        let face = self.face?;
+        let ability = self.current_ability?;
+        if !self.is_current_face(ability) {
+            return None;
+        }
+        let mut matching = self
+            .record
+            .faces
+            .iter()
+            .filter(|candidate| candidate.face_id == face.face_id);
+        let printed = matching.next()?;
+        if matching.next().is_some() || printed.mana_cost != face.mana_cost {
+            return None;
+        }
+        printed.mana_cost.as_deref()
+    }
+
     pub fn has_capability(&self, capability: &str) -> bool {
         self.current_ability
             .is_some_and(|ability| ability.has_capability(capability))

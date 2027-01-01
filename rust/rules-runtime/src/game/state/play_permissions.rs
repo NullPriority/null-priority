@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{ObjectId, ObjectRef, SeatId, State, StateError, Zone};
 use crate::game::artifacts::instruction::TemporaryCastTimingScope;
 use crate::game::artifacts::library::ImpulseDuration;
-use crate::game::artifacts::{CardDefinition, CardType, ObjectPredicate};
+use crate::game::artifacts::{CardDefinition, CardType, Catalog, ObjectPredicate};
 use crate::game::events::{self, EventId, FaceUpExileProof};
 use crate::game::scheduler::Step;
 
@@ -470,6 +470,8 @@ pub(super) struct PlayPermissions {
     no_more_spells_turn: BTreeMap<SeatId, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     no_noncreature_spells_turn: BTreeMap<SeatId, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    no_creature_spells_turn: BTreeMap<SeatId, u64>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     stack_exile_on_departure: BTreeSet<ObjectId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -564,6 +566,7 @@ impl PlayPermissions {
             && self.resolution_free_casts.is_empty()
             && self.no_more_spells_turn.is_empty()
             && self.no_noncreature_spells_turn.is_empty()
+            && self.no_creature_spells_turn.is_empty()
             && self.next_uncounterable.is_empty()
             && self.next_spell_cost_grants.is_empty()
     }
@@ -785,7 +788,10 @@ impl State {
             )
     }
 
-    pub(super) fn validate_stack_play_permissions(&self) -> Result<(), StateError> {
+    pub(super) fn validate_stack_play_permissions(
+        &self,
+        catalog: &Catalog,
+    ) -> Result<(), StateError> {
         let mut used = BTreeSet::new();
         for card in self.cards() {
             if let Some(receipt) = &card.stack_play_permission {
@@ -801,7 +807,12 @@ impl State {
                         "stack card lacks its exact spent exile permission",
                     ));
                 }
-            } else if card.zone == Zone::Stack && card.controller != card.owner {
+            } else if card.zone == Zone::Stack
+                && card.controller != card.owner
+                && !crate::game::scheduler::child_cast::validates_foreign_siege_stack_card(
+                    self, catalog, card.reference(), card.controller,
+                )
+            {
                 return Err(StateError::InvalidSnapshot(
                     "foreign-owned stack card has no spent exile permission",
                 ));
@@ -945,6 +956,8 @@ impl State {
             .retain(|_, locked_turn| *locked_turn > turn);
         self.play_permissions
             .no_noncreature_spells_turn
+            .retain(|_, locked_turn| *locked_turn > turn);
+        self.play_permissions.no_creature_spells_turn
             .retain(|_, locked_turn| *locked_turn > turn);
         let live_stack_exiles: BTreeSet<ObjectId> = self
             .play_permissions
@@ -1479,10 +1492,21 @@ impl State {
         }
     }
 
+    pub(crate) fn engage_creature_cast_lock_this_turn(&mut self, actor: SeatId) {
+        let turn = self.turn_sequence();
+        if turn > 0 {
+            self.play_permissions.no_creature_spells_turn.insert(actor, turn);
+        }
+    }
+
     pub(crate) fn casting_locked_for_face(&self, actor: SeatId, creature: bool) -> bool {
+        let typed = if creature {
+            &self.play_permissions.no_creature_spells_turn
+        } else {
+            &self.play_permissions.no_noncreature_spells_turn
+        };
         self.has_spell_cast_lock_this_turn(actor)
-            || (!creature && self.play_permissions.no_noncreature_spells_turn
-                .get(&actor).is_some_and(|&turn| turn > 0 && turn == self.turn_sequence()))
+            || typed.get(&actor).is_some_and(|&turn| turn > 0 && turn == self.turn_sequence())
     }
 
     pub(crate) fn engage_spell_cast_lock_this_turn(&mut self, actor: SeatId) {
@@ -2236,6 +2260,7 @@ impl State {
             .retain(|_, grant| grant.actor != seat);
         self.play_permissions.no_more_spells_turn.remove(&seat);
         self.play_permissions.no_noncreature_spells_turn.remove(&seat);
+        self.play_permissions.no_creature_spells_turn.remove(&seat);
         self.play_permissions
             .temporary_cast_timing_grants
             .retain(|grant| grant.actor != seat);
@@ -2331,6 +2356,7 @@ impl State {
         }
         for (&seat, &turn) in self.play_permissions.no_noncreature_spells_turn.iter()
             .chain(&self.play_permissions.no_more_spells_turn)
+            .chain(&self.play_permissions.no_creature_spells_turn)
         {
             if turn == 0 || turn != self.turn_sequence() || !self.player(seat).is_ok_and(|p| p.in_game) {
                 return Err(StateError::InvalidSnapshot("invalid temporary casting prohibition"));

@@ -298,6 +298,20 @@ pub(super) fn lower_recipient_quantity_anthem(
 }
 
 
+pub(super) fn lower_source_total_counter_anthem(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    require_capabilities(ability, &[CAP_FIXED_ANTHEM, "quantity_expression.public_counter_total"])?;
+    let modifier = has_exact_keys(&handler["modifier"],
+        &["power", "toughness", "source_counter_total"], "unsupported total-counter anthem modifier")?;
+    if modifier["source_counter_total"].as_bool() != Some(true) {
+        return Err(LoweringError::native("total-counter anthem requires its explicit total"));
+    }
+    lower_source_counter_anthem_quantity(
+        ctx, &handler["condition"], RecipientKind::Battlefield, modifier, QueryDomain::SourceTotalCounters,
+    )
+}
+
 pub(super) fn lower_source_counter_anthem_v3(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -328,23 +342,25 @@ fn lower_source_counter_anthem_v3_with_recipient(
         &["power", "source_counter", "toughness"],
         "unsupported source-counter anthem v3 modifier",
     )?;
-    let power_per = exact_i32(&mod_map["power"], "source_counter_anthem.power")?;
-    let toughness_per = exact_i32(&mod_map["toughness"], "source_counter_anthem.toughness")?;
     let counter_name = exact_str(
         &mod_map["source_counter"],
         "source_counter_anthem.source_counter",
     )?;
     let counter = lower_counter_kind(counter_name, ctx.schema_version)?;
-    let (recipients, guard) = lower_receivers(
-        ctx,
-        &handler["condition"],
-        recipient_kind,
-        true,
-        true,
-        true,
-    )?;
+    lower_source_counter_anthem_quantity(
+        ctx, &handler["condition"], recipient_kind, mod_map, QueryDomain::SourceCounter { counter },
+    )
+}
+
+fn lower_source_counter_anthem_quantity(
+    ctx: &LoweringContext<'_>, condition: &Value, recipient_kind: RecipientKind,
+    modifier: &Map<String, Value>, domain: QueryDomain,
+) -> LoweringResult<AbilityKind> {
+    let power_per = exact_i32(&modifier["power"], "source_counter_anthem.power")?;
+    let toughness_per = exact_i32(&modifier["toughness"], "source_counter_anthem.toughness")?;
+    let (recipients, guard) = lower_receivers(ctx, condition, recipient_kind, true, true, true)?;
     let quantity = QueryQuantity {
-        domain: QueryDomain::SourceCounter { counter },
+        domain,
         predicate: ObjectPredicate::default(),
         reduction: QueryReduction::Count,
     };
@@ -747,6 +763,89 @@ pub(super) fn lower_fixed_query_granted_ability(
 }
 
 
+pub(super) const HANDLER_CONDITIONAL_CHOSEN_DESIGNATION: &str =
+    "continuous.characteristics.conditional-chosen-designation.v1";
+
+/// The stock source separates the unconditional modifier from its chosen-type
+/// designation. The conditional member carries a complete copy of that same
+/// designation. Reunite the operands and retain two ordered layer components.
+pub(super) fn lower_split_chosen_designation(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use serde_json::json;
+    let fail = || LoweringError::native("chosen designation group requires the exact shared creature-type query");
+    if ctx.schema_version != 6 { return Err(fail()) }
+    if let [chosen, conditional] = ability.handlers.as_slice() {
+        let Some(body) = chosen.get("body") else { return Err(fail()); };
+        let mut designation = chosen.clone();
+        designation.as_object_mut().ok_or_else(fail)?.remove("body");
+        let mut canonical = ability.clone();
+        canonical.handlers = vec![json!({
+            "handler_id": HANDLER_ANTHEM,"schema_version":2,"event":EVENT_EVALUATE,
+            "body":body,"modifier":body.get("modifier").ok_or_else(fail)?
+        }), designation, conditional.clone()];
+        return lower_split_chosen_designation(ctx, &canonical);
+    }
+    let [unconditional, designation, conditional] = ability.handlers.as_slice() else {
+        return Err(fail());
+    };
+    let body = unconditional.get("body").ok_or_else(fail)?;
+    let override_modifier = body.get("modifier").ok_or_else(fail)?;
+    let shared_query = body.get("condition").ok_or_else(fail)?;
+    let conditional_body = conditional.get("body").ok_or_else(fail)?;
+    if *unconditional != json!({
+        "handler_id":HANDLER_ANTHEM,"schema_version":2,"event":EVENT_EVALUATE,
+        "body":body,"modifier":override_modifier
+    }) || *designation != json!({
+        "handler_id":HANDLER_CHOSEN_DESIGNATION,"schema_version":1,"event":EVENT_EVALUATE,
+        "designation":"creature_type"
+    }) || *conditional != json!({
+        "handler_id":HANDLER_CONDITIONAL_CHOSEN_DESIGNATION,"schema_version":1,"event":EVENT_EVALUATE,
+        "body":conditional_body,"source_condition":{
+            "kind":"controller_has_citys_blessing","counter_name":null,"amount":null,"schema_version":1
+        }
+    }) || *body != json!({
+        "handler_id":HANDLER_ANTHEM,"schema_version":2,"event":EVENT_EVALUATE,
+        "condition":shared_query,"modifier":{"power":1,"toughness":1}
+    }) || *conditional_body != json!({
+        "handler_id":HANDLER_CHOSEN_DESIGNATION,"schema_version":1,"event":EVENT_EVALUATE,
+        "designation":"creature_type","body":{
+            "handler_id":HANDLER_KEYWORD_GRANT,"schema_version":1,"event":EVENT_EVALUATE,
+            "condition":shared_query,"modifier":{"add_abilities":["Vigilance"]}
+        }
+    }) {
+        return Err(fail());
+    }
+    require_capabilities(ability, &[
+        "continuous.characteristics.conditional_chosen_designation",
+        "continuous.characteristics.fixed_public_state", "player.designation.citys_blessing",
+    ])?;
+    let mut anthem = designation.clone();
+    anthem["body"] = body.clone();
+    let as_modifier = |kind| match kind {
+        AbilityKind::QualifiedContinuous { modifier } => Ok(modifier),
+        AbilityKind::Continuous { modifier } => Ok(super::common::qualified_from_parts(
+            modifier, super::common::ContinuousQualifiers::default())),
+        _ => Err(fail()),
+    };
+    let first = as_modifier(lower_chosen_anthem(ctx, ability, &anthem)?)?;
+    let mut second = as_modifier(lower_chosen_anthem(ctx, ability, conditional_body)?)?;
+    if first.base.recipients != second.base.recipients
+        || !matches!(&first.base.recipients,
+            _np_rules_native::game::artifacts::RecipientBinding::BattlefieldOfChosenCreatureType { predicate }
+                if predicate == &_np_rules_native::game::artifacts::ObjectPredicate {
+                    controller:_np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                    ..super::common::bare_creature_predicate()
+                })
+    {
+        return Err(fail());
+    }
+    second.condition = Some(PublicCondition::ControllerHasCitysBlessing);
+    second.validate(ctx.schema_version).map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(AbilityKind::QualifiedContinuousGroup { modifiers: vec![first, second] })
+}
+
 pub(super) fn lower_chosen_anthem(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -887,6 +986,51 @@ mod tests {
             ..CardProgram::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn split_chosen_designation_preserves_separate_stat_and_blessing_layers() {
+        let (record, program) = test_record_and_program();
+        let ctx = LoweringContext::new(&record,&program,6);
+        let mut ability = base_ability();
+        ability.capability_dependencies.extend([
+            "continuous.characteristics.conditional_chosen_designation",
+            "continuous.characteristics.fixed_public_state", "player.designation.citys_blessing",
+            "continuous.ability.fixed_query_keyword_grant", "combat.attack.vigilance",
+        ].into_iter().map(str::to_owned));
+        let chosen = chosen_handler(json!("creature_type"));
+        let query = chosen["body"]["condition"].clone();
+        let body = json!({"handler_id":HANDLER_ANTHEM,"schema_version":2,"event":EVENT_EVALUATE,
+            "condition":query,"modifier":{"power":1,"toughness":1}});
+        ability.handlers = vec![json!({
+            "handler_id":HANDLER_ANTHEM,"schema_version":2,"event":EVENT_EVALUATE,
+            "body":body,"modifier":{"power":1,"toughness":1}
+        }), json!({"handler_id":HANDLER_CHOSEN_DESIGNATION,"schema_version":1,"event":EVENT_EVALUATE,
+            "designation":"creature_type"}),
+            json!({"handler_id":HANDLER_CONDITIONAL_CHOSEN_DESIGNATION,"schema_version":1,
+                "event":EVENT_EVALUATE,"source_condition":{"kind":"controller_has_citys_blessing",
+                    "amount":null,"counter_name":null,"schema_version":1},
+                "body":{"handler_id":HANDLER_CHOSEN_DESIGNATION,"schema_version":1,
+                    "event":EVENT_EVALUATE,"designation":"creature_type",
+                    "body":{"handler_id":HANDLER_KEYWORD_GRANT,"schema_version":1,
+                        "event":EVENT_EVALUATE,"condition":query,"modifier":{"add_abilities":["Vigilance"]}}}
+            }),
+        ];
+        let AbilityKind::QualifiedContinuousGroup { modifiers } =
+            lower_split_chosen_designation(&ctx,&ability).unwrap() else { panic!("two native layers") };
+        assert_eq!(modifiers.len(),2);
+        assert!(modifiers[0].condition.is_none());
+        assert_eq!(modifiers[0].base.modifier.power,1);
+        assert_eq!(modifiers[1].condition,
+            Some(_np_rules_native::game::artifacts::quantity::PublicCondition::ControllerHasCitysBlessing));
+        assert_eq!(modifiers[0].base.recipients,modifiers[1].base.recipients);
+        let mut chosen_handler = ability.handlers[1].clone();
+        chosen_handler["body"] = body;
+        ability.handlers = vec![chosen_handler, ability.handlers[2].clone()];
+        assert_eq!(lower_split_chosen_designation(&ctx, &ability).unwrap(),
+            AbilityKind::QualifiedContinuousGroup { modifiers });
+        ability.handlers[1]["body"]["body"]["condition"]["exclude_source"] = json!(true);
+        assert!(lower_split_chosen_designation(&ctx,&ability).is_err());
     }
 
     fn base_ability() -> AbilityIR {

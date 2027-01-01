@@ -178,6 +178,37 @@ class TransformTimestampVersionTests(unittest.TestCase):
 
 
 class ActivatedTransformCompilerTests(unittest.TestCase):
+    def test_life_threshold_transform_checks_the_post_gain_original_source(self):
+        from copy import deepcopy
+        from quorune.compiler.conditional_activations import _tap_cost
+        from quorune.compiler.self_transform_templates import life_threshold_source_transform
+        from quorune.oracle_ir import _effect_template
+        from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities
+
+        text = ("You gain 1 life. Then if you have at least 10 life more than your starting life total, "
+                "transform this artifact.")
+        compile_fixed = lambda body: _effect_template(body, card_name="Life Witness")
+        template, effects, targets, mechanics = life_threshold_source_transform(
+            text, source_name="Life Witness", compile_fixed=compile_fixed,
+        )
+        self.assertEqual("activated-life-threshold-source-transform-v1", template)
+        self.assertEqual({"op": "life", "player": "$controller", "delta": 1}, effects[0])
+        condition = effects[1]
+        self.assertEqual("controller_life_above_starting", condition["condition"]["fact"])
+        self.assertEqual(10, condition["condition"]["amount"])
+        self.assertEqual("$source.transform_count", condition["effects"][0]["expected_transform_count"])
+        check = lambda body: resolution_condition_node_capabilities(
+            effects=body, target_schema=targets, mechanic_ids=mechanics, cost_schema=_tap_cost(0),
+        )
+        self.assertTrue(check(effects))
+        changed = deepcopy(effects)
+        changed[1]["effects"][0]["card"] = "$target.0"
+        self.assertFalse(check(changed))
+        self.assertFalse(check(tuple(reversed(effects))))
+        self.assertIsNone(life_threshold_source_transform(
+            text.replace("10 life", "9 life"), source_name="Life Witness", compile_fixed=compile_fixed,
+        ))
+
     def test_fixed_self_transform_has_same_generic_owner_and_count_snapshot(self):
         registry=load_default_capability_registry();record=query_record('{6}: Transform this creature.')
         ir=compile_oracle_card(record,capability_registry=registry)

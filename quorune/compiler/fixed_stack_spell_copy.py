@@ -61,6 +61,11 @@ def fixed_qualified_stack_copy_template(text):
     from ..stack_spell_copy_model import FixedQualifiedStackCopySpec, mixed_stack_copy_spec
 
     if re.fullmatch(
+        r"Copy target spell you control\. You may choose new targets for the copy\.",
+        " ".join(text.split()), re.I,
+    ):
+        spec = FixedQualifiedStackCopySpec("controlled_spell")
+    elif re.fullmatch(
         r"Copy target instant spell, sorcery spell, activated ability, or triggered ability\. "
         r"You may choose new targets for the copy\.",
         " ".join(text.split()), re.I,

@@ -25,6 +25,53 @@ pub(crate) fn is_case(catalog: &Catalog, card: &Card) -> bool {
     catalog.card(&card.definition).is_some_and(is_printed_case)
 }
 
+pub(crate) fn solve_condition_holds(
+    state: &State, catalog: &Catalog, source: crate::game::state::ObjectRef,
+    controller: crate::game::state::SeatId, condition: events::CaseSolveCondition,
+) -> Result<bool, events::EventError> {
+    use crate::game::artifacts::quantity::{EffectiveStat, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+    use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
+    use crate::game::layers::{MatchContext, ReadStage, read_quantity_wide};
+    use crate::game::state::Zone;
+    use events::CaseSolveCondition as Solve;
+
+    let mut predicate = ObjectPredicate::default();
+    let (domain, reduction, minimum) = match condition {
+        Solve::InstantOrSorcerySpellsCast { minimum } =>
+            (QueryDomain::TurnHistory(TurnMetric::InstantOrSorcerySpellsCast { scope: ZoneScope::Controller }), QueryReduction::Count, minimum),
+        Solve::LifeGained { minimum } =>
+            (QueryDomain::TurnHistory(TurnMetric::LifeGained { scope: ZoneScope::Controller }), QueryReduction::Count, minimum),
+        Solve::ControlledPermanentColors { minimum } =>
+            (QueryDomain::Battlefield, QueryReduction::DistinctColors, u16::from(minimum)),
+        Solve::ControlledLands { minimum } => {
+            predicate.types_all = vec![CardType::Land];
+            (QueryDomain::Battlefield, QueryReduction::Count, minimum)
+        }
+        Solve::ControlledArtifacts { minimum } => {
+            predicate.types_all = vec![CardType::Artifact];
+            (QueryDomain::Battlefield, QueryReduction::Count, minimum)
+        }
+        Solve::ControlledDetectives { minimum } => {
+            predicate.subtypes_all = vec!["detective".into()];
+            (QueryDomain::Battlefield, QueryReduction::Count, minimum)
+        }
+        Solve::ControlledCreaturePower { minimum } => {
+            predicate.types_all = vec![CardType::Creature];
+            (QueryDomain::Battlefield, QueryReduction::Sum(EffectiveStat::Power), minimum)
+        }
+    };
+    if domain == QueryDomain::Battlefield {
+        predicate.zones = vec![Zone::Battlefield];
+        predicate.controller = ControllerRelation::ContextController;
+    }
+    let quantity = QueryQuantity { domain, reduction, predicate };
+    let stage = if quantity.needs_completed_stats() { ReadStage::Complete } else { ReadStage::StablePublic };
+    let count = read_quantity_wide(state, catalog, &quantity, MatchContext {
+        controller, source: Some(source),
+    }, stage).map_err(events::EventError::Dependency)?;
+    Ok(count.is_some_and(|count| count >= i64::from(minimum)))
+}
+
 pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result<(), &'static str> {
     use crate::game::artifacts::RecipientRef;
 
@@ -32,7 +79,10 @@ pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result
         AbilityKind::Triggered { event } => event.subscriptions().iter().any(|sub| {
             matches!(
                 sub.intervening,
-                Some(InterveningCondition::ToSolveEmptyHand | InterveningCondition::CaseSolved),
+                Some(InterveningCondition::ToSolveEmptyHand
+                    | InterveningCondition::ToSolveGraveyardCount { .. }
+                    | InterveningCondition::ToSolveCase { .. }
+                    | InterveningCondition::CaseSolved),
             )
         }),
         _ => false,
@@ -45,8 +95,21 @@ pub(crate) fn validate_card_roles(card: &CardDefinition, version: u16) -> Result
             return Err("Case guards require one exact subscription");
         };
         let body = match sub.intervening {
-            Some(InterveningCondition::ToSolveEmptyHand) => {
+            Some(InterveningCondition::ToSolveEmptyHand | InterveningCondition::ToSolveGraveyardCount { minimum: 1.. }) => {
                 ability.instructions == [Operation::SolveCase]
+            }
+            Some(InterveningCondition::ToSolveCase { condition }) =>
+                condition.is_valid() && ability.instructions == [Operation::SolveCase],
+            Some(InterveningCondition::CaseSolved)
+                if sub.timing == Timing::case_controller_instant_or_sorcery_cast() =>
+                ability.instructions == [Operation::Draw { amount: 1 }],
+            Some(InterveningCondition::CaseSolved)
+                if sub.timing == Timing::case_controller_nonlegendary_creature_cast() =>
+            {
+                matches!(ability.instructions.as_slice(), [Operation::CopyStackItem {
+                    source: crate::game::artifacts::instruction::StackCopySource::EventSpellCopySource,
+                    target_mode: crate::game::artifacts::instruction::StackCopyTargetMode::RetainTargetsOnly,
+                }])
             }
             Some(InterveningCondition::CaseSolved) => matches!(
                 ability.instructions.as_slice(),
@@ -97,7 +160,9 @@ pub(crate) fn valid_solve_ability(catalog: &Catalog, ability: &AbilityDefinition
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
-                    intervening: Some(InterveningCondition::ToSolveEmptyHand),
+                    intervening: Some(InterveningCondition::ToSolveEmptyHand
+                        | InterveningCondition::ToSolveGraveyardCount { minimum: 1.. }
+                        | InterveningCondition::ToSolveCase { .. }),
                 }),
             }
         )

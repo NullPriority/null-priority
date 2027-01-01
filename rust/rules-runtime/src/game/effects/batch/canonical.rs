@@ -85,7 +85,7 @@ fn legal_damage_target(
 ) -> Result<Option<DamageTarget>, Error> {
     let ability = crate::game::effects::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
-    let requirement = crate::game::effects::target_bindings(catalog, Some(ability), entry)?
+    let requirement = crate::game::effects::instruction_target_bindings(catalog, Some(ability), entry)?
         .get(slot)
         .copied()
         .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
@@ -129,7 +129,7 @@ fn resolve_single_object(
             bindings::legal_target_object(state, catalog, entry, usize::from(slot))
         }
         PowerDamageParticipant::Source => Ok(bindings::live_battlefield_source(state, entry)),
-        PowerDamageParticipant::Itself => Err(invalid_state("unbound self-damage participant")),
+        PowerDamageParticipant::Itself | PowerDamageParticipant::ControllerOfTarget(_) => Err(invalid_state("unbound self-damage participant")),
         PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature => {
             Ok(None)
         }
@@ -149,7 +149,7 @@ fn resolve_single_target(
         PowerDamageParticipant::Source => {
             Ok(bindings::live_battlefield_source(state, entry).map(DamageTarget::Object))
         }
-        PowerDamageParticipant::Itself => Err(invalid_state("unbound self-damage participant")),
+        PowerDamageParticipant::Itself | PowerDamageParticipant::ControllerOfTarget(_) => Err(invalid_state("unbound self-damage participant")),
         PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature => {
             Ok(None)
         }
@@ -185,6 +185,19 @@ fn prepare_power_damage(
     recipient: PowerDamageParticipant,
     mode: CreatureDamageMode,
 ) -> Result<Vec<DamageProposal>, Error> {
+    if let PowerDamageParticipant::ControllerOfTarget(slot) = recipient {
+        if source != PowerDamageParticipant::Target(slot) || mode != CreatureDamageMode::OneSided
+            || !entry.targets_checked
+        {
+            return Err(invalid_state("creature-to-controller damage lost its original target preflight"));
+        }
+        // The tap instruction may change the tapped predicate. The sole target
+        // was already legal when the spell entered resolution.
+        let Some(crate::game::wire::Target::Object { object }) =
+            bindings::current_bound_target(state, entry, usize::from(slot))?
+        else { return Ok(Vec::new()) };
+        return crate::game::combat::creature_damage::prepare_power_to_own_controller(state, catalog, object);
+    }
     if recipient == PowerDamageParticipant::Itself {
         if source != PowerDamageParticipant::EachCreature || mode != CreatureDamageMode::OneSided {
             return Err(invalid_state("invalid paired creature power damage"));
@@ -374,6 +387,28 @@ fn per_player_battlefield_counts(
         }).collect()
 }
 
+fn skips_protected_player_clause(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    recipient: &crate::game::artifacts::RecipientRef,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::RecipientRef;
+    use crate::game::effects::{admission, resolution_ability};
+    if *recipient != (RecipientRef::AnnouncedTarget { slot: 0 }) {
+        return Ok(false);
+    }
+    let Some(ability) = resolution_ability(catalog, entry)? else { return Ok(false); };
+    if !admission::exact_player_draw_loss_and_counter(ability, &ability.target_groups) {
+        return Ok(false);
+    }
+    let requirement = &ability.target_groups[0].requirement;
+    let Some(target) = bindings::current_bound_target(state, entry, 0)? else { return Ok(true); };
+    Ok(!crate::game::actions::target_is_legal(
+        state, catalog, bindings::target_context(entry), requirement, &target,
+    )?)
+}
+
 pub(crate) fn prepare(
     state: &State,
     catalog: &Catalog,
@@ -477,10 +512,29 @@ pub(crate) fn prepare(
                     let Some(EventKind::Damage { source, target: DamageTarget::Player(seat),
                         dealt, combat: true, .. }) = events::event_at(state, event).map(|row| &row.kind)
                     else { return Err(invalid_state("combat opponent damage lacks original player damage")); };
-                    if source.object != entry.object.source || *dealt == 0 || *seat == entry.object.controller {
+                    use crate::game::artifacts::{AbilityKind,DamageDealtFilter,TriggerEvent};
+                    if *dealt==0 || *seat==entry.object.controller {
                         return Err(invalid_state("invalid combat damage source or recipient"));
                     }
-                    (binding.source()?, *dealt, Some(*seat))
+                    let commander=super::super::resolution_ability(catalog,entry)?.is_some_and(|ability|
+                        matches!(&ability.kind,AbilityKind::Triggered {event:TriggerEvent::DamageDealtFiltered {
+                            filter,batch:false,limit:None,intervening:None,
+                        }} if *filter==DamageDealtFilter::controlled_commander_hits_opponent())
+                    );
+                    let dealer=if commander {
+                        let dealer=source.object.filter(|_|source.keywords.commander.is_some()
+                            && source.controller==entry.object.controller)
+                            .ok_or_else(||invalid_state("commander damage lost its exact recorded dealer"))?;
+                        events::damage_source_for_resolution(state,catalog,dealer,Some(*source))
+                            .map_err(|e|effect_error(entry,e))?
+                            .ok_or_else(||invalid_state("commander damage lost its current or last-known source"))?
+                    } else {
+                        if source.object!=entry.object.source {
+                            return Err(invalid_state("repeat combat damage changed its original dealer"));
+                        }
+                        binding.source()?
+                    };
+                    (dealer, *dealt, Some(*seat))
                 }
                 (CanonicalEffect::AttackerDamageEachOpponent { amount }, TriggerContext::Attack { attacker, .. }) => {
                     events::attack_recipient_for_trigger(state, &entry.trigger_context)
@@ -545,6 +599,28 @@ pub(crate) fn prepare(
             let target = bindings::defending_player_for_trigger(state, entry)?.map(DamageTarget::Player);
             let amount = binding.magnitude(&Magnitude::Expression(amount.clone()))?;
             Some(PreparedCanonicalEffect::Damage(uniform_damage_proposals(binding.source()?, target, amount)))
+        }
+        CanonicalEffect::DamagePlayerAndCreatures { target, player_damage, creature_damage } => {
+            use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+            use crate::game::layers::{MatchContext, select_battlefield};
+            use crate::game::state::Zone;
+            bindings::validate_targeted_damage_source(entry)?;
+            let Some(DamageTarget::Player(player)) =
+                legal_damage_target(state, catalog, entry, usize::from(*target))?
+            else {
+                return Ok(Some(PreparedCanonicalEffect::Damage(Vec::new())));
+            };
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController, ..Default::default()
+            };
+            let context = MatchContext { controller: player, source: entry.object.source };
+            let creatures = select_battlefield(state, catalog, &predicate, context)?;
+            let doses = std::iter::once((DamageTarget::Player(player), *player_damage))
+                .chain(creatures.into_iter().map(|object| (DamageTarget::Object(object), *creature_damage)));
+            let proposals = super::damage_proposals_from_targets(binding.source()?, doses);
+            checked_damage_total(&proposals)?;
+            Some(PreparedCanonicalEffect::Damage(proposals))
         }
         CanonicalEffect::DamageCombatParticipant { amount } => {
             use crate::game::combat::CombatEvent;
@@ -649,6 +725,19 @@ pub(crate) fn prepare(
                 DamageAuthority::TappedSourceController => {
                     bindings::validate_tapped_controller_source(entry)?
                 }
+                DamageAuthority::DeclaredAttackPlayerOrPlaneswalker => {
+                    use crate::game::combat::{AttackRecipient, AttackedPermanentKind};
+                    let recipient = events::attack_recipient_for_trigger(state, &entry.trigger_context)
+                        .map_err(|error| effect_error(entry, error))?;
+                    let can_damage = match recipient {
+                        Some(AttackRecipient::Player(_)) => true,
+                        Some(AttackRecipient::Object(object)) => object.permanent.kind == AttackedPermanentKind::Planeswalker,
+                        None => false,
+                    };
+                    if !can_damage {
+                        return Ok(Some(PreparedCanonicalEffect::Damage(Vec::new())));
+                    }
+                }
                 DamageAuthority::DeclaredAttack | DamageAuthority::FixedSetSource => {}
             }
             if operand.recipients.as_slice() == [crate::game::artifacts::RecipientRef::OccurrenceController]
@@ -685,6 +774,9 @@ pub(crate) fn prepare(
                             .map_err(|error| effect_error(entry, error))?;
                         attacker
                     }
+                    TriggerContext::BlockPair { .. } | TriggerContext::None if occurrence_power
+                        && bindings::blocked_attacker(state, entry).is_ok() =>
+                        bindings::blocked_attacker(state, entry)?,
                     TriggerContext::SubscribedZone { subject, event } if occurrence_power
                         && matches!(events::event_at(state, event).map(|row| &row.kind),
                             Some(EventKind::ZoneChanged {
@@ -775,6 +867,9 @@ pub(crate) fn prepare(
             }
         }
         CanonicalEffect::Draw { amount: expr, recipient } => {
+            if skips_protected_player_clause(state, catalog, entry, recipient)? {
+                return Ok(Some(PreparedCanonicalEffect::DrawMany { plan: Vec::new() }));
+            }
             let amount = binding.magnitude(expr)?;
             if matches!(recipient, crate::game::artifacts::RecipientRef::ContextPlayer)
                 && let Some(player) = events::occurrences::grouped_attack_drawer(state, catalog, entry)
@@ -845,6 +940,11 @@ pub(crate) fn prepare(
             recipients,
             gain: companion,
         }) => {
+            if skips_protected_player_clause(state, catalog, entry, recipients)? {
+                return Ok(Some(PreparedCanonicalEffect::Life(events::LifeBatch {
+                    losses: Vec::new(), gain: LifeGainPlan::None, source: None, cause,
+                })));
+            }
             let seats = binding
                 .bind_players(recipients, "normalized life loss requires an affected player")?;
             let losses = if let Magnitude::Expression(AmountExpr::OpponentLifeLoss(loss)) = amount {
@@ -1216,14 +1316,37 @@ mod tests {
 
     #[test]
     fn repeated_combat_damage_excludes_the_original_player_and_rejects_noncombat() {
-        use crate::game::events::{EventKind, TriggerContext, TriggerId, TriggerReceiptId};
-        let (catalog, mut state) = setup_with_players(
-            vec![creature_def("alpha", 4, 4)], vec![("alpha", A, Zone::Battlefield)], 3,
-        );
+        use crate::game::artifacts::TriggerEvent;
+        use crate::game::events::{
+            Cardinality, EventKind, SelfCombatDamageRecipient, SourceRoster, Subscription,
+            Timing, TriggerContext, TriggerId, TriggerReceiptId,
+        };
+        let mut creature = creature_def("alpha", 4, 4);
+        let ability = format!("{}:repeat", creature.id);
+        creature.abilities.push(fixture_ability(
+            ability.clone(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfCombatDamage {
+                        recipient: SelfCombatDamageRecipient::Player,
+                        opponents_only: true,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            },
+            vec![],
+            vec![Operation::RepeatCombatDamageToOtherOpponents],
+        ));
+        let (catalog, mut state) =
+            setup_with_players(vec![creature], vec![("alpha", A, Zone::Battlefield)], 3);
         let object = ref_of(&state, "alpha");
         let source = events::damage_source_for_object(&state, &catalog, object).unwrap().unwrap();
         let mut entry = make_entry("alpha", object, vec![]);
         entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program.ability = Some(ability);
         entry.trigger_source_damage = Some(source);
         for combat in [true, false] {
             let event = events::emit(&mut state, EventKind::Damage {
@@ -2242,6 +2365,33 @@ mod tests {
                 assert!(!events::has_death_exile_mark(&state.death_exile_marks, next, state.turn_sequence()));
             }
         }
+    }
+
+    #[test]
+    fn excess_treasure_reads_actual_damage_and_binds_the_original_creature_only_when_required() {
+        use crate::game::effects::normalized::committed_excess_damage;
+        let (catalog, mut state) = setup_with_players(
+            vec![spell_def("source",vec![TargetRequirement::Creature],vec![Operation::Damage {amount:6,target:0}]),
+                creature_def("victim",2,4),creature_def("other",1,1)],
+            vec![("source",A,Zone::Hand),("victim",B,Zone::Battlefield),("other",B,Zone::Battlefield)],2,
+        );
+        let source=state.card(state.objects_in(A,Zone::Hand)[0]).unwrap().reference();
+        let source=state.move_object(source,Zone::Stack,Some(A)).unwrap();
+        let victim=ref_of(&state,"victim");
+        let other=ref_of(&state,"other");
+        state.mark_damage(victim,1,false).unwrap();
+        let entry=make_entry("source",source,vec![Target::Object { object:victim }]);
+        let effect=crate::game::artifacts::effect_operands::normalize(
+            Operation::Damage {amount:6,target:0}).unwrap();
+        let Some(PreparedCanonicalEffect::Damage(proposals))=prepare(&state,&catalog,&entry,&effect,None).unwrap()
+        else {panic!("expected one authorized original damage packet");};
+        let events::DamageProgress::Complete(draft)=events::prepare_damage_with_catalog(&state,&catalog,proposals).unwrap()
+        else {panic!("ordinary damage needs no reply");};
+        assert_eq!(committed_excess_damage(&state,&catalog,&entry,&draft,Some(victim)).unwrap(),3);
+        assert_eq!(committed_excess_damage(&state,&catalog,&entry,&draft,None).unwrap(),3);
+        assert_eq!(committed_excess_damage(&state,&catalog,&entry,&draft,Some(other)).unwrap(),0);
+        let stale=ObjectRef {incarnation:victim.incarnation+1,..victim};
+        assert_eq!(committed_excess_damage(&state,&catalog,&entry,&draft,Some(stale)).unwrap(),0);
     }
 
     #[test]

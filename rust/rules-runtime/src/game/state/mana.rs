@@ -657,6 +657,14 @@ impl State {
         Ok(())
     }
 
+    /// An explicit instruction to lose unspent mana removes every lot.
+    pub(crate) fn empty_mana_pool(&mut self, seat: SeatId) -> Result<(), StateError> {
+        let player = self.player_mut(seat)?;
+        player.mana = ManaPool::default();
+        player.mana_lots.clear();
+        Ok(())
+    }
+
     /// Clears unretained mana for every player at a turn boundary while keeping
     /// lots whose `retain_until` window outlives `boundary` (CR 106.4 / CR 514.2).
     /// Recomputes `player.mana` strictly from surviving lots so pool and
@@ -789,11 +797,13 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
             }
             Some(ManaSpendRestriction::SpellTypesAny(_)) => &mut tiers.spell_types_any,
             Some(
-                ManaSpendRestriction::AbilityAny
+                ManaSpendRestriction::AbilityAny | ManaSpendRestriction::NoncastPayment
                 | ManaSpendRestriction::AbilityTypesAny(_)
                 | ManaSpendRestriction::BattlefieldAbilityTypesAny(_)
                 | ManaSpendRestriction::KickedSpellOnly
                 | ManaSpendRestriction::SpellSubtypesAny(_)
+                | ManaSpendRestriction::PlaneswalkerSpellSubtypesAny(_)
+                | ManaSpendRestriction::CreatureCastRider(_)
                 | ManaSpendRestriction::CreatureSpellSubtype(_)
                 | ManaSpendRestriction::AbilitySubtypesAny(_)
                 | ManaSpendRestriction::ChosenMonocoloredSpell
@@ -806,6 +816,8 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
                 | ManaSpendRestriction::EquipmentSpellOrEquip
                 | ManaSpendRestriction::ColorlessEldraziSpellOrAbility
                 | ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX
+                | ManaSpendRestriction::CreatureSpellManaValueAtLeastFourOrPrintedX
+                | ManaSpendRestriction::OwnCommanderSpell
                 | ManaSpendRestriction::MonocoloredSpellOfColor(_)
                 | ManaSpendRestriction::SpellTypesNone(_)
                 | ManaSpendRestriction::LegendarySpell

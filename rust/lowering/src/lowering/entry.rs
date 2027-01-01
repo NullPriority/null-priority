@@ -3,6 +3,7 @@
 //! Faithfully mirrors `scripts/native_pack/entry.py`, `entry_extensions.py`, and
 //! `quorune/` entry descriptors directly into `_np_rules_native::game::artifacts::entry::EntryRule`.
 
+mod external_tap_state;
 pub(crate) mod paid_copy;
 
 use serde_json::{Map, Value};
@@ -2402,6 +2403,16 @@ pub fn lower_entry(
         SELF_ENTRY_COUNTER_HANDLER_ID => {
             lower_fixed_self_entry_counter(handler, ctx.schema_version)?
         }
+        "replacement.zone.initial_day.v1" => {
+            require_capabilities(ability, &["card_form.initial_day_as_enters"], "initial day")?;
+            let map = has_exact_keys(handler, ENVELOPE_ONLY_KEYS, "initial day entry")?;
+            if ctx.schema_version != 6 || ability.active_zone != "all"
+                || !is_version_one(&map["schema_version"]) || map["event"] != "zone.change"
+            {
+                return Err(LoweringError::native("initial day requires the exact entering card"));
+            }
+            Some(EntryRule::InitialDay)
+        }
         ENTRY_DESIGNATION_HANDLER_ID => lower_entry_designation(ctx, ability, handler)?,
         _ if ctx.schema_version < 6 => None,
         super::saga::READ_AHEAD_HANDLER_ID => {
@@ -2746,6 +2757,9 @@ fn lower_external_entry_state_v2(
         EXTERNAL_ENTRY_STATE_V2_KEYS,
         "external-entry-state.v2 handler",
     )?;
+    if let Some(rule) = external_tap_state::lower(ability, map)? {
+        return validate_entry_rule(rule);
+    }
     if exact_u32(&map["schema_version"], "external-entry-state.v2 schema_version")? != 2
         || map["event"].as_str() != Some("zone.change")
         || !exact_bool(&map["tapped"], "external-entry-state.v2 tapped")?
@@ -4907,7 +4921,7 @@ mod tests {
             }) if quantity.domain == QueryDomain::Graveyard { scope: ZoneScope::Controller }
         ));
 
-        // Inferno Project: reduction="total_mana_value" is not represented in QueryReduction
+        // Inferno Project sums the mana values of instant and sorcery cards in the controller's graveyard.
         let inferno_project = dynamic_query_ability(json!({
             "schema_version": 2,
             "scope": "controller_zone",
@@ -4924,7 +4938,28 @@ mod tests {
                 "token": false
             }
         }));
-        assert!(lower_entry(&ctx, &inferno_project).is_err());
+        assert!(matches!(
+            lower_entry(&ctx, &inferno_project).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current },
+                    coefficient: 1, offset: 0,
+                },
+            }) if quantity == (QueryQuantity {
+                domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+                predicate: ObjectPredicate {
+                    zones: vec![_np_rules_native::game::state::Zone::Graveyard],
+                    types_any: vec![_np_rules_native::game::artifacts::CardType::Instant,
+                        _np_rules_native::game::artifacts::CardType::Sorcery],
+                    token: Some(false), ..Default::default()
+                },
+                reduction: QueryReduction::SumManaValue,
+            })
+        ));
+        let mut hidden = inferno_project.clone();
+        hidden.handlers[0]["amount_spec"]["quantity"]["query"]["zones"] = json!(["library"]);
+        assert!(lower_entry(&ctx, &hidden).is_err());
 
         // Voracious Wurm / Cryptborn Horror / Storm Entity lower to exact TurnHistory metrics.
         // Self-exclusion for `TurnMetric::SpellsCast` on `origin == Zone::Stack` is live in

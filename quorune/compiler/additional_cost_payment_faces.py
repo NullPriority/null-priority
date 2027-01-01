@@ -56,6 +56,55 @@ def _sacrifice_flashback_face(
     )
 
 
+def _aftermath_additional_cost_face(
+    *, record, face_id, face_name, oracle_text, material_rows, effect_template,
+    trusted_mechanics, capability_registry, capability_profile, residuals,
+):
+    """Compose the selected back face's existing cast authority and price."""
+    from ..cast_lifecycles import FixedCastLifecycleKind, compile_fixed_cast_lifecycle
+    from .cast_lifecycle_nodes import fixed_cast_lifecycle_keyword_node
+    from .spell_additional_cost_templates import fixed_sacrifice_additional_cost_template
+
+    if (
+        record.layout != "split"
+        or len(record.faces) != 2
+        or face_id != record.faces[1].get("name")
+        or len(material_rows) != 3
+    ):
+        return None
+
+    line, material, span = material_rows[0]
+    lifecycle = compile_fixed_cast_lifecycle(
+        material_line=material, oracle_line=line, line_index=span.line - 1,
+    )
+    if lifecycle is None or lifecycle.kind is not FixedCastLifecycleKind.AFTERMATH:
+        return None
+    rows = material_rows[1:]
+    price = fixed_sacrifice_additional_cost_template(rows[0][1])
+    if price is None:
+        return None
+
+    pending = list(residuals)
+    scope = dict(capability_registry=capability_registry, capability_profile=capability_profile)
+    spell = typed_additional_cost_spell_node(
+        node_id=f"{face_id}:n{rows[0][2].line}", rows=rows,
+        card_name=face_name or record.name, effect_template=effect_template,
+        trusted_mechanics=trusted_mechanics, residuals=pending, **scope,
+    )
+    if spell is None or not spell.exact or spell.cost != price.cost_schema:
+        return None
+    keyword = fixed_cast_lifecycle_keyword_node(
+        record=record, face_id=face_id, node_id=f"{face_id}:n{span.line}", line=line,
+        material_line=material, span=span, mechanics=("aftermath",), residuals=pending, **scope,
+    )
+    if keyword is None or not keyword.exact:
+        return None
+    return OracleFaceIR(
+        face_id=face_id, face_name=face_name, oracle_text=oracle_text,
+        nodes=(keyword, spell), residuals=tuple(pending),
+    )
+
+
 def _sacrifice_rider_face(
     *, record, face_id, face_name, oracle_text, material_rows, effect_template,
     trusted_mechanics, capability_registry, capability_profile, residuals,
@@ -208,6 +257,9 @@ def compile_typed_additional_cost_face(
         "record": record, "face_id": face_id, "face_name": face_name,
         "oracle_text": oracle_text, "material_rows": material_rows,
     }
+    aftermath = _aftermath_additional_cost_face(**face, **context)
+    if aftermath is not None:
+        return aftermath
     priced_token = compile_sacrifice_credit_with_token(
         **face, **context, type_line=type_line, keywords=keywords, compile_inner=compile_inner,
         trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,

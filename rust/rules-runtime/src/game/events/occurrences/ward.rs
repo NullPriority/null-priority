@@ -115,6 +115,14 @@ pub(crate) fn ward_receipt(
                 matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, controller, .. })
                     if stack == against && controller == actor)
             }),
+        EventKind::Scheduler(SchedulerEvent::StackTargetsChanged { stack, previous, replacements, .. }) =>
+            against == *stack
+                && !previous.contains(&(crate::game::wire::Target::Object { object: source }))
+                && replacements.contains(&(crate::game::wire::Target::Object { object: source }))
+                && super::super::journal(state).iter().take_while(|event| event.id < parent.id).any(|event| {
+                    matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, controller, .. })
+                        if stack == against && controller == actor)
+                }),
         _ => false,
     };
     let discovery = event_at(state, trigger.discovery?)?;

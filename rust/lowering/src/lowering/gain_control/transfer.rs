@@ -53,6 +53,70 @@ pub(crate) fn lower_give_control(
     ))
 }
 
+pub(crate) fn lower_give_control_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let expected = serde_json::json!({"controller":"$target.0","exclude_source":"$source.zone_object",
+        "op":"give_control_set","schema_version":1,"scope":"other_controlled_permanents","source":"$source"});
+    if ctx.schema_version < 6 || expected.as_object() != Some(map)
+        || targets != [TargetRequirement::OpponentPlayer]
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self"
+            && ability.active_zone == "battlefield" && ability.event_condition.is_none()
+            && ability.effects.as_slice() == [Value::Object(map.clone())])
+        || !ctx.has_capability("continuous.control.fixed_recipient")
+        || !ctx.has_capability("continuous.control.fixed_resolution")
+        || !ctx.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("group transfer needs its original self-entry and opponent target"));
+    }
+    Ok(Operation::GiveOtherControlledPermanents)
+}
+
+/// Permanently transfer the source or announced permanent to a different
+/// live player chosen by the resolving controller. The recipient is untargeted.
+pub(crate) fn lower_choose_control_recipient(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::ControlTarget;
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    use _np_rules_native::game::state::Zone;
+
+    let invalid = || err("control recipient requires its exact resolving controller and subject");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let version = map.get("schema_version").and_then(Value::as_u64);
+    require_exact_keys(map, &["op","schema_version","card","player","opponent_only"], "control recipient")?;
+    if ctx.schema_version < 6 || ctx.has_instruction_children()
+        || str_field(map, "op") != Some("choose_control_recipient")
+        || str_field(map, "player") != Some("$controller")
+        || !ability.has_capability("continuous.control.fixed_recipient")
+        || !ability.has_capability("continuous.control.fixed_resolution")
+        || !ability.effects.iter().any(|effect| effect.as_object() == Some(map))
+    {
+        return Err(invalid());
+    }
+    let target = match (version, str_field(map, "card"), map["opponent_only"].as_bool(),
+        ability.event.as_str(), ability.active_zone.as_str())
+    {
+        (Some(1), Some("$source.zone_object"), Some(true), "permanent.enter.self" | "activate", "battlefield")
+            if targets.is_empty() && ability.target_schema.is_none() => ControlTarget::Source,
+        (Some(2), Some("$target.0"), Some(true), "resolve", "stack")
+        | (Some(3), Some("$target.0"), Some(false), "activate", "battlefield")
+            if ability.has_capability("target.revalidate_resolution")
+                && matches!(targets, [TargetRequirement::Object { predicate }]
+                    if predicate.zones == [Zone::Battlefield]
+                        && predicate.controller == ControllerRelation::ContextController)
+            => ControlTarget::Target { slot: 0 },
+        _ => return Err(invalid()),
+    };
+    Ok(Operation::ChooseControlRecipient { target })
+}
+
 const EXCHANGE_PERMANENT_CONTROL_SCOPES: &[&str] = &[
     "controller_and_opponent_land",
     "own_artifact_or_creature_for_small_opponent_creature",
@@ -161,6 +225,22 @@ pub(crate) fn lower_restore_owner_control(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "schema_version", "scope", "source"], "restore_owner_control")?;
+    if str_field(map, "scope") == Some("nontoken_permanents") {
+        let expected = serde_json::json!({"all":[{"field":"step","op":"eq","value":"end_step"}]});
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || str_field(map,"op") != Some("restore_owner_control")
+            || str_field(map,"source") != Some("$source")
+            || map["schema_version"].as_u64() != Some(1)
+            || !ctx.has_capability("continuous.control.fixed_owner_restoration")
+            || !ctx.has_capability("continuous.control.fixed_resolution")
+            || !ctx.current_ability.is_some_and(|ability| ability.event == "step.begin"
+                && ability.active_zone == "battlefield" && ability.event_condition.as_ref() == Some(&expected)
+                && ability.target_schema.is_none() && ability.effects.as_slice() == [Value::Object(map.clone())])
+        {
+            return Err(err("nontoken restoration requires its untargeted each-end-step trigger"));
+        }
+        return Ok(Operation::RestoreNontokenPermanentControlToOwners);
+    }
     if str_field(map, "scope") == Some("permanents") {
         const PRINTED: &str = "II — Each player gains control of all permanents they own.";
         let (Some(ability), Some(face)) = (ctx.current_ability, ctx.face) else {
@@ -294,6 +374,39 @@ mod tests {
 
     fn as_map(v: &Value) -> &Map<String, Value> {
         v.as_object().expect("test json must be object")
+    }
+
+    #[test]
+    fn opponent_cohort_transfer_and_nontoken_restoration_keep_exact_trigger_roles() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        let record=CardRecord::default();
+        let program=CardProgram::default();
+        let transfer=serde_json::json!({"controller":"$target.0","exclude_source":"$source.zone_object",
+            "op":"give_control_set","schema_version":1,"scope":"other_controlled_permanents","source":"$source"});
+        let mut ability=AbilityIR { event:"permanent.enter.self".into(),active_zone:"battlefield".into(),
+            effects:vec![transfer.clone()],
+            capability_dependencies:["continuous.control.fixed_recipient","continuous.control.fixed_resolution",
+                "target.revalidate_resolution","continuous.control.fixed_owner_restoration"].map(str::to_owned).to_vec(),
+            ..AbilityIR::default() };
+        {
+            let mut ctx=LoweringContext::new(&record,&program,6); ctx.current_ability=Some(&ability);
+            assert_eq!(lower_give_control_set(&ctx, transfer.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],&mut vec![]).unwrap(),Operation::GiveOtherControlledPermanents);
+            assert!(lower_give_control_set(&ctx, transfer.as_object().unwrap(),
+                &[TargetRequirement::Player],&mut vec![]).is_err());
+        }
+        let restore=serde_json::json!({"op":"restore_owner_control","schema_version":1,
+            "scope":"nontoken_permanents","source":"$source"});
+        ability.event="step.begin".into();
+        ability.effects=vec![restore.clone()];
+        ability.event_condition=Some(serde_json::json!({"all":[{"field":"step","op":"eq","value":"end_step"}]}));
+        let mut ctx=LoweringContext::new(&record,&program,6); ctx.current_ability=Some(&ability);
+        assert_eq!(lower_restore_owner_control(&ctx,restore.as_object().unwrap(),&[],&mut vec![]).unwrap(),
+            Operation::RestoreNontokenPermanentControlToOwners);
+        ability.event_condition=Some(serde_json::json!({"field":"step","op":"eq","value":"upkeep"}));
+        let mut ctx=LoweringContext::new(&record,&program,6);
+        ctx.current_ability=Some(&ability);
+        assert!(lower_restore_owner_control(&ctx,restore.as_object().unwrap(),&[],&mut vec![]).is_err());
     }
 
     #[test]

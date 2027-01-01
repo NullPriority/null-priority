@@ -268,6 +268,121 @@ pub(crate) fn counter_then_permanent_clause(instructions: &[Operation]) -> bool 
     )
 }
 
+/// Closed repeatable-three modal programs retain zero or one flat target per branch.
+pub(crate) fn uses_occurrence_local_modes(ability: &super::AbilityDefinition, version: u16) -> bool {
+    version >= 6 && matches!(ability.kind, super::AbilityKind::Spell) && ability.allow_repeat_modes
+        && ability.effective_mode_bounds() == Some((3, 3)) && ability.modes.len() == 3
+        && ability.instructions.is_empty() && ability.targets.is_empty() && ability.target_groups.is_empty()
+        && ability.modes.iter().all(|mode| !mode.instructions.is_empty()
+            && mode.target_groups.is_empty() && mode.targets.len() <= 1 && !mode.distinct_this_turn)
+}
+
+/// Each picked branch contributes exactly one instruction and one independently chosen target.
+pub(crate) fn is_exact_monocolored_mode_return(ability: &super::AbilityDefinition, version: u16) -> bool {
+    use super::{AbilityKind, CardType, ObjectPredicate};
+    use super::instruction::GoadCreatureScope;
+    use super::object_predicate::TargetPredicateFilter;
+    use crate::game::layers::Modifier;
+    use crate::game::state::Zone;
+
+    let [graveyard, creature, player] = ability.modes.as_slice() else { return false };
+    version >= 6 && matches!(ability.kind, AbilityKind::Spell) && ability.allow_repeat_modes
+        && ability.effective_mode_bounds() == Some((3, 3))
+        && ability.instructions.is_empty() && ability.targets.is_empty() && ability.target_groups.is_empty()
+        && ability.modes.iter().all(|mode| mode.target_groups.is_empty() && !mode.distinct_this_turn)
+        && graveyard.targets == [TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Instant, CardType::Sorcery],
+                target_predicate: Some(TargetPredicateFilter::Monocolored),
+                ..Default::default()
+            },
+            maximum_mana_value: None,
+        }]
+        && graveyard.instructions == [Operation::ReturnToHand { target: 0 }]
+        && creature.targets == [TargetRequirement::Creature]
+        && creature.instructions == [Operation::ModifyTarget {
+            target: 0, modifier: Modifier { power: -3, toughness: -3, ..Default::default() },
+            condition: None,
+        }]
+        && player.targets == [TargetRequirement::Player]
+        && player.instructions == [Operation::GoadCreatures { scope: GoadCreatureScope::TargetPlayer }]
+}
+
+pub(crate) fn damage_then_tap_next_untap(instructions: &[Operation]) -> bool {
+    matches!(instructions, [
+        Operation::Damage { amount: 1.., target: 0 },
+        Operation::TapTarget { target: 1 },
+        Operation::ProhibitNextUntap { target: 1, steps: 1 },
+    ])
+}
+
+pub(crate) fn independent_combat_prevention(instructions: &[Operation]) -> bool {
+    use super::instruction::{DamagePreventionKind as Kind, DamagePreventionMode as Mode,
+        DamagePreventionSubject as Subject};
+    use super::prevention_scope::{DamagePreventionScope, ScopeObjectRef};
+
+    matches!(instructions, [
+        Operation::CreateDamagePreventionShield {
+            subject: Subject::Any, mode: Mode::All, damage_kind: Kind::Combat,
+            application_group: None, scope: Some(scope), aftermath: None,
+        },
+        Operation::CreateDamagePreventionShield {
+            subject: Subject::Target { slot: 1 }, mode: Mode::All, damage_kind: Kind::Combat,
+            application_group: None, scope: None, aftermath: None,
+        },
+    ] if *scope == DamagePreventionScope {
+        source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
+        source_characteristics_all: vec!["creature".into()],
+        ..Default::default()
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OrderedDrawTargetPlan {
+    Converge,
+    Destruction,
+}
+
+impl OrderedDrawTargetPlan {
+    pub(crate) fn for_body(instructions: &[Operation]) -> Option<Self> {
+        use super::recipient::{DestructionBatch, RegenerationPolicy};
+        use crate::game::state::Zone;
+        match instructions {
+            [
+                Operation::DrawForAmount { target: 0, amount: AmountExpr::Captured(BoundAmountRef::CastManaColorCount) },
+                Operation::DamageAmount { target: 1, amount: AmountExpr::Captured(BoundAmountRef::CastManaColorCount) },
+                Operation::GainLifeAmount { amount: AmountExpr::Captured(BoundAmountRef::CastManaColorCount),
+                    recipient: RecipientRef::Controller },
+            ] => Some(Self::Converge),
+            [
+                Operation::DestructionBatch { batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Allowed,
+                }},
+                Operation::DrawFor { amount: 4, recipient: RecipientRef::AnnouncedTarget { slot: 1 }},
+                Operation::ExtraTurn { recipient: RecipientRef::Controller },
+                Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None },
+            ] => Some(Self::Destruction),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn matches_targets(self, targets: &[TargetRequirement]) -> bool {
+        use super::ObjectPredicate;
+        use crate::game::state::Zone;
+        match self {
+            Self::Converge => targets == [TargetRequirement::Player, TargetRequirement::AnyTarget],
+            Self::Destruction => targets == [
+                TargetRequirement::Object { predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], ..Default::default()
+                }},
+                TargetRequirement::Player,
+            ],
+        }
+    }
+}
+
 /// Returns the maximum number of declared target slots permitted for a V6+
 /// instruction body that uses an admitted multi-target plan.
 pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Option<usize> {
@@ -293,7 +408,10 @@ pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Op
     ]) {
         return Some(2);
     }
-    if counter_then_permanent_clause(instructions) || matches!(instructions, [
+    if damage_then_tap_next_untap(instructions)
+        || OrderedDrawTargetPlan::for_body(instructions).is_some()
+        || independent_combat_prevention(instructions)
+        || counter_then_permanent_clause(instructions) || matches!(instructions, [
         Operation::DamageAmount { target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
         Operation::DrawForAmount { target: 1, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
     ]) {

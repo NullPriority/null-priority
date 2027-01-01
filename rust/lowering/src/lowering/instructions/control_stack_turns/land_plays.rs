@@ -46,6 +46,8 @@ pub(crate) fn lower_additional_land_play(
         ));
     }
     match as_u16(&map["additional_land_plays"]) {
+        Some(2) if ctx.current_mode.is_some() && is_entwined_land_play_mode(ctx, map)? =>
+            Ok(Operation::AdditionalLandPlays { count: 2 }),
         Some(1) => Ok(Operation::AdditionalLandPlay),
         Some(count @ (2 | 3)) if ctx.current_instruction_index == Some(0)
             && ctx.current_mode.is_none() && !ctx.has_instruction_children()
@@ -56,6 +58,38 @@ pub(crate) fn lower_additional_land_play(
         }
         _ => Err(err("multi-play allowance needs its exact single resolving instruction")),
     }
+}
+
+fn is_entwined_land_play_mode(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>,
+) -> LoweringResult<bool> {
+    let (Some(ability), Some(ordinal)) = (ctx.current_ability, ctx.current_mode) else {
+        return Ok(false);
+    };
+    let Some(schema) = ability.target_schema.as_ref() else { return Ok(false); };
+    if ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || !ability.effects.is_empty() || !ability.has_capability("casting.additional_cost.entwine_fixed_modes")
+    {
+        return Ok(false);
+    }
+    let modes = crate::lowering::targets::lower_mode_schema(ctx, schema)?;
+    if modes.mode_count != 1 || modes.min_modes != 1 || !matches!(modes.max_modes,1|2)
+        || modes.allow_repeat_modes || modes.branches.len() != 2
+    {
+        return Ok(false);
+    }
+    let Some(branch) = modes.branches.iter().find(|branch| branch.mode_id == u16::from(ordinal)) else {
+        return Ok(false);
+    };
+    if !modes.branches.iter().all(|branch| branch.targets.is_empty() && branch.target_groups.is_empty()
+        && branch.effects.len() == 1)
+        || branch.effects[0].as_object() != Some(map)
+    {
+        return Ok(false);
+    }
+    Ok(crate::lowering::costs::lower_spell_cost(ctx, ability)?
+        .is_some_and(|cost| cost.entwine.is_some_and(|price|
+            price.mode_ids.iter().map(|mode| mode.0).eq(modes.branches.iter().map(|branch| branch.mode_id)))))
 }
 
 #[cfg(test)]
@@ -76,6 +110,7 @@ mod tests {
             ability_id: "test:0".to_string(),
             event: event.to_string(),
             active_zone: active_zone.to_string(),
+            trust_level: "trusted".into(),
             capability_dependencies: capabilities.iter().map(|s| (*s).to_string()).collect(),
             effects,
             ..Default::default()
@@ -108,6 +143,44 @@ mod tests {
 
     fn as_map(v: &Value) -> &Map<String, Value> {
         v.as_object().expect("test json must be object")
+    }
+
+    #[test]
+    fn entwined_land_allowance_stays_in_its_single_untargeted_mode() {
+        let effect=json!({"op":"grant_cast_permission","additional_land_plays":2,"player":"$controller","schema_version":1});
+        let (record,mut program)=make_ctx_data("resolve","stack",&[
+            "land.play.additional.turn_duration", "casting.additional_cost.entwine_fixed_modes",
+            "choice.modal.fixed_nonrepeating", "library.search.fixed_counted",
+        ],Vec::new());
+        program.abilities[0].target_schema = Some(json!({
+            "mode_count":1,"min_modes":1,"max_modes":2,"modes":{
+                "mode_1":{"effects":[{"op":"search","count":{"minimum":0,"maximum":2},
+                    "destination":"hand","reveal":true,"schema_version":2,
+                    "selector":{"supertypes":["basic"],"types":["land"]},"shuffle_after":true,
+                    "shuffle_before_placement":false,"zone":"library"}],"mechanics":["fixed-counted-library-search"]},
+                "mode_2":{"effects":[effect.clone()],"mechanics":["temporary-additional-land-plays"]},
+            }
+        }));
+        program.abilities[0].cost_schema = Some(json!({"entwine":{"schema_version":1,
+            "mana":{"B":0,"C":0,"G":1,"GENERIC":2,"R":0,"U":0,"W":0},"mode_ids":["mode_1","mode_2"]}}));
+        let lower=|program:&CardProgram,mode| {
+            let ctx=LoweringContext::new(&record,program,6).for_ability(&program.abilities[0])
+                .unwrap().for_mode(mode).unwrap().for_instruction(0);
+            lower_additional_land_play(&ctx,as_map(&effect),&[],&mut Vec::new())
+        };
+        assert_eq!(lower(&program,1).unwrap(),Operation::AdditionalLandPlays {count:2});
+        assert!(lower(&program,0).is_err());
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap();
+        let native = crate::lowering::lower_modes(&ctx, ability.target_schema.as_ref().unwrap(), true,
+            &mut Vec::new(), &mut Vec::new()).unwrap();
+        assert_eq!((native.mode_count, native.min_modes, native.max_modes), (None,None,None));
+        assert_eq!(native.modes[1].instructions, [Operation::AdditionalLandPlays { count: 2 }]);
+        let mut invalid = program.clone();
+        invalid.abilities[0].target_schema.as_mut().unwrap()["min_modes"] = json!(2);
+        assert!(lower(&invalid,1).is_err());
+        program.abilities[0].cost_schema=None;
+        assert!(lower(&program,1).is_err());
     }
 
     #[test]

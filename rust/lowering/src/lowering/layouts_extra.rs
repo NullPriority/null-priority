@@ -108,6 +108,7 @@
 //!   - `Card.flipped: bool` (battlefield-only; cleared on leaving battlefield; copied per CR 707.2)
 //!   - `Operation::FlipSource` + Layer 1a flipped-face characteristic swap in `layers/facts.rs`
 
+pub(crate) mod preparation;
 pub(crate) mod type_lines;
 use super::context::{
     LoweringContext, LoweringError, LoweringResult, allow_keys, exact_bool, exact_i32,

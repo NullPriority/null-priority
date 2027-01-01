@@ -821,7 +821,7 @@ def _compiled_activated_effect(
     effect_template: Callable[..., tuple[Any, ...]],
     source_is_creature: bool = False,
 ) -> tuple[Any, ...]:
-    if re.fullmatch(r"Target creature['’]s owner shuffles it into their library[.]", " ".join(text.split()), re.I):
+    if re.fullmatch(r"Target creature['â€™]s owner shuffles it into their library[.]", " ".join(text.split()), re.I):
         from .fixed_owner_zone_move_templates import (
             FixedOwnerZoneMoveReference, FixedOwnerZoneMoveTemplate, _battlefield_owner_zone_target_schema,
         )
@@ -880,7 +880,7 @@ def _compiled_activated_effect(
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
     if re.fullmatch(
-        r"Exile the top card of each opponent['’]s library\. "
+        r"Exile the top card of each opponent['â€™]s library\. "
         r"Until end of turn, you may play one of those cards without paying its mana cost\.?",
         " ".join(text.split()),
         re.I,
@@ -1011,6 +1011,13 @@ def _activated_search_and_sequence_effect(
     allocation = fixed_announced_damage_template(text, card_name=card_name, allow_source_pronoun=True)
     if allocation is not None:
         return allocation
+    from .self_transform_templates import life_threshold_source_transform
+
+    threshold_transform = life_threshold_source_transform(
+        text, source_name=card_name, compile_fixed=lambda part: effect_template(part, card_name=card_name),
+    )
+    if threshold_transform is not None:
+        return threshold_transform
     transform=fixed_self_transform_effect_template(text,card_name=card_name)
     if transform is not None:return transform
     creature_power = fixed_creature_power_damage_effect_template(
@@ -1072,7 +1079,7 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     from .hand_or_top_reveal_activation import hand_or_top_reveal_activation
     from .revealed_hand_land_entry import compiled_activated_self_zone_move
 
-    source_is_land = "land" in type_line.casefold().partition("—")[0].split()
+    source_is_land = "land" in type_line.casefold().partition("â€”")[0].split()
     from ..rules.all_player_basic_search import template as collective_search_template
     from ..rules.equipment_search_attachment import template as equipment_search_template
 
@@ -1196,7 +1203,7 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),
     )
-    source_is_creature = "creature" in type_line.casefold().partition("—")[0].split()
+    source_is_creature = "creature" in type_line.casefold().partition("â€”")[0].split()
     template, effects, target_schema, mechanics = guarded or hand_or_top_reveal_activation(
         ability, material, public_timing=public_timing,
     ) or compile_activation_result(
@@ -1371,6 +1378,17 @@ def _activation_result_gate(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    if template == "activated-life-threshold-source-transform-v1":
+        from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
+
+        dependencies = resolution_condition_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost,
+        ) if ability.zones == ("battlefield",) else ()
+        if not dependencies:
+            return DependencyGate(blockers=("source-life-threshold-transform",))
+        return explicit_capabilities_gate(
+            dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
     from ..rules.random_hand_exile_cast import activation_gate as random_hand_exile_gate
     from ..rules.adjust_time_counter_choice import (

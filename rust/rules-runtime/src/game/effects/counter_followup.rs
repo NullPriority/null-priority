@@ -188,6 +188,20 @@ pub(super) fn spell_condition_met(
     };
     let controller = resolving.object.controller;
     match condition {
+        CounterSpellCondition::AtMostGreatestControlledPermanentManaValue => {
+            let read = layers::CharacteristicRead::new(state, catalog);
+            let Some(target_value) = actions::stack_spell_mana_value(&read, spell)? else {
+                return Err(invalid_state("resolution mana-value check lost the announced spell"));
+            };
+            for permanent in state.battlefield().filter(|card| card.controller == controller && !card.phased_out) {
+                if read.current(permanent.reference())?.and_then(|facts| facts.mana_value)
+                    .is_some_and(|value| target_value <= value)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
         CounterSpellCondition::ControllerPoisoned => {
             Ok(state.player_poison(spell.object.controller)
                 .map_err(invalid_state)? > 0)
@@ -681,6 +695,34 @@ pub(super) fn execute_with_options(
     Ok(completed(applied))
 }
 
+/// A suspended controller draw must still refer to the exact counter attempt.
+pub(super) fn optional_draw_receipt_matches(state: &State, entry: &StackEntry) -> bool {
+    let [Target::Stack { stack: target }] = entry.object.targets.as_slice() else {
+        return false;
+    };
+    let Some(snapshot) = entry.counter_target_snapshot.as_ref()
+        .filter(|snapshot| snapshot.stack == *target)
+    else {
+        return false;
+    };
+    let live = stack(state).iter().find(|candidate| candidate.id == *target);
+    if !snapshot.countered {
+        return live.is_some_and(|candidate| candidate.object.controller == snapshot.controller);
+    }
+    live.is_none() && events::journal(state).iter().any(|event| {
+        let EventKind::Scheduler(SchedulerEvent::StackConcluded { conclusion }) = &event.kind
+        else {
+            return false;
+        };
+        conclusion.stack == *target && conclusion.controller == snapshot.controller
+            && event.cause.and_then(|cause| events::event_at(state, cause)).is_some_and(|row| {
+                matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StackCountered {
+                    stack: removed, by,
+                }) if removed == *target && by == entry.id)
+            })
+    })
+}
+
 /// Evaluate static battlefield `cast.static.rule` uncounterable grants
 /// against `target_entry`. Returns immediately with zero heap allocations
 /// when no phased-in battlefield permanent carries an `Uncounterable` rule.
@@ -938,6 +980,12 @@ mod tests {
             target_def.abilities.push(activation);
             (Zone::Battlefield, StackKind::ActivatedAbility, StackKind::TriggeredAbility)
         } else {
+            if target_type == CardType::Creature {
+                target_def.card_types = vec![CardType::Creature];
+                target_def.power = Some(2);
+                target_def.toughness = Some(2);
+                target_def.abilities[0].instructions.clear();
+            }
             (Zone::Hand, StackKind::Spell, StackKind::Spell)
         };
         let target_ability = target_def.abilities.last().unwrap().id.clone();
@@ -1463,6 +1511,33 @@ mod tests {
     }
 
     #[test]
+    fn mana_value_counter_quotes_the_live_spell_and_rejects_a_changed_price() {
+        use crate::game::artifacts::quantity::BoundAmountRef;
+        let amount = AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue);
+        let operation = Operation::CounterUnlessPaidAmount { target: 0, amount, result: None };
+        let (catalog, mut state, entry, target) =
+            setup_stack_with_operation(operation, OPPONENT, OPPONENT, false, CardType::Instant);
+        let EffectProgress::Pending(pending) = super::super::resolve_next_instruction(
+            &mut state, &catalog, &entry,
+        ).unwrap() else { panic!("the targeted spell must offer a mana-value payment"); };
+        let super::super::PendingInstruction::CounterPayment { request } = pending.continuation.pending
+            else { panic!("the mana-value price belongs to the counter window"); };
+        assert_eq!(request.payer, OPPONENT);
+        assert_eq!(request.price.generic, 2);
+        assert!(stack(&state).iter().any(|entry| entry.id == target));
+        let mut wrong = request.clone();
+        wrong.price.generic = 1;
+        assert!(super::super::conditional_counter::validate_dynamic(&state,&entry,&wrong,0,2).is_err());
+        let answer = crate::game::wire::Selection { choices: vec![crate::game::wire::ChoiceInput {
+            slot: "resolution_payment".into(),
+            values: vec![crate::game::wire::ChoiceValue::Option { id: "decline".into() }],
+        }]};
+        super::super::conditional_counter::resume(&mut state,&catalog,&entry,request,&answer).unwrap();
+        assert!(!stack(&state).iter().any(|entry| entry.id == target));
+        assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(),1);
+    }
+
+    #[test]
     fn zero_announced_counter_price_preserves_both_payment_answers() {
         use super::super::conditional_counter;
         use crate::game::artifacts::instruction::CounterPaymentResult;
@@ -1663,6 +1738,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(outcome, CounterOutcome::Missing);
+    }
+
+    #[test]
+    fn greatest_permanent_counter_reads_current_control_and_inclusive_price() {
+        use crate::game::artifacts::instruction::CounterSpellCondition;
+        let operation = Operation::CounterSpellIf {
+            target: 0, condition: CounterSpellCondition::AtMostGreatestControlledPermanentManaValue,
+        };
+        let (catalog, mut state, entry, target) =
+            setup_stack_with_operation(operation, OPPONENT, OPPONENT, false, CardType::Creature);
+        let condition = CounterSpellCondition::AtMostGreatestControlledPermanentManaValue;
+        assert!(!spell_condition_met(&state,&catalog,&entry,target,condition).unwrap());
+        let permanent = state.insert_card(FixtureCard {
+            definition: TARGET_SPELL.into(), owner: CASTER, controller: CASTER,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        assert!(spell_condition_met(&state,&catalog,&entry,target,condition).unwrap());
+        state.change_control(permanent, OPPONENT).unwrap();
+        assert!(!spell_condition_met(&state,&catalog,&entry,target,condition).unwrap());
     }
 
     #[test]

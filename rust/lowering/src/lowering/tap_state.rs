@@ -58,6 +58,85 @@ fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringR
         .ok_or_else(|| err(format!("{label}.{key} must be a string")))
 }
 
+fn lower_defending_creature_untap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ControllerSeatBinding};
+    use serde_json::json;
+    let ability = ctx.current_ability.ok_or_else(|| err("defending creature untap needs its attacker"))?;
+    require_exact_keys(map, &["op", "source", "set", "tapped", "defending_player_untap_set_version"], "defending creature untap")?;
+    let set = map["set"].as_object().ok_or_else(|| err("defending creature untap needs its cohort"))?;
+    require_exact_keys(set, SET_KEYS, "defending creature untap set")?;
+    if ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("fixed-typed-effect-source-attacks-trigger-v1")
+        || ability.event_condition.as_ref() != Some(&json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !ability.has_capability("permanent.tap_state.fixed_set")
+        || !ability.has_capability("trigger.event.normalized_self_attack")
+        || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || ctx.current_instruction_index != Some(0)
+        || map["op"] != "set_public_tap_state" || map["source"] != "$source" || map["tapped"] != false
+        || map["defending_player_untap_set_version"].as_u64() != Some(1)
+        || set["controller_relation"] != "target_player" || set["exclude_source"] != false
+        || set["target_controller"] != "$context.defending_player"
+    {
+        return Err(err("defending creature untap requires its exact self attack and defender"));
+    }
+    let mut predicate = lower_object_predicate_ext(
+        &set["query"], None, None, None, ctx.schema_version, true, true, true,
+    )?;
+    if predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    }) {
+        return Err(err("defending creature untap cannot change the creature cohort"));
+    }
+    predicate.controller_seat = Some(ControllerSeatBinding::DefendingPlayer);
+    Ok(Operation::SetPublicTapState { predicate, tapped: false, exclude_source: false, target_player: None })
+}
+
+fn lower_paid_attack_combat(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("paid attack combat needs the source ability"))?;
+    require_exact_keys(map, &["op", "tapped", "extra_combat_after_untap"], "paid attack combat")?;
+    let expected_payment = json!({
+        "op":"offer_optional_mana_payment","player":"$controller",
+        "cost":{"W":0,"U":0,"B":0,"R":2,"G":0,"C":0,"GENERIC":5},
+        "effects":[Value::Object(map.clone())]
+    });
+    if ability.event != "creature.attacks" || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("fixed-typed-effect-source-attacks-trigger-v1")
+        || ability.event_condition.as_ref() != Some(&json!({"field":"card","op":"eq","value":"$source.ref"}))
+        || ability.effects.as_slice() != [expected_payment]
+        || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0)
+        || !matches!(ctx.instruction_path().as_ref().map(|path| path.children()),
+            Some([child]) if child.branch == InstructionBranch::Then && child.slot == 0)
+        || !ability.has_capability("effect.choice.optional_fixed_mana_payment")
+        || !ability.has_capability("turn.phase.extra_combat_after_paid_attacker_untap")
+        || !ability.has_capability("trigger.event.normalized_self_attack")
+        || map["op"] != "set_public_tap_state" || map["tapped"] != false
+        || map["extra_combat_after_untap"] != json!({"schema_version":4,"attacking_creatures":true})
+    {
+        return Err(err("paid attack combat requires the exact controller payment and attacking cohort"));
+    }
+    Ok(Operation::ScheduleExtraCombat {
+        plan: ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::AttackingCreatures,
+            phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+            rider: ExtraCombatRider::None,
+        },
+    })
+}
+
 fn lower_extra_combat_after_untap(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -336,8 +415,58 @@ pub(super) fn lower_set_public_tap_state(
         return Err(err("set_public_tap_state requires schema-v6"));
     }
 
+    if ctx.current_ability.is_some_and(|ability| {
+        crate::lowering::triggers::combat::player_hit_results::combat_lands_body(ctx,ability)
+    }) {
+        if !targets.is_empty() || ctx.instruction_child_depth!=0 || ctx.current_mode.is_some() {
+            return Err(err("combat hit land clauses cannot declare extra targets"));
+        }
+        let ability=ctx.current_ability.unwrap();
+        let index=ctx.current_instruction_index.filter(|&index|
+            ability.effects.get(index).and_then(Value::as_object)==Some(map))
+            .ok_or_else(||err("combat hit land operation changed its clause order"))?;
+        return Ok(_np_rules_native::game::artifacts::instruction::Operation::combat_hit_land_tap_body()[index].clone());
+    }
     if map.contains_key("extra_combat_after_untap") {
+        if map["extra_combat_after_untap"]["schema_version"].as_u64() == Some(4) {
+            return lower_paid_attack_combat(ctx, map, targets);
+        }
         return lower_extra_combat_after_untap(map, targets);
+    }
+    const EMPTY_MANA: &str = "target_unspent_mana_version";
+    if let Some(version) = map.get(EMPTY_MANA) {
+        let exact_source = ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve"
+                && ability.active_zone == "stack"
+                && ability.has_capability("permanent.tap_state.fixed_set")
+                && ability.has_capability("target.revalidate_resolution")
+                && matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        });
+        if version.as_u64() != Some(1)
+            || !exact_source
+            || ctx.has_instruction_children()
+            || ctx.current_mode.is_some()
+            || !matches!(targets, [TargetRequirement::Player])
+        {
+            return Err(err("set_public_tap_state rider target_unspent_mana_version requires its exact v1 targeted spell"));
+        }
+        let mut base = map.clone();
+        base.remove(EMPTY_MANA);
+        let ordinary = lower_set_public_tap_state(ctx, &base, targets, _derivatives)?;
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![_np_rules_native::game::artifacts::CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        if ordinary != (Operation::SetPublicTapState {
+            predicate: expected, tapped: true, exclude_source: false, target_player: Some(0),
+        }) {
+            return Err(err("target_unspent_mana_version needs all lands of the same target player"));
+        }
+        return Ok(Operation::TapTargetPlayerLandsAndEmptyMana { target: 0 });
+    }
+    if map.contains_key("defending_player_untap_set_version") {
+        return lower_defending_creature_untap(ctx, map, targets);
     }
     const SNAPSHOT_RIDERS: &[&str] = &[
         "target_player_creature_untap_snapshot_version",
@@ -565,6 +694,38 @@ mod tests {
         lower_set_public_tap_state(&ctx, map, targets, &mut derivatives)
     }
 
+    #[test]
+    fn targeted_land_tap_and_mana_loss_requires_the_same_exact_player() {
+        use crate::lowering::input::AbilityIR;
+        let (record, program) = make_record();
+        for (version, kind, target, admitted) in [
+            (1, "land", TargetRequirement::Player, true),
+            (2, "land", TargetRequirement::Player, false),
+            (1, "creature", TargetRequirement::Player, false),
+            (1, "land", TargetRequirement::OpponentPlayer, false),
+        ] {
+            let mut node = plain_effect("target_player", false, json!("$target.0"), &[kind], true);
+            node["target_unspent_mana_version"] = json!(version);
+            let ability = AbilityIR {
+                event: "resolve".into(), active_zone: "stack".into(), effects: vec![node.clone()],
+                capability_dependencies: vec![
+                    "permanent.tap_state.fixed_set".into(), "target.revalidate_resolution".into(),
+                ],
+                ..AbilityIR::default()
+            };
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(&ability);
+            let result = lower_set_public_tap_state(
+                &ctx, node.as_object().unwrap(), &[target], &mut Vec::new(),
+            );
+            assert_eq!(result.is_ok(), admitted);
+            if let Ok(operation) = result {
+                assert_eq!(operation, Operation::TapTargetPlayerLandsAndEmptyMana { target: 0 });
+                operation.validate().unwrap();
+            }
+        }
+    }
+
     fn plain_effect(
         relation: &str,
         exclude_source: bool,
@@ -587,6 +748,71 @@ mod tests {
                 }
             }
         })
+    }
+
+    #[test]
+    fn defender_untap_requires_the_untargeted_defending_player_reference() {
+        use crate::lowering::input::AbilityIR;
+        use _np_rules_native::game::artifacts::ControllerSeatBinding;
+        let (record, program) = make_record();
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            event_condition: Some(json!({"field":"card","op":"eq","value":"$source.ref"})),
+            provenance: json!({"template_id":"fixed-typed-effect-source-attacks-trigger-v1"}),
+            effects: vec![json!({"op":"set_public_tap_state","source":"$source","tapped":false,
+                "defending_player_untap_set_version":1,"set":{"controller_relation":"target_player",
+                "target_controller":"$context.defending_player","exclude_source":false,
+                "query":{"zones":["battlefield"],"types_all":["creature"]}}
+            })],
+            capability_dependencies: ["permanent.tap_state.fixed_set","trigger.event.normalized_self_attack"]
+                .map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_set_public_tap_state(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut vec![])
+        };
+        assert!(matches!(lower(&ability).unwrap(), Operation::SetPublicTapState { predicate, tapped: false, target_player: None, .. }
+            if predicate.controller_seat == Some(ControllerSeatBinding::DefendingPlayer)));
+        ability.effects[0]["set"]["target_controller"] = json!("$context.player");
+        assert!(lower(&ability).is_err());
+    }
+
+    #[test]
+    fn paid_attack_combat_untaps_current_attackers_only_under_the_paid_branch() {
+        use crate::lowering::input::AbilityIR;
+        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        let (record, program) = make_record();
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            event_condition: Some(json!({"field":"card","op":"eq","value":"$source.ref"})),
+            provenance: json!({"template_id":"fixed-typed-effect-source-attacks-trigger-v1"}),
+            effects: vec![json!({"op":"offer_optional_mana_payment","player":"$controller",
+                "cost":{"W":0,"U":0,"B":0,"R":2,"G":0,"C":0,"GENERIC":5},
+                "effects":[{"op":"set_public_tap_state","tapped":false,
+                    "extra_combat_after_untap":{"schema_version":4,"attacking_creatures":true}}]
+            })],
+            capability_dependencies: ["effect.choice.optional_fixed_mana_payment",
+                "turn.phase.extra_combat_after_paid_attacker_untap","trigger.event.normalized_self_attack"
+            ].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR, branch| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0).with_instruction_child(branch, 0);
+            ctx.current_ability = Some(ability);
+            lower_paid_attack_combat(&ctx, ability.effects[0]["effects"][0].as_object().unwrap(), &[])
+        };
+        assert_eq!(lower(&ability, InstructionBranch::Then).unwrap(), Operation::ScheduleExtraCombat {
+            plan: ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::None,
+            },
+        });
+        assert!(lower(&ability, InstructionBranch::Else).is_err());
+        ability.effects[0]["cost"]["GENERIC"] = json!(4);
+        assert!(lower(&ability, InstructionBranch::Then).is_err());
     }
 
     #[test]

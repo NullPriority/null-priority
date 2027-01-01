@@ -49,6 +49,15 @@ fn graveyard_return_pair(
             if ability.event == "permanent.graveyard.self"
                 && ctx.has_capability("trigger.delayed.source_death_owner_hand") =>
             Some((DelayedObjectBinding::SourceDeathArrival, DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand)),
+        ("return_source_death_to_owner_hand", "$context.death_battlefield_arrivals", 12)
+            if ability.event == "permanent.graveyard"
+                && ctx.has_capability("trigger.delayed.source_death_owner_hand")
+                && (ctx.has_capability("trigger.delayed.other_controlled_death_owner_hand")
+                    || ctx.has_capability("trigger.delayed.other_multicolored_death_owner_hand"))
+                && matches!(crate::lowering::triggers::lower_trigger(ctx, ability).ok().flatten(),
+                    Some(_np_rules_native::game::artifacts::AbilityKind::Triggered { event })
+                        if event.is_observed_death_owner_hand()) =>
+            Some((DelayedObjectBinding::ObservedCreatureDeathArrival, DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand)),
         ("return_paid_sacrifice_to_owner", "$context.paid_sacrifice_arrivals", 17)
             if ability.event == "activate"
                 && ctx.has_capability("activation.sacrifice_nontoken.delayed_end_step_return") =>

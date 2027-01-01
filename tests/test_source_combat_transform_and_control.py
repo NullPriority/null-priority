@@ -126,6 +126,83 @@ class SourceCombatTransformTests(unittest.TestCase):
                 (refused,) = _compile(name, denied).faces
                 self.assertTrue(any(residual.material and residual.text == denied for residual in refused.residuals))
 
+    def test_unblocked_paid_source_transform_requires_the_exact_occurrence_and_cost(self):
+        from quorune.unblocked_attacker_model import intrinsic_unblocked_condition
+
+        text = "Whenever this creature attacks and isn't blocked, you may pay {2}{B}. If you do, transform it."
+        (face,) = _compile("Synthetic Spirit", text).faces
+        (node,) = face.nodes
+        self.assertTrue(node.exact, face.residuals)
+        self.assertEqual(node.event, "creature.unblocked")
+        self.assertEqual(node.event_condition, intrinsic_unblocked_condition())
+        (price,) = node.effects
+        self.assertEqual(price["cost"], {"GENERIC": 2, "B": 1, "W": 0, "U": 0, "G": 0, "R": 0, "C": 0})
+        self.assertEqual(price["effects"][0]["expected_transform_count"], "$source.transform_count")
+        for bad in (text.replace("{2}{B}", "{X}{B}"), text.replace("transform it", "transform target creature")):
+            (bad_face,) = _compile("Synthetic Spirit", bad).faces
+            self.assertTrue(any(residual.material for residual in bad_face.residuals), bad)
+
+    def test_combat_damage_source_return_preserves_optional_transformed_owner_return(self):
+        head = "Whenever this creature deals combat damage to a player, "
+        transform = head + "you may exile it, then return it to the battlefield transformed under its owner's control."
+        hand = head + "return it to its owner's hand."
+        for text in (transform, hand):
+            (face,) = _compile("Synthetic Spirit", text).faces
+            (node,) = face.nodes
+            self.assertTrue(node.exact, face.residuals)
+            self.assertEqual(node.event, "damage.dealt.self")
+            self.assertIsNone(node.target_schema)
+            (effect,) = node.effects
+            if text == transform:
+                self.assertEqual(effect["op"], "offer_optional_effect")
+                exile, returning = effect["effects"]
+                self.assertEqual((exile["phase"], returning["phase"]), ("exile", "return"))
+                self.assertEqual(exile["cards"], "$source.zone_object")
+                self.assertEqual(exile["binding_id"], returning["binding_id"])
+                self.assertEqual(returning["spec"]["controller"], "owner")
+                self.assertTrue(returning["spec"]["transformed"])
+            else:
+                self.assertEqual(effect, {"op": "bounce", "card": "$source"})
+            (bad_face,) = _compile("Synthetic Spirit", text + " Draw an unspecified number of cards.").faces
+            self.assertTrue(any(residual.material for residual in bad_face.residuals))
+
+    def test_transform_fight_rejects_the_named_subtype_and_preserves_the_may(self):
+        prefix = "Whenever this creature transforms into Synthetic Spirit, "
+        text = prefix + "you may have it fight target non-Werewolf creature you don't control."
+        (face,) = _compile("Synthetic Spirit", text).faces
+        (node,) = face.nodes
+        self.assertTrue(node.exact, face.residuals)
+        self.assertEqual(node.event, "permanent.transforms")
+        (group,) = node.target_schema["groups"]
+        self.assertEqual(group["count"], 1)
+        self.assertEqual(group["controller_relation"], "opponent")
+        self.assertEqual(group["subtypes_none"], ["werewolf"])
+        (optional,) = node.effects
+        self.assertEqual(optional["op"], "offer_optional_effect")
+        self.assertEqual(optional["effects"][0]["source"], "$source")
+        (bad_face,) = _compile("Synthetic Spirit", text.replace("Werewolf", "ImaginarySubtype")).faces
+        self.assertTrue(any(residual.material for residual in bad_face.residuals))
+
+    def test_reanimate_nonbattle_permanent_declares_negative_type_and_own_graveyard(self):
+        from quorune.compiler.reanimation_templates import fixed_target_reanimation_effect_template
+        from quorune.rules.reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+
+        result = fixed_target_reanimation_effect_template(
+            "Return target nonbattle permanent card from your graveyard to the battlefield."
+        )
+        _, effects, targets, mechanics = result.compiled()
+        self.assertEqual(targets["types_none"], ["battle"])
+        self.assertIn("land", targets["types_any"])
+        self.assertNotIn("battle", targets["types_any"])
+        self.assertEqual(targets["owner_relation"], "you")
+        self.assertTrue(fixed_target_reanimation_node_capabilities(
+            effects=effects, target_schema=targets, mechanic_ids=mechanics,
+        ))
+        self.assertFalse(fixed_target_reanimation_node_capabilities(
+            effects=effects, target_schema={**targets, "types_none": ["battle", "artifact"]},
+            mechanic_ids=mechanics,
+        ))
+
     def test_source_combat_transform_rejects_other_antecedents_and_partial_body(self):
         for text in (
             "When another creature you control deals combat damage to a player, transform it.",

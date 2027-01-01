@@ -568,6 +568,13 @@ def _ordinary_scope_is_closed(
 ) -> bool:
     if wrapper.get("schema_version") == RESOLUTION_ALTERNATIVE_SCHEMA_VERSION and len(prefix) > 1:
         return False
+    from ..resolution_conditions import life_threshold_source_transform_result_is_closed
+
+    if life_threshold_source_transform_result_is_closed(condition, conditional, wrapper["mechanic_ids"]):
+        return (
+            cost_schema is not None and target_schema is None and not otherwise
+            and tuple(prefix) == ({"op": "life", "player": "$controller", "delta": 1},)
+        )
     controller_result = any(
         isinstance(child.get("target"), Mapping) and child["target"].get("kind") == "target_controller_information"
         for child in conditional
@@ -945,7 +952,31 @@ def _bound_history_condition_dependencies(program):
     return required
 
 
+def activated_life_threshold_transform_program_dependencies(program):
+    """Reopen the exact ordered permanent activation behind a face-local slot."""
+    if program.provenance.get("template_id") != "activated-life-threshold-source-transform-v1":
+        return ()
+    from ..resolution_conditions import life_threshold_source_transform_result_is_closed
+
+    invalid = "A life-threshold source transform requires its original paid activation and full result"
+    if (program.event, program.active_zone) != ("activate", "battlefield") or len(program.effects) != 2:
+        raise ValueError(invalid)
+    wrapper = program.effects[-1]
+    condition, children = validate_resolution_condition_instruction(wrapper)
+    if not life_threshold_source_transform_result_is_closed(condition, children, wrapper["mechanic_ids"]):
+        raise ValueError(invalid)
+    dependencies = resolution_condition_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema,
+        mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+    )
+    if not dependencies:
+        raise ValueError(invalid)
+    return dependencies
+
+
 def bound_resolution_condition_runtime_dependencies(program):
+    if required := activated_life_threshold_transform_program_dependencies(program):
+        return required
     if required := _bound_history_condition_dependencies(program):
         return required
     if required := _removal_threshold_program_dependencies(program):

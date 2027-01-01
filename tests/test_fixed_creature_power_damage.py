@@ -164,6 +164,31 @@ class FixedCreaturePowerDamageCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
 
+    def test_alternate_subtype_fight_binds_another_controlled_fighter(self):
+        from copy import deepcopy
+
+        text = "Another target Wolf or Werewolf you control fights target creature you don't control."
+        template = fixed_creature_power_damage_effect_template(text, card_name="Fight Witness")
+        schema = template.target_schema
+        first, other = schema["groups"]
+        self.assertEqual(["wolf", "werewolf"], first["subtypes_any"])
+        self.assertNotIn("types_any", first)
+        self.assertTrue(first["source_exclusion"])
+        self.assertEqual("you", first["controller_relation"])
+        self.assertEqual("opposing_controller", other["controller_relation"])
+        self.assertTrue(fixed_creature_power_damage_node_capabilities(
+            effects=template.effects, target_schema=schema, mechanic_ids=template.mechanics,
+        ))
+        for change in ({"source_exclusion": False}, {"controller_relation": "any"}, {"types_any": ["creature"]}):
+            mutated = deepcopy(schema)
+            mutated["groups"][0].update(change)
+            self.assertFalse(fixed_creature_power_damage_node_capabilities(
+                effects=template.effects, target_schema=mutated, mechanic_ids=template.mechanics,
+            ))
+        self.assertIsNone(fixed_creature_power_damage_effect_template(
+            text.replace("Another target", "Up to one target"), card_name="Fight Witness",
+        ))
+
     def test_targeted_self_damage_requires_one_current_creature_slot(self):
         text = "Target creature deals damage to itself equal to its power."
         template = fixed_creature_power_damage_effect_template(text, card_name="Power Damage Fixture")

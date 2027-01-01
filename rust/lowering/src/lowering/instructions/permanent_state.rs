@@ -1,5 +1,6 @@
 //! Phase out, tap/untap, prohibit-next-untap, regenerate, combat restrictions, and attachments.
 
+pub(crate) mod counter_reset;
 pub(crate) mod phasing;
 pub(crate) mod phasing_copy_clone_phase;
 pub(crate) mod phasing_exile_phase;
@@ -100,17 +101,21 @@ pub(super) fn lower_controlled_tap(
             expected["colors_any"] = colors.clone();
         }
     }
+    let entry_trigger = ab.event == "permanent.enter.self" || (optional && ab.event == "permanent.enter");
+    let saga_chapter = !optional && matches!(ab.event.as_str(), "saga.chapter.1" | "saga.chapter.2")
+        && ab.has_capability("counter.producer.saga_lore") && ab.has_capability("trigger.placement.apnap");
     if ctx.schema_version < 6 || ab.active_zone != "battlefield"
-        || !(ab.event == "permanent.enter.self" || (optional && ab.event == "permanent.enter"))
+        || !(entry_trigger || saga_chapter)
         || !exact_keys(map, &["op","card","controlled_source_untap_restraint_version"])
         || str_field(map, "op") != Some("tap") || str_field(map, "card") != Some("$target.0")
         || !has_all_caps(ctx, &["permanent.tap.effect", "target.revalidate_resolution",
-            "untap.step.while_source_remains_controlled", "trigger.event.normalized_zone_change"])
+            "untap.step.while_source_remains_controlled"])
+        || (entry_trigger && !ab.has_capability("trigger.event.normalized_zone_change"))
         || ab.effects.len() != 1 || ab.effects[0].as_object() != Some(map)
         || ab.target_schema.as_ref() != Some(&expected)
         || !Operation::controlled_tap_targets_match(optional, targets, groups)
     {
-        return Err(err("controlled-source restraint requires one exact entry trigger and creature target"));
+        return Err(err("controlled-source restraint requires an admitted entry or chapter trigger and creature target"));
     }
     Ok(Operation::TapWhileSourceControlled { optional })
 }
@@ -210,6 +215,19 @@ fn lower_tap_base(
             return Ok(op);
         }
     }
+    if ctx.schema_version >= 6 && !while_source_remains_tapped
+        && let Some(card) = str_field(map, "card").filter(|card| card.starts_with("$target_group."))
+    {
+        require_resolving_source(ctx, true, true)?;
+        if !has_all_caps(ctx, &["permanent.tap.effect", "target.revalidate_resolution"]) {
+            return Err(err("target-group tap requires its exact battlefield target"));
+        }
+        let target = super::damage_life::resolve_target_group_slot_ref(ctx, card, targets)?;
+        if !is_permanent_target_list(std::slice::from_ref(&targets[usize::from(target)])) {
+            return Err(err("target-group tap requires a battlefield permanent"));
+        }
+        return Ok(Operation::TapTarget { target });
+    }
     if str_field(map, "card") != Some("$target.0") || targets.len() != 1 {
         return Err(err("tap requires `$target.0` and exactly one target"));
     }
@@ -259,6 +277,15 @@ pub(super) fn lower_untap(
     }
     require_exact_keys(map, &["op", "card"])?;
     let card = req_str(map, "card")?;
+    if card == "$event.entry_object" && ctx.has_capability("trigger.event.tapped_entry_untap") {
+        if !targets.is_empty() || ctx.has_instruction_children()
+            || !is_event_zone(ctx, "permanent.enter", "battlefield")
+            || !has_all_caps(ctx, &["permanent.untap.effect","resolution.event_object.fixed_entry_permanent_result"])
+        {
+            return Err(err("untap entrant requires its tapped arrival and no announced target"));
+        }
+        return Ok(Operation::UntapTappedEntrant);
+    }
     // Untap source (e.g. Thermo-Alchemist trigger).
     if (card == "$source.zone_object" || card == "$source") && targets.is_empty() {
         let ab = require_ability(ctx)?;
@@ -291,6 +318,35 @@ pub(super) fn lower_regenerate(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("scope") {
+        let ab = require_ability(ctx)?;
+        let expected = serde_json::json!({"op":"regenerate","player":"$controller",
+            "schema_version":2,"scope":"controller_creatures"});
+        let standalone = ctx.current_mode.is_none()
+            && ab.target_schema.is_none() && ab.modes.is_empty() && ab.effects == [expected.clone()];
+        let modal = if let (Some(mode), Some(schema)) = (ctx.current_mode, ab.target_schema.as_ref())
+            && crate::lowering::context::is_spell_source(ctx) && ab.effects.is_empty()
+        {
+            let modes = crate::lowering::targets::lower_mode_schema(ctx, schema)?;
+            !modes.allow_repeat_modes && modes.branches.iter().any(|branch|
+                branch.mode_id == u16::from(mode) && branch.targets.is_empty()
+                    && branch.target_groups.is_empty() && branch.effects == [expected.clone()])
+        } else {
+            false
+        };
+        if ctx.schema_version != 6 || !targets.is_empty() || !(standalone || modal)
+            || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+            || expected.as_object() != Some(map)
+            || !has_all_caps(ctx, &["permanent.regeneration.controlled_creature_set",
+                "permanent.regeneration.self_activation"])
+            || !(crate::lowering::context::is_spell_source(ctx) || is_event_zone(ctx,"activate","battlefield")
+                && ab.has_capability("activation.source_zone_change.fixed")
+                && ab.cost_schema.as_ref().and_then(|cost| cost.get("sacrifice_source")) == Some(&Value::Bool(true)))
+        {
+            return Err(err("cohort regeneration requires its own untargeted spell or self-sacrifice activation"));
+        }
+        return Ok(Operation::RegenerateControlledCreatures);
+    }
     if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
         return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
@@ -377,6 +433,9 @@ pub(super) fn lower_declaration_restriction(
         return Err(err(
             "declaration restriction grant requires schema version 5+",
         ));
+    }
+    if let Some(op) = combat_restrictions::declaration_restrictions_global::try_lower_directed_attack(ctx, map, targets)? {
+        return Ok(op);
     }
     if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
         return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
@@ -1557,6 +1616,40 @@ mod tests {
         let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
         ctx_v5.current_ability = Some(&ab);
         assert!(lower_tap_base(&ctx_v5, &valid, &targets, &mut derivs).is_err());
+    }
+
+    #[test]
+    fn saga_restraint_requires_the_bound_chapter_and_exact_opponent_target() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let target = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::Opponent, ..Default::default()
+        }};
+        let effect = serde_json::json!({"op":"tap","card":"$target.0","controlled_source_untap_restraint_version":1});
+        let mut ab = AbilityIR {
+            event: "saga.chapter.2".into(), active_zone: "battlefield".into(),
+            capability_dependencies: vec!["counter.producer.saga_lore","permanent.tap.effect",
+                "target.revalidate_resolution","trigger.placement.apnap","untap.step.while_source_remains_controlled"]
+                .into_iter().map(str::to_owned).collect(),
+            target_schema: Some(serde_json::json!({"categories":["permanent"],"count":1,
+                "controller_relation":"opponent","types_any":["creature"],"zones":["battlefield"]})),
+            effects: vec![effect.clone()],
+            ..Default::default()
+        };
+        let run = |ability, targets| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_controlled_tap(&ctx,effect.as_object().unwrap(),targets,&[])
+        };
+        assert_eq!(run(&ab, std::slice::from_ref(&target)).unwrap(),
+            Operation::TapWhileSourceControlled { optional: false });
+        assert!(run(&ab, &[TargetRequirement::Creature]).is_err());
+        let mut wrong_event = ab.clone();
+        wrong_event.event = "saga.chapter.3".into();
+        assert!(run(&wrong_event, std::slice::from_ref(&target)).is_err());
     }
 
     #[test]

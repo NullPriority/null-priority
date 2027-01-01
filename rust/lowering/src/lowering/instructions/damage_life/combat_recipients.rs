@@ -108,6 +108,30 @@ pub(super) fn lower_damage_to_defending_player(
     })
 }
 
+pub(super) fn lower_target_player_and_creatures_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = require_ability(ctx)?;
+    require_exact_keys(map, &["op","source","amount","creature_amount","target_and_controlled_creatures_version"])?;
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || targets != [TargetRequirement::Player]
+        || !matches!(ability.effects.as_slice(), [only] if only.as_object() == Some(map))
+        || str_field(map,"op") != Some("damage_fixed_set") || str_field(map,"source") != Some("$source")
+        || as_u16(&map["target_and_controlled_creatures_version"]) != Some(2)
+        || !has_all_caps(ctx, &["damage.amount.positive","damage.batch.fixed_set",
+            "damage.result.multitype_permanent","damage.result.player_life","damage.source.stack_current_or_lki",
+            "target.revalidate_resolution"])
+    {
+        return Err(err("split doses require a checked target player and that player's current creatures"));
+    }
+    Ok(Operation::DamagePlayerAndCreatures {
+        target: 0, player_damage: req_positive_u32(map,"amount")?,
+        creature_damage: req_positive_u32(map,"creature_amount")?,
+    })
+}
+
 pub(super) fn lower_damage_controller_cohort(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

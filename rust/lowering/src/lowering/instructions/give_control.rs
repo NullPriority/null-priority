@@ -281,6 +281,26 @@ pub(crate) fn lower_give_control(
             return Err(err("unique_player_maximum requires the untargeted source"));
         }
         unique_upkeep_recipient(ctx, map)?
+    } else if node_schema == 4 {
+        let ability = ctx.current_ability.ok_or_else(|| err("damage_dealer_controller_information needs a trigger"))?;
+        if target != ControlTarget::Source || !targets.is_empty() || ability.target_schema.is_some()
+            || ability.event != "damage.dealt" || ability.active_zone != "battlefield"
+            || !ability.has_capability("continuous.control.combat_damage_dealer_recipient")
+            || !ability.has_capability("trigger.event.normalized_damage")
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            || map.get("controller") != Some(&serde_json::json!({
+                "kind":"damage_dealer_controller_information","schema_version":1
+            }))
+            || ability.event_condition.as_ref() != Some(&serde_json::json!({"all":[
+                {"field":"source_types","op":"contains_any","value":["creature"]},
+                {"field":"target_kind","op":"eq","value":"player"},
+                {"field":"combat","op":"truthy","value":true},
+                {"field":"target","op":"eq","value":"$source.controller"}
+            ]}))
+        {
+            return Err(err("damage_dealer_controller_information requires the exact combat hit to the source controller"));
+        }
+        RecipientRef::OccurrenceController
     } else {
         parse_recipient(map, node_schema, targets)?
     };

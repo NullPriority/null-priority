@@ -93,7 +93,7 @@ impl EffectCondition {
                     Ok(())
                 }
             }
-            Self::PublicCondition(condition) => condition.validate(),
+            Self::PublicCondition(condition) => condition.validate_for_effect(),
         }
     }
 }
@@ -138,7 +138,7 @@ impl InstructionBranch {
 
     pub(crate) fn body(self, operation: &Operation) -> Option<&[Operation]> {
         match (self, operation) {
-            (Self::Sequence, Operation::Sequence { body } | Operation::EntryXTokenCohort { body }) => Some(body),
+            (Self::Sequence, Operation::Sequence { body } | Operation::EntryXTokenCohort { body } | Operation::AnnouncedXTokenThreshold { body, .. }) => Some(body),
             (Self::Optional, Operation::OptionalControlled { optional }) => Some(&optional.body),
             (Self::Then, Operation::Conditional { then_body, .. })
             | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. })

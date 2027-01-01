@@ -168,6 +168,19 @@ pub(super) fn execute_manifest_dread(
     })
 }
 
+pub(super) fn target_controller(state: &State, catalog:&Catalog, entry: &crate::game::scheduler::StackEntry) -> Result<Option<SeatId>, Error> {
+    use crate::game::wire::Target;
+    let actor = if let Ok(departure) = super::bindings::prior_zone_target_in(state, entry, 0, Zone::Battlefield) {
+        departure.effective().ok_or_else(|| invalid_state("manifest target lacks pre-move characteristics"))?.controller
+    } else if let Some(Target::Object { object }) = super::bindings::current_bound_target(state, entry, 0)? {
+        let Some(facts) = crate::game::layers::current_characteristics(state,catalog,object)? else { return Ok(None); };
+        facts.controller
+    } else {
+        return Ok(None);
+    };
+    Ok(state.player(actor)?.in_game.then_some(actor))
+}
+
 /// Apply an authored follow-up after the complete keyword action. The placement
 /// is attributed to the controller and linked to the precise manifest receipt.
 pub(super) fn place_manifest_result_counters(

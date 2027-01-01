@@ -2378,6 +2378,49 @@ fn lower_target_player_creature_form(
     })
 }
 
+fn lower_announced_x_creature_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let ability = ctx.current_ability.ok_or_else(|| err("missing announced-X spell source"))?;
+    let source_text = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+    let line = ability.source_line().and_then(|line| line.checked_sub(1))
+        .and_then(|index| source_text.lines().nth(index as usize));
+    let exact = json!({
+        "op":"apply_source_characteristics_until_end_of_turn", "schema_version":16,
+        "predicate":{"zones":["battlefield"],"controller":"$controller",
+            "types_all":["creature"],"types_any":[],"excluded_types":[],"subtypes_all":[],
+            "supertypes_all":[],"colors_all":[],"colors_any":[],"keywords_all":[],
+            "exclude_ref":null,"include_phased_out":false,"known_to_actor":null,
+            "owner":null,"tapped":null,"token":null},
+        "characteristics":{"offset":0,
+            "quantity":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1},
+            "settings":{"card_types":null,"colors":null,"creature_subtypes":null,"keywords":[],
+                "remove_all_abilities":false,"retain_creature_subtypes":false,"retain_types":false,
+                "schema_version":2}}
+    });
+    if !is_spell_source(ctx) || !targets.is_empty() || ability.target_schema.is_some()
+        || !ability.modes.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || !matches!(ability.effects.as_slice(), [sole] if sole == &exact)
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.derived_base_power_toughness",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+            "quantity_expression.declared_effect_amount",
+        ])
+        || Some(map) != exact.as_object()
+        || line != Some("Creatures you control have base power and toughness X/X until end of turn.")
+    {
+        return Err(err("announced X base setting requires its exact untargeted creature cohort"));
+    }
+    Ok(Operation::SetControlledCreatureBaseToX {
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+    })
+}
+
 pub(crate) fn lower_source_or_target_modifier_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -2401,6 +2444,14 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         == Some("$target.0") && map.contains_key("characteristics")
     {
         return lower_target_player_creature_form(ctx, map, targets);
+    }
+
+    if map.get("schema_version").and_then(Value::as_u64) == Some(16)
+        && map.contains_key("predicate")
+        && map.get("characteristics").and_then(|spec| spec.pointer("/quantity/kind"))
+            .and_then(Value::as_str) == Some("cast_x_effect_amount")
+    {
+        return lower_announced_x_creature_base(ctx, map, targets);
     }
 
     if map.contains_key("target_artifact_animation")
@@ -2657,9 +2708,29 @@ pub(crate) fn lower_source_or_target_modifier_w7(
             Some(v) => exact_i32(v, "toughness")?,
         };
         if power != 0 || toughness != 0 {
-            return Err(err(format!(
-                "source characteristic override with non-zero stat delta ({power:+}/{toughness:+}) requires combined ModifySourceCharacteristics + ModifySource"
-            )));
+            let mixed_color_bonus = ctx.schema_version >= 6 && targets.is_empty()
+                && card == "$source.zone_object" && flat.colors.as_ref().is_some_and(|colors| colors.len() == 1)
+                && flat.base_power.is_none() && flat.base_toughness.is_none()
+                && flat.card_types.is_none() && flat.subtypes.is_none() && flat.keywords.is_empty()
+                && ctx.current_ability.is_some_and(|ability| {
+                    ability.event == "activate" && ability.active_zone == "battlefield"
+                        && ability.template_id() == Some("temporary-source-color-choice-v1")
+                        && ability.has_capability("activation.selected_zone_change.fixed")
+                        && ability.has_capability("continuous.resolution.fixed_source_characteristics_until_end_of_turn")
+                        && ability.cost_schema.as_ref().and_then(|cost| cost["choices"].as_array())
+                            .is_some_and(|choices| matches!(choices.as_slice(), [choice]
+                                if choice["k"] == "discard_one" && choice["n"] == 1 && choice["z"] == "hand"
+                                    && choice["q"]["owner"] == "$actor"))
+                });
+            if !mixed_color_bonus {
+                return Err(err(format!(
+                    "source characteristic override with non-zero stat delta ({power:+}/{toughness:+}) requires combined ModifySourceCharacteristics + ModifySource"
+                )));
+            }
+            return Ok(Operation::Sequence { body: vec![
+                flat.into_modify_source_characteristics()?,
+                Operation::ModifySource { modifier: build_modifier(power, toughness, Vec::new())? },
+            ] });
         }
         if !matches!(card, "$source.zone_object" | "$source") {
             return Err(err(format!(
@@ -5369,7 +5440,7 @@ mod tests {
             } if types == &[CardType::Artifact]
         ));
 
-        // Thran Forge shape (nonzero +1/+0) fails closed with stat+type diagnostic.
+        // Thran Forge's artifact addition and +1/+0 both use the announced nonartifact creature.
         let thran_node = json!({
             "op": "apply_source_characteristics_until_end_of_turn",
             "card": "$target.0",
@@ -5381,15 +5452,70 @@ mod tests {
                 "toughness": 0
             }
         });
-        let thran_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
-            &ctx,
-            thran_node.as_object().unwrap(),
-            &thran_node["characteristics"],
-            &perm_target,
-            "$target.0",
-        )
-        .unwrap_err();
-        assert!(thran_err.message.contains("power/toughness"));
+        use crate::lowering::input::{AbilityIR, FaceIR};
+        const THRAN_ID: &str = "cb4414a6-27d0-4922-938b-391283535f24";
+        const THRAN_SOURCE: &str = "{2}: Until end of turn, target nonartifact creature gets +1/+0 and becomes an artifact in addition to its other types.";
+        const THRAN_HASH: &str = "d355f5d9ffe1029de4986afc3b8047f8e1562c6f08f0869a7392b27d9cda16af";
+        let thran_record = CardRecord {
+            oracle_id: THRAN_ID.into(),
+            name: "Thran Forge".into(),
+            type_line: "Artifact".into(),
+            oracle_text: THRAN_SOURCE.into(),
+            ..Default::default()
+        };
+        let mut thran = AbilityIR {
+            key: format!("{THRAN_ID}:ability:ab1"),
+            ability_id: "ability:ab1".into(),
+            face_id: Some("front".into()),
+            provenance: json!({"face_id":"front","source_span":{"start":0,"end":118,"line":1}}),
+            event: "activate".into(),
+            active_zone: "battlefield".into(),
+            effects: vec![thran_node.clone()],
+            capability_dependencies: vec![
+                "continuous.resolution.fixed_target_card_type_addition".into(),
+                "target.permanent.characteristic_predicate".into(),
+                "target.revalidate_resolution".into(),
+            ],
+            ..Default::default()
+        };
+        let nonartifact = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            types_none: vec![CardType::Artifact], ..Default::default()
+        }};
+        let thran_program = CardProgram {
+            oracle_id: THRAN_ID.into(),
+            oracle_source_hash: THRAN_HASH.into(),
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                name: thran_record.name.clone(),
+                type_line: thran_record.type_line.clone(),
+                oracle_text: THRAN_SOURCE.into(),
+                oracle_text_hash: Some(THRAN_HASH.into()),
+                ..Default::default()
+            }],
+            abilities: vec![thran.clone()],
+            ..Default::default()
+        };
+        let lower_thran = |ability: &AbilityIR, targets: &[TargetRequirement]| {
+            let thran_ctx = LoweringContext::new(&thran_record, &thran_program, 6)
+                .for_ability(ability)?.for_instruction(0);
+            crate::lowering::instructions::lower_instruction(&thran_ctx, &thran_node, targets)
+        };
+        let Operation::Sequence { body } =
+            lower_thran(&thran, std::slice::from_ref(&nonartifact)).unwrap()
+        else { panic!("artifact and stats must both resolve in order") };
+        assert!(matches!(body.as_slice(), [
+            Operation::ModifyTargetCharacteristics { target: 0, card_types: Some(types),
+                retain_types: true, persistent: false, .. },
+            Operation::ModifyTarget { target: 0, modifier, condition: None },
+        ] if types == &[CardType::Artifact] && *modifier == build_modifier(1, 0, Vec::new()).unwrap()));
+        assert!(lower_thran(&thran, &perm_target).is_err());
+        let mut unknown_face = thran.clone();
+        unknown_face.face_id = Some("unprinted".into());
+        assert!(lower_thran(&unknown_face, std::slice::from_ref(&nonartifact))
+            .unwrap_err().message.contains("unknown face"));
+        thran.capability_dependencies.retain(|cap| cap != "continuous.resolution.fixed_target_card_type_addition");
+        assert!(lower_thran(&thran, &[nonartifact]).is_err());
 
         // Reject an indefinite grant without the authenticated activation capabilities.
         let memnarch_node = json!({

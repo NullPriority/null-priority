@@ -175,8 +175,24 @@ fn source_attack_rule_controllers(
     read: &CharacteristicRead<'_>,
     card: &Card,
     creature: &crate::game::layers::CharacteristicFacts,
-    mut matches_rule: impl FnMut(&DeclarationRestriction) -> bool,
+    matches_rule: impl FnMut(&DeclarationRestriction) -> bool,
 ) -> Result<Vec<(SeatId, DeclarationRestriction)>, CombatError> {
+    let mut controllers = Vec::new();
+    for (_, controller, rule) in source_declaration_rule_origins(read, card, creature, matches_rule)? {
+        let entry = (controller, rule);
+        if !controllers.contains(&entry) {
+            controllers.push(entry);
+        }
+    }
+    Ok(controllers)
+}
+
+fn source_declaration_rule_origins(
+    read: &CharacteristicRead<'_>,
+    card: &Card,
+    creature: &crate::game::layers::CharacteristicFacts,
+    mut matches_rule: impl FnMut(&DeclarationRestriction) -> bool,
+) -> Result<Vec<(ObjectRef, SeatId, DeclarationRestriction)>, CombatError> {
     if !creature.declaration_rules.iter().any(&mut matches_rule) {
         return Ok(Vec::new());
     }
@@ -250,7 +266,7 @@ fn source_attack_rule_controllers(
                 {
                     continue;
                 }
-                let entry = (source.controller, rule.clone());
+                let entry = (source.reference(), source.controller, rule.clone());
                 if !out.contains(&entry) {
                     out.push(entry);
                 }
@@ -405,6 +421,7 @@ fn evaluate_attacker_candidate(
         matches!(
             rule,
             DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }
+                | DeclarationRestriction::AttackOnlyIfMorePermanents { .. }
                 | DeclarationRestriction::CantAttackUnlessDefendingPlayerPoisoned
                 | DeclarationRestriction::CantAttackUnlessDefendingPlayerIsMonarch
         )
@@ -1169,7 +1186,16 @@ pub fn blocker_offers(
             let definition = catalog
                 .card(&card.definition)
                 .ok_or_else(|| invalid_state("A declared attacker is missing its definition"))?;
-            attacks.push((creature, &definition.abilities));
+            let origins = source_declaration_rule_origins(&read, card, &creature, |rule| {
+                matches!(rule, DeclarationRestriction::CantBeBlockedByLessThanGrantSourcePower)
+            })?;
+            let mut source_power = None;
+            for (origin, _, _) in origins {
+                if let Some(power) = read.current(origin)?.and_then(|facts| facts.power) {
+                    source_power = Some(source_power.map_or(power, |current: i32| current.max(power)));
+                }
+            }
+            attacks.push((creature, &definition.abilities, source_power));
         }
     }
 
@@ -1193,8 +1219,14 @@ pub fn blocker_offers(
             matches!(rule, DeclarationRestriction::CantBlockSourceControllerCreatures)
         })?;
         let mut attackers = Vec::new();
-        for (attacker, abilities) in &attacks {
+        for (attacker, abilities, source_power) in &attacks {
+            if matches!((creature.power, *source_power), (Some(power), Some(minimum)) if power < minimum) {
+                continue;
+            }
             if banned.iter().any(|(controller, _)| *controller == attacker.controller) {
+                continue;
+            }
+            if !blocker_allows_attacking_player(&read, &creature, attacker.controller)? {
                 continue;
             }
             if defender_prevents_block(&read, actor, attacker, &creature)? {
@@ -1216,7 +1248,7 @@ pub fn blocker_offers(
     }
     let impossible_menace: BTreeSet<ObjectRef> = attacks
         .iter()
-        .filter(|(attacker, _)| {
+        .filter(|(attacker, _, _)| {
             let count = possible_blockers
                 .get(&attacker.reference)
                 .copied()
@@ -1227,7 +1259,7 @@ pub fn blocker_offers(
                     || blocker_count_cap(attacker).is_some_and(|max| usize::from(max) < min)
             })
         })
-        .map(|(attacker, _)| attacker.reference)
+        .map(|(attacker, _, _)| attacker.reference)
         .collect();
     for option in &mut options {
         option
@@ -1251,6 +1283,23 @@ pub fn blocker_offers(
         options.retain(|option| !option.attackers.is_empty());
     }
     Ok(options)
+}
+
+fn blocker_allows_attacking_player(
+    read: &CharacteristicRead<'_>,
+    blocker: &crate::game::layers::CharacteristicFacts,
+    attacking_player: SeatId,
+) -> Result<bool, CombatError> {
+    for rule in &blocker.declaration_rules {
+        if let DeclarationRestriction::BlockOnlyIfMorePermanents { card_type } = rule
+            && !super::declaration_rules::controls_more_permanents(
+                read, blocker.controller, attacking_player, *card_type,
+            )?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn defender_prevents_block(
@@ -1619,6 +1668,128 @@ mod tests {
 
     const A: SeatId = SeatId(0);
     const B: SeatId = SeatId(1);
+
+    #[test]
+    fn a_bound_player_attack_requirement_restricts_the_actual_combat_assignment() {
+        let creature = creature_def("required-attacker", 2, 2);
+        let catalog = fixture_catalog_v6_with_tokens(vec![creature.clone()], vec![]).unwrap();
+        let c = SeatId(2);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "bound-attack-player".into(), seed: 4, first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![FixtureCard { definition: creature.id, owner: A, controller: A,
+                zone: Zone::Battlefield, tapped: false, commander: false }],
+        }).unwrap();
+        let attacker = state.battlefield().next().unwrap().reference();
+        state.begin_player_turn(A).unwrap();
+        begin_combat(&mut state);
+        add_declaration_restriction_until_end_of_turn(&mut state, &catalog, attacker,
+            DeclarationRestriction::BoundAttackPlayer { defender: c }).unwrap();
+        let offer = &attacker_offers(&catalog, &state, A).unwrap()[0];
+        assert!(offer.required);
+        assert_eq!(offer.aims, [AttackRecipient::Player(c)]);
+        assert!(declare_attackers(&catalog, &mut state, A, &[AttackAssignment {
+            attacker, defender: B, permanent: None,
+        }]).is_err());
+        declare_attackers(&catalog, &mut state, A, &[AttackAssignment {
+            attacker, defender: c, permanent: None,
+        }]).unwrap();
+    }
+
+    #[test]
+    fn participant_counts_keep_each_defender_and_the_actual_attacking_player() {
+        let source = creature_def("counted-source", 2, 3);
+        let helper = creature_def("counted-helper", 1, 1);
+        let catalog = fixture_catalog_v6_with_tokens(vec![source.clone(), helper.clone()], vec![]).unwrap();
+        let c = SeatId(2);
+        let card = |definition: &CardDefinition, seat| FixtureCard {
+            definition: definition.id.clone(), owner: seat, controller: seat,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "participant-count-combat".into(), seed: 5, first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![card(&source, A), card(&helper, A), card(&helper, B), card(&helper, B), card(&source, c)],
+        }).unwrap();
+        let a = state.battlefield().find(|card| card.controller == A && card.definition == source.id).unwrap().reference();
+        let blocker = state.battlefield().find(|card| card.controller == c).unwrap().reference();
+        state.begin_player_turn(A).unwrap();
+        begin_combat(&mut state);
+        add_declaration_restriction_until_end_of_turn(&mut state, &catalog, a,
+            DeclarationRestriction::AttackOnlyIfMorePermanents { card_type: CardType::Creature }).unwrap();
+        add_declaration_restriction_until_end_of_turn(&mut state, &catalog, blocker,
+            DeclarationRestriction::BlockOnlyIfMorePermanents { card_type: CardType::Creature }).unwrap();
+        let offers = attacker_offers(&catalog, &state, A).unwrap();
+        assert_eq!(offers.iter().find(|slot| slot.attacker == a).unwrap().aims, [AttackRecipient::Player(c)]);
+        assert!(declare_attackers(&catalog, &mut state, A, &[AttackAssignment {
+            attacker: a, defender: B, permanent: None,
+        }]).is_err());
+        declare_attackers(&catalog, &mut state, A, &[AttackAssignment {
+            attacker: a, defender: c, permanent: None,
+        }]).unwrap();
+        assert!(blocker_offers(&catalog, &state, c).unwrap().is_empty());
+        assert!(declare_blockers(&catalog, &mut state, c, &[BlockAssignment {
+            attacker: a, blocker,
+        }]).is_err());
+        declare_blockers(&catalog, &mut state, c, &[]).unwrap();
+    }
+
+    #[test]
+    fn source_power_grant_checks_a_different_attacker_and_allows_equal_power() {
+        use crate::game::artifacts::continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
+        use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+        let mut grant = creature_def("grant-source", 3, 3);
+        grant.abilities.push(fixture_ability(format!("{}:static", grant.id), AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::Battlefield { predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                        controller: ControllerRelation::ContextController, ..Default::default()
+                    }},
+                    modifier: Default::default(),
+                },
+                declaration_rules: vec![DeclarationRestriction::CantBeBlockedByLessThanGrantSourcePower],
+                condition: None, quantity: None, exclude_recipient_from_quantity: false,
+                recipient_quantity: None, protection: vec![], form: None, form_changes: vec![],
+                hexproof_from: vec![], hexproof_from_qualities: vec![], granted_abilities: vec![],
+                all_creature_types: false, leveler_bands: None, station_symbols: None,
+                control_change: None,
+            }
+        }, vec![], vec![]));
+        let small = creature_def("two-power", 2, 3);
+        let equal = creature_def("three-power", 3, 3);
+        let catalog = fixture_catalog_v6_with_tokens(vec![grant.clone(), small.clone(), equal.clone()], vec![]).unwrap();
+        let card = |def: &CardDefinition, seat| FixtureCard {
+            definition: def.id.clone(), owner: seat, controller: seat,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "source-power-blocking".into(), seed: 7, first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![card(&grant, A), card(&small, A), card(&small, B), card(&equal, B)],
+        }).unwrap();
+        let reference = |state: &State, def: &CardDefinition, owner| state.battlefield()
+            .find(|card| card.definition == def.id && card.controller == owner).unwrap().reference();
+        let attacker = reference(&state, &small, A);
+        let ineligible = reference(&state, &small, B);
+        let legal = reference(&state, &equal, B);
+        state.begin_player_turn(A).unwrap();
+        begin_combat(&mut state);
+        declare_attackers(&catalog, &mut state, A, &[AttackAssignment {
+            attacker, defender: B, permanent: None,
+        }]).unwrap();
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(offers, [BlockOption { blocker: legal, attackers: vec![attacker] }]);
+        assert!(declare_blockers(&catalog, &mut state, B, &[BlockAssignment {
+            attacker, blocker: ineligible,
+        }]).is_err());
+        declare_blockers(&catalog, &mut state, B, &[BlockAssignment {
+            attacker, blocker: legal,
+        }]).unwrap();
+    }
 
     fn test_uuid(id: &str) -> String {
         let mut hex = String::with_capacity(32);

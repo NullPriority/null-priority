@@ -42,7 +42,7 @@
 //! - `artifacts::token::{PredefinedTokenKind, PredefinedTokenSpec, predefined_token_by_profile,
 //!   blood_discard_cost}` — read-only predefined token specs and canonical Blood discard cost
 
-pub use super::source_slots::{DerivativeAbilityKind, KeywordCastPrice, PrintedCombatKeyword, StaticComposition};
+pub use super::source_slots::{DerivativeAbilityKind, KeywordCastPrice, ModalSacrificeManaChoice, PrintedCombatKeyword, StaticComposition};
 
 use super::{
     AbilityDefinition, AbilityId, CapabilityProfile, CardDefinition, CardId, Catalog,
@@ -606,6 +606,10 @@ pub enum ProjectionSlotRepresentation {
         parent: String,
         wire_sha256: String,
     },
+    SpellGrantedBounceActivation {
+        parent: String,
+        wire_sha256: String,
+    },
     PrintedCombatTrigger {
         keyword: PrintedCombatKeyword,
         wire_sha256: String,
@@ -633,6 +637,22 @@ pub enum ProjectionSlotRepresentation {
     DiscardSquadPrice {
         wire_sha256: String,
         spell_wire_sha256: String,
+    },
+    ConspireCost {
+        spell_wire_sha256: String,
+    },
+    PermanentGiftPrice {
+        wire_sha256: String,
+        spell_wire_sha256: String,
+    },
+    OpponentDerivedStat {
+        metric: super::quantity::OpponentCharacteristicMetric,
+        power_sha256: String,
+        toughness_sha256: String,
+    },
+    TappedTimeEntry {
+        tapped_sha256: String,
+        counters_sha256: String,
     },
     NonlegendaryPartnerWith {
         companion: String,
@@ -670,6 +690,13 @@ pub enum ProjectionSlotRepresentation {
     },
     SecondaryPermanentSpell {
         wire_sha256: String,
+    },
+    IntrinsicSiegeDefeat {
+        defense_entry: String,
+        printed_defense: u32,
+        reverse_spell: String,
+        trigger_wire_sha256: String,
+        spell_wire_sha256: String,
     },
 }
 
@@ -750,6 +777,13 @@ pub fn prepared_next_cast_pair(card: &CardDefinition) -> Option<(&AbilityDefinit
     card.prepared_next_cast_pair()
 }
 
+/// Find the exact printed-defense entry, intrinsic defeat trigger and its reverse spell.
+pub fn intrinsic_siege_source_members<'a>(
+    card: &'a CardDefinition, primary_face: &str, schema_version: u16,
+) -> Option<(&'a AbilityDefinition, &'a AbilityDefinition, &'a AbilityDefinition, u32)> {
+    source_slots::siege::source_members(card, primary_face, schema_version)
+}
+
 /// The canonical empty spell of a separately castable modal permanent back.
 pub fn secondary_permanent_spell(card: &CardDefinition) -> Option<&AbilityDefinition> {
     source_slots::secondary_permanent_spell(card)
@@ -790,6 +824,26 @@ pub fn is_life_total_stat_definition(
 }
 
 /// Check whether an ability definition matches the ordinary Equip activation shape.
+pub fn conspire_instance_matches(ability: &AbilityDefinition, line: u32) -> bool {
+    super::source_slots::static_sources::conspire_instance_matches(ability, line)
+}
+
+pub fn permanent_gift_pair(entry: &AbilityDefinition, spell: &AbilityDefinition) -> bool {
+    super::source_slots::static_sources::permanent_gift_pair(entry, spell)
+}
+
+pub fn time_counter_mana(ability: &AbilityDefinition, version: u16) -> bool {
+    super::source_slots::static_sources::time_counter_mana(ability, version)
+}
+
+pub fn is_opponent_stat_definition(
+    ability: &AbilityDefinition,
+    axis: super::EffectiveStat,
+    metric: super::quantity::OpponentCharacteristicMetric,
+) -> bool {
+    super::source_slots::static_sources::is_opponent_stat_definition(ability, axis, metric)
+}
+
 pub fn is_ordinary_equip_ability(ability: &AbilityDefinition) -> bool {
     source_slots::ordinary_equip_flag(ability)
 }
@@ -857,6 +911,8 @@ pub fn build_card_source_slots(
                 }
                 ProjectionSlotRepresentation::EnchantedEquipmentStatic { parent, wire_sha256 } =>
                     source_slots::SlotRepresentation::EnchantedEquipmentStatic { parent, wire_sha256 },
+                ProjectionSlotRepresentation::SpellGrantedBounceActivation { parent, wire_sha256 } =>
+                    source_slots::SlotRepresentation::SpellGrantedBounceActivation { parent, wire_sha256 },
                 ProjectionSlotRepresentation::SpellGrantedLandMana { parent, wire_sha256 } =>
                     source_slots::SlotRepresentation::SpellGrantedLandMana { parent, wire_sha256 },
                 ProjectionSlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 } => {
@@ -876,6 +932,14 @@ pub fn build_card_source_slots(
                     source_slots::SlotRepresentation::KeywordCastPrice { keyword, price, spell_wire_sha256, entry_wire_sha256 },
                 ProjectionSlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 } =>
                     source_slots::SlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 },
+                ProjectionSlotRepresentation::ConspireCost { spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::ConspireCost { spell_wire_sha256 },
+                ProjectionSlotRepresentation::PermanentGiftPrice { wire_sha256, spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::PermanentGiftPrice { wire_sha256, spell_wire_sha256 },
+                ProjectionSlotRepresentation::OpponentDerivedStat { metric, power_sha256, toughness_sha256 } =>
+                    source_slots::SlotRepresentation::OpponentDerivedStat { metric, power_sha256, toughness_sha256 },
+                ProjectionSlotRepresentation::TappedTimeEntry { tapped_sha256, counters_sha256 } =>
+                    source_slots::SlotRepresentation::TappedTimeEntry { tapped_sha256, counters_sha256 },
                 ProjectionSlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 } =>
                     source_slots::SlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 },
                 ProjectionSlotRepresentation::DerivedStat { power_sha256, toughness_sha256 } =>
@@ -890,6 +954,11 @@ pub fn build_card_source_slots(
                     source_slots::SlotRepresentation::SharedRoomDoors { spell_wire_sha256 },
                 ProjectionSlotRepresentation::SecondaryPermanentSpell { wire_sha256 } =>
                     source_slots::SlotRepresentation::SecondaryPermanentSpell { wire_sha256 },
+                ProjectionSlotRepresentation::IntrinsicSiegeDefeat {
+                    defense_entry, printed_defense, reverse_spell, trigger_wire_sha256, spell_wire_sha256,
+                } => source_slots::SlotRepresentation::IntrinsicSiegeDefeat {
+                    defense_entry, printed_defense, reverse_spell, trigger_wire_sha256, spell_wire_sha256,
+                },
                 ProjectionSlotRepresentation::MiracleAsDrawnReveal {
                     trigger, trigger_wire_sha256, spell_wire_sha256,
                 } => source_slots::SlotRepresentation::MiracleAsDrawnReveal {

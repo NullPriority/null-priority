@@ -199,7 +199,9 @@ pub(crate) fn classify_cast_method(
         "normal" | "printed" => Ok(Some(CastMethod::Printed)),
         "overload" => Ok(Some(CastMethod::Overload)),
         "cleave" => Ok(Some(CastMethod::Cleave)),
+        "awaken" => Ok(Some(CastMethod::Awaken)),
         "flashback" => Ok(Some(CastMethod::Flashback)),
+        "granted_flashback" => Ok(Some(CastMethod::GrantedFlashback)),
         "escape" => Ok(Some(CastMethod::Escape)),
         "evoke" => Ok(Some(CastMethod::Evoke)),
         "bestow" => Ok(Some(CastMethod::Bestow)),
@@ -264,7 +266,7 @@ pub(crate) fn validate_cast_route_invariants(
             (CastMethod::WebSlinging | CastMethod::Offering | CastMethod::Sneak, Some(origin)) if origin != Zone::Hand => {
                 return Err(malformed("web_slinging stack item must originate from hand"));
             }
-            (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
+            (CastMethod::Flashback | CastMethod::GrantedFlashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
                 if origin != Zone::Graveyard =>
             {
                 return Err(malformed(

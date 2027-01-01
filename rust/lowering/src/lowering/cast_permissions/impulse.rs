@@ -254,6 +254,11 @@ pub(crate) struct DiscoverSpec {
     pub(crate) amount: DiscoverAmountSpec,
 }
 
+pub(crate) fn is_tapped_treasure_discover(effect: &Value, schema_version: u16) -> bool {
+    effect.as_object().is_some_and(|map| parse_discover(map, schema_version).is_ok_and(|spec|
+        spec.schema_version == 2 && matches!(spec.amount, DiscoverAmountSpec::Fixed(_))))
+}
+
 pub(crate) fn parse_discover(
     map: &Map<String, Value>,
     program_schema_version: u16,

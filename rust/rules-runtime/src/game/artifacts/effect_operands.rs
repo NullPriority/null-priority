@@ -23,6 +23,7 @@ pub enum DamageAuthority {
     TargetedSource,
     UnpreventableTargetedSource,
     DeclaredAttack,
+    DeclaredAttackPlayerOrPlaneswalker,
     TappedSourceController,
     FixedSetSource,
 }
@@ -70,6 +71,7 @@ pub enum CanonicalEffect {
     DamageToCommittedTarget { amount: u32 },
     DamageToDamagedCreatureController { amount: AmountExpr, include_ability_controller: bool },
     DamageToDefendingPlayer { amount: AmountExpr },
+    DamagePlayerAndCreatures { target: u8, player_damage: u32, creature_damage: u32 },
     DestroySource,
     DestroyBlockingPair,
     DrawForAttackAvoidingController,
@@ -111,6 +113,26 @@ pub(crate) fn normalize_with_controller_damage_authority(
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::TargetedSource,
         }),
+        Operation::GoadedAttackerDamagesItsController => CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Fixed(1),
+            recipients: vec![RecipientRef::OccurrenceController],
+            source: DamageAuthority::OccurrenceObject,
+        }),
+        Operation::DamageAttackedPlayerOrPlaneswalker => CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Fixed(1),
+            recipients: vec![RecipientRef::DeclaredAttack],
+            source: DamageAuthority::DeclaredAttackPlayerOrPlaneswalker,
+        }),
+        Operation::DamageFromBlockedAttacker { target } => CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Expression(super::quantity::AmountExpr::Captured(
+                super::quantity::BoundAmountRef::EventObjectCharacteristic {
+                    characteristic: super::quantity::PaidObjectCharacteristic::Power,
+                    read: super::quantity::ObjectRead::CurrentOrDeparture,
+                },
+            )),
+            recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
+            source: DamageAuthority::OccurrenceObject,
+        }),
         Operation::DamageFromOccurrence { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Expression(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
@@ -118,6 +140,7 @@ pub(crate) fn normalize_with_controller_damage_authority(
         }),
         Operation::TargetedDamageWithLifeGain { amount, target }
         | Operation::TargetedDamageWithExcessLifeGain { amount, target }
+        | Operation::TargetedDamageWithExcessTreasure { amount, target, .. }
         | Operation::DamageAmount { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Expression(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
@@ -128,6 +151,12 @@ pub(crate) fn normalize_with_controller_damage_authority(
         Operation::DamageByPlayerCount { predicate, multiplier, opponents_only } =>
             CanonicalEffect::DamageByPlayerCount { predicate, multiplier, opponents_only },
         Operation::DamageOpponentsByArrivalCount => CanonicalEffect::DamageOpponentsByArrivalCount,
+        Operation::DamagePlayerAndCreatures { target, player_damage, creature_damage } => {
+            if player_damage == 0 || creature_damage == 0 {
+                return Err(invalid("player and creature damage doses must be positive"));
+            }
+            CanonicalEffect::DamagePlayerAndCreatures { target, player_damage, creature_damage }
+        }
         Operation::DestroySource => CanonicalEffect::DestroySource,
         Operation::DestroyBlockingPair => CanonicalEffect::DestroyBlockingPair,
         Operation::AttackerDamageEachOpponent { amount } => {
@@ -147,6 +176,7 @@ pub(crate) fn normalize_with_controller_damage_authority(
             if amount == 0 { return Err(invalid("combat participant damage must be positive")); }
             CanonicalEffect::DamageCombatParticipant { amount }
         }
+        Operation::DamageEntrantWithDinosaurPower => CanonicalEffect::DamageEntryObject { amount: 2 },
         Operation::DamageEntryObject { amount } => {
             if amount == 0 {
                 return Err(invalid("entrant damage must be positive"));

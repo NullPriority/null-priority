@@ -85,26 +85,15 @@ pub(super) fn phasing_attached_damage_sources(
         let TriggerContext::Damage { event } = context else {
             return None;
         };
-        let observes = catalog.card(card)?.abilities.iter().any(|candidate| {
-            candidate.id == ability
-                && matches!(
-                    candidate.instructions.as_slice(),
-                    [Operation::DamageFromOccurrence {
-                        amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
-                        ..
-                    }]
-                )
-        });
-        if !observes {
-            return None;
-        }
-        match event_kind(state, event)? {
-            EventKind::Damage {
-                target: DamageTarget::Object(object),
-                dealt: 1..,
-                ..
-            } => Some(*object),
-            _ => None,
+        let authored=catalog.card(card)?.abilities.iter().find(|candidate|candidate.id==ability)?;
+        match (authored.instructions.as_slice(),event_kind(state,event)?) {
+            ([Operation::DamageFromOccurrence {
+                amount:AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),..
+            }], EventKind::Damage {target:DamageTarget::Object(object),dealt:1..,..}) => Some(*object),
+            ([Operation::RepeatCombatDamageToOtherOpponents],
+             EventKind::Damage {source,target:DamageTarget::Player(_),dealt:1..,combat:true,..}) =>
+                source.object,
+            _=>None,
         }
     };
     let mut subjects = std::collections::BTreeSet::new();

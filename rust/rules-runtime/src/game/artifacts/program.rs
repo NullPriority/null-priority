@@ -853,6 +853,16 @@ impl LegendRuleExemption {
     }
 }
 
+/// Source-only characteristic definitions evaluated before ordinary layer 4 and 5 changes.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CharacteristicDefinition {
+    AllColors,
+    Colorless,
+    AdditionalPartyTypes,
+    AllNonbasicLandTypes,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AbilityKind {
@@ -862,6 +872,11 @@ pub enum AbilityKind {
     },
     CleavedSpell {
         mana: super::ManaCost,
+    },
+    AwakenedSpell {
+        mana: super::ManaCost,
+        normal_ability: AbilityId,
+        count: u32,
     },
     CastPermission {
         permission: CastPermission,
@@ -904,6 +919,10 @@ pub enum AbilityKind {
     CastCost {
         modifier: CastCostModifier,
     },
+    UntappedSpellManaFloor { minimum: u16 },
+    StaticCastPaymentGrant {
+        grant: super::static_payment::StaticCastPaymentGrant,
+    },
     ActivationCost {
         modifier: ActivationCostModifier,
     },
@@ -912,6 +931,9 @@ pub enum AbilityKind {
     },
     Entry {
         rule: EntryRule,
+    },
+    CharacteristicDefinition {
+        definition: CharacteristicDefinition,
     },
     StatDefinition {
         definition: DefinedStat,
@@ -1079,6 +1101,7 @@ impl AbilityKind {
             Self::Spell => "spell",
             Self::OverloadedSpell { .. } => "overloaded_spell",
             Self::CleavedSpell { .. } => "cleaved_spell",
+            Self::AwakenedSpell { .. } => "awakened_spell",
             Self::CastPermission { .. } => "cast_permission",
             Self::ConditionalTriggerGrant { .. } => "conditional_trigger_grant",
             Self::ControlledEnchantmentAnimation => "controlled_enchantment_animation",
@@ -1098,9 +1121,12 @@ impl AbilityKind {
             Self::Triggered { .. } => "triggered",
             Self::Continuous { .. } => "continuous",
             Self::CastCost { .. } => "cast_cost",
+            Self::UntappedSpellManaFloor { .. } => "untapped_spell_mana_floor",
+            Self::StaticCastPaymentGrant { .. } => "static_cast_payment_grant",
             Self::ActivationCost { .. } => "activation_cost",
             Self::DamageRule { .. } => "damage_rule",
             Self::Entry { .. } => "entry",
+            Self::CharacteristicDefinition { .. } => "characteristic_definition",
             Self::StatDefinition { .. } => "stat_definition",
             Self::QualifiedContinuous { .. } => "qualified_continuous",
             Self::QualifiedContinuousGroup { .. } => "qualified_continuous_group",
@@ -1172,6 +1198,7 @@ impl AbilityKind {
                 | Self::ProhibitOpponentActivationsDuringControllerTurn
                 | Self::RetainAllPlayersMana
                 | Self::RetainControllerMana { .. }
+                | Self::CharacteristicDefinition { .. }
                 | Self::TurnStepSkipRule { .. }
                 | Self::DeckConstructionRule { .. }
                 | Self::StaticActionPermission { .. }
@@ -1221,7 +1248,7 @@ impl AbilityKind {
     pub const fn is_spell(&self) -> bool {
         matches!(
             self,
-            Self::Spell | Self::OverloadedSpell { .. } | Self::CleavedSpell { .. }
+            Self::Spell | Self::OverloadedSpell { .. } | Self::CleavedSpell { .. } | Self::AwakenedSpell { .. }
         )
     }
 
@@ -1484,7 +1511,31 @@ impl AbilityDefinition {
             .chain(self.all_target_groups().map(|group| &group.requirement))
     }
 
+    pub fn is_combat_populate_cleanup(&self) -> bool {
+        use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+        use crate::game::scheduler::Step;
+        use super::trigger::PlayerRelation;
+
+        self.targets.is_empty() && self.target_groups.is_empty()
+            && !self.has_mode_shape() && self.costs.is_none()
+            && self.instructions == [Operation::PopulateWithHasteAndCleanup]
+            && matches!(&self.kind, AbilityKind::Triggered {
+                event: super::TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+                    limit: None, intervening: None,
+                    timing: Timing::Step {
+                        step: Step::BeginningCombat,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                        only_first_postcombat_main: false,
+                    },
+                }),
+            })
+    }
+
     pub fn created_group_sacrifice_companion(&self) -> Option<String> {
+        if self.is_combat_populate_cleanup() {
+            return Some(format!("{}:delayed:0", self.id));
+        }
         use super::instruction::{AttackDestinationScope, AttackingTokenSource, TokenCleanup};
         use super::quantity::AmountExpr;
 

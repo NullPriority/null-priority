@@ -260,9 +260,11 @@ fn prepare_reveal_zone_entry(
     entry: &StackEntry,
     receipt: &LibraryRevealReceipt,
     proposal: ZoneProposal,
+    tapped: bool,
 ) -> Result<events::ZoneProgress, Error> {
     let options = events::ZoneOptions {
         cause: Some(receipt.event()),
+        enters_tapped: if tapped { vec![receipt.object()] } else { Vec::new() },
         ..events::ZoneOptions::default()
     };
     events::prepare_zone_with_options(state, catalog, vec![proposal], options)
@@ -290,6 +292,7 @@ pub(crate) fn validate_revealed_entry(
         Operation::Library {
             instruction: instruction @ (LibraryInstruction::RevealLandOrHand
                 | LibraryInstruction::RevealCreatureOrGraveyard
+                | LibraryInstruction::RevealLandTappedOtherwiseDraw
                 | LibraryInstruction::RevealTopToHandLoseManaValue
                 | LibraryInstruction::RevealTopToHandLife { .. }),
         } => (
@@ -315,8 +318,11 @@ pub(crate) fn validate_revealed_entry(
         (destination == Zone::Battlefield).then_some(owner),
     )
     .map_err(|error| effect_error(entry, error))?;
+    let tapped = if matches!(path::operation_at(catalog, entry, authored)?,
+        Operation::Library { instruction: LibraryInstruction::RevealLandTappedOtherwiseDraw })
+    { vec![receipt.object()] } else { Vec::new() };
     if continuation.proposals() != [expected]
-        || !continuation.options().enters_tapped.is_empty()
+        || continuation.options().enters_tapped != tapped
         || continuation.options().cause != Some(receipt.event())
     {
         return Err(invalid_state(
@@ -376,6 +382,27 @@ fn aura_choice(
     )
 }
 
+pub(super) fn reveal_land_tapped_or_draw(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let owner = entry.object.controller;
+    let receipt = events::reveal_public_library_top_caused(state, owner, super::cause(entry))
+        .map_err(|error| effect_error(entry, error))?;
+    if let Some(receipt) = receipt {
+        let definition = catalog.card(receipt.card())
+            .ok_or_else(|| invalid_state("revealed card lacks its pinned definition"))?;
+        if definition.has_type(CardType::Land) {
+            let proposal = ZoneProposal::for_object(state, receipt.object(), Zone::Battlefield, Some(owner))
+                .map_err(|error| effect_error(entry, error))?;
+            let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal, true)?;
+            return finish_revealed_entry(state, catalog, entry, receipt, None, progress);
+        }
+    }
+    super::draws::start(state, catalog, entry, owner, 1)
+}
+
 pub(crate) fn prepare_revealed_entry(
     state: &mut State,
     catalog: &Catalog,
@@ -402,7 +429,7 @@ pub(crate) fn prepare_revealed_entry(
             )),
         };
     }
-    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal)?;
+    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal, false)?;
     finish_revealed_entry(state, catalog, entry, receipt, None, progress)
 }
 
@@ -488,7 +515,7 @@ pub(crate) fn accepted_aura_host(
         Some(receipt.owner()),
     )
     .map_err(|error| effect_error(entry, error))?;
-    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal)?;
+    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal, false)?;
     let approval = if matches!(progress, events::ZoneProgress::Awaiting(_)) {
         Some(grant.seal_effect_objects(state, entry, authored, &[recipient])?)
     } else {
@@ -600,6 +627,10 @@ fn controller_reveal_destination(
     let revealed = catalog
         .card(receipt.card())
         .ok_or_else(|| invalid_state("revealed top has no actual definition"))?;
+    if matches!(instruction, LibraryInstruction::RevealLandTappedOtherwiseDraw) {
+        return if revealed.has_type(CardType::Land) { Ok(Zone::Battlefield) }
+            else { Err(invalid_state("nonland reveal cannot create a tapped entry continuation")) };
+    }
     let (required, fallback) = match instruction {
         LibraryInstruction::RevealTopToHandLoseManaValue | LibraryInstruction::RevealTopToHandLife { .. } => return Ok(Zone::Hand),
         LibraryInstruction::RevealLandOrHand => (CardType::Land, Zone::Hand),

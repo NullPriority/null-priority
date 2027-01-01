@@ -533,6 +533,8 @@ fn parse_state_predicate(
         (None, Some(true), None) => Some(CombatStateFilter::Blocking),
         (None, None, Some(true)) => Some(CombatStateFilter::AttackingOrBlocking),
         (Some(false), None, None) => Some(CombatStateFilter::Nonattacking),
+        (Some(false), Some(false), None) | (None, None, Some(false)) =>
+            Some(CombatStateFilter::NeitherAttackingNorBlocking),
         _ => {
             return Err(LoweringError::native(
                 "unsupported combat state filter combination in state_predicate",
@@ -1881,6 +1883,14 @@ mod tests {
                 json!({ "attacking": false }),
                 CombatStateFilter::Nonattacking,
             ),
+            (
+                json!({ "attacking": false, "blocking": false }),
+                CombatStateFilter::NeitherAttackingNorBlocking,
+            ),
+            (
+                json!({ "attacking_or_blocking": false }),
+                CombatStateFilter::NeitherAttackingNorBlocking,
+            ),
         ] {
             let raw = json!({
                 "zones": ["battlefield"],
@@ -1894,10 +1904,10 @@ mod tests {
         }
 
         for unsupported in [
-            json!({ "attacking": false, "blocking": false }),
+            json!({ "attacking": false, "blocking": true }),
             json!({ "attacking": true, "blocking": true }),
             json!({ "blocking": false }),
-            json!({ "attacking_or_blocking": false }),
+            json!({ "attacking": true, "attacking_or_blocking": false }),
             json!({ "attacking": true, "attacking_or_blocking": true }),
         ] {
             let raw = json!({
@@ -2035,6 +2045,20 @@ mod tests {
             lower_object_predicate_ext(&conflict, None, None, None, 6, false, false, false)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn idle_combat_predicate_requires_both_combat_roles_to_be_absent() {
+        let read = |raw: &Value| lower_object_predicate_ext(raw, None, None, None, 6, false, false, false);
+        let both = json!({"zones":["battlefield"],"state_predicate":{"attacking":false,"blocking":false}});
+        let either = json!({"zones":["battlefield"],"state_predicate":{"attacking_or_blocking":false}});
+        for raw in [both, either] {
+            assert_eq!(read(&raw).unwrap().combat_state, Some(CombatStateFilter::NeitherAttackingNorBlocking));
+        }
+        let conflicting = json!({"zones":["battlefield"],"state_predicate":{
+            "attacking": false, "blocking": false, "attacking_or_blocking": true
+        }});
+        assert!(read(&conflicting).is_err());
     }
 
     #[test]

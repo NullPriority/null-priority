@@ -154,6 +154,7 @@ impl<'a> CastWindow<'a> {
                         && candidate.offering == quote.offering
                         && candidate.harmonize == quote.harmonize
                         && candidate.path.prepared_hybrid() == quote.path.prepared_hybrid()
+                            && candidate.printed_symbol == quote.printed_symbol
                 }) {
                     let payable = spell_payment(
                         state,
@@ -243,21 +244,15 @@ impl<'a> CastWindow<'a> {
                         && candidate.offering == quote.offering
                         && candidate.harmonize == quote.harmonize
                         && candidate.path.prepared_hybrid() == quote.path.prepared_hybrid()
+                            && candidate.printed_symbol == quote.printed_symbol
                 }) {
                     quote.reduction = quote.reduction.max(bound.reduction);
-                    quote.price = cast_costs::apply_generic_reduction(
-                        quote.before_reduction,
-                        quote.reduction,
-                    );
+                    quote.price = quote.adjust_total(quote.before_reduction);
                 }
             }
             slot.max = declaration::maximum_affordable(u32::from(slot.max), |count| {
-                let price = cast_costs::apply_generic_reduction(
-                    quote
-                        .before_reduction
-                        .add_repetitions(&fee.mana, fee.charged_targets(count as usize)?),
-                    quote.reduction,
-                );
+                let price = quote.adjust_total(quote.before_reduction
+                    .add_repetitions(&fee.mana, fee.charged_targets(count as usize)?));
                 Ok(
                     spell_payment(state, player, catalog, price, quote.spend_scope, funding)?
                         .payable(),
@@ -310,12 +305,12 @@ impl<'a> CastWindow<'a> {
                         && candidate.offering == quote.offering
                         && candidate.harmonize == quote.harmonize
                         && candidate.path.prepared_hybrid() == quote.path.prepared_hybrid()
+                            && candidate.printed_symbol == quote.printed_symbol
                 })
                 && bound.reduction > quote.reduction
             {
                 quote.reduction = bound.reduction;
-                quote.price =
-                    cast_costs::apply_generic_reduction(quote.before_reduction, quote.reduction);
+                quote.price = quote.adjust_total(quote.before_reduction);
             }
         }
         Ok(Some(quote))
@@ -337,11 +332,7 @@ impl<'a> CastWindow<'a> {
         } = *self;
         let actor = &player.id;
         let source = card.reference();
-        let modifiers = crate::game::effects::spell_grants::payment_modifiers(
-            state,
-            *actor,
-            quote.ability.costs.as_ref(),
-        );
+        let modifiers = quote.payment_modifiers(state, *actor);
         let modifier_slots = if catalog.schema_version() >= 6 {
             object_payment::offer_modifier_slots(frame, *actor, source, &modifiers)?
         } else {
@@ -351,7 +342,7 @@ impl<'a> CastWindow<'a> {
         if let Some(cost) = quote.ability.costs.as_ref() {
             let fixed_alternate = fixed_alternate::quote_payment(self.printed, quote);
             if fixed_alternate.is_none()
-                && spell_cost_blocker(cost, quote.path.prepared_hybrid())?.is_some()
+                && spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())?.is_some()
             {
                 return Ok(None);
             }
@@ -611,6 +602,9 @@ impl<'a> CastWindow<'a> {
         choices.extend(quote.path.offered_route().slot());
         if let Some(color) = quote.path.prepared_hybrid() {
             choices.push(prepared_cast::hybrid_slot(color));
+        }
+        if let Some(symbol) = quote.printed_symbol {
+            choices.push(super::printed_symbol::slot(symbol));
         }
         choices.extend(prices.declaration);
         if quote

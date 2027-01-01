@@ -302,19 +302,24 @@ fn lower_conditional_target(
     let toughness = exact_i32(&mod_map["toughness"], "modifier.toughness")?;
 
     if is_target_shape(target, "source", &[]) {
-        let (types, _subtypes) = source_face_types(ctx)?;
-        if !types.iter().any(|t| t == "creature") {
-            return Err(LoweringError::native(
-                "source-scoped public modifier requires a creature source",
-            ));
-        }
+        let (types, subtypes) = source_face_types(ctx)?;
         let condition = lower_continuous_public_condition(condition_raw, ctx.schema_version, false)?;
+        let predicate = if types.iter().any(|t| t == "creature") {
+            bare_creature_predicate()
+        } else if ctx.schema_version >= 6 && power == 0 && toughness == 0
+            && types.iter().any(|t| t == "artifact") && subtypes.iter().any(|t| t == "spacecraft")
+            && condition == PublicCondition::ControllerTurn
+            && keywords == [_np_rules_native::game::artifacts::Keyword::Hexproof]
+            && ability.has_capability("target.protection.hexproof_permanent")
+        {
+            ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() }
+        } else {
+            return Err(LoweringError::native("source-scoped public modifier requires a creature or its supported Spacecraft grant"));
+        };
         let built = build_modifier(power, toughness, keywords, &[], &[])?;
         return build_envelope(
             ctx,
-            RecipientBinding::SourceObject {
-                predicate: bare_creature_predicate(),
-            },
+            RecipientBinding::SourceObject { predicate },
             built,
             ContinuousQualifiers {
                 condition: Some(condition),
@@ -348,7 +353,17 @@ fn lower_conditional_target(
     if ctx.schema_version >= 6 && target.get("kind").and_then(Value::as_str) == Some("fixed_query")
     {
         let query = lower_fixed_query_target(target, None, None)?;
-        let condition = lower_continuous_public_condition(condition_raw, ctx.schema_version, false)?;
+        let condition = if condition_raw.get("kind").and_then(Value::as_str) == Some("attached_matches_query") {
+            if !is_attached_source(ctx)? {
+                return Err(LoweringError::native("attachment-conditioned anthem lacks an attachment source"));
+            }
+            let PublicCondition::ObjectMatches { subject: ConditionSubject::Recipient, predicate } =
+                lower_continuous_public_condition(condition_raw, ctx.schema_version, true)?
+            else { return Err(LoweringError::native("anthem lacks its exact attached permanent predicate")); };
+            PublicCondition::ObjectMatches { subject: ConditionSubject::SourceAttachment, predicate }
+        } else {
+            lower_continuous_public_condition(condition_raw, ctx.schema_version, false)?
+        };
         if !keywords.is_empty() {
             require_capabilities(ability, &[CAP_KEYWORD_GRANT])?;
         }
@@ -496,6 +511,39 @@ pub(super) fn lower_conditional_grant_v2(
         2,
         CAP_CONDITIONAL_GRANT,
     )
+}
+
+pub(super) fn lower_as_unblocked_attacking_grant(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::{CardType, ControllerRelation};
+    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    let id = "continuous.as-unblocked-assignment.public-state.v1";
+    let map = require_handler(handler, id, 4, EVENT_EVALUATE,
+        &["handler_id","schema_version","event","source_condition","target","modifier"])?;
+    require_capabilities(ability, &[CAP_CONDITIONAL, "combat.damage.assignment.as_unblocked"])?;
+    let source = lower_continuous_public_condition(&map["source_condition"], ctx.schema_version, false)?;
+    let expected = ObjectPredicate {
+        zones: vec![Zone::Battlefield], combat_state: Some(CombatStateFilter::Attacking),
+        ..ObjectPredicate::default()
+    };
+    let query = lower_fixed_query_target(&map["target"], Some("source_controller"), Some(false))?;
+    // Check the whole modifier and condition before reusing the existing checked grant path.
+    if ctx.schema_version < 6
+        || source != (PublicCondition::ObjectMatches { subject: ConditionSubject::Source, predicate: expected })
+        || map["modifier"] != serde_json::json!({"add_abilities":[],"power":0,"toughness":0,
+            "add_ability_fragments":[{"kind":"as_unblocked_assignment","value":{"schema_version":1}}]})
+    {
+        return Err(LoweringError::native("as-unblocked assignment needs the active attacking source"));
+    }
+    let (receiver, _) = super::query::lower_receivers(ctx, &query, RecipientKind::Battlefield, true, true, false)?;
+    if receiver != (RecipientBinding::Battlefield { predicate: ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        controller: ControllerRelation::ContextController, ..ObjectPredicate::default()
+    }}) {
+        return Err(LoweringError::native("as-unblocked assignment needs exactly the controlled creatures"));
+    }
+    lower_conditional_grant_envelope(ctx, ability, handler, id, 4, CAP_CONDITIONAL)
 }
 
 pub(super) fn lower_public_state_keywords_v7(
@@ -963,6 +1011,8 @@ fn lower_group_member_handler(
         (HANDLER_CONDITIONAL_V2, 2) => lower_conditional_grant_v2(ctx, ability, handler)?,
         (HANDLER_PUBLIC_STATE_KEYWORDS, 7) => lower_public_state_keywords_v7(ctx, ability, handler)?,
         (HANDLER_FIXED_SETTING_V1, 1) => lower_fixed_setting(ctx, ability, handler, false)?,
+        ("continuous.characteristics.fixed-aura-count-setting.v3", 3) =>
+            super::static_effects::lower_aura_count_setting(ctx, ability, handler)?,
         (HANDLER_FIXED_SETTING_V2, 2) => lower_fixed_setting(ctx, ability, handler, true)?,
         (HANDLER_QUALIFIED_ATTACHED, 1) => lower_qualified_attached(ctx, ability, handler)?,
         (HANDLER_OPPONENT_KEYWORD_PROHIBITION, 1) => {

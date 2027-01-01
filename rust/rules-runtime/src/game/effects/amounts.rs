@@ -69,6 +69,7 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::OpponentsWhoDrewAtLeastTwo
         | TurnMetric::OpponentsWhoHadTwoLandsEnter
         | TurnMetric::PlayersWhoDiscarded
+        | TurnMetric::ControllerDamageReceived
         | TurnMetric::ControllerTokensCreated => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
@@ -399,6 +400,9 @@ pub(super) fn read_turn_history(
             }
             total
         }
+        TurnMetric::ControllerDamageReceived =>
+            crate::game::events::damage_received_in_turn_rows(turn_rows, active)
+                .map_err(|_| invalid_state("damage received total overflow"))?,
         TurnMetric::LifeLost { scope } => {
             let mut total = 0i64;
             for row in turn_rows {
@@ -726,6 +730,14 @@ fn read_query_raw(
     stage: ReadStage,
 ) -> Result<Option<i32>, Error> {
     match &quantity.domain {
+        QueryDomain::OpponentCharacteristicValue(_) => Err(unsupported(
+            "opponent characteristic value is not an authored effect amount",
+        )),
+        QueryDomain::Sum { terms } if terms.iter().any(|term|
+            matches!(term.domain, QueryDomain::OpponentCharacteristicValue(_))) =>
+        {
+            Err(unsupported("opponent characteristic value is not an authored effect amount"))
+        }
         QueryDomain::BasicLandTypes {
             scope: scope @ (ZoneScope::Opponent | ZoneScope::AllPlayers),
         } => read_basic_land_types_wide(state, catalog, context.controller, *scope),
@@ -815,6 +827,11 @@ fn read_query_raw(
                 return Err(invalid_state("source stat quantity has no exact source"));
             };
             layers::read_source_stat(state, catalog, source, *characteristic)
+        }
+        QueryDomain::ControllerLargestCreatureTypeGroup => {
+            quantity.validate()?;
+            let count = crate::game::layers::controller_largest_creature_type_group(state, catalog, context.controller)?;
+            i32::try_from(count).map(Some).map_err(|_| invalid_state("creature-type maximum exceeds i32"))
         }
         QueryDomain::ControllerExperienceCounters => {
             let Some(active) = active_controller_seat(state, context.controller)? else {
@@ -1077,7 +1094,7 @@ pub(super) fn magnitude(
             return paid_entry_copy_count(state, entry);
         }
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
-            return committed_event_amount(state, entry);
+            return committed_event_amount(state, catalog, entry);
         }
         AmountExpr::Captured(BoundAmountRef::CastManaColorCount) => {
             return cast_mana_color_count(entry);
@@ -1231,6 +1248,10 @@ fn event_object_characteristic(
 ) -> Result<i32, Error> {
     use crate::game::events::TriggerContext;
     let (subject, event_id) = match entry.trigger_context {
+        TriggerContext::BlockPair { .. } | TriggerContext::None
+            if characteristic == PaidObjectCharacteristic::Power
+                && let Ok(attacker) = super::bindings::blocked_attacker(state, entry) =>
+            (attacker, entry.trigger_occurrence.map(|receipt| receipt.cause)),
         TriggerContext::Entry { permanent } => {
             (permanent, entry.trigger_occurrence.map(|receipt| receipt.cause))
         }
@@ -1488,8 +1509,22 @@ fn paid_entry_copy_count(state: &State, entry: &StackEntry) -> Result<u32, Error
     Ok(receipt.count)
 }
 
-fn committed_event_amount(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+fn committed_event_amount(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
+    if let TriggerContext::CombatHits { event, recipient } = entry.trigger_context
+        && entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| matches!(&ability.kind,
+                crate::game::artifacts::AbilityKind::Triggered { event }
+                    if events::is_trample_damage_cohort(event)))
+    {
+        if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+            return Err(invalid_state("trample damage total lacks its triggering combat receipt"));
+        }
+        let amount = events::controlled_trample_damage_total(state, event, entry.object.controller, recipient)
+            .map_err(|error| invalid_state(error.to_string()))?;
+        return (amount > 0).then_some(amount)
+            .ok_or_else(|| invalid_state("trample damage total has no qualifying damage"));
+    }
     if let TriggerContext::Discard { event } = entry.trigger_context {
         if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
             return Err(invalid_state("discard count lost its triggering receipt"));
@@ -1655,6 +1690,29 @@ fn signed_value_with_subject(
         }
         AmountExpr::PublicQuery { quantity, read } => {
             Ok(snapshot_public_query(state, catalog, entry, quantity, *read)?.raw)
+        }
+        AmountExpr::Captured(BoundAmountRef::PaidRevealedCreature { slot, characteristic }) => {
+            let ability = super::resolution_ability(catalog, entry)?
+                .ok_or_else(|| invalid_state("revealed amount lost its authored spell"))?;
+            let Some(crate::game::artifacts::cost::ObjectCost::RevealCreature { colorless }) =
+                ability.costs.as_ref().and_then(|cost| cost.object(*slot))
+            else { return Err(invalid_state("revealed amount lost its authored price")); };
+            let paid = entry.paid_cost.as_ref().ok_or_else(|| invalid_state("revealed amount lost its paid cast"))?;
+            if paid.payer != entry.object.controller || paid.ability != ability.id {
+                return Err(invalid_state("revealed amount belongs to a different cast"));
+            }
+            let [choice] = paid.objects.as_slice()
+                else { return Err(invalid_state("revealed amount lost its exact payment")); };
+            if choice.slot != *slot || entry.action_announcement.is_none_or(|event| choice.departure_event >= event) {
+                return Err(invalid_state("revealed amount requires its pre-announcement payment"));
+            }
+            let facts = events::revealed_payment::verify(state, paid, *choice, *colorless)?;
+            match characteristic {
+                PaidObjectCharacteristic::Power => facts.power.ok_or_else(|| invalid_state("revealed creature lacks power")),
+                PaidObjectCharacteristic::ManaValue => i32::try_from(facts.mana_value)
+                    .map_err(|_| invalid_state("revealed mana value exceeds i32")),
+                PaidObjectCharacteristic::Toughness => Err(invalid_state("reveal does not retain toughness")),
+            }
         }
         AmountExpr::Captured(BoundAmountRef::PaidObject {
             slot,
@@ -1873,7 +1931,7 @@ fn signed_value_with_subject(
                 .map_err(|_| invalid_state("paid_entry_copy_count exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
-            let amount = committed_event_amount(state, entry)?;
+            let amount = committed_event_amount(state, catalog, entry)?;
             i32::try_from(amount)
                 .map_err(|_| invalid_state("committed_event_amount exceeds signed i32 range"))
         }
@@ -2098,6 +2156,35 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    #[test]
+    fn characteristic_only_queries_read_in_layers_but_are_refused_as_effect_amounts() {
+        use crate::game::artifacts::quantity::OpponentCharacteristicMetric as Metric;
+        let state = turn_history_state();
+        let catalog = fixture_catalog_v6(vec![]).unwrap();
+        let context = layers::MatchContext { controller: ALICE, source: None };
+        let make_quantity = |domain| QueryQuantity {
+            domain, predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+        };
+        for (metric, value) in [(Metric::LargestHand, 0), (Metric::HalfHighestLifeRoundedUp, 20),
+            (Metric::PermanentsOfSourceChosenColor, 0)]
+        {
+            let quantity = make_quantity(QueryDomain::OpponentCharacteristicValue(metric));
+            assert_eq!(layers::read_quantity(&state, &catalog, &quantity, context, ReadStage::StablePublic)
+                .unwrap(), Some(value));
+            let error = read_query_raw(&state, &catalog, &quantity, context, ReadStage::StablePublic)
+                .unwrap_err();
+            assert!(error.detail.contains("not an authored effect amount"));
+        }
+        let life = make_quantity(QueryDomain::ControllerLifeTotal);
+        assert_eq!(read_query_raw(&state, &catalog, &life, context, ReadStage::StablePublic)
+            .unwrap(), Some(40));
+        let sum = |second| make_quantity(QueryDomain::Sum { terms: vec![life.clone(), second] });
+        assert_eq!(read_query_raw(&state, &catalog, &sum(life.clone()), context, ReadStage::StablePublic)
+            .unwrap(), Some(80));
+        let unbound = sum(make_quantity(QueryDomain::OpponentCharacteristicValue(Metric::LargestHand)));
+        assert!(read_query_raw(&state, &catalog, &unbound, context, ReadStage::StablePublic).is_err());
     }
 
     #[test]
@@ -3099,6 +3186,31 @@ mod tests {
         let object_entry = target_char_entry(vec![Target::Object { object: target_ref }]);
         assert!(signed_value(&state, &catalog, &object_entry, &gy_count).is_err());
         assert!(signed_value(&state, &catalog, &bob_entry, &missing_slot).is_err());
+    }
+
+    #[test]
+    fn committed_player_damage_excludes_independent_life_loss_and_other_recipients() {
+        let (catalog, mut state, creature) = target_char_fixture();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = ALICE;
+        events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::TurnBegan {
+            active: ALICE, number: 1,
+        })).unwrap();
+        events::apply_life_batch(&mut state, &catalog, events::LifeBatch {
+            source: None, cause: None, losses: vec![(ALICE, 4)], gain: events::LifeGainPlan::None,
+        }).unwrap();
+        let source = events::damage_source_for_resolution(&state, &catalog, creature, None)
+            .unwrap().unwrap();
+        let events::DamageProgress::Complete(draft) = events::prepare_damage_with_catalog(
+            &state, &catalog, vec![
+                events::DamageProposal { source, target: events::DamageTarget::Player(ALICE), amount: 3, combat: false },
+                events::DamageProposal { source, target: events::DamageTarget::Player(BOB), amount: 2, combat: false },
+            ],
+        ).unwrap() else { panic!("unexpected replacement on the fixture damage") };
+        events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(read_turn_history(&state, ALICE, &TurnMetric::ControllerDamageReceived).unwrap(), Some(3));
+        assert_eq!(read_turn_history(&state, BOB, &TurnMetric::ControllerDamageReceived).unwrap(), Some(2));
+        assert_eq!(read_turn_history(&state, ALICE, &TurnMetric::LifeLost { scope: ZoneScope::Controller }).unwrap(), Some(7));
     }
 
     #[test]

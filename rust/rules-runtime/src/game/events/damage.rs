@@ -102,6 +102,8 @@ pub(super) fn validate_damage_outcomes(state: &State) -> Result<(), EventError> 
 pub struct CombatDamageSourceFacts {
     pub creature: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trample: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub goaded: bool,
     pub subtypes: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -604,6 +606,13 @@ impl DamageDraft {
             .map(|row| (row.current, row.amount, row.proposal.source.keywords.deathtouch))
     }
 
+    pub(crate) fn originally_proposed_objects(&self) -> Vec<ObjectRef> {
+        self.proposals.iter().filter_map(|proposal| match proposal.target {
+            DamageTarget::Object(object) => Some(object),
+            DamageTarget::Player(_) => None,
+        }).collect::<BTreeSet<_>>().into_iter().collect()
+    }
+
     pub(crate) fn original_damaged_creatures(&self) -> Vec<ObjectRef> {
         self.results.iter().filter_map(|row| {
             let DamageTarget::Object(object) = row.current else { return None };
@@ -865,6 +874,10 @@ impl DamageBasis {
                         if event.subscriptions().iter().any(|sub|
                             matches!(sub.timing, super::Timing::GoadedCombatDamageToOpponent)))
                 }));
+            let observe_trample = !sources.is_empty() && catalog.schema_version() >= 6
+                && catalog.cards().any(|card| card.all_face_abilities().any(|ability|
+                    matches!(&ability.kind, crate::game::artifacts::AbilityKind::Triggered { event }
+                        if super::combat_observers::is_trample_damage_cohort(event))));
             sources.into_iter().map(|object| {
                 let facts = read.current(object).map_err(EventError::Dependency)
                     ?.ok_or(EventError::Invalid("combat damage has no current exact source"))?;
@@ -874,6 +887,7 @@ impl DamageBasis {
                     && state.is_goaded_including_attached(catalog, object).map_err(EventError::Dependency)?;
                 Ok((object, CombatDamageSourceFacts {
                     creature, goaded, subtypes: facts.subtypes, all_creature_types,
+                    trample: observe_trample && creature && facts.keywords.contains(&Keyword::Trample),
                 }))
             }).collect::<Result<Vec<_>, EventError>>()?
         } else {
@@ -3773,7 +3787,7 @@ struct DamageCounterEvent {
 #[derive(Default)]
 struct CommitPlan {
     life: BTreeMap<SeatId, i64>,
-    life_loss_blocked: BTreeSet<SeatId>,
+    damage_life_loss: BTreeMap<EventId, u32>,
     life_gain_blocked: BTreeSet<SeatId>,
     poison: BTreeMap<SeatId, u32>,
     marks: BTreeMap<ObjectRef, (u32, bool)>,
@@ -3852,12 +3866,9 @@ impl CommitPlan {
                             *total = total
                                 .checked_add(amount)
                                 .ok_or(EventError::Invalid("poison counter overflow"))?;
-                        } else if super::life_replacement::is_life_total_locked(
-                            state, catalog, seat,
-                        )? {
-                            plan.life_loss_blocked.insert(seat);
-                        } else {
+                        } else if !super::life_replacement::is_life_total_locked(state, catalog, seat)? {
                             *plan.life.entry(seat).or_default() -= i64::from(amount);
+                            plan.damage_life_loss.insert(result.id, amount);
                         }
                         if result.proposal.combat && source.keywords.toxic > 0 {
                             let total = plan.poison.entry(seat).or_default();
@@ -3963,6 +3974,7 @@ impl CommitPlan {
                 }
             }
         }
+        plan.cap_controller_damage_life_loss(state, catalog, &draft.results)?;
         for (&seat, &delta) in &plan.life {
             i32::try_from(delta).map_err(|_| EventError::Invalid("damage life change overflow"))?;
             i32::try_from(i64::from(state.player(seat)?.life) + delta)
@@ -3993,6 +4005,35 @@ impl CommitPlan {
                 .ok_or(EventError::Invalid("commander damage overflow"))?;
         }
         Ok(plan)
+    }
+
+    fn cap_controller_damage_life_loss(
+        &mut self,
+        state: &State,
+        catalog: &Catalog,
+        rows: &[DamageRow],
+    ) -> Result<(), EventError> {
+        for (&seat, delta) in &mut self.life {
+            let before = i64::from(state.player(seat)?.life);
+            let mut excess = 1 - (before + *delta);
+            if before < 1 || excess <= 0
+                || !super::life_replacement::has_controller_damage_life_floor(state, catalog, seat)?
+            {
+                continue;
+            }
+            // Keep the earlier life-loss results in the committed damage order.
+            // The post-damage total includes immediate lifelink and prevention gains.
+            for row in rows.iter().rev().filter(|row| row.current == DamageTarget::Player(seat)) {
+                if let Some(loss) = self.damage_life_loss.get_mut(&row.id) {
+                    let removed = i64::from(*loss).min(excess);
+                    *loss -= removed as u32;
+                    *delta += removed;
+                    excess -= removed;
+                    if excess == 0 { break; }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn apply(
@@ -4190,7 +4231,7 @@ fn commit_damage_transaction(
             }
         }
     }
-    let life_loss_blocked = std::mem::take(&mut plan.life_loss_blocked);
+    let damage_life_loss = std::mem::take(&mut plan.damage_life_loss);
     let life_gain_blocked = std::mem::take(&mut plan.life_gain_blocked);
     let mut counter_events = plan.apply(state)?;
     state.events.damage.active = draft.modifiers;
@@ -4311,14 +4352,12 @@ fn commit_damage_transaction(
             occurrences::discover_dealt(state, catalog, root, row.current, row.proposal.combat)?;
             match row.current {
                 DamageTarget::Player(seat) => {
-                    if !row.proposal.source.keywords.infect
-                        && !life_loss_blocked.contains(&seat)
-                    {
+                    if let Some(&amount) = damage_life_loss.get(&row.id).filter(|&&n| n > 0) {
                         life::publish_loss(
                             state,
                             catalog,
                             seat,
-                            row.amount,
+                            amount,
                             row.proposal.source,
                             root,
                         )?;

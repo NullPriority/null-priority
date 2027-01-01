@@ -388,6 +388,9 @@ pub(super) fn lower_batch_amount(
     {
         return Ok(stat);
     }
+    if let Some(amount) = crate::lowering::quantities::lower_largest_creature_type_group_amount(ctx, val)? {
+        return Ok(amount);
+    }
     let amount = lower_verified_paid_object_amount(ctx, val)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
@@ -459,6 +462,9 @@ pub(super) fn lower_batch_amount(
         AmountExpr::Captured(BoundAmountRef::PaidObject { .. }) => {
             validate_activation_paid_object_amount(ctx, &amount, field)?;
         }
+        AmountExpr::Captured(BoundAmountRef::PaidRevealedCreature { .. })
+            if is_spell_source(ctx) && has_all_caps(ctx, &["casting.additional_cost.fixed_reveal",
+                "quantity_expression.paid_revealed_creature"]) => {}
         AmountExpr::Adjusted { .. } if contains_paid_object_binding(&amount) => {
             validate_activation_paid_object_amount(ctx, &amount, field)?;
         }
@@ -531,7 +537,7 @@ pub(super) fn lower_unbound_positive_amount(
             let bound = match val.get("origin").and_then(Value::as_str) {
                 Some("target_player_hand_count") if ctx.has_capability("target.revalidate_resolution")
                     && ctx.has_capability("quantity_expression.target_player_hand_count") => true,
-                Some("cast_mana_color_count") if label == "draw" && is_spell_source(ctx)
+                Some("cast_mana_color_count") if is_spell_source(ctx)
                     && ctx.has_capability("quantity_expression.spent_mana_color_count") => true,
                 _ => false,
             };
@@ -569,6 +575,9 @@ fn validate_unbound_amount(
             Ok(())
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx),
+        AmountExpr::Captured(BoundAmountRef::PaidRevealedCreature { .. })
+            if is_spell_source(ctx) && has_all_caps(ctx, &["casting.additional_cost.fixed_reveal",
+                "quantity_expression.paid_revealed_creature"]) => Ok(()),
         AmountExpr::Adjusted { expr, .. } => validate_unbound_amount(ctx, expr, label),
         _ => Err(err(format!(
             "{label} requires a fixed, source stat, public query, or announced X amount"
@@ -591,12 +600,7 @@ pub(super) fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<(
     {
         return Ok(());
     }
-    if !ctx
-        .record
-        .mana_cost
-        .as_deref()
-        .is_some_and(|m| m.contains("{X}"))
-    {
+    if !ctx.active_printed_mana_cost().is_some_and(|cost| cost.contains("{X}")) {
         return Err(err("announced X amount requires an {X} printed mana cost"));
     }
     Ok(())
@@ -732,6 +736,7 @@ pub(super) fn require_resolving_source(
         "permanent.graveyard",
         "permanent.graveyard.self",
         "permanent.sacrificed",
+        "permanent.sacrificed.self",
         "permanent.tap",
         "permanent.tapped_for_mana",
         "permanent.turned_face_up",
@@ -761,6 +766,10 @@ pub(super) fn require_resolving_source(
         || crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
     {
         return Ok(());
+    }
+    if ab.event == "game.day_night.changed" {
+        return crate::lowering::triggers::steps_and_draw::lower_day_night_toggle(ctx, ab)
+            .map(|_| ());
     }
     let has_occurrence_coverage = ab.has_coverage("current_ability_fragment_required")
         || (ctx.schema_version >= 6 && ab.has_coverage("granted_triggered_ability"));

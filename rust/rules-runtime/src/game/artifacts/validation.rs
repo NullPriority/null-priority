@@ -224,6 +224,7 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::ClassLevelScope { .. }
         | AbilityKind::MaxSpeedScope { .. }
         | AbilityKind::StatDefinition { .. }
+        | AbilityKind::CharacteristicDefinition { .. }
         | AbilityKind::ImmediateManaRider { .. }
         | AbilityKind::BlockerRestriction { .. }
         | AbilityKind::AttackTax { .. }
@@ -235,6 +236,8 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::DeckConstructionRule { .. }
         | AbilityKind::StaticActionPermission { .. }
         | AbilityKind::CastStaticRule { .. }
+        | AbilityKind::StaticCastPaymentGrant { .. }
+        | AbilityKind::UntappedSpellManaFloor { .. }
         | AbilityKind::UnlimitedHandSizeAllPlayers
         | AbilityKind::FixedHandSize { .. }
         | AbilityKind::ConditionalFlashKeyword { .. }
@@ -1003,14 +1006,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         // Ordinary transform and flip backs have no spell slot. A Disturb
         // Aura owns a separate, exact enchant-target spell via its front permission.
         let uncastable_back = matches!(card.layout, super::CardLayout::Transform | super::CardLayout::Flip)
-            && !proved_disturb_aura_spell(card, face);
+            && !proved_disturb_aura_spell(card, face)
+            && crate::game::effects::siege_defeat::back_spell(card).is_none();
         let back_transform_name = card.transform_face_programs(FaceState::Back).map(|(name, _)| name);
         validate_face_programs(&back, version, uncastable_back, back_transform_name)?;
     }
     Ok(())
 }
 
-fn proved_disturb_aura_spell(card: &CardDefinition, back: &super::CardFaceDefinition) -> bool {
+pub(super) fn proved_disturb_aura_spell(card: &CardDefinition, back: &super::CardFaceDefinition) -> bool {
     use super::entry::{EntryRule, GraveyardExileScope};
     use super::CastPermission;
 
@@ -1112,6 +1116,7 @@ fn validate_face_programs(
     let mut soulbond_slots = [false, false];
     let mut overload_body = false;
     let mut cleave_body = false;
+    let mut awaken_body = false;
     let mut referenced_granted_equips = BTreeSet::new();
     let mut defined_granted_equips = BTreeSet::new();
     let reconfigure = (version >= 6).then(|| reconfigure_pair(card)).flatten();
@@ -1139,7 +1144,8 @@ fn validate_face_programs(
         use super::continuous::CrossZoneTypeAddition;
         if !has_creature_type_designation && matches!(modifier.cross_zone_addition(),
             Some(CrossZoneTypeAddition::ChosenCreatureType
-                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures))
+                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures
+                | CrossZoneTypeAddition::ChosenTypeOnBattlefieldCreatures))
         {
             return Err(invalid("cross-zone chosen type requires its own entry designation"));
         }
@@ -1154,6 +1160,7 @@ fn validate_face_programs(
                 }
             )
         });
+    let manifest_aura = card.has_manifest_aura_entry(version);
     let has_attachment_form = has_equip || aura || has_bestow;
     let attaches_to_creature = version >= 6
         && equipped_source
@@ -1168,7 +1175,9 @@ fn validate_face_programs(
             RecipientBinding::EquippedCombatCounterpart { .. } => return has_equip,
             _ => {}
         }
-        has_attachment_form || (attaches_to_creature && matches!(
+        has_attachment_form
+            || manifest_aura && matches!(binding, RecipientBinding::AttachedObject { .. })
+            || (attaches_to_creature && matches!(
             binding,
             RecipientBinding::AttachedObject { predicate } if *predicate == ObjectPredicate {
                 zones: vec![Zone::Battlefield],
@@ -1185,7 +1194,9 @@ fn validate_face_programs(
     if haunt_setup != 0 || !haunted_death.is_empty() {
         let equivalent_entry = |death: &super::AbilityDefinition| card.abilities.iter().any(|entry| {
             matches!(entry.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield })
-                && entry.instructions == death.instructions && entry.targets == death.targets
+                && (entry.instructions == death.instructions
+                    || plain_haunt_token_pair(entry, death).is_some())
+                && entry.targets == death.targets
                 && entry.target_groups == death.target_groups && entry.modes == death.modes
                 && entry.mode_count == death.mode_count && entry.min_modes == death.min_modes
                 && entry.max_modes == death.max_modes && entry.allow_repeat_modes == death.allow_repeat_modes
@@ -1221,13 +1232,22 @@ fn validate_face_programs(
             )
             .map_err(invalid)?;
         }
-        if !ability.has_valid_id_prefix(&card.id)
-            || !super::target_plan::target_slots_within_limit(
+        // An Awaken alternate has the ordinary program's targets plus one
+        // controlled land. Verify the entire pair before accepting that slot.
+        let valid_slots = match &ability.kind {
+            AbilityKind::AwakenedSpell { normal_ability, .. } => {
+                version >= 6 && card.abilities.iter().any(|normal| {
+                    normal.id == *normal_ability && super::awaken::validates_pair(normal, ability)
+                })
+            }
+            _ => super::target_plan::target_slots_within_limit(
                 &ability.targets,
                 &ability.instructions,
                 version,
                 4,
-            )
+            ),
+        };
+        if !ability.has_valid_id_prefix(&card.id) || !valid_slots
         {
             return Err(invalid("invalid ability key or number of target slots"));
         }
@@ -1251,6 +1271,13 @@ fn validate_face_programs(
                     || !mana_colors_in_identity(*mana, &card.color_identity)
                 {
                     return Err(invalid("invalid exact V5 alternate Overload spell program"));
+                }
+            }
+            AbilityKind::AwakenedSpell { mana, .. } => {
+                if !instant_or_sorcery || std::mem::replace(&mut awaken_body, true)
+                    || !mana_colors_in_identity(*mana, &card.color_identity)
+                {
+                    return Err(invalid("invalid source-correlated Awaken spell program"));
                 }
             }
             AbilityKind::CleavedSpell { mana } => {
@@ -1393,7 +1420,7 @@ fn validate_face_programs(
             }
             AbilityKind::FixedHandSize { maximum } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
-                if version < 6 || *maximum != 2 {
+                if version < 6 || !matches!(*maximum, 2 | 8 | 10 | 20) {
                     return Err(invalid("unsupported fixed cleanup hand limit"));
                 }
             }
@@ -1481,14 +1508,20 @@ fn validate_face_programs(
                 if activation.access == super::ActivationAccess::BattlefieldAnyPlayer {
                     use super::ActivationTiming;
                     let valid_result = match activation.timing {
-                        ActivationTiming::Priority => matches!(ability.instructions.as_slice(), [
+                        ActivationTiming::Priority => (!activation.cost.costs_mana() && matches!(ability.instructions.as_slice(), [
                             Operation::DestroySource,
                             Operation::ScheduleTurnSkip {
                                 recipient: super::RecipientRef::Controller,
                                 boundary: crate::game::scheduler::SkippableBoundary::NextTurn,
                                 count: 1, scope: super::instruction::TurnSkipScope::Next,
                             },
-                        ]),
+                        ])) || matches!(ability.instructions.as_slice(), [
+                            Operation::MultiplyStats {
+                                target: super::instruction::MultiplyStatsTarget::Source,
+                                stat: super::instruction::MultipliedStat::Power,
+                                factor: 2, keywords,
+                            }
+                        ] if keywords.is_empty()),
                         ActivationTiming::ActivatorsDrawStep =>
                             ability.instructions == [Operation::Draw { amount: 1 }],
                         ActivationTiming::AnyUpkeep => matches!(ability.instructions.as_slice(), [
@@ -1524,6 +1557,13 @@ fn validate_face_programs(
                 activation
                     .validate_for_version(ability.costs.as_ref(), version)
                     .map_err(invalid)?;
+                if activation.requirements.mana_life_gain
+                    == Some(super::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice)
+                    && (!card.token || !card.subtypes.is_empty()
+                        || !super::token::is_exact_ability_token_for_pack(card, version))
+                {
+                    return Err(invalid("sacrificial mana life gain requires its exact artifact token source"));
+                }
                 if activation.requirements.pay_mana_of_source_chosen_color
                     || activation.requirements.source_payment == Some(
                         super::activation_requirements::ActivationSourcePayment::CommanderIdentityLife)
@@ -1769,6 +1809,20 @@ fn validate_face_programs(
                 if dungeon != matches!(event, TriggerEvent::DungeonRoom { .. } | TriggerEvent::Initiative { .. }) {
                     return Err(invalid("dungeon or Initiative trigger outside its catalog owner"));
                 }
+                if matches!(event, TriggerEvent::SelfSpellCastAfterPriorCast) {
+                    use super::instruction::{StackCopySource, StackCopyTargetMode};
+                    if version != 6 || !creature || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+                        || ability.has_mode_shape() || ability.costs.is_some()
+                        || !matches!(ability.instructions.as_slice(), [Operation::CopyStackItem {
+                            source: StackCopySource::EventSpellCopySource,
+                            target_mode: StackCopyTargetMode::RetainTargetsOnly,
+                        }])
+                        || !card.spell_ability().is_some_and(|spell| spell.targets.is_empty()
+                            && !spell.has_mode_shape() && spell.costs.is_none())
+                    {
+                        return Err(invalid("prior-cast copying requires its own fixed-price creature spell"));
+                    }
+                }
                 if (instant_or_sorcery
                     && !matches!(
                         event,
@@ -1880,6 +1934,20 @@ fn validate_face_programs(
                     &invalid,
                 )?;
             }
+            AbilityKind::StaticCastPaymentGrant { grant } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "Static payment grants require schema-v6", &invalid)?;
+                if grant.modifier().is_convoke() {
+                    return Err(invalid("static Convoke requires its colored payment choice and offer"));
+                }
+            }
+            AbilityKind::UntappedSpellManaFloor { minimum } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "Spell mana floor requires schema-v6", &invalid)?;
+                if *minimum != 3 || !card.card_types.contains(&CardType::Artifact) {
+                    return Err(invalid("Spell mana floor requires the fixed untapped artifact rule"));
+                }
+            }
             AbilityKind::CastCost { modifier } => {
                 check_static_shell(
                     instant_or_sorcery && !modifier.applies_to_self,
@@ -1947,6 +2015,11 @@ fn validate_face_programs(
                 )?;
             }
             AbilityKind::DamageRule { rule } => {
+                if matches!(rule, super::DamageRule::DoubleControlledChosenTypeDamage)
+                    && !has_creature_type_designation
+                {
+                    return Err(invalid("chosen type damage needs its own entry designation"));
+                }
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 rule.validate_for_version(version)
                     .map_err(|error| invalid(&error.to_string()))?;
@@ -1963,6 +2036,26 @@ fn validate_face_programs(
                     );
                 check_static_shell(shell_forbidden, ability, &invalid)?;
                 validate_entry_rule(card, rule, version, has_kicker, &mut entry_axes, &invalid)?;
+            }
+            AbilityKind::CharacteristicDefinition { definition } => {
+                use super::program::CharacteristicDefinition;
+                let color_definition = matches!(definition,
+                    CharacteristicDefinition::AllColors | CharacteristicDefinition::Colorless);
+                let compatible = match definition {
+                    CharacteristicDefinition::AllColors | CharacteristicDefinition::Colorless => true,
+                    CharacteristicDefinition::AdditionalPartyTypes => creature,
+                    CharacteristicDefinition::AllNonbasicLandTypes => land && !card.basic,
+                };
+                let definitions = card.abilities.iter().filter(|other| matches!(&other.kind,
+                    AbilityKind::CharacteristicDefinition { definition: candidate }
+                    if candidate == definition || (color_definition && matches!(candidate,
+                        CharacteristicDefinition::AllColors | CharacteristicDefinition::Colorless))));
+                if version != 6 || card.token || (!color_definition && card.layout != super::CardLayout::Single)
+                    || !compatible || !ability.has_no_extras() || ability.has_mode_shape()
+                    || !ability.target_groups.is_empty() || definitions.count() != 1
+                {
+                    return Err(invalid("characteristic definition requires its exact, unique face source"));
+                }
             }
             AbilityKind::StatDefinition { definition } => {
                 let vehicle_stat_ok =
@@ -2471,7 +2564,10 @@ fn validate_face_programs(
                 let supported = children.next().is_some_and(|sibling| match &sibling.kind {
                     AbilityKind::Activated { activation } =>
                         activation.requirements.condition == Some(super::quantity::PublicCondition::ControllerMaxSpeed),
-                    AbilityKind::Triggered { .. } | AbilityKind::CastCost { .. } | AbilityKind::DamageRule { .. } => true,
+                    AbilityKind::Triggered { .. } | AbilityKind::CastCost { .. } | AbilityKind::DamageRule { .. }
+                    | AbilityKind::CastPermission {
+                        permission: super::CastPermission::PrintedPublicZones { requires_max_speed: true, .. },
+                    } => true,
                     AbilityKind::Entry { rule: super::EntryRule::DrawReplacement {
                         rule: super::DrawReplacementRule::MultiplyDraws { .. },
                     } } => true,
@@ -2717,7 +2813,14 @@ fn validate_delayed_trigger_companions(
                             return;
                         }
                     }
-                    if matches!(timing, super::instruction::DelayedScheduleTiming::SameTurnCreatureCasts)
+                    if let super::instruction::DelayedScheduleTiming::SagaCastRider { rider } = timing
+                        && !card.abilities.iter().any(|child| rider.matches_pair(ability, child))
+                    {
+                        error = Some(invalid("recurring cast rider needs one exact Saga chapter and target-bound companion"));
+                        return;
+                    }
+                    if matches!(timing, super::instruction::DelayedScheduleTiming::SameTurnCreatureCasts
+                        | super::instruction::DelayedScheduleTiming::SameTurnCreatureOrEnchantmentEntries)
                         && (*bind_source || object_binding.is_some()
                             || !matches!(ability.kind, AbilityKind::Spell)
                             || ability.has_mode_shape() || !ability.targets.is_empty()
@@ -2989,13 +3092,29 @@ fn validate_ability_targets(
         ));
     }
     for target in ability.all_targets() {
-        if ability.allow_repeat_modes && matches!(target,
+        if ability.allow_repeat_modes
+            && !super::target_plan::is_exact_monocolored_mode_return(ability, version)
+            && matches!(target,
             TargetRequirement::OwnGraveyard { predicate, .. } if predicate.target_predicate
                 == Some(super::object_predicate::TargetPredicateFilter::Monocolored))
         {
             return Err(invalid(
                 "repeated monocolored graveyard targets require occurrence-local mode slots",
             ));
+        }
+        if matches!(target, TargetRequirement::PlayerOtherThanCastActor) {
+            use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            if version < 6 || ability.targets.as_slice() != [TargetRequirement::PlayerOtherThanCastActor]
+                || !ability.target_groups.is_empty() || ability.has_mode_shape()
+                || !matches!(&ability.kind, AbilityKind::Triggered {
+                    event: TriggerEvent::SpellCastObserved { spell_number: Some(1), .. },
+                })
+                || !matches!(ability.instructions.as_slice(), [Operation::DamageAmount {
+                    amount: AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue), target: 0,
+                }])
+            {
+                return Err(invalid("cast-actor exclusion requires a first-spell mana-value damage trigger"));
+            }
         }
         if matches!(target, TargetRequirement::PlayerLostLifeThisTurn
             | TargetRequirement::PlayerDamagedBySourceThisTurn)
@@ -3263,6 +3382,32 @@ pub(crate) fn validate_saga_final_chapter(
     .map_err(invalid)
 }
 
+impl CardDefinition {
+    pub(crate) fn has_manifest_aura_entry(&self, version: u16) -> bool {
+        version >= 6
+            && !self.token
+            && self.card_types == [CardType::Enchantment]
+            && !has_subtype(self, "aura")
+            && self
+                .abilities
+                .iter()
+                .filter(|ability| {
+                    matches!(
+                        ability.kind,
+                        AbilityKind::Triggered {
+                            event: super::TriggerEvent::SelfEnteredBattlefield,
+                        }
+                    ) && ability.instructions == [Operation::ManifestTopAttachSourceAsAura]
+                        && ability.targets.is_empty()
+                        && ability.target_groups.is_empty()
+                        && !ability.has_mode_shape()
+                        && ability.costs.is_none()
+                })
+                .count()
+                == 1
+    }
+}
+
 fn validate_recipient_binding(
     recipients: &RecipientBinding,
     version: u16,
@@ -3388,7 +3533,8 @@ fn validate_entry_rule(
                 )
         };
     let allow_external_entry_tapped =
-        version >= 6 && matches!(rule, super::EntryRule::ExternalEntryTapped { .. });
+        version >= 6 && matches!(rule, super::EntryRule::ExternalEntryTapped { .. }
+            | super::EntryRule::OtherPermanentsEnterWithSourceTapState { .. });
     if version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty())
         || !(allow_external_entry_tapped
             || entry_axes.insert(rule.stacking_axis())
@@ -3747,11 +3893,64 @@ fn check_static_shell(
     Ok(())
 }
 
+/// Distinct derivative slots may encode two copies of the same printed Haunt reward.
+fn plain_haunt_token_pair<'a>(
+    entry: &'a super::AbilityDefinition, death: &'a super::AbilityDefinition,
+) -> Option<(&'a str, &'a str)> {
+    match (entry.instructions.as_slice(), death.instructions.as_slice()) {
+        ([Operation::CreateToken {
+            token: lhs, count: left, recipient: None, tapped: false, attacking: false, cleanup: None,
+        }], [Operation::CreateToken {
+            token: rhs, count: right, recipient: None, tapped: false, attacking: false, cleanup: None,
+        }]) if *left > 0 && left == right => Some((lhs.as_str(), rhs.as_str())),
+        _ => None,
+    }
+}
+
+fn validate_haunt_token_derivatives(
+    card: &CardDefinition, tokens: &[TokenDefinition],
+) -> Result<(), ArtifactError> {
+    let Some(death) = card.abilities.iter().find(|ability| matches!(ability.kind,
+        AbilityKind::Triggered { event: TriggerEvent::HauntedPermanentDied })) else { return Ok(()) };
+    let mut entries = card.abilities.iter().filter(|ability| {
+        matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield })
+            && ability.targets == death.targets && ability.target_groups == death.target_groups
+            && ability.modes == death.modes && ability.mode_count == death.mode_count
+            && ability.min_modes == death.min_modes && ability.max_modes == death.max_modes
+            && ability.allow_repeat_modes == death.allow_repeat_modes
+    }).filter_map(|entry| plain_haunt_token_pair(entry, death).map(|(left,right)| (entry,left,right)));
+    let Some((entry, left, right)) = entries.next() else { return Ok(()) };
+    if entries.next().is_some() {
+        return Err(ArtifactError::new(format!("{}: Haunt token reward has multiple entry owners", card.id)));
+    }
+    let derivative = |id: &str, parent: &str| tokens.iter().find(|token| {
+        token.id == id && token.parent_card == card.id && token.parent_ability == parent
+    });
+    let equivalent = |left: &TokenDefinition, right: &TokenDefinition| {
+        left.abilities.is_empty() && right.abilities.is_empty()
+            && left.name == right.name && left.card_types == right.card_types
+            && left.legendary == right.legendary && left.subtypes == right.subtypes
+            && left.colors == right.colors && left.power == right.power
+            && left.toughness == right.toughness && left.keywords == right.keywords
+    };
+    if left == right || !derivative(left, &entry.id).zip(derivative(right, &death.id))
+        .is_some_and(|(left, right)| equivalent(left, right))
+    {
+        return Err(ArtifactError::new(format!(
+            "{}: Haunt requires independently bound token derivatives with identical printed characteristics", card.id
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn materialize_tokens(
     cards: &[CardDefinition],
     tokens: &[TokenDefinition],
     version: u16,
 ) -> Result<Vec<CardDefinition>, ArtifactError> {
+    for card in cards {
+        validate_haunt_token_derivatives(card, tokens)?;
+    }
     let parent_cards: BTreeMap<_, _> = cards.iter().map(|card| (card.id.as_str(), card)).collect();
     let mut seen = BTreeSet::new();
     let mut rows = Vec::with_capacity(tokens.len());
@@ -4020,11 +4219,16 @@ pub(crate) fn visit_issues(
             })?;
         }
     }
-    // Normalize the same indexed definitions that were validated above.
     // Catalog::cards() hides supplemental room and inherent programs from
     // public inventory, but their instructions still need full admission.
     for card in &catalog.cards {
-        for ability in card.all_face_abilities() {
+        let temporary = card
+            .all_face_abilities()
+            .filter_map(super::temporary_activation::bound_bounce)
+            .filter(|child| catalog.schema_version() == 6 && catalog.ability(&child.id).is_none());
+        // A quoted activation has its own instruction identity. It still
+        // requires a live grant to offer and a committed grant receipt to resolve.
+        for ability in card.all_face_abilities().chain(temporary) {
             for body in std::iter::once(None).chain(ability.modes.iter().map(Some)) {
                 let mode = body.map(|mode| mode.id);
                 match admit_ability_body(catalog, ability, body) {
@@ -4294,6 +4498,32 @@ mod tests {
             },
                 saga_final_chapter: None,
         }
+    }
+
+    #[test]
+    fn awaken_additional_slot_requires_the_exact_paired_land_program() {
+        use crate::game::artifacts::{awaken, fixture_ability, fixture_catalog_v6};
+        let mut card = base_card(vec![CardType::Sorcery]);
+        let ordinary = fixture_ability(
+            format!("{CARD_A}:spell:front"), AbilityKind::Spell,
+            vec![TargetRequirement::Creature], vec![Operation::AddCounters {
+                target: 0, kind: CounterKind::PlusOnePlusOne, count: 2,
+            }],
+        );
+        let paid = awaken::paid_program(
+            &ordinary, format!("{CARD_A}:spell:front:awaken"),
+            ManaCost { generic: 3, ..zero_mana() }, 3,
+        ).unwrap();
+        card.abilities = vec![ordinary, paid];
+        fixture_catalog_v6(vec![card.clone()]).unwrap();
+        let mut wrong_land = card.clone();
+        wrong_land.abilities[1].targets[1] = TargetRequirement::Creature;
+        assert!(fixture_catalog_v6(vec![wrong_land]).is_err());
+        let mut wrong_body = card.clone();
+        wrong_body.abilities[1].instructions.remove(0);
+        assert!(fixture_catalog_v6(vec![wrong_body]).is_err());
+        card.abilities[1].targets.push(TargetRequirement::Creature);
+        assert!(fixture_catalog_v6(vec![card]).is_err());
     }
 
     #[test]
@@ -6763,6 +6993,38 @@ mod tests {
         *from_zone = Some(Zone::Hand);
         card.abilities[1] = trigger;
         assert!(crate::game::artifacts::fixture_catalog_v6(vec![card]).is_err());
+    }
+
+
+    #[test]
+    fn haunt_token_pair_requires_distinct_owned_derivatives_with_identical_characteristics() {
+        use crate::game::artifacts::fixture_ability;
+        let mut card = base_card(vec![CardType::Creature]);
+        let entry = format!("{CARD_A}:entry");
+        let exile = format!("{CARD_A}:exile");
+        let make = |id: String, event, token: &str| fixture_ability(id,
+            AbilityKind::Triggered { event }, vec![], vec![Operation::CreateToken {
+                token: token.into(), count: 2, recipient: None, tapped: false,
+                attacking: false, cleanup: None,
+            }]);
+        card.abilities = vec![
+            make(entry.clone(), TriggerEvent::SelfEnteredBattlefield, "fixture-entry-bat"),
+            make(exile.clone(), TriggerEvent::HauntedPermanentDied, "fixture-exile-bat"),
+        ];
+        let token = |id: &str, parent| TokenDefinition {
+            id: id.into(), parent_card: CARD_A.into(), parent_ability: parent,
+            instruction_path: None, definition_sha256: String::new(), name: "Bat Token".into(),
+            card_types: vec![CardType::Creature], legendary: false, subtypes: vec!["bat".into()],
+            colors: vec![ManaColor::Black], power: Some(1), toughness: Some(1),
+            keywords: vec![super::super::Keyword::Flying], abilities: vec![],
+        };
+        let mut rows=vec![token("fixture-entry-bat",entry), token("fixture-exile-bat",exile)];
+        assert!(validate_haunt_token_derivatives(&card,&rows).is_ok());
+        rows[1].power=Some(2);
+        assert!(validate_haunt_token_derivatives(&card,&rows).is_err());
+        rows[1].power=Some(1);
+        rows[1].parent_ability=rows[0].parent_ability.clone();
+        assert!(validate_haunt_token_derivatives(&card,&rows).is_err());
     }
 
     #[test]

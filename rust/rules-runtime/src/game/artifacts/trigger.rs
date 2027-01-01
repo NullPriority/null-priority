@@ -22,6 +22,8 @@ pub enum TriggerEvent {
         predicate: ObjectPredicate,
     },
     SelfSpellCast,
+    /// This exact spell was cast after another spell by the same caster this turn.
+    SelfSpellCastAfterPriorCast,
     SelfAttacked,
     Attacked {
         predicate: ObjectPredicate,
@@ -220,6 +222,30 @@ impl TriggerEvent {
         }
     }
 
+    /// A sealed other-creature death eligible for its non-targeted owner-hand return.
+    pub fn is_observed_death_owner_hand(&self) -> bool {
+        use super::{CardType, ControllerRelation};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use crate::game::state::Zone;
+        let Self::Subscription(Subscription {
+            source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+            limit: None, intervening: None,
+            timing: Timing::Zone {
+                transition: ZoneTiming::PutIntoGraveyard, subject: SubjectRelation::Other,
+                predicate, token, mana_value_at_most: None, equipped: None,
+            },
+        }) = self else { return false };
+        let controlled = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature], ..Default::default()
+        };
+        (*token == Some(false) && *predicate == controlled)
+            || (token.is_none() && *predicate == ObjectPredicate {
+                minimum_color_count: Some(2), ..controlled
+            })
+    }
+
     pub(crate) fn is_small_owned_death(&self) -> bool {
         use super::CardType;
         use super::object_predicate::{PowerBound, SeatRelation};
@@ -271,7 +297,7 @@ impl TriggerEvent {
             | Self::SpellCast { predicate }
             | Self::Attacked { predicate } => predicate.requires_v6(),
             // These variants are v6-only regardless of whether their optional predicate requires v6.
-            Self::SelfSpellCast
+            Self::SelfSpellCast | Self::SelfSpellCastAfterPriorCast
             | Self::CardDiscarded { .. }
             | Self::LifeGained { .. }
             | Self::LifeLost { .. }
@@ -405,6 +431,9 @@ impl TriggerEvent {
                             Timing::CardCycled { .. } => (14, 0),
                             Timing::LandPlayed { .. } => (15, 0),
                             Timing::Transformed { .. } | Timing::SourceTransformedInto { .. } => (16, 0),
+                            Timing::TokensCreated { .. } => (18, 0),
+                            Timing::Expend { .. } => (19, 0),
+                            Timing::OpponentDrawExceptFirstDrawStep => (12, 0),
                             _ => return false,
                         };
                         let cardinality_ok = if matches!(

@@ -120,12 +120,27 @@ pub(crate) fn lower_draw_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("attacking_death_branch") {
+        return super::death_combat_draw::lower(ctx, map, targets);
+    }
     if uses_source_death_counter(ctx, map) {
         let counter = source_death_counter(ctx, map, targets, 0)?;
         return Ok(Operation::DrawForSourceDeathCounter { counter });
     }
-    if map.contains_key("controller_upkeep_hand_refill") {
-        return lower_upkeep_hand_refill(ctx, map, targets);
+    if ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && targets == [TargetRequirement::OpponentPlayer]
+        && ctx.has_capability("quantity_expression.target_player_hand_count")
+        && serde_json::json!({"op":"draw","player":"$controller","private":true,
+            "count":{"kind":"scalar_effect_amount","schema_version":22,"origin":"target_opponent_hand_excess",
+                "binding_id":null,"characteristic":null,"history_fact":null,"coefficient":1}
+        }).as_object() == Some(map)
+    {
+        return Ok(Operation::DrawTargetOpponentHandSurplus);
+    }
+    if map.contains_key("controller_upkeep_hand_refill")
+        || map.contains_key("controller_end_step_hand_refill")
+    {
+        return lower_controller_hand_refill(ctx, map, targets);
     }
     if map.contains_key("draw_off_turn_cast_controller") {
         return lower_off_turn_cast_draw(ctx, map, targets);
@@ -239,7 +254,7 @@ pub(crate) fn lower_draw_w9(
     }
 }
 
-fn lower_upkeep_hand_refill(
+fn lower_controller_hand_refill(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -250,12 +265,12 @@ fn lower_upkeep_hand_refill(
     if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
         || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some() || !targets.is_empty()
     {
-        return Err(err("upkeep refill requires one untargeted controller upkeep draw"));
+        return Err(err("hand refill requires one untargeted controller draw at its authored step"));
     }
-    let limit = ctx.current_ability.filter(|ability| {
+    let (_, limit) = ctx.current_ability.filter(|ability| {
         ability.effects.first().and_then(Value::as_object) == Some(map)
-    }).and_then(crate::lowering::triggers::steps_and_draw::controller_upkeep_refill_limit)
-        .ok_or_else(|| err("upkeep refill draw and intervening hand threshold must match"))?;
+    }).and_then(crate::lowering::triggers::steps_and_draw::controller_hand_refill)
+        .ok_or_else(|| err("refill draw and intervening hand threshold must match"))?;
     Ok(Operation::DrawAmount {
         amount: AmountExpr::Adjusted {
             expr: Box::new(AmountExpr::PublicQuery {
@@ -1838,6 +1853,54 @@ mod tests {
         assert_eq!(arithmetic.apply(6).unwrap(), 1);
         ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(7);
         assert!(lower(&ability).is_err());
+    }
+
+    #[test]
+    fn end_step_refill_binds_exact_live_hand_deficit() {
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        let record = test_record(None);
+        let program = test_program();
+        for limit in [8, 10] {
+            let draw = json!({
+                "op":"draw","player":"$controller",
+                "controller_end_step_hand_refill":{"limit":limit,"schema_version":1}
+            });
+            let mut ability = AbilityIR {
+                active_zone: "battlefield".into(),
+                event: "step.begin".into(),
+                event_condition: Some(json!({"all":[
+                    {"all":[
+                        {"field":"player","op":"eq","value":"$source.controller"},
+                        {"field":"step","op":"eq","value":"end_step"}
+                    ]},
+                    {"field":"fixed_public_state_condition","op":"truthy","value":true,
+                        "condition":{"kind":"controller_hand_count_at_most","amount":limit-1,
+                            "counter_name":null,"schema_version":1}}
+                ]})),
+                effects: vec![draw.clone()],
+                capability_dependencies: vec![
+                    "zone.draw.library_to_hand".into(),
+                    "trigger.condition.controller_end_step_hand_refill".into(),
+                    "trigger.condition.fixed_public_state".into(),
+                ],
+                ..AbilityIR::default()
+            };
+            let lower = |ability: &AbilityIR| {
+                let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+                ctx.current_ability = Some(ability);
+                lower_draw_w9(&ctx, draw.as_object().unwrap(), &[], &mut Vec::new())
+            };
+            let Operation::DrawAmount { amount: AmountExpr::Adjusted { arithmetic, .. } } =
+                lower(&ability).unwrap()
+            else { panic!("expected a live hand deficit"); };
+            assert_eq!(arithmetic.apply(2).unwrap(), limit-2);
+            assert_eq!(arithmetic.apply(limit-1).unwrap(), 1);
+            ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(limit);
+            assert!(lower(&ability).is_err());
+            ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(limit-1);
+            ability.event_condition.as_mut().unwrap()["all"][0]["all"][1]["value"] = json!("upkeep");
+            assert!(lower(&ability).is_err());
+        }
     }
 
     #[test]

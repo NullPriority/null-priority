@@ -150,9 +150,22 @@ def _creature_group(group: object, *, group_id: str, allow_subtype_only: bool = 
     if value.pop("categories", None) != ["permanent"]:
         return False
     types = value.pop("types_any", None)
+    if value.get("subtypes_any") in (["wolf", "werewolf"], ("wolf", "werewolf")):
+        return (
+            group_id == "fighter" and types is None
+            and set(value) == {"controller_relation", "count", "source_exclusion", "subtypes_any"}
+            and value["controller_relation"] == "you" and type(value["count"]) is int and value["count"] == 1
+            and value["source_exclusion"] is True
+        )
     if types != ["creature"] and (types is not None or not allow_subtype_only):
         return False
     relation = value.pop("controller_relation", None)
+    if "subtypes_none" in value:
+        excluded = value.pop("subtypes_none")
+        return (relation == "opponent" and group_id == "opponent" and types == ["creature"]
+                and value == {"count": 1} and type(value["count"]) is int
+                and isinstance(excluded, (tuple, list)) and len(excluded) == 1
+                and isinstance(excluded[0], str) and canonical_creature_subtype(excluded[0]) == excluded[0])
     if relation == OPPOSING_CONTROLLER_RELATION:
         return group_id == "opponent" and types == ["creature"] and value == {"count": 1} and type(value["count"]) is int
     if relation not in {

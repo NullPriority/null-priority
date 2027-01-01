@@ -249,6 +249,12 @@ pub(super) fn apply(
     let damage_scope = match subject {
         DamagePreventionSubject::Any => DamageScope::Any,
         DamagePreventionSubject::CurrentCreaturesAndPlayers => unreachable!(),
+        DamagePreventionSubject::EnchantedCreature => {
+            verify_healing_counter_payment(state, entry)?;
+            let Some(host) = super::attached_permanent::enchanted_creature_for_move(state, catalog, entry)?
+                else { return Ok(false); };
+            DamageScope::Target(DamageTarget::Object(host))
+        }
         DamagePreventionSubject::Controller => {
             if !state
                 .player(entry.object.controller)
@@ -348,13 +354,33 @@ pub(super) fn apply(
     Ok(true)
 }
 
+fn verify_healing_counter_payment(state: &State, entry: &StackEntry) -> Result<(), Error> {
+    use crate::game::artifacts::{CounterKind, cost::CostSlotId};
+    use crate::game::events::PaidCounterRemoval;
+    let Some(source) = entry.object.source else { return Err(invalid_state("Aura shield lost its source")); };
+    let Some(ability) = entry.object.program.ability.as_ref() else { return Err(invalid_state("Aura shield lost its ability")); };
+    let paid = entry.paid_cost.as_ref().filter(|paid| paid.payer == entry.object.controller
+        && paid.announced_source == source && &paid.ability == ability)
+        .and_then(|paid| paid.counter)
+        .filter(|paid| paid.object == source && paid.counter == CounterKind::Healing && paid.amount == 1)
+        .ok_or_else(|| invalid_state("Aura shield lacks its actual healing counter payment"))?;
+    events::validate_paid_counter_removal(state, paid.removal, &PaidCounterRemoval {
+        payer: entry.object.controller, ability: ability.clone(), slot: CostSlotId::SOURCE,
+        subject: source, counter: CounterKind::Healing, amount: 1,
+    }).map_err(|error| effect_error(entry, error))
+}
+
 fn resolve_subject_target(
     state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
     subject: &DamagePreventionSubject,
 ) -> Result<Option<DamageTarget>, Error> {
     match subject {
         DamagePreventionSubject::Any => Ok(None),
+        DamagePreventionSubject::EnchantedCreature =>
+            Ok(super::attached_permanent::enchanted_creature_for_move(state, catalog, entry)?
+                .map(DamageTarget::Object)),
         DamagePreventionSubject::CurrentCreaturesAndPlayers => Err(invalid_state(
             "expected one bound prevention or redirection recipient",
         )),
@@ -416,7 +442,7 @@ pub(super) fn apply_chosen_source_shield(
 ) -> Result<bool, Error> {
     let subject_target = match subject {
         DamagePreventionSubject::Any => None,
-        _ => match resolve_subject_target(state, entry, subject)? {
+        _ => match resolve_subject_target(state, catalog, entry, subject)? {
             Some(target) => Some(target),
             None => return Ok(false),
         },
@@ -454,7 +480,7 @@ pub(super) fn apply_chosen_source_shield(
 /// source, preparing `PendingInstruction::ChooseDamageSource`.
 pub(super) fn apply_chosen_source_redirection(
     state: &mut State,
-    _catalog: &Catalog,
+    catalog: &Catalog,
     entry: &StackEntry,
     chosen_source: ObjectRef,
     subject: &DamagePreventionSubject,
@@ -464,12 +490,12 @@ pub(super) fn apply_chosen_source_redirection(
 ) -> Result<bool, Error> {
     let subject_target = match subject {
         DamagePreventionSubject::Any => None,
-        _ => match resolve_subject_target(state, entry, subject)? {
+        _ => match resolve_subject_target(state, catalog, entry, subject)? {
             Some(target) => Some(target),
             None => return Ok(false),
         },
     };
-    let Some(destination_target) = resolve_subject_target(state, entry, destination)? else {
+    let Some(destination_target) = resolve_subject_target(state, catalog, entry, destination)? else {
         return Ok(false);
     };
     let expires_after_turn = expires_after_turn_for(state, duration);
@@ -577,7 +603,7 @@ pub(super) fn apply_redirection(
     };
     let damage_scope = match scope {
         DamageRedirectionScope::Subject { subject } => {
-            let Some(subject_target) = resolve_subject_target(state, entry, &subject)? else {
+            let Some(subject_target) = resolve_subject_target(state, catalog, entry, &subject)? else {
                 return Ok(false);
             };
             DamageScope::Target(subject_target)

@@ -14,7 +14,7 @@ use crate::game::artifacts::instruction_path::visit_instruction_paths;
 use crate::game::effects;
 use crate::game::events::{
     self, EventKind, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress,
-    TriggerReceiptId,
+    TriggerReceiptId, ZoneArrival,
 };
 use crate::game::state::{ObjectKind, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -547,6 +547,8 @@ pub(super) fn publish_action(
             ));
         }
         item.action_announcement = announced;
+        let was_awakened = item.paid_cost.as_ref().is_some_and(|paid|
+            paid.declaration.cast_method == crate::game::artifacts::CastMethod::Awaken);
         let public_activation = if item.object.kind == StackKind::ActivatedAbility {
             announced
         } else {
@@ -564,7 +566,7 @@ pub(super) fn publish_action(
             top_stack_mut(state, stacked.0, "Authored note lost its stack entry")?
                 .note = Some(receipt);
         }
-        let cause = if placed_before_payment { announced } else { None };
+        let cause = if placed_before_payment || was_awakened { announced } else { None };
         report_stack_added(catalog, state, stacked, cause, public_activation, Some(wards))?;
         place_storm_copies(catalog, state, stacked.0)?;
         place_conspire_copies(catalog, state, stacked.0)?;
@@ -868,6 +870,28 @@ pub(crate) fn copy_stack_item(
     if !live(state, controller) {
         return Ok(None);
     }
+    let awaken_origin = if kind == StackKind::Spell
+        && program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|body| matches!(body.kind, AbilityKind::AwakenedSpell { .. }))
+    {
+        let original = stack(state).iter().find(|entry| entry.id == original_id)
+            .ok_or_else(|| invalid_state("Awaken copy lost its original spell"))?;
+        let recorded = original.public_announcement.ok_or_else(||
+            invalid_state("Awaken copy lost its original stack announcement"))?;
+        validate_public_announcement(catalog, state, original)?;
+        if !original.is_copy
+            && !original.paid_cost.as_ref().is_some_and(|paid| {
+                paid.declaration.cast_method == crate::game::artifacts::CastMethod::Awaken
+                    && original.action_announcement.and_then(|id| events::event_at(state, id))
+                        .is_some_and(|row| restored_action_matches(catalog, state, original, &row.kind))
+            })
+        {
+            return Err(invalid_state("Awaken copy requires the committed alternate cast"));
+        }
+        Some(recorded)
+    } else {
+        None
+    };
     let copy_source = match kind {
         StackKind::Spell => {
             let Some(source) = orig_source else {
@@ -967,8 +991,10 @@ pub(crate) fn copy_stack_item(
         }).is_some_and(|ability| matches!(ability.instructions.as_slice(), [
             crate::game::artifacts::Operation::UntapAndHoldCreaturesWithTimeCounters,
         ]));
+        let runestone = stack(state).last()
+            .is_some_and(|entry| super::runestone::is_room(catalog, entry));
         if transform_guard || !targets.is_empty() || ward_payment.is_some() || inherent_speed
-            || initiative || throne || bound_power_cost || phase_hold
+            || initiative || throne || runestone || bound_power_cost || phase_hold
         {
             let original = events::journal(state).iter().rev().find(|row| matches!(
                 row.kind,
@@ -981,10 +1007,149 @@ pub(crate) fn copy_stack_item(
             ))?;
         }
     }
+    effects::temporary_activation::publish_copy(catalog, state, original_id, copy_stack.0)?;
     // The copy is not itself a paid activation. A copied Equipment ability
     // retains the original activation only for its attachment-information operand.
-    report_stack_added(catalog, state, copy_stack, equipment_activation, None, None)?;
+    if let Some(origin) = awaken_origin {
+        let targets = stack(state).last().ok_or_else(|| invalid_state("Awaken copy lost its stack placement"))?
+            .object.targets.clone();
+        events::emit_caused(state, origin, EventKind::Scheduler(SchedulerEvent::AwakenCopyDeclared {
+            stack: copy_stack.0, controller, targets,
+        }))?;
+    }
+    report_stack_added(catalog, state, copy_stack, equipment_activation.or(awaken_origin), None, None)?;
     Ok(Some(copy_stack.0))
+}
+
+/// A copy created by an instruction waits above the other stack objects while
+/// its resolving parent finishes. The parent stays the scheduler's active frame.
+pub(crate) fn copy_stack_item_during_resolution(
+    catalog: &Catalog,
+    state: &mut State,
+    parent: &StackEntry,
+    original: StackId,
+    targets: Option<Vec<Target>>,
+) -> Result<Option<StackId>, Error> {
+    let parent_index = stack(state).len().checked_sub(1)
+        .filter(|&index| {
+            let live = &stack(state)[index];
+            live.id == parent.id && live.instruction == parent.instruction && live.targets_checked
+                && live.object.controller == parent.object.controller
+                && live.object.kind == parent.object.kind && live.object.program == parent.object.program
+                && live.object.source == parent.object.source
+        })
+        .ok_or_else(|| invalid_state("Stack copy lost its resolving parent"))?;
+    let copy = copy_stack_item(catalog, state, original, parent.object.controller, targets)?;
+    if let Some(copy) = copy {
+        if !matches!(stack(state).get(parent_index..), Some([live, new])
+            if live.id == parent.id && new.id == copy && new.is_copy)
+        {
+            return Err(invalid_state("Stack copy changed its resolving parent or placement"));
+        }
+        state.scheduler.stack.swap(parent_index, parent_index + 1);
+    }
+    Ok(copy)
+}
+
+fn is_awaken_spell_copy(catalog: &Catalog, entry: &StackEntry) -> bool {
+    entry.is_copy && entry.object.kind == StackKind::Spell
+        && entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| matches!(ability.kind, AbilityKind::AwakenedSpell { .. }))
+}
+
+pub(super) fn valid_awaken_copy(catalog: &Catalog, state: &State, entry: &StackEntry) -> bool {
+    awaken_copy_announcement_origin(catalog, state, entry, None).is_some()
+}
+
+/// Find the exact prior placement that authorized a copied Awaken program.
+fn awaken_copy_announcement_origin(
+    catalog: &Catalog, state: &State, entry: &StackEntry, arrival: Option<&ZoneArrival>,
+) -> Option<events::EventId> {
+    if !is_awaken_spell_copy(catalog, entry) || entry.paid_cost.is_some()
+        || entry.action_announcement.is_some() || entry.trigger_occurrence.is_some()
+    {
+        return None;
+    }
+    let source = entry.object.source?;
+    let mut row = events::event_at(state, entry.public_announcement?)?;
+    // Retirement follows the committed move and may use only that move's
+    // immediate synthetic successor. The live path still checks the stack source.
+    let (occurrence, zone) = if let Some(arrival) = arrival {
+        let movement = events::event_at(state, arrival.event)?;
+        if arrival.previous != source || arrival.departure.object != source
+            || arrival.departure.origin != Zone::Stack
+            || arrival.departure.definition != entry.object.program.card
+            || arrival.departure.controller != entry.object.controller
+            || arrival.departure.physical.is_some()
+            || arrival.destination == Zone::Stack || arrival.event <= row.id
+            || arrival.object.id != source.id
+            || source.incarnation.checked_add(1) != Some(arrival.object.incarnation)
+            || !matches!(&movement.kind, EventKind::ZoneChanged {
+                from: Some(previous), origin: Zone::Stack, to, destination, ..
+            } if *previous == source && *destination == arrival.destination
+                && to.is_none_or(|arrived| arrived == arrival.object))
+        {
+            return None;
+        }
+        (arrival.object, arrival.destination)
+    } else {
+        (source, Zone::Stack)
+    };
+    let card = if arrival.is_some() {
+        state.object_lki(occurrence).ok()?
+    } else {
+        crate::game::state::ObjectLki::from(state.object(occurrence).ok()?)
+    };
+    let form = card.copied_token_form.as_ref()?;
+    if card.kind != ObjectKind::Copy || card.zone != zone || (arrival.is_none() && card.face_down)
+        || card.definition != entry.object.program.card || form.definition != entry.object.program.card
+        || form.additional_type.is_some() || form.exception.is_some()
+        || !matches!(&row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded {
+            stack, controller, disclosure: Some(disclosure),
+        }) if *stack == entry.id && *controller == entry.object.controller
+            && disclosure.source == source && disclosure.program == entry.object.program
+            && disclosure.basis == StackDisclosureBasis::PublicSource)
+    {
+        return None;
+    }
+    let origin = row.cause?;
+    let mut declarations = events::journal(state).iter().filter_map(|proof| match &proof.kind {
+        EventKind::Scheduler(SchedulerEvent::AwakenCopyDeclared { stack, controller, targets })
+            if *stack == entry.id && *controller == entry.object.controller
+                && proof.cause == Some(origin) && proof.id < row.id => Some(targets),
+        _ => None,
+    });
+    if declarations.next().is_none_or(|targets| !restored_target_matches(catalog, state, entry, targets))
+        || declarations.next().is_some()
+    {
+        return None;
+    }
+    let mut current_source = source;
+    let mut current_controller = entry.object.controller;
+    let mut first = true;
+    loop {
+        let parent = events::event_at(state, row.cause?).filter(|p| p.id < row.id)?;
+        match &parent.kind {
+            EventKind::Scheduler(SchedulerEvent::StackAdded { controller, disclosure: Some(disclosure), .. })
+                if disclosure.program == entry.object.program
+                    && disclosure.basis == StackDisclosureBasis::PublicSource
+                    && disclosure.source != current_source
+                    && (!first || disclosure.source == form.source) =>
+            {
+                first = false;
+                current_source = disclosure.source;
+                current_controller = *controller;
+                row = parent;
+            }
+            EventKind::SpellCast { source, ability, seat, .. }
+                if !first && *source == current_source && *seat == current_controller
+                    && entry.object.program.ability.as_ref() == Some(ability) =>
+            {
+                return Some(origin);
+            }
+            _ => return None,
+        }
+    }
 }
 
 fn trigger_transform_body(
@@ -1383,6 +1548,7 @@ fn report_stack_added(
             StackDisclosureBasis::PublicActivation { event }
         } else if super::miracle::disclosed_origin(catalog, state, entry, source)
             || effects::cipher::disclosed_origin(state, catalog, entry, source)
+            || super::runestone::disclosed_copy(state, catalog, entry, source)
             || effects::bounded_hand_cast::disclosed_equipped_parent(state, catalog, entry, source, cause)
         {
             StackDisclosureBasis::PublicSource
@@ -1480,6 +1646,52 @@ pub(crate) fn change_single_target(
     Ok(())
 }
 
+fn has_optional_retarget_authority(ability: &AbilityDefinition) -> bool {
+    use crate::game::artifacts::Operation;
+    matches!(ability.kind, AbilityKind::Spell) && !ability.has_mode_shape()
+        && matches!(ability.instructions.as_slice(), [Operation::ChooseNewStackTargets]
+            | [Operation::ChooseNewStackTargets, Operation::CopyStackItem { .. }])
+}
+
+pub(crate) fn change_stack_targets(
+    state: &mut State, catalog: &Catalog, resolver: &StackEntry,
+    original: StackId, replacements: Vec<Target>,
+) -> Result<bool, Error> {
+    let announcement = resolver.public_announcement
+        .ok_or_else(|| invalid_state("Optional target change lacks its resolving announcement"))?;
+    let entry = stack(state).iter().find(|item| item.id == original)
+        .ok_or_else(|| invalid_state("Retargeted item disappeared"))?;
+    if stack(state).last() != Some(resolver) || !resolver.targets_checked
+        || original == resolver.id || entry.targets_checked || resolver.instruction != 0
+        || resolver.object.targets != [Target::Stack { stack: original }]
+        || !resolver.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(has_optional_retarget_authority)
+    {
+        return Err(invalid_state("Invalid optional stack target change"));
+    }
+    validate_public_announcement(catalog, state, resolver)?;
+    effects::validate_replacements(state, catalog, entry, &replacements)?;
+    let previous = entry.object.targets.clone();
+    if previous == replacements {
+        return Ok(false);
+    }
+    let controller = entry.object.controller;
+    let newly_targeted: Vec<_> = replacements.iter().copied()
+        .filter(|target| !previous.contains(target)).collect();
+    let wards = actions::prepare_ward_triggers(state, catalog, controller, &newly_targeted)?;
+    let index = stack(state).iter().position(|item| item.id == original)
+        .ok_or_else(|| invalid_state("Retargeted item is no longer active"))?;
+    let changed = events::emit_caused(state, announcement, EventKind::Scheduler(
+        SchedulerEvent::StackTargetsChanged {
+            actor: resolver.object.controller, resolver: resolver.id, stack: original,
+            previous, replacements: replacements.clone(),
+        }
+    ))?;
+    state.scheduler.stack[index].object.targets = replacements;
+    events::occurrences::publish_ward_triggers(state, changed, original, controller, wards)?;
+    Ok(true)
+}
+
 fn target_change_authority(ability: &AbilityDefinition, any_stack_item: bool) -> bool {
     if any_stack_item {
         return matches!(ability.instructions.as_slice(), [Operation::ChangeSingleStackTarget]);
@@ -1521,10 +1733,35 @@ pub(super) fn restored_action_matches(
     action_matches(&initial, event) && restored_target_matches(catalog, state, entry, targets)
 }
 
-fn restored_target_matches(catalog: &Catalog, state: &State, entry: &StackEntry, targets: &[Target]) -> bool {
+pub(crate) fn restored_target_matches(catalog: &Catalog, state: &State, entry: &StackEntry, targets: &[Target]) -> bool {
     let mut restored = targets.to_vec();
     let mut resolvers = BTreeSet::new();
     for row in events::journal(state) {
+        if let EventKind::Scheduler(SchedulerEvent::StackTargetsChanged {
+            actor, resolver, stack, previous, replacements,
+        }) = &row.kind {
+            if *stack != entry.id { continue; }
+            let Some(parent) = row.cause.and_then(|id| events::event_at(state, id)) else { return false; };
+            let EventKind::Scheduler(SchedulerEvent::StackAdded {
+                stack: added, controller, disclosure: Some(disclosure),
+            }) = &parent.kind else { return false; };
+            if *resolver == entry.id || added != resolver || actor != controller
+                || !resolvers.insert(*resolver) || parent.id >= row.id
+                || entry.action_announcement.or(entry.trigger_declaration)
+                    .or(entry.public_announcement).is_none_or(|id| id >= parent.id)
+                || !disclosure.program.ability.as_deref().and_then(|id| catalog.ability(id))
+                    .is_some_and(has_optional_retarget_authority)
+                || !modal_stack_change_announced(state, parent.cause, disclosure, *actor, *stack)
+                || *previous != restored || previous.len() != replacements.len()
+                || previous == replacements
+                || replacements.iter().zip(previous).any(|(new, old)|
+                    new != old && matches!(new, Target::Stack { stack } if *stack == entry.id))
+            {
+                return false;
+            }
+            restored.clone_from(replacements);
+            continue;
+        }
         let (any_stack_item, stack, actor, resolver, previous, replacement) = match &row.kind {
             EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
                 stack, actor, resolver, previous, replacement,
@@ -1542,7 +1779,12 @@ fn restored_target_matches(catalog: &Catalog, state: &State, entry: &StackEntry,
         }) = &parent.kind else { return false };
         if *resolver == entry.id || added != resolver || actor != controller
             || !resolvers.insert(*resolver) || parent.id >= row.id
-            || entry.action_announcement.or(entry.trigger_declaration).is_none_or(|id| id >= parent.id)
+            || entry.action_announcement.or(entry.trigger_declaration)
+                .or_else(|| (entry.is_copy && entry.object.program.ability.as_deref()
+                    .and_then(|id| catalog.ability(id)).is_some_and(|body|
+                        matches!(body.kind, AbilityKind::AwakenedSpell { .. })))
+                    .then_some(entry.public_announcement).flatten())
+                .is_none_or(|id| id >= parent.id)
             || !disclosure.program.ability.as_deref().and_then(|id| catalog.ability(id))
                 .is_some_and(|ability| target_change_authority(ability, any_stack_item)
                     || (any_stack_item && ability.single_mode_stack_change().is_some()
@@ -1614,7 +1856,9 @@ fn activation_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
         && entry.object.targets == *targets
 }
 
-fn verified_public_announcement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Option<()> {
+fn verified_public_announcement(
+    catalog: &Catalog, state: &State, entry: &StackEntry, arrival: Option<&ZoneArrival>,
+) -> Option<()> {
     let at = entry.public_announcement?;
     let event = events::event_at(state, at)?;
     let events::EventKind::Scheduler(SchedulerEvent::StackAdded {
@@ -1625,10 +1869,14 @@ fn verified_public_announcement(catalog: &Catalog, state: &State, entry: &StackE
     else {
         return None;
     };
-    let expected_cause = if let Some(receipt) = entry.trigger_occurrence {
+    let expected_cause = if is_awaken_spell_copy(catalog, entry) {
+        Some(awaken_copy_announcement_origin(catalog, state, entry, arrival)?)
+    } else if let Some(receipt) = entry.trigger_occurrence {
         Some(receipt.cause)
     } else if entry.object.kind == StackKind::Spell
-        && actions::uses_native_prepayment_placement(state)
+        && (actions::uses_native_prepayment_placement(state)
+            || entry.paid_cost.as_ref().is_some_and(|paid|
+                paid.declaration.cast_method == crate::game::artifacts::CastMethod::Awaken))
     {
         entry.action_announcement
     } else if entry.is_copy && entry.object.kind == StackKind::ActivatedAbility {
@@ -1650,6 +1898,12 @@ fn verified_public_announcement(catalog: &Catalog, state: &State, entry: &StackE
     {
         return None;
     }
+    if entry.is_copy && super::runestone::is_room(catalog, entry)
+        && (disclosure.basis != StackDisclosureBasis::PublicSource
+            || !super::runestone::disclosed_copy(state, catalog, entry, disclosure.source))
+    {
+        return None;
+    }
     if let StackDisclosureBasis::PublicActivation { event } = disclosure.basis {
         if event >= at || !restored_action_matches(catalog, state, entry, &events::event_at(state, event)?.kind) {
             return None;
@@ -1658,9 +1912,18 @@ fn verified_public_announcement(catalog: &Catalog, state: &State, entry: &StackE
     Some(())
 }
 
-pub(super) fn validate_public_announcement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
-    if (entry.public_announcement.is_some() || matches!(entry.trigger_context, TriggerContext::Cipher { .. }))
-        && verified_public_announcement(catalog, state, entry).is_none()
+pub(super) fn validate_public_announcement(
+    catalog: &Catalog, state: &State, entry: &StackEntry,
+) -> Result<(), Error> {
+    validate_terminal_public_announcement(catalog, state, entry, None)
+}
+
+pub(super) fn validate_terminal_public_announcement(
+    catalog: &Catalog, state: &State, entry: &StackEntry, arrival: Option<&ZoneArrival>,
+) -> Result<(), Error> {
+    if (entry.public_announcement.is_some() || matches!(entry.trigger_context, TriggerContext::Cipher { .. })
+        || (entry.is_copy && super::runestone::is_room(catalog, entry)))
+        && verified_public_announcement(catalog, state, entry, arrival).is_none()
     {
         return Err(invalid_state(
             "Saved public stack announcement differs from its stack entry",
@@ -1676,7 +1939,7 @@ pub(crate) fn public_stack_card<'a>(
     state: &State,
     entry: &StackEntry,
 ) -> Option<&'a CardDefinition> {
-    verified_public_announcement(catalog, state, entry)?;
+    verified_public_announcement(catalog, state, entry, None)?;
     catalog.card(&entry.object.program.card)
 }
 pub(super) fn validate_target_request(

@@ -145,13 +145,12 @@ fn step_relation(schema_version: u16, condition: Option<&Value>) -> Option<(Step
     step_relation_clauses(schema_version, &clauses)
 }
 
-/// The upkeep guard and resolving refill must use the same threshold.
-pub(crate) fn controller_upkeep_refill_limit(ability: &AbilityIR) -> Option<i32> {
+/// Discovery and resolution use the same closed step, player, and hand bound.
+pub(crate) fn controller_hand_refill(ability: &AbilityIR) -> Option<(Step, i32)> {
     use super::super::context::exact_keys;
     if ability.event != "step.begin" || ability.active_zone != "battlefield"
         || ability.target_schema.as_ref().is_some_and(|targets| !targets.is_null())
         || !ability.modes.is_empty()
-        || !ability.has_capability("trigger.condition.controller_upkeep_hand_refill")
         || !ability.has_capability("trigger.condition.fixed_public_state")
         || !ability.has_capability("zone.draw.library_to_hand")
     {
@@ -161,25 +160,35 @@ pub(crate) fn controller_upkeep_refill_limit(ability: &AbilityIR) -> Option<i32>
         return None;
     };
     let effect = effect.as_object()?;
-    if !exact_keys(effect, &["op", "player", "controller_upkeep_hand_refill"])
+    let (step, field) = if ability.has_capability("trigger.condition.controller_upkeep_hand_refill") {
+        (Step::Upkeep, "controller_upkeep_hand_refill")
+    } else if ability.has_capability("trigger.condition.controller_end_step_hand_refill") {
+        (Step::End, "controller_end_step_hand_refill")
+    } else {
+        return None;
+    };
+    if !exact_keys(effect, &["op", "player", field])
         || effect.get("op")?.as_str()? != "draw"
         || effect.get("player")?.as_str()? != "$controller"
     {
         return None;
     }
-    let refill = effect.get("controller_upkeep_hand_refill")?.as_object()?;
+    let refill = effect.get(field)?.as_object()?;
     if !exact_keys(refill, &["limit", "schema_version"])
         || refill.get("schema_version")?.as_u64() != Some(1)
     {
         return None;
     }
     let limit = exact_i32_value(refill.get("limit")?).filter(|limit| *limit > 0)?;
+    if step == Step::End && !matches!(limit, 8 | 10) {
+        return None;
+    }
     let clauses = conjuncts(condition_opt(ability));
     let [first, second, guard] = clauses.as_slice() else {
         return None;
     };
     if step_relation_clauses(6, &[*first, *second])
-        != Some((StepPlayer::Controller(PlayerRelation::Controller), Step::Upkeep))
+        != Some((StepPlayer::Controller(PlayerRelation::Controller), step))
         || !json_exact_eq(guard, &json!({
             "field":"fixed_public_state_condition","op":"truthy","value":true,
             "condition":{
@@ -190,7 +199,51 @@ pub(crate) fn controller_upkeep_refill_limit(ability: &AbilityIR) -> Option<i32>
     {
         return None;
     }
-    Some(limit)
+    Some((step, limit))
+}
+
+fn distinct_names_upkeep(ability: &AbilityIR) -> Option<InterveningCondition> {
+    use _np_rules_native::game::artifacts::CardType;
+    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::artifacts::quantity::{ConditionSubject, QueryDomain, QueryQuantity, QueryReduction};
+    use _np_rules_native::game::state::Zone;
+
+    if ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || ability.target_schema.as_ref().is_some_and(|targets| !targets.is_null())
+        || !ability.modes.is_empty()
+        || !["effect.player.game_win", "quantity_expression.distinct_public_names",
+            "trigger.condition.fixed_public_state", "trigger.placement.apnap"]
+            .iter().all(|capability| ability.has_capability(capability))
+        || ability.effects != [json!({"op":"win_game","player":"$controller"})]
+    {
+        return None;
+    }
+    let clauses = conjuncts(condition_opt(ability));
+    let [first, second, guard] = clauses.as_slice() else { return None };
+    if step_relation_clauses(6, &[*first, *second])
+        != Some((StepPlayer::Controller(PlayerRelation::Controller), Step::Upkeep))
+    {
+        return None;
+    }
+    let condition = super::intervening::lower_fixed_public_intervening(6, guard)?;
+    let expected = InterveningCondition::Public {
+        condition: PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    subtypes_all: vec!["demon".into()],
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::DistinctPublicNames,
+            },
+            minimum: 4,
+        },
+    };
+    (condition == expected).then_some(condition)
 }
 
 fn intervening_step(
@@ -545,6 +598,68 @@ fn lower_scoped_draw(
     Ok(None)
 }
 
+pub(crate) fn opponent_extra_draw_counter(schema_version:u16, ability:&AbilityIR) -> bool {
+    schema_version >= 6 && ability.event == "card.draw_except_first_draw_step"
+        && ability.active_zone == "battlefield" && ability.target_schema.is_none() && ability.modes.is_empty()
+        && non_null_opt(&ability.trigger_limit).is_none()
+        && ability.has_capability("trigger.event.normalized_card_draw")
+        && ability.has_capability("trigger.leela.opponent_extra_draw_counter")
+        && ability.has_capability("trigger.placement.apnap")
+        && condition_opt(ability) == Some(&json!({"field":"player","op":"ne","value":"$source.controller"}))
+        && ability.effects == [json!({"op":"p2_b2_21_leela_add_counter","count":1,"p2_b2_21_version":1})]
+}
+
+pub(crate) fn lower_opponent_extra_draw_counter(
+    schema_version:u16, ability:&AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if !opponent_extra_draw_counter(schema_version,ability) { return Ok(None); }
+    build_subscription(SourceRoster::Battlefield,Timing::OpponentDrawExceptFirstDrawStep,false,None,None).map(Some)
+}
+
+pub(crate) fn lower_day_night_toggle(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    let condition = json!({"any":[
+        {"all":[{"field":"from","op":"eq","value":"day"},{"field":"to","op":"eq","value":"night"}]},
+        {"all":[{"field":"from","op":"eq","value":"night"},{"field":"to","op":"eq","value":"day"}]}
+    ]});
+    if ctx.schema_version != 6 || ability.active_zone != "battlefield"
+        || !ability.has_capability("trigger.event.normalized_public_action")
+        || !ability.has_capability("trigger.placement.apnap")
+        || condition_opt(ability) != Some(&condition)
+        || non_null_opt(&ability.trigger_limit).is_some() || !ability.handlers.is_empty()
+        || !ability.modes.is_empty()
+    {
+        return Err(LoweringError::native("day/night trigger requires both exact public transitions"));
+    }
+    build_subscription(SourceRoster::Battlefield, Timing::DayNightChanged, false, None, None)
+}
+
+#[cfg(test)]
+#[test]
+fn day_night_toggle_requires_exact_both_directions_and_battlefield_roster() {
+    use crate::lowering::input::{CardRecord, CardProgram};
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let condition = json!({"any":[
+        {"all":[{"field":"from","op":"eq","value":"day"},{"field":"to","op":"eq","value":"night"}]},
+        {"all":[{"field":"from","op":"eq","value":"night"},{"field":"to","op":"eq","value":"day"}]}
+    ]});
+    let mut ability = AbilityIR {
+        event:"game.day_night.changed".into(), active_zone:"battlefield".into(),
+        event_condition:Some(condition.clone()), capability_dependencies:vec![
+            "trigger.event.normalized_public_action".into(),"trigger.placement.apnap".into()
+        ], ..Default::default()
+    };
+    assert!(lower_day_night_toggle(&ctx,&ability).is_ok());
+    ability.event_condition.as_mut().unwrap()["any"][0]["all"][0]["value"] = json!("none");
+    assert!(lower_day_night_toggle(&ctx,&ability).is_err());
+    ability.event_condition = Some(condition);
+    ability.active_zone = "graveyard".into();
+    assert!(lower_day_night_toggle(&ctx,&ability).is_err());
+}
+
 pub(super) fn lower_step_or_draw_subscription(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -613,13 +728,21 @@ pub(super) fn lower_step_or_draw_subscription(
             }, false, None, None).map(Some);
         }
         if schema_version >= 6 && limit.is_none()
-            && controller_upkeep_refill_limit(ability).is_some()
+            && let Some(guard) = distinct_names_upkeep(ability)
+        {
+            return build_subscription(source, Timing::Step {
+                step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false,
+            }, false, None, Some(guard)).map(Some);
+        }
+        if schema_version >= 6 && limit.is_none()
+            && let Some((step, _)) = controller_hand_refill(ability)
             && let Some(guard) = conjuncts(condition).last().and_then(|guard| {
                 super::intervening::lower_fixed_public_intervening(schema_version, guard)
             })
         {
             return build_subscription(source, Timing::Step {
-                step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Controller),
+                step, player: StepPlayer::Controller(PlayerRelation::Controller),
                 only_first_postcombat_main: false,
             }, false, None, Some(guard)).map(Some);
         }

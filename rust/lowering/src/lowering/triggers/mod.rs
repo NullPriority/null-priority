@@ -23,6 +23,7 @@ mod land_played;
 pub(crate) mod steps_and_draw;
 pub(crate) mod reflexive;
 pub(crate) mod targeting;
+mod tapped_arrival;
 
 use _np_rules_native::game::artifacts::{AbilityKind, CardType, DamageSourceRelation, Keyword};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
@@ -63,7 +64,28 @@ pub fn lower_trigger(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     let schema_version = ctx.schema_version;
+    if let Some(kind) = entry_and_zone::counters::lower_self_entry_counter_adjustment(ctx, ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = steps_and_draw::lower_opponent_extra_draw_counter(schema_version,ability)? {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = combat::player_hit_results::lower_player_hit_result(ctx,ability) {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = tapped_arrival::lower(ctx, ability)? {
+        return Ok(Some(kind));
+    }
     entry_and_zone::require_named_transform_producer(schema_version, ctx.program, ability)?;
+    if let Some(kind) = combat::legacy_attack_results::lower_trigger(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
+    if matches!(ability.event.as_str(), "token.created" | "tokens.created") {
+        return entry_and_zone::token_creation::lower(schema_version, ability);
+    }
+    if matches!(ability.event.as_str(), "permanent.designated_renowned" | "permanent.designated_renowned.self") {
+        return entry_and_zone::renown::lower(schema_version, ability);
+    }
 
     // Explicit fail-closed diagnostics for trigger events without a dedicated
     // Timing / TriggerEvent variant in the native runtime.
@@ -224,6 +246,13 @@ pub fn lower_trigger(
         };
     }
 
+    if schema_version >= 6 && ability.event == "counter.removed" && ability.active_zone == "exile"
+        && eligible_shell(ability, &["exile"], true, false, false, false, false, false)
+    {
+        // Only the exact exile/time/self parser may supply the nonbattlefield source.
+        return events::lower_counter_removed_subscription(schema_version, ability);
+    }
+
     // triggers.py shell check (do not require current_ability_fragment_required
     // globally; specialized paths such as tap/mana/soulbond/entry extensions
     // enforce their own exact coverage tags).
@@ -298,6 +327,9 @@ pub fn lower_trigger(
     let mut damage_received_err = None;
     // V3+ zone, step, draw, life-change, and generic damage subscriptions.
     if extended {
+        if ability.event == "game.day_night.changed" {
+            return steps_and_draw::lower_day_night_toggle(ctx, ability).map(Some);
+        }
         if let Some(kind) = lower_zone_subscription(schema_version, ability)? {
             return Ok(Some(kind));
         }
@@ -1080,8 +1112,37 @@ mod diag_surface_tests {
     }
 
     #[test]
-    fn permanent_enter_surfaces_needs_runtime_variant_diagnostic() {
-        let ability = AbilityIR {
+    fn first_x_cost_cast_branch_keeps_its_separate_source_entry() {
+        let mut ability = AbilityIR {
+            event: "permanent.enter".into(), active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            coverage: vec![COVERAGE_FRAGMENT.into(), COVERAGE_MULTI_EVENT.into()],
+            capability_dependencies: vec!["trigger.event.first_x_cost_spell_cast".into()],
+            effects: vec![json!({"op":"draw","count":1,"player":"$controller","private":true})],
+            event_condition: Some(json!({"event_subscriptions":[
+                {"event":"permanent.enter","condition":{"field":"card","op":"eq","value":"$source.ref"}},
+                {"event":"spell.cast","condition":{"all":[
+                    {"field":"controller","op":"eq","value":"$source.controller"},
+                    {"field":"has_x_cost","op":"truthy","value":true},
+                    {"field":"caster_x_cost_spell_number","op":"eq","value":1}
+                ]}}
+            ]})),
+            ..AbilityIR::default()
+        };
+        assert!(matches!(run_lower(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) })
+                if subscriptions.len() == 2 && matches!(subscriptions[1].timing,
+                    _np_rules_native::game::events::Timing::SpellCast {
+                        has_x_cost: true, caster_x_cost_spell_number: Some(1), ..
+                    })
+        ));
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["condition"]["all"][2]["value"] = json!(0);
+        assert!(!matches!(run_lower(6, &ability), Ok(Some(_))));
+    }
+
+    #[test]
+    fn permanent_entry_expend_branch_requires_paid_crossing_and_capability() {
+        let mut ability = AbilityIR {
             key: "front:n1".to_string(),
             ability_id: "n1".to_string(),
             event: "permanent.enter".to_string(),
@@ -1106,6 +1167,17 @@ mod diag_surface_tests {
         };
         let err = run_lower(6, &ability).unwrap_err();
         assert!(err.to_string().contains("spell.mana_paid"));
+
+        ability.capability_dependencies.push("trigger.event.expend".into());
+        assert!(matches!(run_lower(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscriptions(subscriptions),
+            }) if subscriptions.len() == 2
+                && matches!(subscriptions[1].timing, _np_rules_native::game::events::Timing::Expend { threshold: 4 })
+        ));
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["condition"]["all"][2]["value"] =
+            json!(5);
+        assert!(!matches!(run_lower(6, &ability), Ok(Some(_))));
     }
 
     #[test]

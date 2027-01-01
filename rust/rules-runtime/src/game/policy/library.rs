@@ -214,8 +214,10 @@ pub(super) fn private_selection(
         .map(|row| {
             let land = row.card_types.contains(&CardType::Land);
             let value = match &operand {
+                PrivateOperand::SearchPartition(_) | PrivateOperand::SearchDepartedName => return None,
                 PrivateOperand::Hand(HandSelection::PutCreatures { .. }
-                    | HandSelection::PutUpToTwoLandsTapped | HandSelection::PutCreatureAndLand | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
+                    | HandSelection::PutFilteredCards { .. } | HandSelection::PutUpToTwoLandsTapped
+                    | HandSelection::PutCreatureAndLand | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
                 PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
                 | PrivateOperand::Hand(HandSelection::Discard { .. }) => {
                     -draw_card_value(row, hand_lands, board_lands, false)
@@ -223,6 +225,8 @@ pub(super) fn private_selection(
                 PrivateOperand::Hand(
                     HandSelection::PutLand
                     | HandSelection::PutLandTapped
+                    | HandSelection::PutLandWithSubtypeLife { .. }
+                    | HandSelection::PutLandCountBoundedPermanentTapped
                     | HandSelection::PutCard { .. },
                 )
                 | PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => {
@@ -271,6 +275,7 @@ pub(super) fn private_selection(
     // A stable tie keeps the engine's present choice order.
     ranked.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
     let desired = match &operand {
+        PrivateOperand::SearchPartition(_) | PrivateOperand::SearchDepartedName => return None,
         PrivateOperand::Library(
             LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX
             | LibrarySelection::TopToHand { look: 3 },
@@ -291,6 +296,7 @@ pub(super) fn private_selection(
             usize::from(slot.min)
         }
         PrivateOperand::Hand(HandSelection::PutCreatures { .. }
+            | HandSelection::PutFilteredCards { .. }
             | HandSelection::PutUpToTwoLandsTapped | HandSelection::PutCreatureAndLand
             | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
         PrivateOperand::Hand(HandSelection::Discard { .. })
@@ -301,6 +307,8 @@ pub(super) fn private_selection(
         PrivateOperand::Hand(
             HandSelection::PutLand
             | HandSelection::PutLandTapped
+            | HandSelection::PutLandWithSubtypeLife { .. }
+            | HandSelection::PutLandCountBoundedPermanentTapped
             | HandSelection::PutCard { .. },
         ) => {
             ranked.len().min(1)

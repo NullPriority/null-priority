@@ -14,6 +14,7 @@ pub(crate) mod sacrifice;
 pub(crate) mod additional;
 mod declared_targets;
 mod opponent_limits;
+pub(crate) mod optional_life_color;
 pub(crate) mod alternative;
 pub(crate) mod splice;
 
@@ -1691,13 +1692,8 @@ fn parse_extended_mana_cost(
     if complex_symbols.is_empty() || complex_symbols.iter().all(|symbol| symbol == "X") {
         return Ok(None);
     }
-    if complex_symbols.iter().any(|symbol| symbol == "X") {
-        return Err(LoweringError::native(
-            "Printed {X} combined with hybrid/twobrid/Phyrexian/snow symbols is not yet supported in CostSpec",
-        ));
-    }
     let mut symbols = Vec::with_capacity(complex_symbols.len());
-    for raw in complex_symbols {
+    for raw in complex_symbols.iter().filter(|symbol| symbol.as_str() != "X") {
         let parsed =
             parse_special_mana_symbol(raw).map_err(|err| LoweringError::native(err.to_string()))?;
         symbols.push(parsed);
@@ -1963,6 +1959,9 @@ fn printed_x_units(
                 Ok(x_units)
             }
             Some(dest @ ("graveyard" | "exile")) => {
+                if x_units == 1 && crate::lowering::instructions::counters_tokens::time_travel::has_announced_time_counter_modes(ability) {
+                    return Ok(x_units);
+                }
                 if ability.target_schema.as_ref().is_some_and(super::targets::exact_stack_x_target) {
                     if x_units != 1 || !ability.has_capability("target.mana_value.announced_cast_x_equal")
                         || !ability.has_capability("stack.counter.effect")
@@ -1996,20 +1995,24 @@ fn printed_x_units(
                         }
                     }
                     crate::lowering::costs::announced_x::PrintedXTargetShape::DamageAllocation(alloc) => {
-                        if alloc.schema_version == 2
-                            && alloc.amount.increment == 0
-                            && alloc.amount.double_from.is_none()
-                            && ability.has_capability("damage.batch.announced_variable_allocation")
-                        {
-                            Ok(spec.x_units)
-                        } else {
-                            Err(LoweringError::native(format!(
-                                "Printed X damage_allocation (schema_version={}, increment={}, double_from={:?}) has no lossless CostSpec/AllocatedDamage::SplitAmount representation yet",
-                                alloc.schema_version,
-                                alloc.amount.increment,
-                                alloc.amount.double_from
-                            )))
+                        if alloc.schema_version != 2 || !ability.has_capability("damage.batch.announced_variable_allocation") {
+                            return Err(LoweringError::native(
+                                "Printed X allocation requires the declared V2 damage pool",
+                            ));
                         }
+                        let total = alloc.to_target_division_total()?;
+                        if !matches!(total, _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
+                            increment: 0, double_from: None,
+                        }) && !ability.target_schema.as_ref().is_some_and(|schema| {
+                            schema["groups"].as_array().is_some_and(|groups| groups.len() == 1)
+                                && matches!(ability.effects.as_slice(), [node] if
+                                    node["op"] == "damage_fixed_set" && node["source"] == "$source"
+                                    && node["announced_allocation"] == true
+                                    && node["amount"] == schema["damage_allocation"])
+                        }) {
+                            return Err(LoweringError::native("scaled X allocation needs one matching effect and one target group"));
+                        }
+                        Ok(spec.x_units)
                     }
                     crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedCountParameter(cp) => {
                         let _ = cp.to_target_count()?;
@@ -2690,7 +2693,14 @@ pub fn lower_spell_cost(
         if ctx.schema_version >= 6 {
             extended_mana = parse_extended_mana_cost(&complex_symbols)?;
         }
-        x_units = printed_x_units(ctx, ability, &complex_symbols)?;
+        // Announced X is the one ordinary generic coefficient. The checked
+        // special symbols consume their own funding slots.
+        let x_symbols = if ctx.schema_version >= 6 {
+            complex_symbols.iter().filter(|symbol| symbol.as_str() == "X").cloned().collect()
+        } else {
+            complex_symbols
+        };
+        x_units = printed_x_units(ctx, ability, &x_symbols)?;
         if kickers.len() > 1
             || addons.len() > 1
             || (x_units > 0 && !kickers.is_empty())
@@ -2830,6 +2840,14 @@ pub fn lower_spell_cost(
             return Err(LoweringError::native(
                 "The admitted Cleave shape carries only its correlated alternate price",
             ));
+        }
+        return Ok(None);
+    }
+
+    if schema.get("awaken").is_some() {
+        super::awaken::verify(ctx, ability)?;
+        if x_units > 0 || kicker.is_some() || !addons.is_empty() || extended_mana.is_some() {
+            return Err(LoweringError::native("Awaken source requires a fixed printed and alternate mana price"));
         }
         return Ok(None);
     }
@@ -3069,9 +3087,10 @@ pub fn lower_spell_cost(
                 && ability.has_capability("target.cardinality.mana_announced_x") => {
                 lower_sacrifice_cost(&unit, ctx.schema_version, true)?
             }
-            Some(DISCARD_ONE_COST) if x_units == 0
+            Some(DISCARD_ONE_COST) if x_units <= 1
                 && ability.has_capability(DISCARD_CAPABILITY)
-                && ability.has_capability("casting.additional_cost.announced_x_hand_discard") => {
+                && ability.has_capability("casting.additional_cost.announced_x_hand_discard")
+                && (x_units == 0 || ability.has_capability("target.cardinality.mana_announced_x")) => {
                 let predicate = unit["predicate"].as_object().ok_or_else(|| {
                     LoweringError::native("announced discard requires a known own-hand predicate")
                 })?;
@@ -3166,6 +3185,23 @@ pub fn lower_spell_cost(
                     && ability.has_capability(ANNOUNCED_X_LIFE_CAPABILITY) =>
             {
                 lower_announced_x_life_cost(descriptor, ctx.schema_version)?
+            }
+            Some("reveal_from_hand") if ctx.schema_version >= 6 && rows.len() == 1
+                && ability.has_capability("casting.additional_cost.fixed_reveal")
+                && ability.has_capability("quantity_expression.paid_revealed_creature") =>
+            {
+                let colorless = if row == &serde_json::json!({
+                    "kind":"reveal_from_hand","schema_version":2,"card_type":"creature"
+                }) {
+                    false
+                } else if row == &serde_json::json!({
+                    "kind":"reveal_from_hand","schema_version":3,"card_type":"creature","colorless":true
+                }) {
+                    true
+                } else {
+                    return Err(LoweringError::native("Reveal price needs one exact own-hand creature role"));
+                };
+                ObjectCost::RevealCreature { colorless }
             }
             Some(COUNTER_PLACEMENT_COST_KIND) => {
                 if ctx.schema_version < 6 || rows.len() != 1
@@ -3655,9 +3691,9 @@ fn lower_self_public_condition(
                 }
                 PublicCondition::All { conditions }
             };
-            condition
-                .validate_stable()
-                .map_err(|err| LoweringError::native(err.to_string()))?;
+            if !condition.is_controlled_flying_creature_threshold() {
+                condition.validate_stable().map_err(|err| LoweringError::native(err.to_string()))?;
+            }
             Ok(Some(condition))
         }
         "fixed_public_state_condition" => {
@@ -4491,6 +4527,11 @@ fn lower_self_price_rule(
     if generic && let Some(rule) = opponent_limits::lower(ctx, metric)? {
         return Ok(Some(rule));
     }
+    if reduction == &serde_json::json!({"GENERIC":1})
+        && *metric == empty_metric("opponent_colorless_land_count", Value::Null, Value::Null, 2)
+    {
+        return Ok(Some(CastPriceRule::OpponentColorlessLandCount));
+    }
     if generic && *metric == empty_metric("life_difference", Value::Null, Value::Null, 2) {
         return Ok(Some(CastPriceRule::ControllerLifeBelowStart));
     }
@@ -5190,6 +5231,34 @@ fn lower_targeted_fixed_v2_modifier(
 
 /// Unified entry point for self-public count/sum reductions, fixed-query stack
 /// spell cost reductions, and validated mana-floor diagnostics (`cast.cost.modify`).
+pub(super) fn lower_first_face_down_creature_reduction(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(handler) = closed_carrier(ability, &["ability.static.first-face-down-cast-discount.v1"],
+        Some("characteristics.evaluate"), Some("battlefield"),
+        &["casting.cost.first_face_down_creature_reduction", "casting.cost.modifier.fixed_query",
+            "casting.cost.static_face_down_creature_reduction"],
+    )? else { return Ok(None); };
+    let amount = exact_u16(handler.get("generic_reduction").unwrap_or(&Value::Null), "face-down generic saving")?;
+    if ctx.schema_version < 6 || amount == 0 || !ability.modes.is_empty()
+        || !has_exact_keys(handler, &["event","handler_id","schema_version","generic_reduction"])
+        || !is_version_one(&handler["schema_version"])
+    {
+        return Err(LoweringError::native("first face-down price requires its closed generic reduction"));
+    }
+    let modifier = CastCostModifier {
+        rule: Some(CastPriceRule::FirstFaceDownCreature),
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Stack], types_all: vec![CardType::Creature], ..Default::default()
+        },
+        generic_reduction: amount, generic_increase: 0,
+        affected_controller: AffectedSpellController::SourceController, quantity: None,
+        applies_to_self: false, condition: None, target_condition: None,
+    };
+    modifier.validate().map_err(LoweringError::native)?;
+    Ok(Some(AbilityKind::CastCost { modifier }))
+}
+
 pub fn lower_cost_modifier(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -5220,6 +5289,23 @@ pub fn lower_cost_modifier(
                         LoweringError::native("Splice cast.cost handler must be an object")
                     })?;
                     let spec = splice::lower_splice_spec(ctx.schema_version, map)?;
+                    if map.get("splice").and_then(|node| node.pointer("/zone_change/schema_version"))
+                        .and_then(Value::as_u64) == Some(6)
+                    {
+                        let clause = "Splice onto Arcane—Return a blue creature you control to its owner's hand.";
+                        let valid = ctx.face.is_some_and(|face| {
+                            ability.source_line().and_then(|line| line.checked_sub(1))
+                                .and_then(|index| face.oracle_text.lines().nth(index as usize))
+                                .is_some_and(|printed| {
+                                    super::cast_permissions::without_parenthetical_reminder(printed).trim() == clause
+                                })
+                        });
+                        if !valid || !ctx.is_current_face(ability) || spec.mana.is_some() || spec.tap.is_some()
+                            || spec.quality != _np_rules_native::game::artifacts::cost::SpliceQuality::Arcane
+                        {
+                            return Err(LoweringError::native("blue return Splice requires its exact printed Arcane clause"));
+                        }
+                    }
                     return Ok(Some(AbilityKind::Splice { spec }));
                 }
             }
@@ -5229,6 +5315,12 @@ pub fn lower_cost_modifier(
 
     if ability.event != FIXED_SPELL_COST_REDUCTION_EVENT {
         return Ok(None);
+    }
+
+    if ctx.schema_version >= 6 {
+        if let Some(ability) = optional_life_color::lower(ctx, ability)? {
+            return Ok(Some(ability));
+        }
     }
 
     if ctx.schema_version >= 6 {
@@ -5445,10 +5537,18 @@ pub fn lower_cost_modifier(
         else {
             return Ok(None);
         };
-        let min_mana = validate_mana_floor_modifier(ability, descriptor)?;
-        return Err(LoweringError::native(format!(
-            "Minimum spell mana floor ({min_mana}) has no floor field on CastCostModifier yet"
-        )));
+        let minimum = validate_mana_floor_modifier(ability, descriptor)?;
+        let printed = "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast.";
+        let valid = ctx.face.is_some_and(|face| {
+            face.type_line.split('—').next().is_some_and(|types| types.split_whitespace().any(|word| word == "Artifact"))
+                && ability.source_line().and_then(|line| line.checked_sub(1))
+                    .and_then(|index| face.oracle_text.lines().nth(index as usize))
+                    .is_some_and(|line| super::cast_permissions::without_parenthetical_reminder(line).trim() == printed)
+        });
+        if ctx.schema_version != 6 || !valid || !ctx.is_current_face(ability) {
+            return Err(LoweringError::native("Untapped spell mana floor requires its exact printed source"));
+        }
+        return Ok(Some(AbilityKind::UntappedSpellManaFloor { minimum }));
     }
 
     if ability.handlers.iter().any(|row| {
@@ -5710,16 +5810,42 @@ fn lower_typed_fixed_modifier(
                     "fixed spell reduction multiplier requires affected_controller source_controller",
                 ));
             }
-            Some(lower_cast_cost_metric(ctx, ability, raw_multiplier, false)?)
+            let commander_casts = raw_multiplier == &serde_json::json!({
+                "color":null,"counter_name":null,"kind":"turn_value","maximum":null,"minimum":null,
+                "queries":[],"require_all":false,"schema_version":2,"turn_fact":"controller_commander_cast_count"
+            });
+            if commander_casts && rule.is_none() && condition.is_none()
+                && modifier_map["mana_adjustment"] == serde_json::json!({"GENERIC":-1})
+            {
+                // The versioned source envelope calls this a turn fact. Its
+                // controller commander cast total is a game-long count.
+                rule = Some(CastPriceRule::ControllerCommanderCasts);
+                None
+            } else {
+                Some(lower_cast_cost_metric(ctx, ability, raw_multiplier, false)?)
+            }
         }
     };
-    if modifier_map
-        .get("spell_qualification")
-        .is_some_and(|v| !v.is_null())
-    {
-        return Err(LoweringError::native(
-            "fixed spell reduction spell_qualification (adventure/omen) is not yet supported on CastCostModifier",
-        ));
+    if let Some(qualification) = modifier_map.get("spell_qualification").filter(|value| !value.is_null()) {
+        let printed = ctx.face.is_some_and(|face| ability.source_line().and_then(|line| line.checked_sub(1))
+            .and_then(|index| face.oracle_text.lines().nth(index as usize))
+            == Some("Permanent spells you cast that have an Adventure cost {1} less to cast."));
+        if qualification.as_str() != Some("adventure_permanent") || !printed
+            || ctx.schema_version != 6 || !ctx.is_current_face(ability)
+            || !ability.has_capability("casting.cost.modifier.adventure_permanent")
+            || handler_version != 3 || modifier_map["schema_version"].as_u64() != Some(3)
+            || !has_exact_keys(modifier_map, &["schema_version", "turn_relation", "ordinal",
+                "affected_controller", "predicates_any", "cast_origin_zones", "excluded_cast_origin_zones",
+                "mana_adjustment", "multiplier", "minimum_mana_value", "maximum_mana_value", "spell_qualification"])
+            || rule.is_some() || quantity.is_some() || condition.is_some()
+            || affected_controller != AffectedSpellController::SourceController
+            || modifier_map["mana_adjustment"] != serde_json::json!({"GENERIC":-1})
+        {
+            return Err(LoweringError::native(
+                "fixed spell reduction spell_qualification requires its exact Adventure permanent clause",
+            ));
+        }
+        rule = Some(CastPriceRule::AdventurePermanent);
     }
     if requires_x_cost && !first_own_x {
         return Err(LoweringError::native(
@@ -5844,7 +5970,8 @@ fn lower_typed_fixed_modifier(
         }
         Some(PowerBound::AtLeast(power))
     } else if (matches!(mod_version, 1 | 2) && ctx.schema_version >= 5
-        || first_own_x && mod_version == 6) && raw_power.is_none() {
+        || first_own_x && mod_version == 6
+        || mod_version == 3 && rule == Some(CastPriceRule::AdventurePermanent)) && raw_power.is_none() {
         None
     } else {
         return Err(LoweringError::native(
@@ -6647,7 +6774,7 @@ mod tests {
     }
 
     #[test]
-    fn lowers_extended_mana_costs_and_rejects_mixed_x() {
+    fn lowers_extended_mana_costs_and_requires_a_closed_mixed_x_amount() {
         let hybrid_spell = AbilityIR {
             key: "oid:spell:front".to_string(),
             ability_id: "spell:front".to_string(),
@@ -6684,8 +6811,19 @@ mod tests {
             lower_spell_cost(&mixed_ctx, &hybrid_spell)
                 .unwrap_err()
                 .message
-                .contains("combined with")
+                .contains("closed native amount")
         );
+        let mut priced = hybrid_spell;
+        priced.destination = Some("graveyard".into());
+        priced.capability_dependencies.push(DECLARED_AMOUNT_CAPABILITY.into());
+        priced.effects = vec![json!({"op":"damage_fixed_set","source":"$source",
+            "amount":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1},
+            "groups":[{"kind":"players","relation":"opponents"}]
+        })];
+        let cost = lower_spell_cost(&mixed_ctx, &priced).unwrap().unwrap();
+        assert_eq!(cost.x_units, 1);
+        assert!(matches!(cost.extended_mana, Some(ExtendedManaCost { x_count: 0, symbols })
+            if symbols.len() == 1));
     }
 
     #[test]
@@ -8248,7 +8386,7 @@ mod tests {
         );
         assert!(lower_cost_modifier(&ctx_v5, &avatar_hope_ab).is_err());
 
-        // Completed characteristics (e.g. Gust of Wind keywords_all) fail closed via validate_stable.
+        // Gust of Wind has one admitted completed-characteristics threshold.
         let gust_ab = mk_self_ab(
             vec![SELF_SPELL_COST_REDUCTION_CAPABILITY_ID],
             2,
@@ -8271,7 +8409,40 @@ mod tests {
                 "turn_fact": null
             }),
         );
-        assert!(lower_cost_modifier(&ctx_v6, &gust_ab).is_err());
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx_v6, &gust_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier for Gust of Wind");
+        };
+        assert!(modifier.applies_to_self);
+        assert_eq!(modifier.generic_reduction, 2);
+        assert!(modifier.quantity.is_none());
+        assert_eq!(
+            modifier.condition,
+            Some(PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                minimum: 1,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    reduction: QueryReduction::Count,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        controller: ControllerRelation::ContextController,
+                        keywords_all: vec![Keyword::Flying],
+                        ..ObjectPredicate::default()
+                    },
+                },
+            })
+        );
+        assert!(lower_cost_modifier(&ctx_v5, &gust_ab).is_err());
+        let mut wrong_minimum = gust_ab.clone();
+        wrong_minimum.handlers[0]["reduction"]["terms"][0]["metric"]["minimum"] = json!(2);
+        assert!(lower_cost_modifier(&ctx_v6, &wrong_minimum).is_err());
+        let mut wrong_keyword = gust_ab;
+        wrong_keyword.handlers[0]["reduction"]["terms"][0]["metric"]["queries"][0]["query"]
+            ["keywords_all"] = json!(["reach"]);
+        assert!(lower_cost_modifier(&ctx_v6, &wrong_keyword).is_err());
 
         // Sunderflock: public_characteristic_aggregate v6 (maximum mana_value on battlefield).
         let sunderflock_ab = mk_self_ab(
@@ -9592,15 +9763,19 @@ mod tests {
             );
         }
 
-        // Fail-closed: game-history (Font of Magic), cross-player (Damping Sphere),
-        // and typed spell-history turn facts remain rejected.
-        let font_ab = make_fixed_ab(
+        // The commander count is game-long and restricted to instant and sorcery
+        // spells. It cannot be used as an unrestricted or turn-local price.
+        let mut font_ab = make_fixed_ab(
             "source_controller",
             -1,
             vec![],
             "controller_commander_cast_count",
         );
         assert!(lower_cost_modifier(&ctx_v6, &font_ab).is_err());
+        font_ab.handlers[0]["modifier"]["predicates_any"][0]["types_any"] = json!(["instant","sorcery"]);
+        assert!(matches!(lower_cost_modifier(&ctx_v6, &font_ab).unwrap(),
+            Some(AbilityKind::CastCost { modifier }) if modifier.rule == Some(CastPriceRule::ControllerCommanderCasts)
+                && modifier.quantity.is_none() && modifier.generic_reduction == 1));
 
         let damping_ab = make_fixed_ab(
             "all_players",
@@ -10316,7 +10491,7 @@ mod tests {
             .expect("expected CostSpec");
         assert_eq!(dmg_spec.x_units, 1);
 
-        // Fail closed on damage_allocation with increment > 0
+        // A scaled allocation needs its real effect and target group.
         let inc_x = AbilityIR {
             target_schema: Some(json!({
                 "damage_allocation": {
@@ -10332,9 +10507,9 @@ mod tests {
             ..dmg_x.clone()
         };
         let inc_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &inc_x)
-            .expect_err("increment > 0 must fail closed")
+            .expect_err("an unbound scaled allocation must fail closed")
             .to_string();
-        assert!(inc_err.contains("increment=1"));
+        assert!(inc_err.contains("matching effect"));
 
         // Announced count_parameter lowers X units when capability-backed, and fails closed without capability.
         let cp_x = AbilityIR {
@@ -11638,6 +11813,40 @@ mod tests {
             AbilityKind::CastCost { modifier: CastCostModifier {
                 rule:Some(CastPriceRule::IndependentThresholds { .. }), .. } }));
         assert!(read(vec![first.clone(), first]).is_err());
+    }
+
+    #[test]
+    fn optional_life_color_lowering_binds_printed_face_and_exact_carrier() {
+        let text = optional_life_color::printed_clause(ManaColor::Green).unwrap();
+        let record = base_record("source", &text, Some("{G}"));
+        let program = base_program("source", &text, Some("{G}"), vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let ability = AbilityIR {
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.into(),
+            active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            face_id: Some("front".into()),
+            provenance: json!({"source_span":{"line":1}}),
+            capability_dependencies: vec![
+                "casting.additional_cost.fixed_life_payment".into(),
+                "casting.cost.optional_life_colored_reduction".into(),
+            ],
+            handlers: vec![json!({
+                "handler_id": optional_life_color::HANDLER,
+                "schema_version": 1, "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "requires_complete_card_program": true,
+                "cost":{"schema_version":1,"color":"G","life":2,"reduction":1}
+            })],
+            ..Default::default()
+        };
+        let check = |ability| lower_cost_modifier(&ctx.for_ability(ability).unwrap(), ability);
+        assert!(matches!(check(&ability).unwrap(), Some(AbilityKind::CastCost { modifier })
+            if modifier == CastCostModifier::optional_life_colored_reduction(ManaColor::Green)));
+        for (field, value) in [("color", json!("R")), ("life", json!(1)), ("reduction", json!(2))] {
+            let mut wrong = ability.clone();
+            wrong.handlers[0]["cost"][field] = value;
+            assert!(lower_cost_modifier(&ctx.for_ability(&wrong).unwrap(), &wrong).is_err());
+        }
     }
 
     #[test]

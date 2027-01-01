@@ -73,17 +73,6 @@ fn is_damageable_or_creature_group_w7(group: &Map<String, Value>) -> bool {
 }
 
 
-fn is_plain_announced_x_obj(val: &Value) -> bool {
-    let Some(obj) = val.as_object() else {
-        return false;
-    };
-    obj.len() == 3
-        && str_field(obj, "kind") == Some("x")
-        && obj.get("increment").and_then(Value::as_i64) == Some(0)
-        && obj.get("double_from").is_some_and(Value::is_null)
-}
-
-
 fn is_any_number_group(group: &Map<String, Value>) -> bool {
     let has_min = group.contains_key("min");
     let has_max = group.contains_key("max");
@@ -228,7 +217,14 @@ pub(crate) fn lower_allocated_damage_w7(
             "keywords_none":["flying"],"min":0,"max":0,
             "types_all":["creature"],"zones":["battlefield"]
         }));
-    if !combat_x && !is_damageable_or_creature_group_w7(group) {
+    let bounded_doubled_x = is_spell && ctx.has_capability("damage.batch.announced_variable_allocation")
+        && alloc.get("schema_version").and_then(as_u16) == Some(2)
+        && alloc.get("amount").is_some_and(|amount| amount.get("double_from").is_some_and(|from| !from.is_null()))
+        && groups[0] == serde_json::json!({
+            "categories":["permanent"], "zones":["battlefield"],
+            "types_any":["creature","planeswalker"], "min":0, "max":2
+        });
+    if !combat_x && !bounded_doubled_x && !is_damageable_or_creature_group_w7(group) {
         return Err(err(
             "divided damage group is outside admitted damageable/creature TargetRequirement domain",
         ));
@@ -277,19 +273,34 @@ pub(crate) fn lower_allocated_damage_w7(
             {
                 return Err(err("divided damage lacks its source or capability"));
             }
-            if !has_declared_x(ctx, ability) {
+            let life_x = ability.has_capability("casting.additional_cost.announced_x_life")
+                && ability.has_capability("casting.additional_cost.fixed_life_payment")
+                && ability.has_capability("damage.batch.announced_variable_allocation")
+                && ability.cost_schema.as_ref() == Some(&serde_json::json!({
+                    "additional_costs":[{"kind":"announced_x_life","parameter":"x","schema_version":1}]
+                }))
+                && groups[0] == serde_json::json!({
+                    "categories":["permanent"],"min":0,"max":0,"types_any":["creature"],"zones":["battlefield"]
+                })
+                && map.get("amount") == schema.get("damage_allocation");
+            if !has_declared_x(ctx, ability) && !life_x {
                 return Err(err("variable divided X damage lacks declared `{X}` cost"));
             }
-            let eff_amount = req_field(map, "amount")?
-                .as_object()
-                .ok_or_else(|| err("variable divided damage `amount` must be an object"))?;
-            if eff_amount.get("schema_version").and_then(as_u16) != Some(2)
-                || !is_plain_announced_x_obj(req_field(eff_amount, "amount")?)
-                || !is_plain_announced_x_obj(req_field(alloc, "amount")?)
-            {
-                return Err(err(
-                    "variable divided damage requires plain AnnouncedX (increment=0, double_from=null)",
-                ));
+            let effect_amount = req_field(map, "amount")?;
+            if effect_amount != &schema["damage_allocation"] {
+                return Err(err("variable divided damage must match the authored target division"));
+            }
+            let spec = super::allocated_damage::parse_damage_allocation_spec(ctx.schema_version, effect_amount)?;
+            let total = spec.to_target_division_total()?;
+            if !matches!(total, _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
+                increment: 0, double_from: None,
+            }) {
+                if life_x || !ctx.has_capability("damage.batch.announced_variable_allocation") {
+                    return Err(err("scaled damage allocation requires its printed X cast price"));
+                }
+                return Ok(Operation::AllocatedDamage {
+                    allocation: AllocatedDamage::SplitByAnnouncedX { group: TargetGroupId(0), total },
+                });
             }
             Ok(Operation::AllocatedDamage {
                 allocation: AllocatedDamage::SplitAmount {
@@ -459,7 +470,7 @@ mod tests {
             }
         );
 
-        // Adjacent reject: non-zero increment on X.
+        // Adjacent reject: effect and target group disagree about the increment.
         let eff_bad_x = json!({
             "op": "damage_fixed_set",
             "source": "$source",
@@ -483,6 +494,40 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn scaled_division_preserves_the_authored_pool_and_damageable_domain() {
+        use _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal;
+        let (record, program) = base_record("Scaled allocation", Some("{X}{R}"));
+        for (group, increment, double_from) in [
+            (json!({"categories":["player","permanent"],"zones":["player","battlefield"],
+                "predicate":"damageable","min":0,"max":0}), 1, None),
+            (json!({"categories":["permanent"],"zones":["battlefield"],
+                "types_any":["creature","planeswalker"],"min":0,"max":2}), 0, Some(6)),
+        ] {
+            let amount = json!({"schema_version":2,"amount":{"kind":"x","increment":increment,
+                "double_from":double_from}});
+            let effect = json!({"op":"damage_fixed_set","source":"$source","announced_allocation":true,
+                "amount":amount});
+            let mut ability = AbilityIR {
+                event: "resolve".into(), active_zone: "stack".into(), effects: vec![effect.clone()],
+                capability_dependencies: vec!["damage.batch.announced_variable_allocation".into(),
+                    "damage.source.stack_current_or_lki".into()],
+                target_schema: Some(json!({"damage_allocation":amount,"groups":[group]})),
+                ..Default::default()
+            };
+            let lower = |ability: &AbilityIR| lower_allocated_damage_w7(
+                &make_ctx(&record,&program,ability,6), effect.as_object().unwrap());
+            assert_eq!(lower(&ability).unwrap(), Operation::AllocatedDamage {
+                allocation: AllocatedDamage::SplitByAnnouncedX {
+                    group: TargetGroupId(0),
+                    total: TargetDivisionTotal::AnnouncedX { increment, double_from },
+                },
+            });
+            ability.target_schema.as_mut().unwrap()["damage_allocation"]["amount"]["increment"] = json!(2);
+            assert!(lower(&ability).is_err());
+        }
     }
 
     #[test]

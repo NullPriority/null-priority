@@ -16,6 +16,8 @@ pub(super) fn operation_target_is_supported(
         || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
     let permanent = is_permanent_target_requirement(requirement, schema_version);
     match operation {
+        Operation::ApplyCreatureModifierPlan { .. } => schema_version >= 6 && is_spell && creature,
+        Operation::GrantTemporaryBounceActivation { .. } => schema_version == 6 && is_spell && creature,
         Operation::OfferManaForOpponentsIslands =>
             schema_version >= 6 && matches!(requirement, TargetRequirement::OpponentPlayer),
         Operation::EntrantPower {
@@ -118,10 +120,22 @@ pub(super) fn operation_target_is_supported(
                 } || predicate == &ObjectPredicate {
                     zones: vec![Zone::Graveyard], types_all: vec![CardType::Creature], ..Default::default()
                 }),
+        Operation::GrantCastPermission {
+            grant: crate::game::artifacts::instruction::CastPermissionGrant::GrantOwnGraveyardFlashback { target: Some(0) },
+        } => schema_version >= 6 && matches!(requirement, TargetRequirement::OwnGraveyard {
+            predicate, maximum_mana_value: None,
+        } if predicate == &ObjectPredicate { zones: vec![Zone::Graveyard],
+            types_any: vec![CardType::Instant, CardType::Sorcery], ..Default::default() }),
         Operation::ReanimateAttacking => schema_version >= 6 && !is_spell
             && matches!(requirement, TargetRequirement::OwnGraveyard { predicate, .. }
                 if predicate.zones == [Zone::Graveyard]
                     && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])),
+        Operation::GiveOtherControlledPermanents if schema_version >= 6 && !is_spell =>
+            matches!(requirement, TargetRequirement::OpponentPlayer),
+        Operation::ReanimateWithSubtypeEntryCounter { .. } => schema_version >= 6 && !is_spell
+            && matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }
+                if predicate.zones == [Zone::Graveyard] && predicate.types_any == [CardType::Creature]
+                    && predicate.mana_value == Some(crate::game::artifacts::object_predicate::ManaValueFilter::AtMostSourcePower)),
         Operation::Reanimate { entry_counter, .. } => {
             if entry_counter.is_some() && schema_version < 6 {
                 matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }
@@ -163,6 +177,12 @@ pub(super) fn operation_target_is_supported(
             Some(child) => operation_target_is_supported(child, requirement, schema_version, is_spell),
             None => false,
         },
+        Operation::AdjustTargetTimeCountersWithX { add } => {
+            use crate::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+            schema_version == 6 && is_spell && matches!(requirement,
+                TargetRequirement::PermanentOrSuspended { battlefield }
+                    if *battlefield == if *add { Branch::PermanentWithTimeCounter } else { Branch::AnyPermanent })
+        }
         Operation::AddCounters { target: 0, kind: crate::game::artifacts::CounterKind::Time, count: 2 }
             if schema_version == 6 && matches!(requirement, TargetRequirement::PermanentOrSuspended {
                 battlefield: crate::game::artifacts::action_targets::SuspendedBattlefieldBranch::PermanentWithTimeCounter,
@@ -188,7 +208,8 @@ pub(super) fn operation_target_is_supported(
             )
         }
         Operation::Library { instruction: LibraryInstruction::PlayOpponentTopThisTurn
-            | LibraryInstruction::PlayOpponentTopThreeNextOwnTurn } =>
+            | LibraryInstruction::PlayOpponentTopThreeNextOwnTurn
+            | LibraryInstruction::SearchAndPartition { .. } } =>
             schema_version >= 6 && matches!(requirement, TargetRequirement::OpponentPlayer),
         Operation::Library { instruction: LibraryInstruction::ShuffleTargetPlayer } =>
             schema_version >= 6 && matches!(requirement, TargetRequirement::Player),
@@ -214,6 +235,9 @@ pub(super) fn operation_target_is_supported(
                 false
             }
         }
+        Operation::DamageFromBlockedAttacker { target: 0 } => schema_version >= 6 && !is_spell && creature,
+        Operation::ReflexiveOwnDeathPowerDamage { target: 0 } =>
+            schema_version == 6 && matches!(requirement, TargetRequirement::AnyTarget),
         Operation::DamageFromOccurrence { target: 0, amount } if schema_version >= 6 => {
             use crate::game::artifacts::quantity::{
                 AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
@@ -229,6 +253,12 @@ pub(super) fn operation_target_is_supported(
                         read: ObjectRead::CurrentOrDeparture,
                     })))
         }
+        Operation::DamagePlayerAndCreatures { target: 0, .. } =>
+            schema_version >= 6 && is_spell && requirement == &TargetRequirement::Player,
+        Operation::TargetedDamageWithExcessTreasure { target: 0, announced_creature_only, .. } =>
+            schema_version >= 6 && is_spell && (if *announced_creature_only { creature } else {
+                matches!(requirement, TargetRequirement::AnyTarget)
+            }),
         Operation::TargetedDamageWithExcessLifeGain { target: 0, .. } => schema_version >= 6
             && !is_spell && matches!(requirement, TargetRequirement::Object { predicate }
                 if predicate.controller == crate::game::artifacts::ControllerRelation::Opponent
@@ -238,6 +268,13 @@ pub(super) fn operation_target_is_supported(
             && is_spell && matches!(requirement, TargetRequirement::AnyTarget | TargetRequirement::PlayerOrPlaneswalker),
         Operation::UnpreventableDamage { target: 0, amount: 1.. } =>
             schema_version >= 6 && is_spell && matches!(requirement, TargetRequirement::AnyTarget),
+        Operation::DamageAmount {
+            amount: crate::game::artifacts::quantity::AmountExpr::Captured(
+                crate::game::artifacts::quantity::BoundAmountRef::CommittedCastManaValue),
+            target: 0,
+        } if matches!(requirement, TargetRequirement::PlayerOtherThanCastActor) =>
+            schema_version >= 6 && !is_spell,
+        Operation::ExileTargetUpToRevealedPower => schema_version >= 6 && creature,
         Operation::Damage { .. }
         | Operation::DamageAmount { .. }
         | Operation::DamageWithDeathExile { .. } => {
@@ -314,6 +351,12 @@ pub(super) fn operation_target_is_supported(
         Operation::DrawFor {
             amount: 1, recipient: RecipientRef::TargetController { slot: 0 },
         } if schema_version >= 6 && matches!(requirement, TargetRequirement::StackSpell { .. }) => true,
+        Operation::DrawFromResult {
+            result: crate::game::artifacts::instruction::DrawResultSource::RevealedOpponentHand { .. },
+        } => schema_version >= 6 && is_spell && matches!(requirement, TargetRequirement::OpponentPlayer),
+        Operation::ManifestForTargetController { .. } => schema_version >= 6 && is_spell && creature,
+        Operation::DrawTargetOpponentHandSurplus =>
+            schema_version >= 6 && is_spell && *requirement == TargetRequirement::OpponentPlayer,
         Operation::DrawForAmount { .. } => schema_version >= 6 && is_spell
             && matches!(requirement, TargetRequirement::Player | TargetRequirement::OpponentPlayer),
         Operation::DrawFor { recipient, .. } => {
@@ -391,13 +434,24 @@ pub(super) fn operation_target_is_supported(
                     || matches!(requirement, TargetRequirement::Object { predicate }
                         if predicate.zones == [Zone::Graveyard]))
         }
+        Operation::ChooseNewStackTargets => schema_version == 6 && is_spell
+            && matches!(requirement, TargetRequirement::StackSpell { exclude_self: true, .. }
+                | TargetRequirement::StackSpellOrAbility { exclude_self: true, .. }),
         Operation::ReturnOpponentSpellOrNonlandToHand =>
             schema_version >= 6 && is_spell && requirement.is_opponent_spell_or_nonland_permanent(),
+        Operation::ReturnSpellToHand { or_creature: false } if !is_spell =>
+            schema_version >= 6 && requirement.is_opponent_stack_spell(),
         Operation::ReturnSpellToHand { or_creature } => schema_version >= 6 && is_spell &&
             if *or_creature {
                 requirement.is_spell_or_battlefield_creature()
             } else {
                 matches!(requirement, TargetRequirement::StackSpell { predicate: None, .. })
+                    || matches!(requirement, TargetRequirement::StackSpell {
+                        exclude_self: true, predicate: Some(predicate),
+                    } if predicate == &ObjectPredicate {
+                        zones: vec![Zone::Stack], types_any: vec![CardType::Instant, CardType::Sorcery],
+                        ..Default::default()
+                    })
             },
         Operation::ReturnElfCardAndGainPowerLife { .. } => schema_version >= 6
             && matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }
@@ -673,7 +727,8 @@ pub(super) fn operation_target_is_supported(
         Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. } if schema_version >= 6 => {
             permanent
         }
-        Operation::ReanimateTargetToOwner { .. } if schema_version >= 6 => {
+        Operation::ReanimateTargetToOwner { .. } | Operation::ReanimateOwnCreatureWithRider { .. }
+            if schema_version >= 6 => {
             requirement.is_graveyard_creature_card()
         }
         Operation::ReanimateWithFollowup { .. } if schema_version >= 6 => {
@@ -763,14 +818,15 @@ pub(super) fn operation_target_is_supported(
         ),
         Operation::MultiplyStats { .. } if schema_version >= 6 => permanent,
         Operation::RequireBlockingThisCombat { .. } if schema_version >= 6 => creature,
-        Operation::BecomeBlocked { target: 0 } if schema_version >= 6 && is_spell =>
+        Operation::BecomeBlocked { target: 0 } if schema_version >= 6 =>
             matches!(requirement, TargetRequirement::Object { predicate }
                 if *predicate == ObjectPredicate {
                     zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
                     combat_state: Some(crate::game::artifacts::object_predicate::CombatStateFilter::UnblockedAttacking),
                     ..Default::default()
                 }),
-        Operation::RemoveFromCombat { .. } if schema_version >= 6 => permanent,
+        Operation::RemoveFromCombat { .. } | Operation::AdjustTargetCounterKinds
+            if schema_version >= 6 => permanent,
         Operation::PlaceSourceDepartureCounters { target: 0, .. } if schema_version >= 6 => {
             matches!(requirement, TargetRequirement::Object { predicate }
                 if battlefield_creature(predicate)
@@ -779,6 +835,9 @@ pub(super) fn operation_target_is_supported(
         Operation::OfferModularCounterTransfer { .. } if schema_version >= 6 => permanent,
         Operation::ModifySelectionCharacteristics { target_player: Some(0), .. } =>
             schema_version >= 6 && is_spell && matches!(requirement, TargetRequirement::Player),
+        Operation::SetTargetBasicLandType { target:0, .. } => schema_version >= 6 && !is_spell
+            && matches!(requirement,TargetRequirement::Object {predicate} if battlefield_only(predicate)
+                && (predicate.types_any == [CardType::Land] || predicate.types_all.contains(&CardType::Land))),
         Operation::ChooseBasicLandType {
             targets: crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0,
             ..
@@ -818,6 +877,12 @@ pub(super) fn operation_target_is_supported(
         {
             permanent
         }
+        Operation::ProhibitUntapSnapshot { scope } if schema_version >= 6 && is_spell => {
+            use crate::game::artifacts::instruction::UntapSnapshotScope;
+            matches!((scope, requirement),
+                (UntapSnapshotScope::TargetPlayerLands, TargetRequirement::Player)
+                    | (UntapSnapshotScope::TargetOpponentCreaturesAndLands, TargetRequirement::OpponentPlayer))
+        }
         Operation::ProhibitNextUntap { .. }
         | Operation::TapTargetWhileSourceRemainsTapped { .. }
             if schema_version >= 6 =>
@@ -827,6 +892,8 @@ pub(super) fn operation_target_is_supported(
         Operation::ScheduleExtraCombat { plan }
             if plan.untap == crate::game::artifacts::instruction::ExtraCombatUntapScope::TargetCreature =>
             schema_version >= 6 && is_spell && creature,
+        Operation::TapTargetPlayerLandsAndEmptyMana { .. } =>
+            schema_version >= 6 && is_spell && matches!(requirement, TargetRequirement::Player),
         Operation::TapPublicSetAndProhibitUntap { .. }
         | Operation::SetPublicTapState { .. }
         | Operation::DiscardRandomAmount { .. } | Operation::DiscardHands { .. }
@@ -936,6 +1003,11 @@ pub(super) fn operation_target_is_supported(
             ..
         } => schema_version >= 6 && !is_spell
             && crate::game::artifacts::instruction::LinkedExileSubject::matches_same_name_anchor(requirement),
+        Operation::LinkedExileSetup {
+            subject: crate::game::artifacts::instruction::LinkedExileSubject::DelayedBlinkSet {
+                selection: crate::game::artifacts::instruction::LinkedBlinkSubject::PlayerNonlands,
+            }, ..
+        } => schema_version >= 6 && is_spell && matches!(requirement, TargetRequirement::Player),
         Operation::LinkedExileSetup { .. } | Operation::MoveToOwnerLibrary { .. }
             if schema_version >= 6 =>
         {
@@ -947,7 +1019,8 @@ pub(super) fn operation_target_is_supported(
                 || matches!(requirement, TargetRequirement::Object { predicate }
                     if predicate.zones == [Zone::Graveyard])
         }
-        Operation::GainControl { .. } if schema_version >= 6 => permanent,
+        Operation::GainControl { .. } | Operation::ChooseControlRecipient { .. }
+            if schema_version >= 6 => permanent,
         Operation::ExchangePermanentControl { .. } if schema_version >= 6 => permanent,
         Operation::GiveControl { target, .. } if schema_version >= 6 => match target {
             crate::game::artifacts::instruction::ControlTarget::Target { .. } => permanent,
@@ -1073,6 +1146,11 @@ pub(super) fn operation_target_is_supported(
             recipient: crate::game::artifacts::instruction::PowerDamageParticipantRef::Source,
             mode: crate::game::combat::creature_damage::CreatureDamageMode::OneSided,
         } if schema_version >= 6 => !is_spell && creature,
+        Operation::CreaturePowerDamageBy {
+            source: crate::game::artifacts::instruction::PowerDamageParticipantRef::Target { slot: 0 },
+            recipient: crate::game::artifacts::instruction::PowerDamageParticipantRef::ControllerOfTarget { slot: 0 },
+            mode: crate::game::combat::creature_damage::CreatureDamageMode::OneSided,
+        } if schema_version >= 6 => is_spell && creature,
         Operation::CopyUntilEndOfTurn { scope, .. } if schema_version >= 6 => {
             if matches!(
                 scope,
@@ -1087,6 +1165,10 @@ pub(super) fn operation_target_is_supported(
                 permanent
             }
         }
+        Operation::GrantCastPermission {
+            grant: crate::game::artifacts::instruction::CastPermissionGrant::ProhibitTargetPlayerSpellsThisTurn { .. },
+        } => schema_version >= 6 && is_spell
+            && matches!(requirement, TargetRequirement::Player | TargetRequirement::OpponentPlayer),
         Operation::GrantCastPermission {
             grant: crate::game::artifacts::instruction::CastPermissionGrant::OwnedGraveyardCard { .. },
         } if schema_version >= 6 => {

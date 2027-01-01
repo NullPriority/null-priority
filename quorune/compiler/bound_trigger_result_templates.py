@@ -80,6 +80,15 @@ def _occurrence_stats_result(template_id: str, power: int, toughness: int):
 def _bound_trigger_combat_and_end_step_result(binding, body, *, card_name, effect_template):
     from ..rules.legend_of_yangchen import yangchen_second_spell_airbend_result
     from ..rules.liliana_heretical_healer import liliana_front_result
+    if (_is_binding(binding, body, "permanent.transforms", "source_transforms_into")
+            and _norm_quote(body).startswith("you may have it fight target non-")):
+        from .creature_power_damage_templates import fixed_creature_power_damage_effect_template
+
+        fight = fixed_creature_power_damage_effect_template(
+            body.replace("’", "'"), card_name=card_name, allow_source_pronoun=True,
+        )
+        if fight is not None:
+            return fight.compiled(), False
     if _is_binding(binding, body, "damage.dealt.self", "source_combat_damage_player"):
         from .manifest_templates import shuffled_pile_trigger_template
 

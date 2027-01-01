@@ -8,7 +8,7 @@ from ..compiler.reanimation_templates import (
     FIXED_TARGET_REANIMATION_CAPABILITY, FIXED_NON_DRAGON_REANIMATION_CAPABILITY,
     FIXED_TARGET_REANIMATION_MECHANIC,
     RELATIVE_TARGET_REANIMATION_MECHANIC,
-    relative_reanimation_scope,
+    reanimation_type_exclusions_supported, relative_reanimation_scope,
 )
 from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY, MANA_VALUE_POWER_PREDICATES
 from ..effect_contracts import REANIMATE_OPERATION
@@ -297,7 +297,7 @@ def _ordinary_target_reanimation_capabilities(effects, target_schema, mechanics)
         or not set((*target.types_any, *target.types_all)).intersection(
             _PERMANENT_TYPES
         )
-        or set(target.types_none) - {"creature", "land"}
+        or not reanimation_type_exclusions_supported(target)
         or target.keywords_all
         or target.keywords_none
         or target.colors_any

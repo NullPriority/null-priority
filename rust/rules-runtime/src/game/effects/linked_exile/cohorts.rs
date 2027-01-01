@@ -9,10 +9,11 @@ use crate::game::scheduler::{StackEntry, StackKind};
 use crate::game::state::{State, Zone};
 use crate::game::wire::Error;
 
-pub(in crate::game::effects) fn announced_opponent_exile_proposals(
+pub(in crate::game::effects) fn announced_exile_proposals(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
+    nonsaga: bool,
 ) -> Result<Vec<ZoneProposal>, Error> {
     if entry.object.kind != StackKind::TriggeredAbility {
         return Err(invalid_artifact(
@@ -29,12 +30,74 @@ pub(in crate::game::effects) fn announced_opponent_exile_proposals(
             "announced opponent exile needs its one target group",
         ));
     };
-    if *group != TargetGroup::opposing_nonlands_per_controller() {
+    let expected = if nonsaga { TargetGroup::nonsaga_nonlands_per_controller() }
+        else { TargetGroup::opposing_nonlands_per_controller() };
+    if *group != expected {
         return Err(invalid_artifact(
             "announced opponent exile changed its target group",
         ));
     }
     zone_results::retained_controller_moves(state, catalog, entry, group, Zone::Exile)
+}
+
+pub(in crate::game::effects) fn delayed_blink_proposals(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    subject: crate::game::artifacts::instruction::LinkedBlinkSubject,
+) -> Result<Vec<ZoneProposal>, Error> {
+    use crate::game::artifacts::{instruction::LinkedBlinkSubject, RecipientRef};
+    use crate::game::wire::Target;
+    let ability = super::super::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_artifact("delayed blink lost its resolving ability"))?;
+    if !subject.matches_source(ability) || !entry.targets_checked {
+        return Err(invalid_artifact("delayed blink changed its source or target roles"));
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    let proposal = |object| ZoneProposal::for_object(state, object, Zone::Exile, None)
+        .map_err(|error| effect_error(entry, error));
+    let actor = entry.object.controller;
+    if subject == LinkedBlinkSubject::ControlledPermanent {
+        let target = bindings::legal_target_object(state, catalog, entry, 0)?;
+        return target.into_iter().map(proposal).collect();
+    }
+    if subject == LinkedBlinkSubject::AnnouncedControlledCreaturesOrPlaneswalkers {
+        let group = subject.target_group().ok_or_else(|| invalid_artifact("missing blink target group"))?;
+        let mut moves = Vec::new();
+        for &target in bindings::bound_target_group(entry, group.id.0)? {
+            if crate::game::actions::target_is_legal(
+                state, catalog, bindings::target_context(entry), &group.requirement, &target,
+            )? && let Target::Object { object } = target
+            {
+                moves.push(proposal(object)?);
+            }
+        }
+        return Ok(moves);
+    }
+    let player = if subject == LinkedBlinkSubject::PlayerNonlands {
+        let seats = bindings::bound_player_set(state, entry, &RecipientRef::AnnouncedTarget { slot:0 })?;
+        let [player] = seats.as_slice() else { return Ok(vec![]); };
+        if !matches!(bindings::current_bound_target(state, entry, 0)?, Some(Target::Player { seat }) if seat == *player) {
+            return Ok(vec![]);
+        }
+        Some(*player)
+    } else {
+        None
+    };
+    let mut moves = Vec::new();
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        let object = card.reference();
+        let Some(facts) = read.current(object)? else { continue };
+        let selected = match subject {
+            LinkedBlinkSubject::AllCreatures => facts.has_type(CardType::Creature),
+            LinkedBlinkSubject::ControlledCreatures | LinkedBlinkSubject::ControlledCreaturesNextCombat =>
+                facts.controller == actor && facts.has_type(CardType::Creature),
+            LinkedBlinkSubject::PlayerNonlands => Some(facts.controller) == player && !facts.has_type(CardType::Land),
+            _ => unreachable!("announced object scopes handled above"),
+        };
+        if selected {
+            moves.push(proposal(object)?);
+        }
+    }
+    Ok(moves)
 }
 
 pub(in crate::game::effects) fn graveyard_creature_exile_proposals(

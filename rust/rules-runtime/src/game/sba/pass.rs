@@ -87,7 +87,7 @@ fn has_pending_trigger_from(state: &State, object: ObjectRef) -> bool {
 fn is_saga_chapter_ability(catalog: &Catalog, card_id: &str, ability_id: &str) -> bool {
     catalog
         .card(card_id)
-        .and_then(|card| card.abilities.iter().find(|ability| ability.id == ability_id))
+        .and_then(|card| card.all_face_abilities().find(|ability| ability.id == ability_id))
         .is_some_and(|ability| {
             matches!(
                 &ability.kind,
@@ -115,11 +115,8 @@ fn has_pending_chapter_trigger_from(
                     is_saga_chapter_ability(catalog, &entry.object.program.card, ability_id)
                 })
     });
-    // NOTE: `events::waiting_triggers_for_source` is defined as `pub(crate)` in
-    // `game/events/triggers.rs` (private module) and is not yet re-exported by
-    // `game/events.rs`, so waiting triggers cannot yet be filtered to chapter
-    // abilities from `game/sba/pass.rs` alone.
-    on_stack || events::has_waiting_trigger_from(state, object)
+    on_stack || events::waiting_triggers_for_source(state, object).iter()
+        .any(|trigger| is_saga_chapter_ability(catalog, &trigger.card, &trigger.ability))
 }
 
 fn has_subtype(facts: &CharacteristicFacts, name: &str) -> bool {
@@ -259,11 +256,21 @@ pub(super) fn capture(
         // CR 704.5s / 714.4: a Saga with lore counters >= its final chapter number
         // and no unresolved chapter ability from that Saga is sacrificed (put into
         // its owner's graveyard).
-        if has_subtype(&facts, "saga")
-            && state.saga_is_at_final_chapter(object)
-            && !has_pending_chapter_trigger_from(catalog, state, object)
-        {
-            basis.graveyard.insert(object);
+        if has_subtype(&facts, "saga") {
+            let final_chapter = state.saga_final_chapter(object).or_else(|| {
+                // An ordinary entry has a new incarnation and no retained
+                // chapter override. Its active printed face supplies the limit.
+                catalog.card(&card.definition).and_then(|definition| {
+                    definition.live_secondary_face(card).map_or(
+                        definition.saga_final_chapter, |face| face.saga_final_chapter,
+                    )
+                })
+            });
+            if final_chapter.is_some_and(|chapter| state.saga_lore_counters(object) >= chapter)
+                && !has_pending_chapter_trigger_from(catalog, state, object)
+            {
+                basis.graveyard.insert(object);
+            }
         }
         if facts.has_type(CardType::Planeswalker)
             && zero_loyalty_put_into_graveyard(i64::from(

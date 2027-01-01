@@ -646,6 +646,34 @@ fn is_recipient_attachment_count(raw: &Value) -> bool {
     })
 }
 
+fn recipient_attachment_count_kind(raw: &Value) -> Option<RecipientQuantityKind> {
+    if is_recipient_attachment_count(raw) {
+        return Some(RecipientQuantityKind::AttachedAurasAndEquipment);
+    }
+    let mut expected = serde_json::json!({
+        "schema_version":2, "scope":"attached_to_recipient", "reduction":"object_count",
+        "counter_name":null, "exclude_attached_object":false, "exclude_source":false,
+        "mana_colors":[], "multiplier":1, "offset":0,
+        "query":{
+            "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+            "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+            "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+            "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]
+        }
+    });
+    for (kind, card_type, subtype) in [
+        (RecipientQuantityKind::AttachedAuras, "enchantment", "aura"),
+        (RecipientQuantityKind::AttachedEquipment, "artifact", "equipment"),
+    ] {
+        expected["query"]["types_all"] = serde_json::json!([card_type]);
+        expected["query"]["subtypes_all"] = serde_json::json!([subtype]);
+        if *raw == expected {
+            return Some(kind);
+        }
+    }
+    None
+}
+
 fn lower_quantified_attached(
     ctx: &LoweringContext<'_>,
     recipients: RecipientBinding,
@@ -717,13 +745,17 @@ fn lower_quantified_attached(
     for op in type_ops {
         form_changes.extend(lower_type_operation(op)?);
     }
-    let attachment_count = matches!(&recipients, RecipientBinding::AttachedObject { .. })
-        && is_recipient_attachment_count(raw_qty);
-    if ctx.schema_version >= 6 && (attachment_count || is_attached_distinct_colors_query(raw_qty)?) {
+    let attachment_count = match &recipients {
+        RecipientBinding::AttachedObject { .. } => recipient_attachment_count_kind(raw_qty),
+        _ => None,
+    };
+    if ctx.schema_version >= 6 && (attachment_count.is_some() || is_attached_distinct_colors_query(raw_qty)?) {
+        let admitted_grant = attachment_count == Some(RecipientQuantityKind::AttachedAurasAndEquipment)
+            && matches!(granted_abilities.as_slice(), [GrantedAbility::WardGeneric { mana_cost: 2 }]);
         if power != 0
             || toughness != 0
             || !protection.is_empty()
-            || !granted_abilities.is_empty()
+            || (!granted_abilities.is_empty() && !admitted_grant)
             || !form_changes.is_empty()
         {
             return Err(LoweringError::native(
@@ -743,15 +775,12 @@ fn lower_quantified_attached(
             },
             ContinuousQualifiers {
                 recipient_quantity: Some(RecipientQuantityModifier {
-                    kind: if attachment_count {
-                        RecipientQuantityKind::AttachedAurasAndEquipment
-                    } else {
-                        RecipientQuantityKind::Colors
-                    },
+                    kind: attachment_count.unwrap_or(RecipientQuantityKind::Colors),
                     maximum: None,
                     power_per,
                     toughness_per,
                 }),
+                granted_abilities,
                 ..ContinuousQualifiers::default()
             },
         );

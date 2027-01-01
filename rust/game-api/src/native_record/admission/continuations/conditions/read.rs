@@ -348,9 +348,22 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         | InterveningCondition::AnyOpponentHasEmptyHand
         | InterveningCondition::ControllerPutCounterOnCreatureThisTurn
         | InterveningCondition::SourceRenowned
+        | InterveningCondition::SourceEntryCastPopulation { .. }
         | InterveningCondition::ToSolveEmptyHand
         | InterveningCondition::CaseSolved
         | InterveningCondition::SourceInZone { .. } => return Ok(()),
+        InterveningCondition::ToSolveCase { condition } => {
+            if !condition.is_valid() {
+                return Err(unsupported("conditions.intervening: invalid Case threshold"));
+            }
+            return Ok(());
+        }
+        InterveningCondition::ToSolveGraveyardCount { minimum } => {
+            if *minimum == 0 {
+                return Err(unsupported("conditions.intervening: zero graveyard threshold"));
+            }
+            return Ok(());
+        }
         InterveningCondition::OtherEnteredLandSubtypeCount { subtype, minimum } => {
             if subtype.is_empty() || !subtype.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
                 || *minimum <= 0
@@ -400,6 +413,7 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
             return Ok(());
         }
         InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid
+        | InterveningCondition::SourceSurgePaid
         | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceGiftPromised => return Ok(()),
         InterveningCondition::SourceEntryDeclaredCastCost { instance_ids } => {
             if instance_ids.is_empty() || instance_ids.iter().any(|id| id.is_empty()) {
@@ -486,6 +500,33 @@ pub(crate) fn evaluate_restored_public_condition(
         )),
         PublicCondition::ControllerCompletedDungeon => Err(unsupported(
             "conditions.public.controller_completed_dungeon",
+        )),
+        PublicCondition::ControlledCreatureCounterTotalAtLeast { .. } => Err(unsupported(
+            "conditions.public.controlled_creature_counter_total_at_least",
+        )),
+        PublicCondition::ControllerAttackedWithDistinctCreaturesAtLeast { .. } => Err(unsupported(
+            "conditions.public.controller_attacked_with_distinct_creatures_at_least",
+        )),
+        PublicCondition::ControllerPutPlusOneOnRecipientThisTurn => Err(unsupported(
+            "conditions.public.controller_put_plus_one_on_recipient_this_turn",
+        )),
+        PublicCondition::ControllerUnlockedRoomDoorsAtLeast { .. } => Err(unsupported(
+            "conditions.public.controller_unlocked_room_doors_at_least",
+        )),
+        PublicCondition::CurrentCombatAfterBlockers => Err(unsupported(
+            "conditions.public.current_combat_after_blockers",
+        )),
+        PublicCondition::FirstCombatBeforeDamage => Err(unsupported(
+            "conditions.public.first_combat_before_damage",
+        )),
+        PublicCondition::OpponentHasEmptyHand => Err(unsupported(
+            "conditions.public.opponent_has_empty_hand",
+        )),
+        PublicCondition::SourceAttackedBattleThisTurn => Err(unsupported(
+            "conditions.public.source_attacked_battle_this_turn",
+        )),
+        PublicCondition::ControllerAttackedWithSubtypeAtLeast { .. } => Err(unsupported(
+            "conditions.public.controller_attacked_with_subtype_at_least",
         )),
         PublicCondition::ControllerAttackedWithTwoDistinctCreatures => Err(unsupported(
             "conditions.public.controller_attacked_with_two_distinct_creatures",
@@ -770,6 +811,7 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::ControllerAtOrBelowHalfStartingLife => Err(unsupported(
             "conditions.public.controller_at_or_below_half_starting_life",
         )),
+        PublicCondition::OpponentLandCountAtLeast { .. } => Err(unsupported("conditions.public.opponent_land_count_at_least")),
         PublicCondition::ControllerBelowStartingLife => Err(unsupported(
             "conditions.public.controller_below_starting_life",
         )),
@@ -816,6 +858,7 @@ fn resolve_condition_subject<'a>(
 ) -> io::Result<&'a str> {
     match subject {
         ConditionSubject::Source => Ok(source_id),
+        ConditionSubject::SourceAttachment => Err(unsupported("conditions.public.source_attachment")),
         ConditionSubject::Recipient => recipient_id
             .ok_or_else(|| malformed("conditions.public.recipient")),
     }

@@ -41,11 +41,19 @@ pub(crate) fn lower_rounded_third_choice(
         let hand = position == 1;
         let zone = if hand { "hand" } else { "battlefield" };
         let action = if hand { "discard" } else { "sacrifice" };
-        if !crate::lowering::context::exact_keys(node, &["op","actor","players","zone","predicate","count","then","hidden","prompt"])
+        let mut expected_keys = vec!["op","actor","players","zone","predicate","count","then","prompt"];
+        if hand || node.contains_key("hidden") {
+            expected_keys.push("hidden");
+        }
+        if !crate::lowering::context::exact_keys(node, &expected_keys)
             || str_field(node, "op") != Some("choose_cards_apnap") || str_field(node, "actor") != Some("$controller")
             || str_field(node, "players") != Some("all") || str_field(node, "zone") != Some(zone)
             || str_field(node, "then") != Some(action) || node["count"] != third
-            || !matches!(node["hidden"].as_bool(), Some(value) if value || !hand)
+            || if hand {
+                node.get("hidden").and_then(Value::as_bool) != Some(true)
+            } else {
+                node.get("hidden").is_some_and(|value| !value.is_boolean())
+            }
             || str_field(node, "prompt").is_none_or(|prompt| prompt.trim().is_empty())
         {
             return Err(invalid());
@@ -461,10 +469,17 @@ mod tests {
             assert_eq!((selection.zone,selection.hidden,selection.players),(zone,hidden,RecipientRef::AllPlayers));
             assert_eq!(selection.count_expr,Some(AmountExpr::FractionOfSubject { divisor: 3, rounding: RoundingMode::Up }));
         }
-        // The source capture uses this boolean on every round. Omitting
-        // an authored field cannot rewrite the closed sequence.
+        // Public sacrifice may omit the legacy visibility boolean; hand discard may not.
+        let mut public = ab.clone();
+        for index in [2, 3] {
+            public.effects[index].as_object_mut().unwrap().remove("hidden");
+            assert_eq!(check(&public, index).unwrap(), check(&ab, index).unwrap());
+        }
         let mut malformed = ab.clone();
-        malformed.effects[2].as_object_mut().unwrap().remove("hidden");
+        malformed.effects[1].as_object_mut().unwrap().remove("hidden");
+        assert!(check(&malformed, 1).is_err());
+        malformed = ab.clone();
+        malformed.effects[2]["hidden"] = json!("private");
         assert!(check(&malformed, 1).is_err());
         malformed = ab.clone();
         malformed.effects[1]["hidden"] = json!(false);

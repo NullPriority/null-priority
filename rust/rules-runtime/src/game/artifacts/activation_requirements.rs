@@ -57,6 +57,8 @@ pub struct ActivationRequirements {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ManaAftermath {
+    /// The source is exerted as a paid part of its mana activation.
+    ExertSource,
     PlaceCounter(CounterKind),
     SacrificeWhenCounterEmpty(CounterKind),
     EachPlayerLosesOneLife,
@@ -69,6 +71,7 @@ impl ManaAftermath {
         let any_color = matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
             if colors.as_slice() == &ManaColor::ALL[..5]);
         match self {
+            Self::ExertSource => matches!(output, ManaOutput::FixedBundle([0,0,0,2,0,0])),
             Self::PlaceCounter(CounterKind::Nest | CounterKind::Pressure)
             | Self::SacrificeWhenCounterEmpty(CounterKind::Mining)
             | Self::EachPlayerLosesOneLife => any_color,
@@ -92,6 +95,7 @@ impl ManaAftermath {
 pub enum ManaLifeGain {
     One,
     Two,
+    TwoAfterSourceSacrifice,
     AnotherMutant,
     NissaPlaneswalker,
 }
@@ -104,6 +108,8 @@ impl ManaLifeGain {
             (Self::One, ManaOutput::FixedBundle([0,0,0,0,0,1]))
             | (Self::Two, ManaOutput::FixedBundle([0,0,0,0,2,0]))
             | (Self::AnotherMutant, ManaOutput::FixedBundle([0,0,0,0,1,0])) => true,
+            (Self::TwoAfterSourceSacrifice, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))) =>
+                colors.as_slice() == [ManaColor::Red, ManaColor::Green],
             (Self::NissaPlaneswalker, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))) =>
                 colors.as_slice() == [ManaColor::Blue, ManaColor::Green],
             _ => false,
@@ -162,6 +168,7 @@ pub enum ActivationManaScaling {
     ControllerRadCounters,
     TargetCreaturePower,
     TargetCreaturePowerAtMost { maximum: i32 },
+    AnyOpponentNonbasicLandThreshold { minimum: u16 },
 }
 
 impl ActivationManaScaling {
@@ -195,6 +202,14 @@ impl ActivationManaAdjustment {
                 {
                     return Err(Error::new(ErrorCode::InvalidArtifact,
                         "target power adjusts only generic mana by the declared unit reduction"));
+                }
+            }
+            ActivationManaScaling::AnyOpponentNonbasicLandThreshold {minimum} => {
+                if *minimum==0 || self.direction!=ManaAdjustmentDirection::Reduce
+                    || self.mana.colored!=[0;6]
+                {
+                    return Err(Error::new(ErrorCode::InvalidArtifact,
+                        "nonbasic land threshold requires a positive count and generic-only reduction"));
                 }
             }
             ActivationManaScaling::SourceCounter { .. }

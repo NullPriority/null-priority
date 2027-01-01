@@ -600,7 +600,25 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
             "Cycling operand adds an unsupported price or access clause",
         ));
     }
-    let mana = checked_mana_vector(&encoded["mana_cost"], false, "Cycling mana_cost")?;
+    let life_payment = if ctx.schema_version >= 6
+        && let Some(text) = encoded["cost_text"].as_str()
+        && let Some(amount) = text.strip_prefix("Pay ").and_then(|text| text.strip_suffix(" life"))
+    {
+        let life = amount.parse::<u32>().ok()
+            .filter(|life| *life > 0 && *life <= i32::MAX as u32 && life.to_string() == amount)
+            .ok_or_else(|| LoweringError::native("Cycling life price must be an exact positive amount"))?;
+        if encoded["mana_cost"] != mana_cost_to_json(super::catalog::zero_mana()) {
+            return Err(LoweringError::native("Life-paid Cycling requires no mana symbols"));
+        }
+        life
+    } else {
+        0
+    };
+    let mana = if life_payment == 0 {
+        checked_mana_vector(&encoded["mana_cost"], false, "Cycling mana_cost")?
+    } else {
+        super::catalog::zero_mana()
+    };
     let raw = catalog
         .get("ability")
         .and_then(Value::as_object)
@@ -620,6 +638,7 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
     expected.insert("fixed_mana_outputs".into(), json!([]));
     expected.insert("color_set_mana_output".into(), Value::Null);
     expected.insert("target_schema".into(), Value::Null);
+    expected.insert("life_payment".into(), json!(life_payment));
     let expected_cost = expected_cost_schema(
         &mana_json,
         &meta.cost_text,
@@ -627,7 +646,7 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
         false,
         true,
         false,
-        0,
+        life_payment,
         None,
         None,
         None,
@@ -650,7 +669,7 @@ fn lower_cycling(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResu
         activation: ActivationSpec {
             access: ActivationAccess::CyclingHand,
             timing: ActivationTiming::Priority,
-            cost: base_cost(mana, false, false),
+            cost: ActivationCost { life_payment, ..base_cost(mana, false, false) },
             result: ActivationResult::Stack,
             spend_restriction: None,
             requirements: ActivationRequirements::default(),

@@ -1,5 +1,9 @@
 //! Immutable entry-time facts for the existing zone transaction.
 
+pub(super) mod mana_spend;
+
+mod external_tap_state;
+
 use super::EventError;
 use super::zone::{
     ZoneChoiceKind, ZoneDeparture, ZoneProposal, ZoneSelection, madness_discard_redirect,
@@ -125,6 +129,8 @@ enum TributeActorStep {
 pub(super) struct EntryPlan {
     pub subject: ObjectRef,
     pub controller: SeatId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mana_paid_haste: Option<mana_spend::PaidEntryHaste>,
     tapped: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     prepared: bool,
@@ -184,6 +190,7 @@ pub(super) struct EntryResult {
     pub siege_mode: Option<SiegeMode>,
     pub revealed_card: Option<ObjectRef>,
     pub granted_keyword: Option<Keyword>,
+    pub(super) mana_paid_haste: Option<mana_spend::PaidEntryHaste>,
     pub life_paid: u32,
 }
 
@@ -337,7 +344,7 @@ pub(super) fn prepare_entry_plan(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
 ) -> Result<Option<EntryPlan>, EventError> {
-    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false, false, None)
+    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false, false, false, None)
 }
 
 /// CR 712.14a: Prepare battlefield entry replacements for either the primary
@@ -348,6 +355,7 @@ pub(super) fn prepare_entry_plan_for_face(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
     transformed: bool,
+    declared_back_land: bool,
     counterless_stun_return: bool,
     distinct_land_entry: bool,
     throne_entry: bool,
@@ -364,7 +372,7 @@ pub(super) fn prepare_entry_plan_for_face(
     // Printed self-entry abilities are not present on this face.
     let mut anonymous;
     let definition = if face_down {
-        if transformed || counterless_stun_return || distinct_land_entry
+        if transformed || declared_back_land || counterless_stun_return || distinct_land_entry
             || throne_entry || fixed_entry_counter.is_some()
         {
             return Err(EventError::Invalid("conflicting face-down entry options"));
@@ -390,7 +398,7 @@ pub(super) fn prepare_entry_plan_for_face(
         anonymous.abilities.clear();
         &anonymous
     } else { definition };
-    let uses_back = !face_down && (transformed || before.origin == Zone::Stack
+    let uses_back = !face_down && (transformed || declared_back_land || before.origin == Zone::Stack
         && state.object(proposal.object).is_ok_and(|source| {
             definition.modal_back_resolves_to_battlefield(source)
         }));
@@ -423,12 +431,40 @@ pub(super) fn prepare_entry_plan_for_face(
     } else {
         None
     };
+    // This is the same prospective permanent selected by the land-play
+    // announcement. Both its own and external replacements see that face.
+    let back_land_preview;
+    let definition = if declared_back_land {
+        let back = transformed_face.ok_or(EventError::Invalid("declared land lost its prospective face"))?;
+        back_land_preview = CardDefinition {
+            name: back.name.clone(),
+            layout: crate::game::artifacts::CardLayout::Single,
+            secondary_face: None,
+            card_types: back.card_types.clone(),
+            legendary: back.legendary,
+            basic: back.basic,
+            snow: back.snow,
+            world: back.world,
+            subtypes: back.subtypes.clone(),
+            power: back.power,
+            toughness: back.toughness,
+            keywords: back.keywords.clone(),
+            colors: back.colors.clone(),
+            mana_cost: back.mana_cost,
+            aura_enchant: back.aura_enchant.clone(),
+            saga_final_chapter: back.saga_final_chapter,
+            abilities: back.abilities.clone(),
+            ..definition.clone()
+        };
+        &back_land_preview
+    } else { definition };
     let controller = destination_controller(proposal, before);
     let mut plan = EntryPlan {
         subject: proposal.object,
         controller,
         tapped: false,
         prepared: false,
+        mana_paid_haste: None,
         counters: None,
         keyword_counter: None,
         keyword_choice: None,
@@ -1098,6 +1134,7 @@ pub(super) fn prepare_entry_plan_for_face(
             }
             EntryRule::SacrificeLandAsEntry { .. }
             | EntryRule::ExternalEntryTapped { .. }
+            | EntryRule::OtherPermanentsEnterWithSourceTapState { .. }
             | EntryRule::ExternalEntryCounters { .. }
             | EntryRule::ControlledLandsEnterUntapped => {
                 // Under CR 614.12, a permanent's own external-entry replacement
@@ -1114,6 +1151,9 @@ pub(super) fn prepare_entry_plan_for_face(
             EntryRule::DrawReplacement { .. } | EntryRule::DrawLimit { .. } => {
                 // Draw replacements apply to draw events via draw_progress.rs,
                 // not battlefield entry precommit.
+            }
+            EntryRule::InitialDay => {
+                // The exact accepted battlefield arrival establishes day in events/zone.rs.
             }
             EntryRule::EntersPrepared => {
                 plan.prepared = true;
@@ -1198,6 +1238,7 @@ pub(super) fn prepare_entry_plan_for_face(
         definition,
         &mut plan,
     )?;
+    external_tap_state::apply(state, catalog, proposal.object, &mut plan)?;
     apply_battlefield_controlled_lands_enter_untapped(
         state,
         catalog,
@@ -1241,6 +1282,17 @@ pub(super) fn prepare_entry_plan_for_face(
     if let Some(counter) = fixed_entry_counter {
         push_planned_counter(&mut plan, EntryCounters { kind: counter.kind, amount: counter.count })?;
         plan.extended = true;
+    }
+    if catalog.schema_version() >= 6 && before.origin == Zone::Stack {
+        let result = mana_spend::paid_entry_mana(state, before.object)?;
+        plan.mana_paid_haste = result.haste;
+        if result.plus_one_counters > 0 {
+            push_planned_counter(&mut plan, EntryCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: result.plus_one_counters,
+            })?;
+        }
+        plan.extended |= result.haste.is_some() || result.plus_one_counters > 0;
     }
     if plan.riot.is_none() && plan.granted_riot.is_empty()
         && (plan.counters.is_some() || plan.keyword_counter.is_some() || plan.keyword_choice.is_some())
@@ -1303,6 +1355,7 @@ fn verified_stack_spell_receipt<'a>(
                     AbilityKind::Spell
                         | AbilityKind::OverloadedSpell { .. }
                         | AbilityKind::CleavedSpell { .. }
+                        | AbilityKind::AwakenedSpell { .. }
                 )
         })
         .ok_or(EventError::Invalid(
@@ -2820,6 +2873,7 @@ impl EntryPlan {
             siege_mode: None,
             revealed_card: None,
             granted_keyword: None,
+            mana_paid_haste: self.mana_paid_haste,
             life_paid: 0,
         })
     }
@@ -3295,6 +3349,7 @@ impl EntryPlan {
             siege_mode,
             revealed_card,
             granted_keyword,
+            mana_paid_haste: self.mana_paid_haste,
             life_paid,
         })
     }
@@ -3353,6 +3408,7 @@ mod tests {
             controller,
             tapped: false,
             prepared: false,
+        mana_paid_haste: None,
             counters: None,
             keyword_counter: None,
             keyword_choice: None,
@@ -3685,6 +3741,76 @@ mod tests {
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
         });
+    }
+
+    #[test]
+    fn paid_creature_mana_changes_entry_only_for_a_committed_cast_and_matching_production() {
+        use crate::game::artifacts::activation::CreatureCastManaRider;
+        use crate::game::artifacts::ManaSpendRestriction;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SpentManaPortion};
+        let id="00000000-0000-0000-0000-000000000938";
+        let spell_id=format!("{id}:spell");
+        let producer_id="00000000-0000-0000-0000-000000000939";
+        let mana_id=format!("{producer_id}:mana");
+        let player=SeatId(0);
+        let mana=[0,0,0,0,2,0];
+        let restriction=ManaSpendRestriction::CreatureCastRider(CreatureCastManaRider::EntryPlusOneCounter);
+        use crate::game::artifacts::{ActivationAccess,ActivationCost,ActivationResult,ActivationSpec,ActivationTiming,ManaCost,ManaOutput};
+        let catalog=crate::game::artifacts::fixture_catalog_v6(vec![
+            creature_def(id,vec![
+                crate::game::artifacts::fixture_ability(spell_id.clone(),AbilityKind::Spell,vec![],vec![]),
+            ]),
+            creature_def(producer_id,vec![
+                crate::game::artifacts::fixture_ability(format!("{producer_id}:spell"),AbilityKind::Spell,vec![],vec![]),
+                crate::game::artifacts::fixture_ability(mana_id.clone(),AbilityKind::Activated { activation:ActivationSpec {
+                    access:ActivationAccess::BattlefieldController,timing:ActivationTiming::Priority,
+                    cost:ActivationCost { mana:ManaCost {generic:0,colored:[0;6]},tap_source:true,untap_source:false,
+                        sacrifice_source:false,exile_source:false,discard_source:false,life_payment:0,energy_payment:0,
+                        loyalty_delta:None,crew_power:None,selected_cost:None,station:None },
+                    result:ActivationResult::Mana(ManaOutput::FixedBundle(mana)),
+                    spend_restriction:Some(restriction.clone()), requirements:Default::default(),
+                }},vec![],vec![]),
+            ]),
+        ]).unwrap();
+        let mut state=State::from_fixture(&catalog,Fixture {
+            game_id:"paid-entry-mana".into(),seed:1,first_player:player,config:GameConfig::default(),
+            players: vec![FixturePlayer {label:"A".into(),life:40}, FixturePlayer {label:"B".into(),life:40}],
+            cards:vec![FixtureCard {definition:id.into(),owner:player,controller:player,
+                zone:Zone::Hand,tapped:false,commander:false},
+                FixtureCard {definition:producer_id.into(),owner:player,controller:player,
+                    zone:Zone::Battlefield,tapped:false,commander:false}],
+        }).unwrap();
+        super::super::enable_event_time(&mut state).unwrap();
+        let producer=state.battlefield().next().unwrap().reference();
+        let proposal=super::super::ManaProductionProposal {
+            actor:player,source:producer,ability:mana_id,paid_tap:true,
+            replaced_bundle:mana,input_spent:None,restriction:Some(restriction),
+        };
+        let prepared=super::super::prepare_mana_production(&state,&catalog,&proposal,&Default::default()).unwrap();
+        let production=super::super::commit_mana_production(&mut state,&catalog,prepared).unwrap();
+        let hand=state.card(state.objects_in(player,Zone::Hand)[0]).unwrap().reference();
+        let source=state.move_object(hand,Zone::Stack,Some(player)).unwrap();
+        let portion=SpentManaPortion { source:producer,production_event:Some(production.base),amounts:mana };
+        emit_spell_stack(&mut state,player,id,&spell_id,source,mana,vec![],vec![]);
+        let facts=crate::game::layers::current_characteristics(&state,&catalog,source).unwrap();
+        let receipt=super::super::emit(&mut state,EventKind::SpellCast {
+            seat:player,source,origin:Zone::Hand,ability:spell_id,
+            targets:vec![],spent:mana,spent_sources:vec![portion.clone()],
+            kicker_paid:false,warped:false,evoked:false,offering:None,announced_x:None,
+            addons:vec![],default_destination:None,facts,
+        }).unwrap();
+        let entry=state.scheduler.stack.last_mut().unwrap();
+        entry.action_announcement=Some(receipt);
+        entry.paid_cost.as_mut().unwrap().spent_sources=vec![portion];
+        let proposal=super::super::ZoneProposal::for_object(&state,source,Zone::Battlefield,Some(player)).unwrap();
+        let super::super::ZoneProgress::Complete(draft)=
+            super::super::prepare_zone_change(&state,&catalog,vec![proposal.clone()]).unwrap()
+        else { panic!("ordinary creature entry has no decision") };
+        let mut malformed=state.clone();
+        malformed.scheduler.stack.last_mut().unwrap().paid_cost.as_mut().unwrap().spent_sources[0].source=source;
+        assert!(super::super::prepare_zone_change(&malformed,&catalog,vec![proposal]).is_err());
+        let arrivals=super::super::commit_zone_change(&mut state,&catalog,draft).unwrap();
+        assert_eq!(state.counter_kind_count(arrivals[0].object,CounterKind::PlusOnePlusOne).unwrap(),1);
     }
 
     #[test]
@@ -5860,7 +5986,7 @@ mod tests {
                 &state, reference, Zone::Battlefield, Some(prior.owner),
             ).unwrap();
             prepare_entry_plan_for_face(
-                &state, &catalog, &proposal, &prior, false, false, false, false, true, None,
+                &state, &catalog, &proposal, &prior, false, false, false, false, false, true, None,
             ).unwrap().unwrap()
         };
         assert!(masked(opp_basic).tapped);

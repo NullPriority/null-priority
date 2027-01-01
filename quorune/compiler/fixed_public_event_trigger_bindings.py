@@ -976,6 +976,17 @@ def _public_damage_spec(material_line: str, *, card_name: str | None) -> FixedPu
 
 
 def _public_block_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    # These two heads refer to the same individual blocker (CR 509.3b).
+    # Keep the original source row and use the existing bound-counterpart payload.
+    if re.fullmatch(
+        r"Whenever this creature becomes blocked by a creature, "
+        r"the blocking creature gets -1/-1 until end of turn[.]", material_line, re.I,
+    ):
+        from .qualified_block_pairs import new_blocker_pair_spec
+
+        return new_blocker_pair_spec(
+            "Whenever a creature blocks this creature, that creature gets -1/-1 until end of turn."
+        )
     match = _PUBLIC_BLOCK_TRIGGER.fullmatch(material_line)
     if match is None:
         return None

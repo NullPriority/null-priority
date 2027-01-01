@@ -24,8 +24,7 @@ use crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::{
 /// - `sv = 5`: `arrival_owner` (`$context.owner` -> `RecipientRef::ContextPlayer`)
 /// - `sv = 7`: `return_owned_commanders: true` (`controller`)
 ///
-/// Fails closed on `sv = 6` (`nonland_and_gain_life: true`) because `Operation::RecycleGraveyardsIntoLibraries`
-/// does not emit the moved-count life gain alongside the library recycle.
+/// Schema 6 shuffles the caster's nonland graveyard cards, then gains life from actual arrivals.
 pub(crate) fn lower_recycle_graveyards_into_libraries(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -63,6 +62,7 @@ pub(crate) fn lower_recycle_graveyards_into_libraries(
     let mut include_hand = false;
     let mut include_source = false;
     let mut return_owned_commanders = false;
+    let mut nonland_only = false;
     let mut placement = RecycleLibraryPlacement::Shuffle;
 
     match sv {
@@ -160,9 +160,19 @@ pub(crate) fn lower_recycle_graveyards_into_libraries(
                     "`{OP}` v6 `nonland_and_gain_life` requires `(scope=\"controller\", player=\"$controller\")`"
                 )));
             }
-            return Err(err(format!(
-                "`{OP}` (scope `{scope}`, schema_version={sv}, `nonland_and_gain_life: true`) stays fail-closed until moved-count life gain is emitted alongside `Operation::RecycleGraveyardsIntoLibraries`"
-            )));
+            let valid = ctx.current_ability.is_some_and(|ability| {
+                ability.event == "activate" && ability.active_zone == "battlefield"
+                    && ability.cost_schema.as_ref().is_some_and(|cost| cost["exile_source"] == true)
+                    && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+                    && ["activation.source_zone_change.fixed", "life.change.effect",
+                        "zone.change.destination_replacement", "zone.shuffle.nonland_graveyard_life",
+                        "zone.shuffle.whole_graveyard"].iter().all(|cap| ability.has_capability(cap))
+            });
+            if !valid || !targets.is_empty() || ctx.has_instruction_children() {
+                return Err(err("nonland graveyard redraw requires its paid exile-source activation"));
+            }
+            nonland_only = true;
+            placement = RecycleLibraryPlacement::ShuffleGainLifePerArrival;
         }
         7 => {
             require_exact_keys(
@@ -223,7 +233,7 @@ pub(crate) fn lower_recycle_graveyards_into_libraries(
         players,
         include_hand,
         include_source,
-        nonland_only: false,
+        nonland_only,
         return_owned_commanders,
         placement,
     })

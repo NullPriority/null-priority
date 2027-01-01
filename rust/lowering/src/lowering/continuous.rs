@@ -24,6 +24,7 @@ use _np_rules_native::game::artifacts::{
 };
 
 mod common;
+pub(crate) mod public_state_color;
 mod query;
 pub(crate) mod grants;
 pub(crate) mod attachment;
@@ -424,6 +425,10 @@ pub fn lower_continuous(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(definition) = static_effects::characteristic_definition::lower_source_characteristic_definition(ctx, ability)? {
+        return Ok(Some(definition));
+    }
+
     if let Some(binding) = super::chosen_entry_type::lower(ctx, ability, false)? {
         return Ok(Some(binding));
     }
@@ -446,6 +451,9 @@ pub fn lower_continuous(
             _ => Err(LoweringError::native("unsupported match outcome restriction")),
         };
     }
+    if let Some(kind) = crate::lowering::costs::lower_first_face_down_creature_reduction(ctx, ability)? {
+        return Ok(Some(kind));
+    }
     if let Some(kind) = grants::enchanted_equipment::lower(ctx, ability)? {
         return Ok(Some(kind));
     }
@@ -459,7 +467,8 @@ pub fn lower_continuous(
             || !ability.has_capability("combat.damage.assignment.as_unblocked")
             || !matches!(handler.get("handler_id").and_then(Value::as_str),
                 Some("continuous.attached.fixed-characteristics.v1" |
-                    "continuous.ability.fixed-query-grant.v1")))
+                    "continuous.ability.fixed-query-grant.v1" |
+                    "continuous.as-unblocked-assignment.public-state.v1")))
         {
             return Err(LoweringError::native("unsupported as-unblocked grant frame"));
         }
@@ -624,6 +633,9 @@ pub fn lower_continuous(
 
     if ability.handlers.len() != 1 {
         let ids = ability.handler_ids();
+        if ids.iter().any(|id| id == anthem::HANDLER_CONDITIONAL_CHOSEN_DESIGNATION) {
+            return anthem::lower_split_chosen_designation(ctx, ability).map(Some);
+        }
         if ids.iter().any(|id| id == HANDLER_LEVELER_BANDS) {
             return lower_leveler_bands(ctx, ability).map(Some);
         }
@@ -668,6 +680,7 @@ pub fn lower_continuous(
     )?;
 
     match (handler_id, version) {
+        (public_state_color::HANDLER, 1) => public_state_color::lower(ctx, ability, handler).map(Some),
         ("continuous.attached.source-chosen-color-protection.v1", 1) => {
             use _np_rules_native::game::artifacts::continuous::RecipientBinding;
             use _np_rules_native::game::artifacts::protection::ProtectionQuality;
@@ -740,13 +753,23 @@ pub fn lower_continuous(
         {
             conditionals::lower_cross_zone_addition(ctx, ability, handler, handler_id).map(Some)
         }
+        ("continuous.characteristics.controlled-chosen-subtype.v1", 1) if ctx.schema_version >= 6 =>
+            static_effects::characteristic_definition::lower_battlefield_chosen_type(ctx, ability, handler).map(Some),
         (HANDLER_FIXED_SETTING_V1, 1) => {
             lower_fixed_setting(ctx, ability, handler, false).map(Some)
         }
         ("continuous.characteristics.type-replacement-grant.v2", 2) if ctx.schema_version >= 6 => {
             attachment::lower_type_replacement_grant(ctx, ability, handler).map(Some)
         }
+        ("continuous.ability.combat-counterpart-lifelink.v1", 1) =>
+            grants::lower_combat_counterpart_lifelink(ctx, ability, handler).map(Some),
+        ("continuous.characteristics.fixed-aura-count-setting.v3", 3) =>
+            static_effects::lower_aura_count_setting(ctx, ability, handler).map(Some),
+        ("continuous.as-unblocked-assignment.public-state.v1", 4) =>
+            conditionals::lower_as_unblocked_attacking_grant(ctx, ability, handler).map(Some),
         (HANDLER_FIXED_SETTING_V2, 2) => lower_fixed_setting(ctx, ability, handler, true).map(Some),
+        ("continuous.characteristics.fixed-opponent-base-toughness.v1", 1) =>
+            static_effects::lower_opponent_base_toughness(ctx, ability, handler).map(Some),
         ("continuous.characteristics.linked-color-protection.v1", 1) => {
             use _np_rules_native::game::artifacts::protection::ProtectionQuality;
             ctx.require_version(6,"source entry color protection")?;
@@ -876,6 +899,24 @@ pub fn lower_continuous(
                 &["handler_id", "event", "schema_version", "spec"])?;
             if map["spec"] == serde_json::json!({"amount": 2, "schema_version": 1}) {
                 return Ok(Some(AbilityKind::FixedHandSize { maximum: 2 }));
+            }
+            if map["spec"] == serde_json::json!({"amount":20,"schema_version":1}) {
+                return Ok(Some(AbilityKind::FixedHandSize { maximum: 20 }));
+            }
+            if let Some(maximum) = map["spec"]["amount"].as_u64()
+                .and_then(|value| u16::try_from(value).ok()).filter(|size| matches!(*size, 8 | 10))
+                && map["spec"] == serde_json::json!({"amount":maximum,"schema_version":1})
+            {
+                let line = ability.source_line().and_then(|line| line.checked_sub(1))
+                    .ok_or_else(|| LoweringError::native("fixed hand size lacks the printed source line"))?;
+                let text = ctx.face.filter(|face| !face.oracle_text.is_empty())
+                    .map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+                let expected = if maximum == 8 { "Your maximum hand size is eight." }
+                    else { "Your maximum hand size is ten." };
+                if text.lines().nth(line as usize) != Some(expected) {
+                    return Err(LoweringError::native("fixed hand size differs from the printed player rule"));
+                }
+                return Ok(Some(AbilityKind::FixedHandSize { maximum }));
             }
             let invalid = || LoweringError::native("unsupported linked opponent hand size setting");
             if map["spec"] != serde_json::json!({
@@ -1241,6 +1282,9 @@ pub fn lower_continuous(
                 (HANDLER_RECIPIENT_ANTHEM, 1) if ctx.schema_version >= 6 => {
                     lower_recipient_quantity_anthem(ctx, ability, map).map(Some)
                 }
+                ("continuous.anthem.source-counter-total-query.v4", 4) if ctx.schema_version >= 6 => {
+                    anthem::lower_source_total_counter_anthem(ctx, ability, map).map(Some)
+                }
                 (HANDLER_SOURCE_COUNTER_ANTHEM_V3, 3) if ctx.schema_version >= 6 => {
                     lower_source_counter_anthem_v3(ctx, ability, map).map(Some)
                 }
@@ -1322,6 +1366,9 @@ pub fn lower_continuous(
                         RecipientKind::Battlefield,
                     )
                     .map(Some)
+                }
+                ("continuous.ability.counter-placement-keyword-grant.v1", 1) if ctx.schema_version >= 6 => {
+                    grants::lower_counter_placement_hexproof(ctx, ability, map).map(Some)
                 }
                 (HANDLER_FIXED_QUERY_ABILITY_GRANT, 1) => {
                     lower_fixed_query_granted_ability(ctx, ability, handler).map(Some)

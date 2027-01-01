@@ -89,6 +89,47 @@ fn parse_controller_relation(raw: &str, op: &str) -> LoweringResult<ControllerRe
 
 const MAX_DESTROY_TARGET_ROLE_SLOTS: u8 = 4;
 
+pub(in crate::lowering) fn is_paid_modal_relic_destruction(node: &Value) -> bool {
+    *node == serde_json::json!({"op":"destroy_targets","cards":"$target_group.target",
+        "announced_target_count":true,
+        "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}})
+}
+
+pub(in crate::lowering::instructions) fn lower_paid_modal_relic_destruction(
+    ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, action_targets::{TargetCount, TargetGroup, TargetGroupId}};
+    let invalid = || err("modal relic destruction requires the declared up-to-X target role");
+    let [group] = groups else { return Err(invalid()); };
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let ordinal = ctx.current_mode.ok_or_else(invalid)?;
+    let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;
+    let modes = crate::lowering::targets::lower_mode_schema(ctx, schema)?;
+    let count = TargetCount::AnnouncedX { minimum:0, coefficient:1, up_to:true };
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || !is_paid_modal_relic_destruction(node) || !ability.effects.is_empty()
+        || !ctx.has_capability("target.cardinality.mana_announced_x")
+        || !ctx.has_capability("permanent.destroy.effect")
+        || !ctx.has_capability("target.revalidate_resolution")
+        || group != &TargetGroup::new(TargetGroupId(0),TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_any:vec![CardType::Artifact,CardType::Enchantment],
+                ..ObjectPredicate::default()
+            },
+        },count)
+        || !modes.branches.iter().any(|branch| branch.mode_id == u16::from(ordinal)
+            && branch.targets.is_empty() && branch.target_groups == [group.clone()]
+            && branch.effects == std::slice::from_ref(node))
+        || !crate::lowering::costs::lower_spell_cost(ctx, ability)?.is_some_and(|price| price.x_units == 1)
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::DestroyTargets { targets:vec![], announced_target_count:true,
+        regeneration:RegenerationPolicy::Allowed })
+}
+
 /// Closed lowerer for `"destroy_targets"` with fixed `maximum_targets`.
 ///
 /// - `cards` must be `"$targets"`.
@@ -426,27 +467,12 @@ pub(crate) fn lower_destroy_all_source_incarnation(
         .and_then(Value::as_object)
         .ok_or_else(|| err("`destroy_all` requires object field `set`"))?;
 
+    if selector.contains_key("missing_color_version") {
+        return lower_creatures_missing_a_color(ctx, map, targets, selector, regeneration);
+    }
     if let Some(kind) = str_field(selector, "selection_kind") {
         if kind == "attached_permanent_destruction" {
-            if ctx.schema_version < 6 || !targets.is_empty()
-                || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
-                || !ctx.has_capability("permanent.destroy.attached_set")
-                || !ctx.has_capability("permanent.destroy.fixed_set")
-                || !ctx.has_capability("trigger.event.normalized_zone_change")
-                || map.len() != 3 || str_field(map, "op") != Some("destroy_all")
-                || str_field(map, "source") != Some("$source")
-                || selector.len() != 4 || selector.get("schema_version").and_then(as_u16) != Some(1)
-                || str_field(selector, "scope") != Some("curses_on_actor")
-                || !selector.get("target_ref").is_some_and(Value::is_null)
-            {
-                return Err(err("unsupported attached_permanent_destruction envelope"));
-            }
-            return Ok(Operation::DestructionBatch {
-                batch: DestructionBatch {
-                    recipients: RecipientRef::CursesAttachedToController,
-                    regeneration: RegenerationPolicy::Allowed,
-                },
-            });
+            return lower_curses_attached_to_controller(ctx, map, targets);
         }
         if kind == "target_relative_power_destruction" {
             if ctx.schema_version < 6 {
@@ -617,12 +643,85 @@ pub(crate) fn lower_destroy_all_source_incarnation(
     })
 }
 
+fn lower_creatures_missing_a_color(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    selector: &Map<String, Value>,
+    regeneration: RegenerationPolicy,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CardType, ManaColor, ObjectPredicate};
+    let fail = || err("missing-color destruction needs its unqualified creature sweep");
+    require_exact_keys(map, &["op","source","set"], "missing-color destruction")?;
+    require_exact_keys(selector, &["missing_color_version","controller_relation","exclude_source",
+        "target_controller","query"], "missing-color destruction selector")?;
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
+        || !ctx.has_capability("permanent.destroy.creatures_missing_a_color")
+        || !ctx.has_capability(CAP_DESTROY_FIXED_SET)
+        || !ctx.current_ability.is_some_and(|ability| matches!(ability.effects.as_slice(),[sole]
+            if sole.as_object() == Some(map)))
+        || str_field(map,"op") != Some("destroy_all") || str_field(map,"source") != Some("$source")
+        || str_field(selector,"controller_relation") != Some("any")
+        || selector["missing_color_version"].as_u64() != Some(1)
+        || selector["exclude_source"] != Value::Bool(false) || !selector["target_controller"].is_null()
+        || regeneration != RegenerationPolicy::Allowed
+    {
+        return Err(fail());
+    }
+    let mut predicate = lower_object_predicate(&selector["query"], &[Zone::Battlefield],
+        ControllerRelation::Any, false, ctx.schema_version, false, false)?;
+    if predicate != (ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    }) {
+        return Err(fail());
+    }
+    predicate.any_of = [ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green]
+        .into_iter().map(|color| ObjectPredicate {
+            zones: vec![Zone::Battlefield], colors_none: vec![color], ..ObjectPredicate::default()
+        }).collect();
+    predicate.validate().map_err(|error| err(error.detail))?;
+    Ok(Operation::DestructionBatch { batch: DestructionBatch {
+        recipients: RecipientRef::Battlefield { predicate }, regeneration,
+    } })
+}
+
 /// Closed lowerer for `"bounce"` supporting:
 /// - `card == "$source" | "$source.zone_object"` -> `Operation::ReturnSourceToHand`
 ///   (permits sibling instructions to consume declared targets, e.g. tap/reanimate + self-bounce).
 /// - `card == "$target.<slot>"` -> `Operation::ReturnToHand { target: slot }`.
 /// - `card == "$target_group.clause_0.0"` -> `Operation::ReturnToHand { target: 0 }`.
 /// - Explicitly rejects `$event.permanent_object` (no native `Operation`).
+pub(super) fn lower_curses_attached_to_controller(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let exact = serde_json::json!({
+        "op":"destroy_all", "source":"$source", "set":{
+            "selection_kind":"attached_permanent_destruction",
+            "schema_version":1, "scope":"curses_on_actor", "target_ref":null,
+        },
+    });
+    if ctx.schema_version < 6
+        || ctx.has_instruction_children()
+        || !targets.is_empty()
+        || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        || !ctx.has_capability("permanent.destroy.attached_set")
+        || !ctx.has_capability("permanent.destroy.fixed_set")
+        || !ctx.has_capability("trigger.event.normalized_zone_change")
+        || exact.as_object() != Some(map)
+    {
+        return Err(err("unsupported attached_permanent_destruction envelope"));
+    }
+    Ok(Operation::DestructionBatch {
+        batch: DestructionBatch {
+            recipients: RecipientRef::CursesAttachedToController,
+            regeneration: RegenerationPolicy::Allowed,
+        },
+    })
+}
+
 pub(crate) fn lower_bounce_extended(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1172,7 +1271,7 @@ mod tests {
         let lower = |version, payload: &Value| {
             let ctx = LoweringContext::new(&rec, &prog, version)
                 .for_ability(&prog.abilities[0]).unwrap();
-            lower_destroy_all_source_incarnation(&ctx, as_map(payload), &[], &mut Vec::new())
+            super::super::lower_destroy_all(&ctx, as_map(payload), &[], &mut Vec::new())
         };
         assert!(matches!(lower(6, &value).unwrap(), Operation::DestructionBatch {
             batch: DestructionBatch { recipients: RecipientRef::CursesAttachedToController,

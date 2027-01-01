@@ -131,6 +131,8 @@ pub enum LibrarySearchRule {
     ManaArtifactOrBasicLand,
     LandTappedOtherwiseCreatureToHand,
     BasicPlainsTappedIfBehind,
+    RevealedCreatureToHandOrGraveyard,
+    PlainsTappedOrHandIfBehind,
     PaidArtifactNextManaValue,
     PaidCreatureNextManaValue { shared_type: bool },
     PaidCreatureManaValueAtMostTwoMore,
@@ -195,6 +197,15 @@ impl LibrarySearchRule {
             }
             Self::LandTappedOtherwiseCreatureToHand => {
                 filter.types_any = vec![CardType::Creature, CardType::Land];
+                (1, Hand)
+            }
+            Self::RevealedCreatureToHandOrGraveyard => {
+                filter.types_all.push(CardType::Creature);
+                (1, Hand)
+            }
+            Self::PlainsTappedOrHandIfBehind => {
+                filter.types_all.push(CardType::Land);
+                filter.subtypes_any.push("plains".into());
                 (1, Hand)
             }
             Self::BasicPlainsTappedIfBehind => {
@@ -511,6 +522,7 @@ pub struct LandSearch {
 #[serde(rename_all = "snake_case")]
 pub enum LandSelector {
     Basic,
+    HasBasicLandType,
     Forest,
     Plains,
     Island,
@@ -908,9 +920,16 @@ pub enum HandSelection {
     DiscardAll,
     PutLand,
     PutLandTapped,
+    PutLandWithSubtypeLife { subtype: String, amount: u32 },
+    PutLandCountBoundedPermanentTapped,
     PutCreatures { up_to_two: bool },
     PutUpToTwoLandsTapped,
     PutCreatureAndLand,
+    PutFilteredCards {
+        predicate: ObjectPredicate,
+        maximum: Option<u16>,
+        tapped: bool,
+    },
     PutCardBack { count: u16, shuffle: bool },
     BottomThenDraw { all: bool, event_player: bool, draw_offset: u8 },
     PutCreatureOrSpacecraftWithLandCounters,
@@ -952,7 +971,9 @@ impl HandSelection {
             Self::RecruitDiscard { token } => !token.is_empty(),
             Self::Discard { count } => matches!(count, 1 | 2),
             Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand => true,
-            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => true,
+            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters
+                | Self::PutLandCountBoundedPermanentTapped | Self::PutCard { .. } => true,
+            Self::PutFilteredCards { .. } | Self::PutLandWithSubtypeLife { .. } => self.validate().is_ok(),
             Self::PutCardBack { .. } | Self::BottomThenDraw { .. } => self.validate().is_ok(),
             Self::PutCardToLibraryTop { count } => *count > 0,
             Self::DiscardAll => false,
@@ -963,9 +984,12 @@ impl HandSelection {
         matches!(
             self,
             Self::RecruitDiscard { .. } | Self::PutLandTapped
+                | Self::PutLandWithSubtypeLife { .. }
+                | Self::PutLandCountBoundedPermanentTapped
                 | Self::PutCreatures { .. }
                 | Self::PutUpToTwoLandsTapped
                 | Self::PutCreatureAndLand
+                | Self::PutFilteredCards { .. }
                 | Self::PutCreatureOrSpacecraftWithLandCounters
                 | Self::DiscardAll
                 | Self::PutCardBack { .. }
@@ -984,10 +1008,14 @@ impl HandSelection {
             }
             Self::DiscardAll => (eligible, eligible, false),
             Self::PutCreatures { up_to_two: false } => (0, eligible, false),
+            Self::PutFilteredCards { maximum, .. } =>
+                (0, maximum.map_or(eligible, |count| eligible.min(usize::from(count))), false),
             Self::PutCreatures { up_to_two: true }
             | Self::PutUpToTwoLandsTapped
             | Self::PutCreatureAndLand => (0, eligible.min(2), false),
-            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => {
+            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters
+                | Self::PutLandCountBoundedPermanentTapped | Self::PutLandWithSubtypeLife { .. }
+                | Self::PutCard { .. } => {
                 (0, eligible.min(1), false)
             }
             Self::BottomThenDraw { all, .. } => {
@@ -1028,6 +1056,35 @@ impl HandSelection {
                     .map_err(invalid_artifact)
             }
             Self::PutCard { filter, .. } => filter.validate(),
+            Self::PutFilteredCards { predicate, maximum, tapped } => {
+                let lands = ObjectPredicate {
+                    zones: vec![Zone::Hand], types_all: vec![CardType::Land], ..Default::default()
+                };
+                let permanents = ObjectPredicate {
+                    zones: vec![Zone::Hand], types_any: vec![
+                        CardType::Artifact,CardType::Battle,CardType::Creature,CardType::Enchantment,
+                        CardType::Land,CardType::Planeswalker,
+                    ], ..Default::default()
+                };
+                let non_sagas = ObjectPredicate {
+                    subtypes_none: vec!["saga".into()], ..permanents.clone()
+                };
+                if (*tapped && *maximum == Some(3) && *predicate == lands)
+                    || (!*tapped && maximum.is_none() && *predicate == permanents)
+                    || (!*tapped && *maximum == Some(2) && *predicate == non_sagas)
+                {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact("private collection has an unsupported permanent cohort"))
+                }
+            }
+            Self::PutLandWithSubtypeLife { subtype, amount } => {
+                if subtype.is_empty() || !subtype.bytes().all(|byte| byte.is_ascii_lowercase()) || *amount == 0 {
+                    return Err(invalid_artifact("hand land arrival requires a normalized subtype and positive life gain"));
+                }
+                Ok(())
+            }
+            Self::PutLandCountBoundedPermanentTapped => Ok(()),
             Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand => Ok(()),
             Self::DiscardAll | Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters => Ok(()),
         }
@@ -1056,12 +1113,57 @@ impl ApnapZone {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum KeepPermanentTypes {
+    FourNonlandTypes,
+    FourTypesKeepLands,
+    AllPermanentTypes,
+    ArtifactCreatureEnchantmentLand,
+    OneCreatureOrPlaneswalker,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepPermanentRole {
+    Artifact,
+    Creature,
+    Enchantment,
+    Land,
+    Planeswalker,
+    Battle,
+    CreatureOrPlaneswalker,
+}
+
+impl KeepPermanentRole {
+    pub(crate) fn slot(self) -> &'static str {
+        match self {
+            Self::Artifact => "keep_artifact",
+            Self::Creature => "keep_creature",
+            Self::Enchantment => "keep_enchantment",
+            Self::Land => "keep_land",
+            Self::Planeswalker => "keep_planeswalker",
+            Self::Battle => "keep_battle",
+            Self::CreatureOrPlaneswalker => "keep_creature_or_planeswalker",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepChoiceActor {
+    AffectedPlayer,
+    Controller,
+    ControllerIfBlackAndRedSpent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ApnapAction {
     FirstLandSacrificeTopSource,
     SacrificeUnlessPay { generic: u16 },
     LibraryTop,
     KeepCreaturesByPower { limit: i32 },
     SacrificeGreatestPower { lost_life_only: bool },
+    SacrificeGreatestPowerGainLife,
     SacrificeGreatestManaValue,
     SacrificeForLife { target_gains: bool, opponent_only: bool },
     SacrificeOrLoseFour,
@@ -1070,12 +1172,14 @@ pub enum ApnapAction {
     DiscardDrawCount,
     DiscardGreatestLifeLoss,
     KeepThreeSacrificeRest,
+    KeepByType { mode: KeepPermanentTypes, chooser: KeepChoiceActor },
     CounterAttackChoice { goad: bool },
     Discard,
     DiscardCompareTypes { loss: u32 },
     Sacrifice,
     Exile,
     ReturnToHand,
+    ReturnSharedEntryType,
     PlaceCounters { kind: super::instruction::CounterKind, amount: u32 },
 }
 
@@ -1289,6 +1393,39 @@ impl ApnapSelection {
                 }
                 Ok(())
             }
+            (_, ApnapAction::ReturnSharedEntryType) => {
+                let expected = ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: super::ControllerRelation::ContextController,
+                    ..Default::default()
+                };
+                if self.players != RecipientRef::Controller || self.zone != ApnapZone::Battlefield
+                    || self.predicate != expected || self.count != 1 || self.minimum != Some(0)
+                    || self.count_expr.is_some() || self.alternative_discard.is_some() || self.hidden
+                {
+                    return Err(invalid_artifact("shared entry return requires one optional controlled permanent"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::KeepByType { mode, chooser }) => {
+                let players = if mode == KeepPermanentTypes::AllPermanentTypes {
+                    RecipientRef::Opponents
+                } else {
+                    RecipientRef::AllPlayers
+                };
+                if self.players != players || self.zone != ApnapZone::Battlefield || self.hidden
+                    || match mode {
+                        KeepPermanentTypes::FourNonlandTypes => chooser == KeepChoiceActor::Controller,
+                        KeepPermanentTypes::FourTypesKeepLands => chooser != KeepChoiceActor::Controller,
+                        _ => chooser != KeepChoiceActor::AffectedPlayer,
+                    }
+                    || self.count != 1 || self.minimum.is_some() || self.count_expr.is_some()
+                    || self.alternative_discard.is_some()
+                    || self.predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
+                {
+                    return Err(invalid_artifact("permanent type choices require their exact battlefield scope"));
+                }
+                Ok(())
+            }
             (_, ApnapAction::KeepThreeSacrificeRest | ApnapAction::ExileGreatestManaValue) => {
                 let mut expected = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
                 let valid = if self.action == ApnapAction::ExileGreatestManaValue {
@@ -1347,7 +1484,8 @@ impl ApnapSelection {
                 }
                 Ok(())
             }
-            (_, ApnapAction::SacrificeGreatestPower { .. } | ApnapAction::SacrificeGreatestManaValue) => {
+            (_, ApnapAction::SacrificeGreatestPower { .. }
+                | ApnapAction::SacrificeGreatestPowerGainLife | ApnapAction::SacrificeGreatestManaValue) => {
                 let mut expected = ObjectPredicate {
                     zones: vec![Zone::Battlefield],
                     ..ObjectPredicate::default()
@@ -1357,7 +1495,13 @@ impl ApnapSelection {
                 } else {
                     expected.types_all = vec![CardType::Creature];
                 }
-                if self.players != RecipientRef::Opponents
+                let recipient = match (self.action, &self.players) {
+                    (ApnapAction::SacrificeGreatestPower { .. }, RecipientRef::Opponents)
+                    | (ApnapAction::SacrificeGreatestManaValue, RecipientRef::Opponents | RecipientRef::AnnouncedTarget { slot: 0 })
+                    | (ApnapAction::SacrificeGreatestPowerGainLife, RecipientRef::AnnouncedTarget { slot: 0 }) => true,
+                    _ => false,
+                };
+                if !recipient
                     || self.zone != ApnapZone::Battlefield
                     || self.predicate != expected
                     || self.count != 1

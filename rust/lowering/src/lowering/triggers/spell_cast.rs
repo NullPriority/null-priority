@@ -33,38 +33,33 @@ pub(super) fn lower_expend_subscription(
     {
         return Err(invalid());
     }
-    let condition = condition_opt(ability).ok_or_else(invalid)?;
+    let threshold = condition_opt(ability).and_then(expend_threshold).ok_or_else(invalid)?;
+    build_subscription(
+        SourceRoster::Battlefield, Timing::Expend { threshold }, false, None, None,
+    )
+}
+
+pub(super) fn expend_threshold(condition: &Value) -> Option<u32> {
     let clauses = condition
         .get("all")
         .and_then(Value::as_array)
         .filter(|rows| {
             rows.len() == 3
                 && condition.as_object().is_some_and(|map| has_exact_keys(map, &["all"]))
-        })
-        .ok_or_else(invalid)?;
+        })?;
     let threshold = clauses
         .iter()
         .find(|row| row.get("field").and_then(Value::as_str) == Some("mana_before"))
         .and_then(|row| row.get("value"))
         .and_then(Value::as_u64)
         .and_then(|value| u32::try_from(value).ok())
-        .filter(|value| *value != 0)
-        .ok_or_else(invalid)?;
+        .filter(|value| *value != 0)?;
     let expected = [
         json!({"field":"player","op":"eq","value":"$source.controller"}),
         json!({"field":"mana_before","op":"lt","value":threshold}),
         json!({"field":"mana_after","op":"gte","value":threshold}),
     ];
-    if !expected.iter().all(|atom| clauses.iter().any(|row| row == atom)) {
-        return Err(invalid());
-    }
-    build_subscription(
-        SourceRoster::Battlefield,
-        Timing::Expend { threshold },
-        false,
-        None,
-        None,
-    )
+    expected.iter().all(|atom| clauses.iter().any(|row| row == atom)).then_some(threshold)
 }
 
 /// V6-only fallback lowering for `spell.cast` observer triggers
@@ -291,6 +286,30 @@ pub(super) fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) ->
         return Err(LoweringError::native(
             "self spell.cast trigger (TriggerEvent::SelfSpellCast) requires schema-v6",
         ));
+    }
+    use _np_rules_native::game::artifacts::TriggerEvent;
+    let prior_cast_clause = json!({"field":"caster_spell_number","op":"gte","value":2});
+    if conjuncts(condition_opt(ability)).iter().any(|node| **node == prior_cast_clause) {
+        let required = [
+            "condition.history.fixed_public_query", "stack.copy.cast_event_spell",
+            "trigger.condition.fixed_public_state", "trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+        ];
+        let copy_self = json!({"op":"copy_stack_item","stack":"$context.stack",
+            "copy_source":"$context.event_spell_copy_source","retain_targets_only":true});
+        if ability.active_zone != "stack" || ability.event != "spell.cast"
+            || !ability.has_coverage(COVERAGE_INTERVENING) || ability.has_coverage(COVERAGE_BATCH)
+            || !ability.handlers.is_empty() || !ability.modes.is_empty()
+            || ability.target_schema.is_some() || ability.cost_schema.is_some()
+            || ability.trigger_limit.is_some() || ability.destination.is_some()
+            || !required.iter().all(|cap| ability.has_capability(cap))
+            || !all_exact(&conjuncts(condition_opt(ability)),
+                &[controller_clause(), source_object_clause(), prior_cast_clause])
+            || ability.effects != [copy_self]
+        {
+            return Err(LoweringError::native("prior-cast copy requires its precise self cast and ordered receipt"));
+        }
+        return Ok(AbilityKind::Triggered { event: TriggerEvent::SelfSpellCastAfterPriorCast });
     }
     let allow_modal = has_modal_body(ability, schema_version);
     if !eligible_shell(

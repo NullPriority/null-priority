@@ -197,9 +197,11 @@ impl DelayedTriggerInput {
         match self.clock {
             DelayedTriggerClock::Native(
                 DelayClock::EndStep { turn }
+                | DelayClock::BeginningCombat { turn }
                 | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn }
+                | DelayClock::SameTurnCreatureOrEnchantmentEntry { turn, .. }
                 | DelayClock::SameTurnSpellCast { turn, .. }
                 | DelayClock::SameTurnAttack { turn, .. },
             ) => Some(turn),
@@ -559,9 +561,11 @@ fn read_delayed_trigger(
             }
             if let DelayedTriggerClock::Native(
                 DelayClock::EndStep { turn }
+                | DelayClock::BeginningCombat { turn }
                 | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn }
+                | DelayClock::SameTurnCreatureOrEnchantmentEntry { turn, .. }
                 | DelayClock::SameTurnSpellCast { turn, .. }
                 | DelayClock::SameTurnAttack { turn, .. },
             ) = clock

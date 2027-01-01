@@ -233,6 +233,10 @@ pub(super) fn required_attack_duties_with_read(
     goaders.extend(card.goad_designations().iter().map(|goad| goad.goader));
     goaders.extend(State::attached_goaders_with_read(read, card)?);
     duties.extend(goaders.into_iter().map(AttackDuty::GoadedBy));
+    duties.extend(declaration_rules.iter().filter_map(|rule| match rule {
+        DeclarationRestriction::BoundAttackPlayer { defender } => Some(AttackDuty::AttacksPlayerIfAble(*defender)),
+        _ => None,
+    }));
     Ok(duties)
 }
 

@@ -84,7 +84,7 @@ fn candidate<'a>(
     let player = live_player(state, actor)?;
     let card = state.object(source)?;
     let printed = definition(catalog, card)?;
-    if card.owner != actor
+    if (card.owner != actor && mana != ChildMana::SiegeBack)
         || card.face_down
         || card.phased_out
         || (card.physical.is_none()
@@ -96,9 +96,9 @@ fn candidate<'a>(
     {
         return Ok(None);
     }
-    let discover = matches!(mana, ChildMana::DiscoverDeclaration { .. });
+    let declare_free_face = matches!(mana, ChildMana::FreeDeclaration { .. } | ChildMana::SiegeBack);
     if !mana.is_printed_face()
-        && !discover
+        && !declare_free_face
         && (printed.layout != CardLayout::Single || printed.secondary_face.is_some())
     {
         return Err(unsupported("child cast needs a proposed face choice"));
@@ -133,8 +133,8 @@ fn candidate<'a>(
     }
     let frame = CharacteristicRead::new(state, catalog);
     let target_context = TargetContext::announcing(actor, source);
-    if mana.is_printed_face() || discover || matches!(mana, ChildMana::Alternative { .. }) {
-        if discover
+    if mana.is_printed_face() || declare_free_face || matches!(mana, ChildMana::Alternative { .. }) {
+        if declare_free_face
             && quote
                 .ability
                 .costs
@@ -143,7 +143,7 @@ fn candidate<'a>(
         {
             return Ok(None);
         }
-        let supported = if mana.is_printed_face() || discover {
+        let supported = if mana.is_printed_face() || declare_free_face {
             supports_price(quote.ability.as_ref(), true)
         } else {
             supports_miracle_declarations(quote.ability.as_ref())
@@ -176,7 +176,7 @@ fn candidate<'a>(
         let Some(mut offer) = offers.pop() else {
             return Ok(None);
         };
-        if discover {
+        if declare_free_face {
             // The resolving permission fixes X, including for modal target pricing.
             offer.choices.retain(|slot| slot.id != declaration::X_SLOT);
         }
@@ -199,7 +199,7 @@ fn candidate<'a>(
     let target_slots = choices.len();
     let cost = quote.ability.costs.as_ref();
     if let Some(cost) = cost {
-        if let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid())? {
+        if let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid(), quote.printed_symbol.is_some())? {
             return Err(unsupported(reason));
         }
         if mana == ChildMana::Free && cost.x_min != 0 {
@@ -217,7 +217,7 @@ fn candidate<'a>(
     }
     let funding = funding::discover(state, catalog, player)?;
     let ceiling = addon_target_ceiling(&frame, target_context, quote.ability.as_ref())?;
-    let modifiers = crate::game::effects::spell_grants::payment_modifiers(state, actor, cost);
+    let modifiers = quote.payment_modifiers(state, actor);
     let modifier_slots = object_payment::offer_modifier_slots(&frame, actor, source, &modifiers)?;
     let generic_capacity = max_modifier_generic_discount(&modifier_slots);
     let Some(prices) = declaration::offer(
@@ -237,15 +237,14 @@ fn candidate<'a>(
     if prices
         .declaration
         .iter()
-        .any(|slot| slot.id != declaration::X_SLOT)
+        .any(|slot| slot.id != declaration::X_SLOT && !super::colored_life::is_slot(&slot.id))
     {
         return Err(unsupported(
             "child cast requires an additional price choice",
         ));
     }
-    if mana != ChildMana::Free {
-        choices.extend(prices.declaration);
-    }
+    choices.extend(prices.declaration.into_iter()
+        .filter(|slot| mana != ChildMana::Free || super::colored_life::is_slot(&slot.id)));
     choices.extend(modifier_slots);
     choices.extend(prices.payment);
     let offer = Offer {
@@ -343,7 +342,7 @@ fn plan(
     let costs = quote.ability.costs.as_ref();
     if matches!(
         mana,
-        ChildMana::Free | ChildMana::DiscoverDeclaration { .. }
+        ChildMana::Free | ChildMana::FreeDeclaration { .. }
     ) && costs.is_some_and(|cost| cost.x_units > 0)
     {
         selection.choices.push(ChoiceInput {
@@ -395,13 +394,10 @@ fn plan(
         .find(|priced| priced.ability.id == quote.ability.id)
         .ok_or_else(|| reject("Child quote changed after its target declaration"))?
     };
-    let modifiers = crate::game::effects::spell_grants::payment_modifiers(
-        state,
-        actor,
-        quote.ability.costs.as_ref(),
-    );
+    let modifiers = quote.payment_modifiers(state, actor);
     let payments = read_modifier_payments(&frame, actor, source, &modifiers, &selection)?;
-    let price = terms.checked_discounted_price_with_extra_mana(&quote, &[], &payments.discount)?;
+    let life = super::colored_life::Plan::read(state, catalog, actor, &quote, &selection)?;
+    let price = terms.checked_price_with_life_reductions(&quote, &[], &payments.discount, life.reductions())?;
     if price.snow() != 0 {
         return Err(unsupported(
             "child cast lacks a replayable snow-spend quote",

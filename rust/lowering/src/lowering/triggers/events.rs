@@ -290,7 +290,7 @@ fn lower_life_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ability
     .map(Some)
 }
 
-fn lower_counter_removed_subscription(
+pub(super) fn lower_counter_removed_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
@@ -815,6 +815,24 @@ fn lower_sacrificed_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event == "permanent.sacrificed.self" {
+        if schema_version < 6 || ability.has_coverage(COVERAGE_BATCH) || ability.has_coverage(COVERAGE_INTERVENING)
+            || non_null_opt(&ability.trigger_limit).is_some()
+            || condition_opt(ability) != Some(&json!({"field":"subtypes","op":"contains_any","value":["aura"]}))
+            || !ability.has_capability("trigger.effect.fixed_event")
+            || !ability.has_capability("trigger.event.normalized_zone_change")
+        {
+            return Ok(None);
+        }
+        return build_subscription(SourceRoster::Battlefield, Timing::Sacrificed {
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Enchantment],
+                subtypes_all: vec!["aura".into()], ..ObjectPredicate::default()
+            },
+            previous_controller: PlayerRelation::Controller, token: None, during_own_turn: false,
+        }, false, None, None).map(Some);
+    }
     if ability.event != "permanent.sacrificed" || ability.has_coverage(COVERAGE_BATCH) {
         return Ok(None);
     }
@@ -1343,7 +1361,8 @@ pub(super) fn lower_v6_event_subscription(
         "combat.player_attacked" => {
             super::combat::player_attacked::lower_player_attacked_subscription(schema_version, ability)
         }
-        "creature.unblocked" => super::combat::unblocked::lower_unblocked_subscription(schema_version, ability),
+        "creature.unblocked" | "attacks_and_isnt_blocked" =>
+            super::combat::unblocked::lower_unblocked_subscription(schema_version, ability),
         "land.played" => {
             super::land_played::lower_land_played_subscription(schema_version, ability)
         }
@@ -1362,7 +1381,7 @@ pub(super) fn lower_v6_event_subscription(
         | "attachment.unattached" => lower_attachment_subscription(schema_version, ability),
         "permanent.turned_face_up" => lower_turned_face_up_subscription(schema_version, ability),
         "permanent.transforms" => lower_transform_subscription(schema_version, ability),
-        "permanent.sacrificed" => lower_sacrificed_subscription(schema_version, ability),
+        "permanent.sacrificed" | "permanent.sacrificed.self" => lower_sacrificed_subscription(schema_version, ability),
         "card.leave_graveyard" => lower_leave_graveyard_subscription(schema_version, ability),
         "state.condition" => super::intervening::lower_state_condition_subscription(schema_version, ability),
         _ => Ok(None),
@@ -1767,6 +1786,41 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
     }
 }
 
+/// A source attack/block subtype guard is intervening on both event branches.
+fn source_permanent_subtype_guard(ability: &AbilityIR, raw: &Value) -> Option<InterveningCondition> {
+    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+
+    let guard = raw.as_object()?;
+    if ability.template_id() != Some("fixed-typed-effect-public-multi-event-trigger-v1")
+        || !ability.has_capability("trigger.subscription.fixed_multi_event")
+        || !ability.has_capability("trigger.effect.fixed_event")
+        || !ability.has_capability("trigger.event.normalized_public_action")
+        || !has_exact_keys(guard, &["field", "op", "subtype", "value"])
+        || guard["field"] != "source_controller_subtype_count"
+        || guard["op"] != "gte"
+        || guard["value"].as_u64() != Some(1)
+    {
+        return None;
+    }
+    let subtype = guard["subtype"].as_str()?;
+    if subtype.is_empty() || !subtype.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        return None;
+    }
+    Some(InterveningCondition::BattlefieldCountAtLeast {
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                subtypes_all: vec![subtype.to_owned()],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        },
+        minimum: 1,
+    })
+}
+
 fn lower_v5_multi_event(
     schema_version: u16,
     ability: &AbilityIR,
@@ -1807,6 +1861,17 @@ fn lower_v5_multi_event(
                 && items.len() == 2
                 && let Some(raw) = fixed_public_condition(&items[1], QUERY_CONDITION_KEYS)
                 && let Ok(Some(guard)) = parse_battlefield_count_intervening(schema_version, raw)
+            {
+                (&items[0], Some(items[1].clone()), Some(guard))
+            } else if schema_version >= 6
+                && entries.len() == 2
+                && matches!(event, "creature.attacks" | "creature.blocks")
+                && let Some(all_obj) = entry_map["condition"].as_object()
+                && has_exact_keys(all_obj, &["all"])
+                && let Some(items) = all_obj["all"].as_array()
+                && items.len() == 2
+                && json_exact_eq(&items[0], &source_object_clause())
+                && let Some(guard) = source_permanent_subtype_guard(ability, &items[1])
             {
                 (&items[0], Some(items[1].clone()), Some(guard))
             } else {
@@ -2908,6 +2973,26 @@ mod tests {
                 .message
                 .contains("destination")
         );
+    }
+
+    #[test]
+    fn source_attacks_and_blocks_share_the_same_controlled_permanent_subtype_guard() {
+        let clause = json!({"field":"source_controller_subtype_count","op":"gte","subtype":"dinosaur","value":1});
+        let branch = |event| json!({"event":event,"condition":{"all":[source_object_clause(),clause.clone()]}});
+        let mut ability = make_event_ability("creature.attacks", "battlefield",
+            Some(json!({"event_subscriptions":[branch("creature.attacks"),branch("creature.blocks")]})),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT]);
+        ability.provenance = json!({"template_id":"fixed-typed-effect-public-multi-event-trigger-v1"});
+        ability.capability_dependencies = ["trigger.subscription.fixed_multi_event",
+            "trigger.effect.fixed_event", "trigger.event.normalized_public_action"].map(str::to_owned).to_vec();
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subs) }) =
+            lower_v5_multi_event(6, &ability).unwrap() else { panic!("missing source attack and block"); };
+        assert_eq!(subs[0].intervening, subs[1].intervening);
+        assert!(matches!(&subs[0].intervening, Some(InterveningCondition::BattlefieldCountAtLeast { quantity, minimum: 1 })
+            if quantity.predicate.types_all.is_empty()
+                && quantity.predicate.subtypes_all == ["dinosaur"]));
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["condition"]["all"][1]["subtype"] = json!("elf");
+        assert!(lower_v5_multi_event(6, &ability).unwrap().is_none());
     }
 
     #[test]

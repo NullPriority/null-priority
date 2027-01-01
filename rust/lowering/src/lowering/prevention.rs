@@ -6,6 +6,7 @@
 //! (including `kind: "source_entry_designation_scope"`), Tier 2b `next_instance`,
 //! and all Tier 3 shapes (`chosen_source`, `aftermath`, `source_subject_version`, etc.).
 
+mod attached;
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
@@ -103,6 +104,7 @@ fn parse_damage_kind(map: &Map<String, Value>) -> LoweringResult<DamagePreventio
 }
 
 fn parse_subject(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<DamagePreventionSubject> {
@@ -154,20 +156,55 @@ fn parse_subject(
             }
             Ok(DamagePreventionSubject::Target { slot: 0 })
         }
+        group if map.get("op").and_then(Value::as_str) == Some("create_damage_prevention_shield")
+            && group.starts_with("$target_group.") =>
+        {
+            Ok(DamagePreventionSubject::Target { slot: prevention_creature_slot(ctx, group, targets)? })
+        }
         other => Err(err(format!(
             "unsupported damage prevention subject `{other}`"
         ))),
     }
 }
 
+fn prevention_creature_slot(
+    ctx: &LoweringContext<'_>,
+    reference: &str,
+    targets: &[TargetRequirement],
+) -> LoweringResult<u8> {
+    use crate::lowering::instructions::damage_life::resolve_target_group_slot_ref;
+    if ctx.schema_version < 6 || !super::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some()
+        || !ctx.has_capability("damage.prevention.persistent_amount")
+        || !ctx.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("grouped prevention requires its checked resolving spell target"));
+    }
+    let slot = resolve_target_group_slot_ref(ctx, reference, targets)?;
+    if !super::targets::is_creature_target_list(std::slice::from_ref(&targets[usize::from(slot)])) {
+        return Err(err("grouped prevention needs a battlefield creature"));
+    }
+    Ok(slot)
+}
+
 fn parse_amount(ctx: &LoweringContext<'_>, value: &Value) -> LoweringResult<AmountExpr> {
     if let Some(var) = value.as_str() {
         return match var {
             "$x" => {
-                if !super::context::is_spell_source(ctx) {
-                    return Err(err(
-                        "announced X damage prevention shield on non-spell ability requires activated X runtime support",
-                    ));
+                let activated = ctx.schema_version >= 6 && ctx.current_ability.is_some_and(|ability| {
+                    ability.event == "activate" && ability.active_zone == "battlefield"
+                        && ability.has_capability("activation.mana_cost.announced_x")
+                        && ability.has_capability("damage.prevention.persistent_amount")
+                        && ability.cost_schema.as_ref().is_some_and(|cost|
+                            cost["announced_x_symbols"] == 2 && cost["tap_source"] == true)
+                        && ability.effects == [serde_json::json!({
+                            "op":"create_damage_prevention_shield","source":"$source",
+                            "subject":"$target.0","amount":"$x","mode":"amount",
+                            "duration":"until_end_of_turn",
+                        })]
+                });
+                if !super::context::is_spell_source(ctx) && !activated {
+                    return Err(err("announced X shield requires its exact spell or two-X tap activation"));
                 }
                 Ok(AmountExpr::Captured(BoundAmountRef::AnnouncedX))
             }
@@ -191,6 +228,7 @@ fn parse_mode(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     subject: DamagePreventionSubject,
+    bound_next_batch: bool,
 ) -> LoweringResult<DamagePreventionMode> {
     let mode = map
         .get("mode")
@@ -219,14 +257,14 @@ fn parse_mode(
             })
         }
         "next_instance" => {
-            if subject == DamagePreventionSubject::Any
+            if bound_next_batch || (subject == DamagePreventionSubject::Any
                 && map.contains_key("chosen_source")
                 && map.get("source_next_instance_batch_version").and_then(Value::as_u64) == Some(1)
                 && map.contains_key("aftermath")
                 && matches!(
                     map.get("damage_kind").and_then(Value::as_str),
                     None | Some("any")
-                )
+                ))
             {
                 Ok(DamagePreventionMode::NextInstance)
             } else {
@@ -718,6 +756,39 @@ fn parse_aftermath(
     Ok(Some(aftermath))
 }
 
+fn exact_target_source_next_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<bool> {
+    if !map.contains_key("target_source_next_damage_version") {
+        return Ok(false);
+    }
+    let fail = || err("next source damage shield needs its exact creature and preceding life result");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    let [gain, shield] = ability.effects.as_slice() else { return Err(fail()) };
+    let expected_gain = serde_json::json!({"op":"life","player":"$controller",
+        "delta":{"kind":"scalar_effect_amount","origin":"target_characteristic","schema_version":1,
+            "binding_id":null,"characteristic":"power","coefficient":1,"history_fact":null}});
+    if !super::context::is_spell_source(ctx) || !super::targets::is_creature_target_list(targets)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children() || ctx.current_instruction_index != Some(1)
+        || gain != &expected_gain || shield.as_object() != Some(map)
+        || !["damage.prevention.persistent_amount","damage.prevention.target_source_next_instance",
+            "life.change.effect","quantity_expression.scalar_effect_amount","target.revalidate_resolution"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        || map.len() != 9 || map.get("chosen_source").and_then(Value::as_str) != Some("$target.0")
+        || map.get("subject").and_then(Value::as_str) != Some("*")
+        || map.get("mode").and_then(Value::as_str) != Some("next_instance")
+        || map.get("source_next_instance_batch_version").and_then(Value::as_u64) != Some(2)
+        || map.get("target_source_next_damage_version").and_then(Value::as_u64) != Some(1)
+        || map.contains_key("aftermath") || map.contains_key("damage_kind")
+        || !map.contains_key("source_predicate")
+    {
+        return Err(fail());
+    }
+    Ok(true)
+}
+
 pub(super) fn lower_create_damage_prevention_shield(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -729,6 +800,20 @@ pub(super) fn lower_create_damage_prevention_shield(
             "create_damage_prevention_shield requires schema version 6+",
         ));
     }
+    if map.get("subject_binding_version").is_some() {
+        if let Some(operation) = attached::lower_counter_shield(ctx, map, targets)? {
+            return Ok(operation);
+        }
+    }
+    let bound_next_batch = exact_target_source_next_damage(ctx, map, targets)?;
+    let normalized = if bound_next_batch {
+        let mut value = map.clone();
+        value.remove("target_source_next_damage_version");
+        Some(value)
+    } else {
+        None
+    };
+    let map = normalized.as_ref().unwrap_or(map);
     validate_keys(map)?;
     if map.get("op").and_then(Value::as_str) != Some("create_damage_prevention_shield") {
         return Err(err("expected `create_damage_prevention_shield` opcode"));
@@ -756,7 +841,7 @@ pub(super) fn lower_create_damage_prevention_shield(
             return Err(err("invalid current creature and player prevention descriptor"));
         }
         let subject = DamagePreventionSubject::CurrentCreaturesAndPlayers;
-        let mode = parse_mode(ctx, map, subject)?;
+        let mode = parse_mode(ctx, map, subject, false)?;
         if !matches!(mode, DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1..) }) {
             return Err(err("current creature and player shields require a positive fixed amount"));
         }
@@ -771,13 +856,14 @@ pub(super) fn lower_create_damage_prevention_shield(
     }
 
     let damage_kind = parse_damage_kind(map)?;
-    let subject = parse_subject(map, targets)?;
-    let mode = parse_mode(ctx, map, subject)?;
+    let subject = parse_subject(ctx, map, targets)?;
+    let mode = parse_mode(ctx, map, subject, bound_next_batch)?;
     let application_group = parse_application_group(map)?;
     let mut scope = parse_scope(map, targets)?;
     if map.contains_key("source_next_instance_batch_version")
         && (!matches!(mode, DamagePreventionMode::NextInstance)
-            || map.get("source_next_instance_batch_version").and_then(Value::as_u64) != Some(1))
+            || (map.get("source_next_instance_batch_version").and_then(Value::as_u64) != Some(1)
+                && !bound_next_batch))
     {
         return Err(err(
             "unsupported Tier-3 damage prevention field `source_next_instance_batch_version`",
@@ -925,7 +1011,7 @@ pub(super) fn lower_create_damage_prevention_shield(
 
     if map.contains_key("chosen_source") || map.contains_key("source_predicate") {
         let (chosen_ref, require_creature_source) =
-            parse_chosen_source_combat_filter(map, subject, &mode, damage_kind, targets)?;
+            parse_chosen_source_combat_filter(ctx, map, subject, &mode, damage_kind, targets, bound_next_batch)?;
         let s = scope.get_or_insert_with(DamagePreventionScope::default);
         if s.source_ref.is_some_and(|r| r != chosen_ref) || s.excluded_source_ref.is_some() {
             return Err(err(
@@ -959,11 +1045,13 @@ pub(super) fn lower_create_damage_prevention_shield(
 }
 
 fn parse_chosen_source_combat_filter(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     subject: DamagePreventionSubject,
     mode: &DamagePreventionMode,
     damage_kind: DamagePreventionKind,
     targets: &[TargetRequirement],
+    bound_next_batch: bool,
 ) -> LoweringResult<(ScopeObjectRef, bool)> {
     const ALLOWED_PREDICATE_KEYS: &[&str] = &[
         "colors_all",
@@ -1002,7 +1090,7 @@ fn parse_chosen_source_combat_filter(
         && damage_kind == DamagePreventionKind::Any
         && map.get("source_next_instance_batch_version").and_then(Value::as_u64) == Some(1)
         && map.contains_key("aftermath");
-    if !is_combat_all && !is_any_next_instance_batch {
+    if !is_combat_all && !is_any_next_instance_batch && !bound_next_batch {
         return Err(err(
             "unsupported Tier-3 damage prevention field `chosen_source`",
         ));
@@ -1010,7 +1098,11 @@ fn parse_chosen_source_combat_filter(
     let chosen_raw = map
         .get("chosen_source")
         .ok_or_else(|| err("unsupported Tier-3 damage prevention field `source_predicate`"))?;
-    let chosen_ref = parse_scope_object_ref(chosen_raw, "chosen_source", targets)?;
+    let chosen_ref = if let Some(group) = chosen_raw.as_str().filter(|value| value.starts_with("$target_group.")) {
+        ScopeObjectRef::Target { slot: prevention_creature_slot(ctx, group, targets)? }
+    } else {
+        parse_scope_object_ref(chosen_raw, "chosen_source", targets)?
+    };
 
     let mut require_creature = false;
     if let Some(raw_pred) = map.get("source_predicate") {
@@ -1242,7 +1334,10 @@ pub(super) fn lower_create_damage_redirection(
         });
     }
 
-    let subject = parse_subject(map, targets)?;
+    if map.get("subject").and_then(Value::as_str) == Some("$attached") {
+        return attached::lower_next_point_redirection(ctx, map, targets);
+    }
+    let subject = parse_subject(ctx, map, targets)?;
     if matches!(subject, DamagePreventionSubject::Any) {
         return Err(err(
             "create_damage_redirection requires a single `subject`",
@@ -1311,6 +1406,67 @@ mod tests {
         let map = value.as_object().expect("effect must be an object");
         let mut derivatives = Vec::new();
         lower_create_damage_prevention_shield(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn grouped_prevention_preserves_the_two_creature_roles_and_rejects_a_missing_member() {
+        use crate::lowering::input::AbilityIR;
+        let (record,program)=test_data();
+        let mut ctx=LoweringContext::new(&record,&program,6);
+        let ability=AbilityIR {
+            event:"resolve".into(),active_zone:"stack".into(),
+            capability_dependencies:["damage.prevention.persistent_amount","target.revalidate_resolution"]
+                .map(str::to_owned).to_vec(),
+            target_schema:Some(json!({"groups":[
+                {"id":"clause_0","categories":["permanent"],"zones":["battlefield"],"types_all":["creature"],"min":1,"max":1},
+                {"id":"clause_1","categories":["permanent"],"zones":["battlefield"],"types_all":["creature"],"min":1,"max":1}
+            ]})),..AbilityIR::default()
+        };
+        ctx.current_ability=Some(&ability);
+        let from=json!({"chosen_source":"$target_group.clause_0.0","damage_kind":"combat",
+            "duration":"until_end_of_turn","mode":"all","op":"create_damage_prevention_shield",
+            "source":"$source","subject":"*","source_predicate":{"types_all":["creature"]}});
+        let mut to=json!({"damage_kind":"combat","duration":"until_end_of_turn","mode":"all",
+            "op":"create_damage_prevention_shield","source":"$source","subject":"$target_group.clause_1.0"});
+        let targets=[TargetRequirement::Creature,TargetRequirement::Creature];
+        let lower=|effect:&Value|lower_create_damage_prevention_shield(&ctx,effect.as_object().unwrap(),
+            &targets,&mut vec![]);
+        assert!(matches!(lower(&from).unwrap(), Operation::CreateDamagePreventionShield {
+            subject:DamagePreventionSubject::Any,scope:Some(scope),.. }
+            if scope.source_ref==Some(ScopeObjectRef::Target{slot:0})));
+        assert!(matches!(lower(&to).unwrap(),Operation::CreateDamagePreventionShield {
+            subject:DamagePreventionSubject::Target{slot:1},scope:None,.. }));
+        to["subject"]=json!("$target_group.clause_1.1");
+        assert!(lower(&to).is_err());
+    }
+
+    #[test]
+    fn next_damage_from_the_target_requires_the_original_life_gain_prefix() {
+        use crate::lowering::input::AbilityIR;
+        let (record,program)=test_data();
+        let gain=json!({"op":"life","player":"$controller",
+            "delta":{"kind":"scalar_effect_amount","origin":"target_characteristic","schema_version":1,
+                "binding_id":null,"characteristic":"power","coefficient":1,"history_fact":null}});
+        let shield=json!({"chosen_source":"$target.0","duration":"until_end_of_turn","mode":"next_instance",
+            "op":"create_damage_prevention_shield","source":"$source","source_next_instance_batch_version":2,
+            "source_predicate":{"types_all":[],"known_to_actor":true,"zones":["battlefield","command","exile","graveyard","stack"]},
+            "subject":"*","target_source_next_damage_version":1});
+        let mut ability=AbilityIR {
+            event:"resolve".into(),active_zone:"stack".into(),effects:vec![gain,shield.clone()],
+            capability_dependencies:["damage.prevention.persistent_amount","damage.prevention.target_source_next_instance",
+                "life.change.effect","quantity_expression.scalar_effect_amount","target.revalidate_resolution"]
+                .map(str::to_owned).to_vec(),..AbilityIR::default()
+        };
+        let lower=|ability:&AbilityIR| {
+            let mut ctx=LoweringContext::new(&record,&program,6).for_instruction(1);
+            ctx.current_ability=Some(ability);
+            lower_create_damage_prevention_shield(&ctx,shield.as_object().unwrap(),&[TargetRequirement::Creature],&mut vec![])
+        };
+        assert!(matches!(lower(&ability).unwrap(),Operation::CreateDamagePreventionShield{
+            subject:DamagePreventionSubject::Any,mode:DamagePreventionMode::NextInstance,scope:Some(scope),..}
+            if scope.source_ref==Some(ScopeObjectRef::Target{slot:0})));
+        ability.effects[0]["delta"]["characteristic"]=json!("toughness");
+        assert!(lower(&ability).is_err());
     }
 
     #[test]
@@ -1441,13 +1597,12 @@ mod tests {
             "amount": "$x",
             "duration": "until_end_of_turn"
         });
-        // Non-spell contexts without activated X runtime support must fail closed.
+        // Announced X needs a spell or the exact activated price contract.
         let non_spell_err =
             lower_json(6, panacea_ir.clone(), &[TargetRequirement::AnyTarget]).unwrap_err();
-        assert!(
-            non_spell_err
-                .message
-                .contains("activated X runtime support")
+        assert_eq!(
+            non_spell_err.message,
+            "announced X shield requires its exact spell or two-X tap activation"
         );
 
         let (record, mut program) = test_data();
@@ -1482,6 +1637,49 @@ mod tests {
                 aftermath: None,
             }
         );
+
+        let active = &mut program.abilities[0];
+        active.event = "activate".into();
+        active.active_zone = "battlefield".into();
+        active.effects = vec![panacea_ir.clone()];
+        active.cost_schema = Some(json!({
+            "announced_x_symbols": 2, "choices": [], "complex_symbols": [],
+            "discard_source": false, "energy_payment": 0, "exile_source": false,
+            "life_payment": 0, "loyalty_delta": null,
+            "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 0, "W": 0},
+            "sacrifice_source": false, "source_counter_removal_cost": null, "tap_source": true,
+            "text": "{X}{X}, {T}", "uncompiled_costs": [], "untap_source": false
+        }));
+        active.target_schema = Some(json!({
+            "categories": ["player", "permanent"], "count": 1, "predicate": "damageable",
+            "zones": ["player", "battlefield"]
+        }));
+        active.capability_dependencies = [
+            "activation.mana_cost.announced_x",
+            "damage.prevention.persistent_amount",
+            "target.public.player_or_damageable_permanent",
+            "target.revalidate_resolution",
+        ].map(str::to_owned).to_vec();
+        let lower_activation = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_create_damage_prevention_shield(
+                &ctx,
+                panacea_ir.as_object().unwrap(),
+                &[TargetRequirement::AnyTarget],
+                &mut Vec::new(),
+            )
+        };
+        assert_eq!(lower_activation(&program).unwrap(), panacea);
+
+        for (field, value) in [("announced_x_symbols", json!(1)), ("tap_source", json!(false))] {
+            let mut invalid = program.clone();
+            invalid.abilities[0].cost_schema.as_mut().unwrap()[field] = value;
+            assert_eq!(
+                lower_activation(&invalid).unwrap_err().message,
+                "announced X shield requires its exact spell or two-X tap activation"
+            );
+        }
     }
 
     #[test]

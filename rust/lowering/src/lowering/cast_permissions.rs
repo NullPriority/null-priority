@@ -403,6 +403,29 @@ pub(crate) fn validate_ab_line<'a>(
     Ok((line, oracle_line))
 }
 
+/// Read the same verified front-face text for span and line checks. Compact
+/// program faces carry only the authoritative hash; the record supplies text.
+pub(crate) fn verified_front_text<'a>(
+    ctx:&LoweringContext<'a>,ability:&AbilityIR,label:&str,
+)->LoweringResult<&'a str>{
+    let invalid=||LoweringError::native(format!("{label} requires a single normal verified front face"));
+    let face=ctx.face.ok_or_else(invalid)?;
+    if face.face_id!="front" || !ctx.is_current_face(ability) || ctx.record.layout!="normal"
+        || !ctx.record.faces.is_empty()
+    { return Err(invalid()); }
+    if !face.oracle_text.is_empty() { return Ok(face.oracle_text.as_str()); }
+    if ctx.program.faces.len()!=1 || ctx.record.oracle_id!=ctx.program.oracle_id {
+        return Err(invalid());
+    }
+    let text=ctx.record.oracle_text.as_str();
+    let digest=ring::digest::digest(&ring::digest::SHA256,text.as_bytes());
+    let actual=digest.as_ref().iter().map(|byte|format!("{byte:02x}")).collect::<String>();
+    if text.is_empty() || face.oracle_text_hash.as_deref()!=Some(actual.as_str())
+        || ctx.program.oracle_source_hash!=actual
+    { return Err(invalid()); }
+    Ok(text)
+}
+
 pub(crate) fn verify_front_source_line(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -410,21 +433,7 @@ pub(crate) fn verify_front_source_line(
     oracle_line: &str,
     label: &str,
 ) -> LoweringResult<()> {
-    let face = ctx.face.ok_or_else(|| {
-        LoweringError::native(format!(
-            "{label} requires a single normal verified front face"
-        ))
-    })?;
-    if face.face_id != "front"
-        || !ctx.is_current_face(ability)
-        || ctx.record.layout != "normal"
-        || !ctx.record.faces.is_empty()
-    {
-        return Err(LoweringError::native(format!(
-            "{label} requires a single normal verified front face"
-        )));
-    }
-    let oracle_lines: Vec<&str> = face.oracle_text.lines().collect();
+    let oracle_lines: Vec<&str> = verified_front_text(ctx,ability,label)?.lines().collect();
     let idx = usize::try_from(line).ok().and_then(|n| n.checked_sub(1));
     let expected_ability_id = format!("static:front:n{line}");
     if idx.and_then(|i| oracle_lines.get(i).copied()) != Some(oracle_line)
@@ -492,6 +501,10 @@ fn is_intrinsically_uncounterable_spell(text: &str) -> bool {
     let normalized = text.trim().trim_end_matches('.').to_ascii_lowercase();
     normalized == "this spell cannot be countered" || normalized == "this spell can't be countered"
 }
+
+mod static_payment;
+
+pub(crate) use static_payment::lower as lower_static_cast_payment;
 
 fn parse_self_public_zones_from_text(text: &str) -> Option<Vec<Zone>> {
     let cleaned = without_parenthetical_reminder(text);
@@ -2140,12 +2153,18 @@ fn lower_self_public_cast(
             _ => Zone::Graveyard,
         })
         .collect();
-    if parse_self_public_zones_from_text(slice).as_deref() != Some(zones.as_slice()) {
+    let (material, requires_max_speed) = slice.trim().strip_prefix("Max speed — ")
+        .map_or((slice, false), |body| (body, true));
+    if parse_self_public_zones_from_text(material).as_deref() != Some(zones.as_slice())
+        || requires_max_speed && (ctx.schema_version != 6 || zones != [Zone::Graveyard]
+            || face.type_line.split('—').next().is_some_and(|types|
+                types.split_whitespace().any(|word| word.eq_ignore_ascii_case("land"))))
+    {
         return Err(LoweringError::native(
             "Public-zone cast permission does not match its source line",
         ));
     }
-    wrap_permission(CastPermission::PrintedPublicZones { zones })
+    wrap_permission(CastPermission::PrintedPublicZones { zones, requires_max_speed })
 }
 
 fn lower_top_of_library(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
@@ -5013,7 +5032,7 @@ fn write_canonical_json(value: &Value, out: &mut String) -> LoweringResult<()> {
     Ok(())
 }
 
-fn overload_body_fingerprint(
+pub(super) fn overload_body_fingerprint(
     effects: &[Value],
     target_schema: Option<&Value>,
 ) -> LoweringResult<String> {
@@ -6752,6 +6771,189 @@ mod tests {
             }})));
         ability.handlers[0]["flashback"]["owned_commander_reduction"] = json!(false);
         assert!(lower_cast_permission(&ctx,&ability).is_err());
+    }
+
+    #[test]
+    fn captured_spell_grant_predicates_accept_only_neutral_subtype_defaults() {
+        use _np_rules_native::game::artifacts::{
+            cast_permissions::CascadeGrant, static_payment::StaticCastPaymentGrant,
+        };
+        use std::path::Path;
+
+        let fixtures = [
+            (
+                r##"78b2b68d-6e27-49f3-8373-6e19faf6f679"##,
+                r##"Inspiring Statuary"##,
+                r##"Nonartifact spells you cast have improvise. (Your artifacts can help cast those spells. Each artifact you tap after you're done activating mana abilities pays for {1}.)"##,
+                r##"1d805c8843e48a8d776a425e70aa8ed1b2614e6306c59a8338cb4e3d1c393a9b"##,
+                r##"Artifact"##,
+                (1, 0, 168),
+                r##"improvise"##,
+                r##"artifact"##,
+            ),
+            (
+                r##"df3d5b86-7b75-4df9-8985-7159cde12261"##,
+                r##"Ironheart, Clever Champion"##,
+                r##"Improvise (Your artifacts can help cast this spell. Each artifact you tap after you're done activating mana abilities pays for {1}.)
+Flying
+Noncreature spells you cast have improvise."##,
+                r##"9eb211fce1f9e709eb25d46ee4569134d7b6774e0bd4d5ac22486a065741dc9b"##,
+                r##"Legendary Artifact Creature — Human Hero"##,
+                (3, 140, 183),
+                r##"improvise"##,
+                r##"creature"##,
+            ),
+            (
+                r##"ec726c54-987b-48ed-8ffa-ec73a5e35333"##,
+                r##"Zhulodok, Void Gorger"##,
+                r##"Colorless spells you cast from your hand with mana value 7 or greater have "Cascade, cascade." (When you cast one, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Then do it again.)"##,
+                r##"e9c8e380b7f6ad86f551e5881e8317af8666da7febe74be5706e73ecdd252439"##,
+                r##"Legendary Creature — Eldrazi"##,
+                (1, 0, 322),
+                r##"cascade"##,
+                r##""##,
+            ),
+            (
+                r##"f6cf359a-91cb-4b3c-8837-be53e4ed9c93"##,
+                r##"Teval, Arbiter of Virtue"##,
+                r##"Flying, lifelink
+Spells you cast have delve. (Each card you exile from your graveyard while casting those spells pays for {1}.)
+Whenever you cast a spell, you lose life equal to its mana value."##,
+                r##"4f9f49b74da352547b51fc471b828beca1a369171929c3c3abc786679fb2e429"##,
+                r##"Legendary Creature — Spirit Dragon"##,
+                (2, 17, 127),
+                r##"delve"##,
+                r##""##,
+            ),
+        ];
+        for (id, name, text, pin, type_line, (line, start, end), kind, excluded) in fixtures {
+            let mut predicate = json!({
+                "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                "tapped":null,"token":null,"types_all":[],"types_any":[],"zones":[]
+            });
+            let (event, handler_id, capabilities, grant, expected) = if kind == "cascade" {
+                predicate["colorless"] = json!(true);
+                predicate["excluded_subtypes"] = json!([]);
+                predicate["state_predicate"] = Value::Null;
+                predicate["subtypes_any"] = json!([]);
+                (
+                    "spell.cast.keyword.grant",
+                    "rule.spell.cascade.battlefield-grant.v1".to_owned(),
+                    vec!["continuous.ability.battlefield_cascade_grant", "trigger.keyword.cascade"],
+                    json!({"instances":2,"minimum_mana_value":7,"origin":"hand","predicate":predicate}),
+                    AbilityKind::CascadeGrant { rule: CascadeGrant::ColorlessHand { minimum: 7, instances: 2 } },
+                )
+            } else {
+                if !excluded.is_empty() {
+                    predicate["excluded_types"] = json!([excluded]);
+                }
+                let payment = match (kind, excluded) {
+                    ("improvise", "artifact") => StaticCastPaymentGrant::ImproviseNonartifact,
+                    ("improvise", "creature") => StaticCastPaymentGrant::ImproviseNoncreature,
+                    ("delve", "") => StaticCastPaymentGrant::Delve,
+                    _ => unreachable!("unknown payment fixture"),
+                };
+                (
+                    "cast.payment.grant",
+                    format!("casting.payment.grant.{kind}.v1"),
+                    vec![if kind == "improvise" { "casting.payment.improvise" } else { "casting.payment.delve" },
+                        "continuous.ability.spell_payment_grant"],
+                    json!({"kind":kind,"origin":null,"predicate":predicate}),
+                    AbilityKind::StaticCastPaymentGrant { grant: payment },
+                )
+            };
+            let ability_id = format!("static:front:n{line}");
+            let raw = json!({
+                "oracle_id":id, "name":name, "oracle_text":text,
+                "printed":{"layout":"normal","type_line":type_line,"faces":[]},
+                "program":{
+                    "oracle_id":id,"oracle_source_hash":pin,
+                    "faces":[{"face_id":"front","name":name,"type_line":type_line,"oracle_text_hash":pin}],
+                    "abilities":[{
+                        "ability_id":ability_id,"semantic_key":format!("{id}:{ability_id}"),
+                        "face_id":"front","active_zones":["battlefield"],"modes":[],
+                        "timing_permissions":{"event":event},"capability_dependencies":capabilities,
+                        "effect_nodes":[],"targets":null,"costs":null,
+                        "runtime":{
+                            "trust_level":"trusted","requires_arbiter":false,"event_condition":null,
+                            "provenance":{"source_span":{"line":line,"start":start,"end":end}},
+                            "handlers":[{
+                                "event":event,"handler_id":handler_id,"schema_version":1,
+                                "requires_complete_card_program":true,"grant":grant,
+                            }],
+                        },
+                    }],
+                },
+            });
+            let check = |capture| {
+                let input = crate::lowering::project::decode_capture_value(capture, Path::new("spell_grants"), 1).unwrap();
+                let ability = &input.program.abilities[0];
+                let ctx = LoweringContext::new(&input.record, &input.program, 6).for_ability(ability).unwrap();
+                if kind == "cascade" {
+                    cascade_grants::lower(&ctx, ability)
+                } else {
+                    static_payment::lower(&ctx, ability).map(Some)
+                }
+            };
+            assert_eq!(check(raw.clone()).unwrap(), Some(expected.clone()), "{name}");
+            let mut equivalent = raw.clone();
+            let predicate = equivalent.pointer_mut("/program/abilities/0/runtime/handlers/0/grant/predicate").unwrap();
+            if kind == "cascade" {
+                predicate.as_object_mut().unwrap().remove("subtypes_any");
+            } else {
+                predicate["subtypes_any"] = json!([]);
+            }
+            assert_eq!(check(equivalent).unwrap(), Some(expected), "{name}");
+
+            for wrong_subtypes in [Value::Null, json!(["elf"])] {
+                let mut invalid = raw.clone();
+                invalid["program"]["abilities"][0]["runtime"]["handlers"][0]["grant"]["predicate"]["subtypes_any"] =
+                    wrong_subtypes;
+                assert!(check(invalid).is_err(), "{name} accepts a nonempty or malformed subtype disjunction");
+            }
+            let mut invalid = raw;
+            invalid["program"]["abilities"][0]["runtime"]["handlers"][0]["grant"]["origin"] = json!("exile");
+            assert!(check(invalid).is_err(), "{name} accepts a mismatched origin");
+        }
+    }
+
+    #[test]
+    fn cascade_colorless_hand_accepts_compact_carrier_and_rejects_missing_origin() {
+        let text = r#"Colorless spells you cast from your hand with mana value 7 or greater have "Cascade, cascade." (Then do it again.)"#;
+        let record = base_record("oid", text);
+        let mut program = base_program("oid", text, vec![]);
+        let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+        let pin = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        program.oracle_source_hash = pin.clone();
+        program.faces[0].oracle_text_hash = Some(pin);
+        program.faces[0].oracle_text.clear();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = static_ability(
+            "static:front:n1","spell.cast.keyword.grant","battlefield",None,1,0,text.len() as u64,
+            &["continuous.ability.battlefield_cascade_grant","trigger.keyword.cascade"],
+            json!({
+                "event":"spell.cast.keyword.grant","handler_id":"rule.spell.cascade.battlefield-grant.v1",
+                "schema_version":1,"requires_complete_card_program":true,
+                "grant":{"instances":2,"minimum_mana_value":7,"origin":"hand",
+                    "predicate":{"colorless":true,"colors_all":[],"colors_any":[],"controller":null,
+                        "exclude_ref":null,"excluded_subtypes":[],"excluded_types":[],"include_phased_out":false,
+                        "keywords_all":[],"known_to_actor":null,"owner":null,"state_predicate":null,
+                        "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                        "types_all":[],"types_any":[],"zones":[]}},
+            }),
+        );
+        assert!(matches!(cascade_grants::lower(&ctx, &ability).unwrap(),
+            Some(AbilityKind::CascadeGrant { rule: _np_rules_native::game::artifacts::cast_permissions::CascadeGrant::ColorlessHand {
+                minimum: 7, instances:2,
+            }})));
+        let mut bad = record.clone();
+        bad.oracle_text.push(' ');
+        let bad_ctx = LoweringContext::new(&bad, &program, 6);
+        assert!(cascade_grants::lower(&bad_ctx, &ability).is_err());
+        ability.handlers[0]["grant"]["origin"] = Value::Null;
+        assert!(cascade_grants::lower(&ctx, &ability).is_err());
     }
 
     #[test]

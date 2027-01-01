@@ -180,7 +180,9 @@ fn optional_effect(
                 enemies > own
             }
             PublicZoneSelection::CurrentTurnGraveyard { .. }
+            | PublicZoneSelection::ExileAllHandsAndGraveyards { .. }
             | PublicZoneSelection::OpponentCreaturesByIslandCountToHand
+            | PublicZoneSelection::BattlefieldCreaturePowerAgainstHandSize { .. }
             | PublicZoneSelection::OwnGraveyardCreaturesAndPlaneswalkersByAnnouncedX
             | PublicZoneSelection::Filtered { .. } | PublicZoneSelection::SameName { .. } => false,
         },

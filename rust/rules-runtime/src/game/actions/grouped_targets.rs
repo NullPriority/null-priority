@@ -156,6 +156,7 @@ fn division_group_bounds(
             .checked_div(division.min_per_target)
             .ok_or_else(|| invalid("A division requires a positive per-target minimum"))?;
         let maximum = u16::try_from(max_targets).unwrap_or(u16::MAX);
+        let minimum = minimum.max(u16::from(positive_increment_damage_split(group)));
         return Ok(Some((minimum, maximum)));
     }
     if let TargetCount::AnnouncedX {
@@ -288,6 +289,25 @@ fn has_division(group: &TargetGroup) -> bool {
     group.division.is_some() || group.division_spec.is_some()
 }
 
+/// The fixed positive increment requires at least one recipient even
+/// when the caster announces zero. The producer's any-number group
+/// otherwise supplies no lower bound.
+fn positive_increment_damage_split(group: &TargetGroup) -> bool {
+    matches!(group.count, TargetCount::AnyNumber { minimum: 0 })
+        && group.requirement == crate::game::artifacts::TargetRequirement::AnyTarget
+        && group.division.is_none()
+        && matches!(&group.division_spec, Some(spec)
+            if spec.kind == TargetDivisionKind::Damage
+                && spec.min_per_target == 1
+                && spec.total == (TargetDivisionTotal::AnnouncedX {
+                    increment: 1, double_from: None,
+                }))
+}
+
+fn deferred_damage_split(group: &TargetGroup) -> bool {
+    positive_increment_damage_split(group) || group.optional_announced_damage_split()
+}
+
 fn resolve_division_total(
     total: &TargetDivisionTotal,
     announced_x: Option<u32>,
@@ -346,7 +366,7 @@ fn resolved_division(
     let Some(total) = resolve_division_total(&spec.total, announced_x)? else {
         return Ok(None);
     };
-    if total == 0 && !group.optional_combat_x_split() {
+    if total == 0 && !group.optional_announced_damage_split() {
         return Err(invalid("A division requires a positive total"));
     }
     Ok(Some(ResolvedDivision {
@@ -757,7 +777,7 @@ pub(super) fn group_slots(
         if let Some(comparison) = group.activation_opponent_comparison {
             options = filter_opponent_comparison(frame, context, trigger, groups, group.id, options, comparison)?;
         }
-        let minimum = group_floor(group.count);
+        let minimum = group_floor(group.count).max(u16::from(positive_increment_damage_split(group)));
         if let Some(link) = group.shared_permanent_type_group {
             let Some(prior_idx) = prior.iter().position(|(id, _, _, _, _)| *id == link.group)
             else {
@@ -804,7 +824,7 @@ pub(super) fn group_slots(
             TargetCount::UpToSourceVerse => live_verse_bound(frame, context)?.min(group_capacity),
             TargetCount::UpTo(maximum) => maximum.min(group_capacity),
             TargetCount::Range { maximum, .. } => maximum.min(group_capacity),
-            TargetCount::AnyNumber { .. } if group.optional_combat_x_split() => group_capacity,
+            TargetCount::AnyNumber { .. } if deferred_damage_split(group) => group_capacity,
             TargetCount::AnyNumber { .. } if has_division(group) => {
                 let Some((_, bound)) = division_group_bounds(group, &[], None)? else {
                     return Ok(None);
@@ -814,6 +834,8 @@ pub(super) fn group_slots(
             TargetCount::AnnouncedX { minimum: 0, coefficient: 1, .. }
                 if groups.len() == 1 && !has_division(group) => group_capacity,
             TargetCount::AnyNumber { .. } => group_capacity,
+            TargetCount::AnnouncedX { .. }
+                if groups.len() == 1 && group.is_up_to_twice_x_any_graveyard() => group_capacity,
             TargetCount::AnnouncedX { .. } => return Ok(None),
             TargetCount::PaidAddon { .. } => group_capacity,
         };
@@ -841,9 +863,9 @@ pub(super) fn group_slots(
         slots.push(targets_choice(group.id, minimum, maximum, &options));
         if has_division(group) {
             let Some(division) = resolved_division(group, None)? else {
-                if group.optional_combat_x_split() && groups.len() == 1 {
+                if deferred_damage_split(group) && groups.len() == 1 {
                     // Reserve slots in the parent envelope. quote_groups constrains
-                    // the range to the paid X and the selected creatures.
+                    // the range to the paid X and the chosen targets.
                     slots.extend((0..maximum).map(|occurrence|
                         share_choice(group.id, occurrence, 1, u32::MAX, false)));
                     continue;
@@ -1002,7 +1024,7 @@ pub(super) fn quote_groups(
             }
             quote.complete = false;
             incomplete_groups.insert(group.id);
-            if group.optional_combat_x_split() {
+            if deferred_damage_split(group) {
                 shares_in(group, false, 1, 0, selection)?;
                 let options = group_candidates(frame, context, trigger, &group.requirement)?;
                 for slot in 0..capacity(frame.state(), group, &options) {
@@ -1190,7 +1212,7 @@ pub(super) fn quote_groups(
             TargetCount::Fixed(count) => count,
             TargetCount::UpTo(maximum) => maximum,
             TargetCount::Range { maximum, .. } => maximum,
-            TargetCount::AnyNumber { .. } if group.optional_combat_x_split() => group_capacity,
+            TargetCount::AnyNumber { .. } if deferred_damage_split(group) => group_capacity,
             TargetCount::AnyNumber { .. } if has_division(group) => authored_maximum,
             TargetCount::AnyNumber { .. } => group_capacity,
             TargetCount::OpponentsAttackedThisTurn |
@@ -1227,7 +1249,7 @@ pub(super) fn quote_groups(
                 quote.next.push(slot);
             }
         }
-        if count == 0 && (group.optional_damage_split().is_some() || group.optional_combat_x_split()) {
+        if count == 0 && (group.optional_damage_split().is_some() || group.optional_announced_damage_split()) {
             continue;
         }
         if missing != 0 || remaining != 0 {
@@ -1382,7 +1404,7 @@ pub(super) fn announce_groups(
                         .ok_or_else(|| invalid("Missing one exact divided share"))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            if !allocations.is_empty() || (group.optional_damage_split().is_none() && !group.optional_combat_x_split()) {
+            if !allocations.is_empty() || (group.optional_damage_split().is_none() && !group.optional_announced_damage_split()) {
                 validate_division_allocation(&legal, minimum, maximum, division, &allocations)?;
             }
             let _ = division.kind;
@@ -1622,7 +1644,7 @@ pub(super) fn validate_locked_groups_with_x(
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            if !alloc.is_empty() || (group.optional_damage_split().is_none() && !group.optional_combat_x_split()) {
+            if !alloc.is_empty() || (group.optional_damage_split().is_none() && !group.optional_announced_damage_split()) {
                 validate_division_allocation(scoped_targets, minimum, maximum, division, &alloc)?;
             }
         }

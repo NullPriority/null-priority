@@ -5,7 +5,8 @@ pub(crate) mod saddle;
 use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 use crate::lowering::battles_vehicles::STATION_CAPABILITY;
-use crate::lowering::context::{LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u16, exact_u32, is_version_one};
+use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u16, exact_u32, is_version_one};
+use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use _np_rules_native::game::artifacts::cost::{CostSpec, ObjectCost};
@@ -454,6 +455,36 @@ const SELECTED_PERMANENT_COUNTER_KIND: &str = "remove_one_counter_from_permanent
 const DISTRIBUTED_PLUS_COUNTER_KIND: &str = "remove_two_distributed_plus_one_counters";
 const TIME_COUNTER_COST_KIND: &str =
     "remove_one_time_counter_from_controlled_permanent_or_owned_suspended_card";
+const TIME_COUNTER_COST_CLAUSE: &str =
+    "Remove a time counter from a permanent you control or suspended card you own";
+const ARTIFACT_RETURN_COST_CLAUSE: &str =
+    "Return an artifact you control to its owner's hand";
+
+fn has_selected_cost_clause(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    clause: &str,
+) -> bool {
+    let Some(text) = raw.get("cost_text").and_then(Value::as_str) else { return false };
+    let Some(index) = raw.get("line_index").and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok()) else { return false };
+    let printed = ctx.face.map(|face| face.oracle_text.as_str())
+        .filter(|text| !text.is_empty()).unwrap_or(ctx.record.oracle_text.as_str());
+    let Some((prefix, selected_clause)) = text.rsplit_once(", ") else { return false };
+    let (mana_text, tap_source) = prefix.strip_suffix(", {T}").map_or((prefix, false), |mana| (mana, true));
+    let Ok((printed_mana, complex)) = parse_printed_mana_cost(Some(mana_text)) else { return false };
+    let Some(raw_mana) = raw.get("mana") else { return false };
+    let printed_line = printed.lines().nth(index);
+    selected_clause == clause
+        && raw.get("tap_source").and_then(Value::as_bool) == Some(tap_source)
+        && complex.is_empty()
+        && checked_mana_vector(raw_mana, true, "selected activation mana").is_ok_and(|mana| mana == printed_mana)
+        && printed_line.is_some()
+        && printed_line == raw.get("oracle_line").and_then(Value::as_str)
+        && printed_line.and_then(|line| line.split_once(": ")).map(|(price, _)| price) == Some(text)
+        && ability.cost_schema.as_ref().and_then(|schema| schema.get("text")).and_then(Value::as_str) == Some(text)
+}
 
 fn is_selected_counter_cost_kind(kind: &str) -> bool {
     matches!(
@@ -1025,12 +1056,44 @@ pub(super) fn lower_single_selected_choice(
     Ok((compact, ObjectCost::Selected { term }))
 }
 
-pub(super) fn selected_object_payment(
+fn lower_compact_artifact_return(
+    ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
-    catalog_choices: Option<&Value>,
-    schema_version: u16,
+    raw: &Map<String, Value>,
+    choice: &Map<String, Value>,
+) -> LoweringResult<(Value, ObjectCost)> {
+    let expected = json!({
+        "another": false, "card_type": "artifact", "count": 1,
+        "kind": "return", "zone": "battlefield",
+    });
+    if ctx.schema_version < 6 || ability.event != "activate" || ability.active_zone != "battlefield"
+        || !ability.has_capability("zone.change.destination_replacement")
+        || !has_selected_cost_clause(ctx, ability, raw, ARTIFACT_RETURN_COST_CLAUSE)
+        || expected.as_object() != Some(choice)
+    {
+        return Err(LoweringError::native("compact artifact return requires the exact controlled-artifact owner-hand price"));
+    }
+    let term = SelectedCost {
+        operation: SelectedOperation::ReturnToOwnerHand,
+        access: PayerAccess::ControlledBattlefield,
+        source_relation: SourceRelation::Eligible,
+        count: 1,
+        predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        }),
+    };
+    Ok((expected_compact_choice(choice), ObjectCost::Selected { term }))
+}
+
+pub(super) fn selected_object_payment(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
 ) -> LoweringResult<Option<CostSpec>> {
-    let Some(choices_value) = catalog_choices.filter(|v| !v.is_null()) else {
+    let schema_version = ctx.schema_version;
+    let Some(choices_value) = raw.get("choices").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
     let list = choices_value.as_array().ok_or_else(|| {
@@ -1052,7 +1115,22 @@ pub(super) fn selected_object_payment(
                 "selected activation costs require exactly one closed choice entry",
             )
         })?;
-        let (compact, object_cost) = lower_single_selected_choice(ability, choice, schema_version)?;
+        let (compact, object_cost) = if list.len() == 1 && choice.get("kind").and_then(Value::as_str) == Some("return") {
+            lower_compact_artifact_return(ctx, ability, raw, choice)?
+        } else {
+            lower_single_selected_choice(ability, choice, schema_version)?
+        };
+        let compact = if list.len() == 1 && choice["kind"].as_str() == Some(TIME_COUNTER_COST_KIND)
+            && has_selected_cost_clause(ctx, ability, raw, TIME_COUNTER_COST_CLAUSE)
+            && ability.cost_schema.as_ref().and_then(|schema| schema.get("choices"))
+                == Some(&json!([expected_compact_choice(choice)]))
+        {
+            // The compact capture encodes the battlefield branch in z and both
+            // access branches in k. The typed cost still has both branches.
+            expected_compact_choice(choice)
+        } else {
+            compact
+        };
         compacts.push(compact);
         objects.push(object_cost);
     }

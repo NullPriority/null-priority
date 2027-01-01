@@ -651,3 +651,17 @@ mod tests {
         assert!(state.mana_source_lots(A).unwrap().is_empty());
     }
 }
+
+pub(super) fn execute_entry_land_subtype(
+    state:&mut State,catalog:&Catalog,entry:&StackEntry,color:ManaColor,subtype:&str,
+) -> Result<Option<ManaEffectOutcome>, Error> {
+    let (land, _) = super::bindings::bound_entry_controller(state,entry)?;
+    let present=crate::game::layers::current_characteristics(state,catalog,land)?;
+    let facts=present.as_ref().or_else(|| crate::game::events::departure(state,land)
+        .and_then(|receipt|receipt.effective()));
+    if !facts.is_some_and(|facts| facts.subtypes.iter().any(|name| name.eq_ignore_ascii_case(subtype))) {
+        return Ok(None);
+    }
+    execute_for_recipient(state,catalog,entry,color,&AmountExpr::Fixed(1),
+        ManaRetention::EndOfStep,None,ManaRecipient::Controller)
+}

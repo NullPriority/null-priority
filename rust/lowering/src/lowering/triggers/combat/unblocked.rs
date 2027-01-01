@@ -38,10 +38,28 @@ fn source_logical_identity_clause() -> Value {
 /// no `trigger_limit`, and the exact self-identity conjunction
 /// `[card == $source.ref, card_object_identity == $source.logical_object_id]`.
 /// Never drops unknown or extra conjuncts.
+pub(crate) fn is_legacy_unblocked_optional_draw(ability: &AbilityIR) -> bool {
+    ability.event == "attacks_and_isnt_blocked"
+        && ability.active_zone == "battlefield"
+        && non_null_opt(&ability.trigger_limit).is_none()
+        && condition_opt(ability).is_none()
+        && ability.target_schema.is_none() && ability.modes.is_empty()
+        && ability.has_capability("trigger.unblocked_optional_draw_suppress_combat_damage")
+        && ability.effects.as_slice() == [json!({
+            "op":"ophidian_unblocked_optional_draw_no_combat_damage","player":"$controller","version":1,
+        })]
+}
+
 pub(crate) fn lower_unblocked_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version >= 6 && is_legacy_unblocked_optional_draw(ability) {
+        return build_subscription(
+            SourceRoster::Battlefield, Timing::Unblocked { subject: AttackSubject::Source },
+            false, None, None,
+        ).map(Some);
+    }
     if ability.event != EVENT_CREATURE_UNBLOCKED {
         return Ok(None);
     }

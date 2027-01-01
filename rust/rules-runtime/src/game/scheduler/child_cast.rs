@@ -23,9 +23,11 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum ChildMana {
     #[default]
     Free,
-    DiscoverDeclaration {
+    #[serde(rename = "discover_declaration")]
+    FreeDeclaration {
         face: FaceState,
     },
+    SiegeBack,
     Alternative {
         base: ManaCost,
         x_units: u16,
@@ -40,13 +42,13 @@ pub(crate) enum ChildMana {
 impl ChildMana {
     pub(crate) fn method(self) -> CastMethod {
         match self {
-            Self::Free | Self::DiscoverDeclaration { .. } => CastMethod::WithoutManaCost,
+            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => CastMethod::WithoutManaCost,
             Self::Alternative { .. } | Self::PrintedFace { .. } => CastMethod::Printed,
         }
     }
     pub(crate) fn base(self) -> ManaCost {
         match self {
-            Self::Free | Self::DiscoverDeclaration { .. } => ManaCost {
+            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => ManaCost {
                 generic: 0,
                 colored: [0; 6],
             },
@@ -55,7 +57,8 @@ impl ChildMana {
     }
     pub(crate) fn face(self) -> FaceState {
         match self {
-            Self::PrintedFace { face, .. } | Self::DiscoverDeclaration { face } => face,
+            Self::PrintedFace { face, .. } | Self::FreeDeclaration { face } => face,
+            Self::SiegeBack => FaceState::Back,
             _ => FaceState::Front,
         }
     }
@@ -66,7 +69,7 @@ impl ChildMana {
 
     fn admits_x(self, announced_x: Option<u32>) -> bool {
         match self {
-            Self::Free | Self::DiscoverDeclaration { .. } => announced_x.unwrap_or(0) == 0,
+            Self::Free | Self::FreeDeclaration { .. } | Self::SiegeBack => announced_x.unwrap_or(0) == 0,
             Self::Alternative { x_units: 0, .. } | Self::PrintedFace { x_units: 0, .. } => {
                 announced_x.is_none()
             }
@@ -88,6 +91,7 @@ pub(crate) enum ChildAuthority {
         scan: EventId,
     },
     BoundedHand,
+    WizardDeclaration { face: FaceState },
     Miracle {
         reveal: EventId,
     },
@@ -96,6 +100,7 @@ pub(crate) enum ChildAuthority {
         #[serde(default)]
         face: FaceState,
     },
+    SiegeDefeat { arrival: EventId },
     Cipher {
         link: crate::game::state::ExileLink,
         damage: EventId,
@@ -213,6 +218,26 @@ impl ChildQuote {
         ).map(Some).ok_or_else(|| invalid_state("Cipher child lacks its exact copy creation"))
     }
 
+    pub(crate) fn permits_siege_placement(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        source: ObjectRef,
+        actor: SeatId,
+    ) -> bool {
+        self.source == source
+            && self.actor == actor
+            && self.mana == ChildMana::SiegeBack
+            && matches!(self.authority, ChildAuthority::SiegeDefeat { .. })
+            && state.scheduler.pending.is_none()
+            && stack(state).last().is_some_and(|parent| {
+                self.matches_parent(parent)
+                    && check_parent(state, catalog, parent, self.request())
+                        .is_ok_and(|proof| proof == Some((self.announcement, actor, self.mana)))
+            })
+            && siege_back_is_exact(state, catalog, source, &self.ability)
+    }
+
     pub(crate) fn validate_arrival(
         &self,
         state: &State,
@@ -226,7 +251,8 @@ impl ChildQuote {
             || !events::departure(state, self.source).is_some_and(|d| {
                 d.before.object == self.source
                     && d.before.origin == self.origin
-                    && d.before.owner == self.actor
+                    && (d.before.owner == self.actor
+                        || matches!(self.authority, ChildAuthority::SiegeDefeat { .. }))
                     && d.before.physical.is_none()
                         == matches!(self.authority, ChildAuthority::Cipher { .. })
                     && d.event == arrival
@@ -325,7 +351,7 @@ fn authority(
 ) -> Option<SeatId> {
     match op {
         Operation::Discover {
-            amount: crate::game::artifacts::quantity::AmountExpr::Fixed(n),
+            amount: crate::game::artifacts::quantity::AmountExpr::Fixed(n), ..
         } if u32::try_from(*n).ok() != Some(limit) => None,
         Operation::Discover { .. }
         | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
@@ -401,7 +427,18 @@ fn declared_authority(
                 request.limit,
             )
             .ok_or_else(invalid)?;
-            Ok((actor, ChildMana::DiscoverDeclaration { face }))
+            Ok((actor, ChildMana::FreeDeclaration { face }))
+        }
+        ChildAuthority::WizardDeclaration { face } => {
+            let op = operation(catalog, ability, cursor)?;
+            if !matches!(op, Operation::DungeonMadWizardLair) {
+                return Err(invalid());
+            }
+            let actor = authority(
+                state, op, parent, announcement, cursor, controller,
+                request.source, request.origin, request.limit,
+            ).ok_or_else(invalid)?;
+            Ok((actor, ChildMana::FreeDeclaration { face }))
         }
         ChildAuthority::BoundedHand => {
             let op = operation(catalog, ability, cursor)?;
@@ -416,6 +453,16 @@ fn declared_authority(
                 return Err(invalid());
             }
             Ok((controller, ChildMana::Free))
+        }
+        ChildAuthority::SiegeDefeat { arrival }
+            if cursor == 0
+                && request.origin == Zone::Exile
+                && request.limit == u32::MAX
+                && super::siege::valid_cast_parent(
+                    state, catalog, announcement, parent, controller, request.source, arrival,
+                ) =>
+        {
+            Ok((controller, ChildMana::SiegeBack))
         }
         ChildAuthority::Suspend
             if cursor == 0
@@ -519,7 +566,7 @@ fn check_parent(
         || !live_parent
         || turn(state).priority.is_some()
         || !state.scheduler.passes.is_empty()
-        || parent.is_copy
+        || (parent.is_copy && !matches!(request.authority, ChildAuthority::Runestone { .. }))
         || !parent.reflexive_body.is_empty()
         || parent
             .paid_cost
@@ -549,7 +596,7 @@ fn check_parent(
         parent.instruction,
         request,
     )?;
-    if request.authority == ChildAuthority::Existing
+    if matches!(request.authority, ChildAuthority::Existing | ChildAuthority::WizardDeclaration { .. })
         && matches!(
             operation(
                 catalog,
@@ -645,7 +692,7 @@ pub(crate) fn quote_declared(
         mana,
     )?
     .ok_or_else(|| invalid_state("Child declaration is no longer available"))?;
-    super::replies::validate_reply(&offer, prefix, super::replies::ReplyCompleteness::Prefix)?;
+    super::replies::validate_reply(catalog, &offer, prefix, super::replies::ReplyCompleteness::Prefix)?;
     actions::quote_payment_for_window(state, catalog, &actor, context, &offer, prefix, Some(mana))
 }
 
@@ -675,7 +722,9 @@ pub(crate) fn cast_declared(
         || matches!(
             request.authority,
             ChildAuthority::Suspend
+                | ChildAuthority::SiegeDefeat { .. }
                 | ChildAuthority::DiscoverDeclaration { .. }
+                | ChildAuthority::WizardDeclaration { .. }
                 | ChildAuthority::BoundedHand
                 | ChildAuthority::Runestone { .. }
                 | ChildAuthority::Cascade { .. }
@@ -698,6 +747,7 @@ pub(crate) fn cast_declared(
         ));
     }
     super::replies::validate_reply(
+        catalog,
         &offer,
         selection,
         super::replies::ReplyCompleteness::Complete,
@@ -1029,7 +1079,9 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
                 && catalog.card_for_ability(parent_ability).is_none_or(|def|def.id!=info.program.card))
                 || (matches!(q.authority, ChildAuthority::Cascade { .. })
                     && parent_ability != super::cascade::PROGRAM))
-            || if q.mana.is_printed_face() || matches!(q.mana, ChildMana::DiscoverDeclaration { .. }) {
+            || if q.mana == ChildMana::SiegeBack {
+                !effects::siege_defeat::back_spell(definition).is_some_and(|spell| spell.id == *ability)
+            } else if q.mana.is_printed_face() || matches!(q.mana, ChildMana::FreeDeclaration { .. }) {
                 !actions::child_cast::resolution_spell_faces(definition).iter().any(
                     |(face, spell, _)| *face == q.mana.face() && spell.id == *ability,
                 )
@@ -1131,6 +1183,48 @@ pub(super) fn validate_history(state: &State, catalog: &Catalog) -> Result<(), E
         }
     }
     Ok(())
+}
+
+fn siege_back_is_exact(state: &State, catalog: &Catalog, source: ObjectRef, ability: &str) -> bool {
+    state
+        .object(source)
+        .ok()
+        .filter(|card| card.physical.is_some() && !card.face_down)
+        .and_then(|card| catalog.card(&card.definition))
+        .and_then(effects::siege_defeat::back_spell)
+        .is_some_and(|back| back.id == ability)
+}
+
+pub(crate) fn validates_foreign_siege_stack_card(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    actor: SeatId,
+) -> bool {
+    let mut entries = stack(state)
+        .iter()
+        .filter(|entry| entry.object.source == Some(source));
+    let Some(child) = entries.next() else {
+        return false;
+    };
+    if entries.next().is_some()
+        || child.object.kind != StackKind::Spell
+        || child.object.controller != actor
+        || !child.paid_cost.as_ref().is_some_and(|paid| paid.payer == actor)
+    {
+        return false;
+    }
+    committed(state, child).is_some_and(|(_, _, _, quote)| {
+        matches!(quote.authority, ChildAuthority::SiegeDefeat { .. })
+            && quote.mana == ChildMana::SiegeBack
+            && siege_back_is_exact(state, catalog, source, &quote.ability)
+            && events::departure(state, quote.source).is_some_and(|departure| {
+                quote
+                    .validate_arrival(state, departure.event, source)
+                    .is_ok()
+            })
+            && validate_receipt(state, catalog, child, Zone::Exile).is_ok()
+    })
 }
 
 pub(super) fn is_cipher_child(state: &State, child: &StackEntry) -> bool {

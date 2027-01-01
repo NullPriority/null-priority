@@ -6,6 +6,7 @@
 //! (`state::player_counters`), and battlefield predicate selection
 //! (`layers::predicates::select_battlefield`).
 
+use crate::game::state::Zone;
 use std::collections::BTreeSet;
 
 use super::{EffectProgress, batch, cause, completed, effect_error, invalid_state, match_context};
@@ -199,6 +200,60 @@ pub(super) fn execute_creature_counter_rule(
     Ok(completed(super::commit_counter_legs(state,catalog,entry,legs)?))
 }
 
+pub(super) fn qualified_counter_attack_predicate(
+    ability: &crate::game::artifacts::AbilityDefinition,
+) -> Option<&ObjectPredicate> {
+    use crate::game::artifacts::{AbilityKind, CardType};
+    let AbilityKind::Triggered { event } = &ability.kind else { return None; };
+    let [subscription] = event.subscriptions() else { return None; };
+    let events::Timing::Attack { subject: events::AttackSubject::QualifiedBatch {
+        predicate, controller_only: true,
+    }} = &subscription.timing else { return None; };
+    (subscription.source == events::SourceRoster::Battlefield
+        && subscription.cardinality == events::Cardinality::OneOrMore
+        && subscription.limit.is_none() && subscription.intervening.is_none()
+        && predicate.subtypes_all.len() == 1
+        && *predicate == (ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            subtypes_all: predicate.subtypes_all.clone(), ..ObjectPredicate::default()
+        })).then_some(predicate)
+}
+
+pub(super) fn counter_qualified_attackers(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    use crate::game::combat::CombatEvent;
+    let predicate = super::resolution_ability(catalog, entry)?
+        .and_then(qualified_counter_attack_predicate)
+        .ok_or_else(|| invalid_state("qualified counter cohort has no admitted predicate"))?;
+    let events::TriggerContext::Attack { declaration, member, attacker, recipient } = entry.trigger_context
+        else { return Err(invalid_state("qualified counter cohort has no attack occurrence")); };
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == declaration) {
+        return Err(invalid_state("qualified counter cohort moved to another declaration"));
+    }
+    let Some(events::EventKind::Combat(CombatEvent::AttackersDeclared { declaration: Some(saved), .. }))
+        = events::event_at(state, declaration).map(|row| &row.kind)
+        else { return Err(invalid_state("qualified counter cohort lost its saved declaration")); };
+    let actor = entry.object.controller;
+    let eligible = |row: &&crate::game::combat::DeclaredAttack| {
+        row.facts.controller == actor && crate::game::layers::matches(
+            &row.facts, predicate, crate::game::layers::MatchContext { controller: actor, source: entry.object.source },
+        )
+    };
+    let mut matched = saved.members.iter().enumerate().filter(|(_,row)| eligible(row));
+    let Some((index, first)) = matched.next() else {
+        return Err(invalid_state("qualified counter cohort contains no matching attackers"));
+    };
+    if index != member as usize || first.facts.reference != attacker || first.recipient != recipient {
+        return Err(invalid_state("qualified counter cohort changed its original representative"));
+    }
+    let recipients = std::iter::once(first).chain(matched.map(|(_,row)| row))
+        .map(|row| row.facts.reference)
+        .filter(|&object| state.object(object).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out))
+        .collect();
+    commit_counter_set(state,catalog,entry,recipients,CounterKind::PlusOnePlusOne,1)
+}
+
 fn commit_counter_set(
     state: &mut State,
     catalog: &Catalog,
@@ -207,8 +262,15 @@ fn commit_counter_set(
     kind: CounterKind,
     count: u32,
 ) -> Result<EffectProgress, Error> {
+    Ok(completed(!commit_counter_set_receipts(state, catalog, entry, recipients, kind, count)?.is_empty()))
+}
+
+fn commit_counter_set_receipts(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    recipients: Vec<crate::game::state::ObjectRef>, kind: CounterKind, count: u32,
+) -> Result<Vec<events::CounterReceipt>, Error> {
     if recipients.is_empty() || count == 0 {
-        return Ok(completed(false));
+        return Ok(Vec::new());
     }
     let op_cause = cause(entry);
     let legs = recipients
@@ -224,9 +286,34 @@ fn commit_counter_set(
     let prepared =
         events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
             .map_err(|error| effect_error(entry, error))?;
-    let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
-        .map_err(|error| effect_error(entry, error))?;
-    Ok(completed(!receipts.is_empty()))
+    events::commit_counters_with_catalog(state, catalog, prepared)
+        .map_err(|error| effect_error(entry, error))
+}
+
+/// Recheck the exact committed counter placement when the bonus draw suspended.
+pub(super) fn entered_creature_draw_committed(state: &State, entry: &StackEntry) -> bool {
+    let Some(parent) = cause(entry) else { return false };
+    events::events_after(state, parent).iter().filter_map(|row| match &row.kind {
+        events::EventKind::CounterPlaced { counter, amount, actor: Some(actor), was_creature: Some(true), .. }
+            if row.cause == Some(parent) && counter == "+1/+1" && *actor == entry.object.controller =>
+            Some(u64::from(*amount)),
+        _ => None,
+    }).sum::<u64>() >= 2
+}
+
+pub(super) fn controlled_creature_counter_total(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::artifacts::{CardType, ControllerRelation};
+    let predicate = ObjectPredicate {
+        zones: vec![crate::game::state::Zone::Battlefield], types_all: vec![CardType::Creature],
+        controller: ControllerRelation::ContextController, ..Default::default()
+    };
+    let mut total = 0u32;
+    for object in predicates::select_battlefield(state, catalog, &predicate, match_context(entry))? {
+        for count in state.object(object)?.counters.values() {
+            total = total.checked_add(*count).ok_or_else(|| invalid_state("controlled creature counter total overflow"))?;
+        }
+    }
+    Ok(total)
 }
 
 pub(super) fn execute_captured_set(
@@ -236,11 +323,14 @@ pub(super) fn execute_captured_set(
     followup: crate::game::artifacts::instruction::CounterSetFollowup,
 ) -> Result<EffectProgress, Error> {
     use crate::game::artifacts::{CardType, ControllerRelation, Keyword, instruction::CounterSetFollowup};
+    use crate::game::artifacts::object_predicate::ObjectStatePredicate;
     use crate::game::layers;
+    let entered = followup == CounterSetFollowup::EnteredCreaturesDrawAtTwo;
     let predicate = ObjectPredicate {
         zones: vec![crate::game::state::Zone::Battlefield],
         types_all: vec![CardType::Creature],
         controller: ControllerRelation::ContextController,
+        state_predicate: entered.then(|| ObjectStatePredicate { entered_this_turn: Some(true), ..Default::default() }),
         ..ObjectPredicate::default()
     };
     let recipients = predicates::select_battlefield(state, catalog, &predicate, match_context(entry))?;
@@ -250,9 +340,22 @@ pub(super) fn execute_captured_set(
     // CR 611.2c: follow the same objects, including those whose counter
     // quantity was replaced with zero. Never re-query after placing counters.
     let count = if followup == CounterSetFollowup::Trample { 3 } else { 1 };
-    let placed = commit_counter_set(state, catalog, entry, recipients.clone(),
+    let receipts = commit_counter_set_receipts(state, catalog, entry, recipients.clone(),
         CounterKind::PlusOnePlusOne, count)?;
+    let placed = completed(!receipts.is_empty());
     let keyword = match followup {
+        CounterSetFollowup::EnteredCreaturesDrawAtTwo => {
+            let actual: u64 = receipts.iter().map(|r| u64::from(r.update.after.saturating_sub(r.update.before))).sum();
+            if actual >= 2 {
+                return super::draws::start(state, catalog, entry, entry.object.controller, 1);
+            }
+            return Ok(placed);
+        }
+        CounterSetFollowup::FlyingUntilNextTurn => {
+            let applied = layers::add_modifier_through_next_turn(state, catalog, &recipients,
+                entry.object.controller, layers::Modifier { keywords: vec![Keyword::Flying], ..Default::default() })?;
+            return Ok(if applied { completed(true) } else { placed });
+        }
         CounterSetFollowup::Untap => {
             let untaps = events::commit_ordinary_taps(state, catalog, &recipients, false,
                 events::CommittedTapCause::Effect).map_err(|e| effect_error(entry, e))?;
@@ -272,9 +375,9 @@ pub(super) fn execute_counter_group(
     state: &mut State, catalog: &Catalog, entry: &StackEntry,
     include_source: bool, kind: CounterKind, count: u32,
 ) -> Result<EffectProgress, Error> {
-    use super::{actions, bindings, object_operand, resolution_ability, target_bindings};
+    use super::{actions, bindings, object_operand, resolution_ability, instruction_target_bindings};
     let ability = resolution_ability(catalog, entry)?;
-    let requirements = target_bindings(catalog, ability, entry)?;
+    let requirements = instruction_target_bindings(catalog, ability, entry)?;
     let declared = bindings::declared_target_groups(entry)?;
     let expected = if include_source { 1 } else { 2 };
     if declared.len() != expected || declared.iter().any(|g| g.count > 1) {
@@ -355,6 +458,27 @@ pub(super) fn distribute_counters(
     let committed = events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))?;
     Ok(completed(!committed.is_empty()))
+}
+
+pub(super) fn place_scaled_counters(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let mut legs = Vec::new();
+    let mut subjects = std::collections::BTreeSet::new();
+    for (role, amount) in [1, 2, 3].into_iter().enumerate() {
+        let [crate::game::wire::Target::Object { object }] = super::bindings::bound_target_group(entry, role as u16)?
+        else { return Err(super::invalid_state("scaled counters lost a creature role")); };
+        if !subjects.insert(*object) {
+            return Err(super::invalid_state("scaled counters repeat a creature role"));
+        }
+        if let Some(subject) = super::bindings::legal_target_object(state, catalog, entry, role)? {
+            legs.push(ResolvedCounterLeg {
+                object: subject, counter: CounterKind::PlusOnePlusOne, direction: CounterDirection::Place,
+                amount, cause: cause(entry),
+            });
+        }
+    }
+    Ok(completed(super::commit_counter_legs(state, catalog, entry, legs)?))
 }
 
 pub(crate) fn execute_double_counters_on_set(

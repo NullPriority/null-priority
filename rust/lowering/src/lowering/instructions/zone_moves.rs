@@ -6,7 +6,12 @@ mod source_sacrifice;
 mod graveyard_cohorts;
 
 use self::destruction_conditions::{lower_destroy_same_name, lower_destroy_target_players_permanents, lower_kicked_entry_destruction};
-pub(super) use self::return_conditions::{lower_battlefield_then_own_graveyard_return, lower_optional_target_owner_reanimation};
+pub(super) use self::return_conditions::{
+    lower_battlefield_then_own_graveyard_return, lower_optional_target_owner_reanimation,
+};
+pub(in crate::lowering) use self::return_conditions::{
+    uses_battlefield_then_own_graveyard_return, uses_graveyard_reanimation_target_group,
+};
 use self::return_conditions::{graveyard_life_return, lower_return_to_hand_draw, paid_graveyard_combat_return};
 use self::source_sacrifice::{lower_source_sacrifice_reflexive_search, lower_source_sacrifice_spirit_group};
 use self::graveyard_cohorts::{lower_opponent_creatures_by_island_count, lower_own_artifact_return_with_haste, lower_own_graveyard_creatures_by_power, lower_own_graveyard_return_by_paid_x};
@@ -37,10 +42,13 @@ pub(crate) mod sacrifice_sacrifice_opt;
 
 pub(crate) mod bounce;
 pub(crate) mod destruction;
+mod mixed_exile;
+pub(super) mod graveyard_history;
 pub(crate) mod exile;
 mod airbend;
 pub(crate) mod graveyard_return;
 pub(crate) mod reanimation;
+pub(in crate::lowering) mod reanimation_riders;
 pub(crate) mod sacrifice;
 pub(crate) mod tuck;
 pub(crate) mod unearth;
@@ -371,6 +379,9 @@ pub(super) fn lower_destroy_all(
     if let Some(set) = map.get("set").and_then(Value::as_object)
         && str_field(set, "selection_kind") == Some("attached_permanent_destruction")
     {
+        if str_field(set, "scope") == Some("curses_on_actor") {
+            return destruction_removal_sac::lower_curses_attached_to_controller(ctx, map, targets);
+        }
         use _np_rules_native::game::artifacts::instruction::AttachedDestructionScope as Scope;
         let fail = || err("attached_permanent_destruction requires its exact selector, target and source");
         if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
@@ -534,6 +545,13 @@ fn lower_dynamic_mana_value_sweep(
             "coefficient":1,"binding_id":null,"history_fact":null})
     {
         SweepManaValue::CastSpell
+    } else if is_spell_source(ctx)
+        && comparison == Some("equal")
+        && ctx.has_capability("quantity_expression.declared_effect_amount")
+        && value == &json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1})
+    {
+        require_announced_x(ctx)?;
+        SweepManaValue::EqualPaidX
     } else if is_spell_source(ctx)
         && comparison == Some("at_most")
         && ctx.has_capability("quantity_expression.declared_effect_amount")
@@ -728,6 +746,18 @@ pub(super) fn lower_bounce(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if str_field(map,"card")==Some("$event.permanent_object")
+        && ctx.current_ability.is_some_and(|ability| {
+            crate::lowering::triggers::combat::player_hit_results::return_permanent_dealer(ctx,ability)
+        })
+    {
+        if !targets.is_empty() || !crate::lowering::triggers::combat::player_hit_results::root(ctx,map) {
+            return Err(err("damage dealer return requires its exact untargeted hit result"));
+        }
+        return Ok(Operation::MoveEventCardToOwnerZone {
+            destination:Zone::Hand, position:None, require_zone_change_counter:true,
+        });
+    }
     if map.contains_key("return_draw_if_controlled_version") {
         use _np_rules_native::game::artifacts::instruction_path::ReturnToHandCheck;
         require_exact_keys(map, &["op", "card", "return_draw_if_controlled_version"])?;
@@ -923,6 +953,9 @@ pub(super) fn lower_exile(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(op) = crate::lowering::linked_exile::activation_pair::lower(ctx, map, targets)? {
+        return Ok(op);
+    }
     match lower_exile_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -1237,15 +1270,29 @@ pub(super) fn lower_exile_public_graveyard_card_result(
             })
         }
         Some(2) => {
-            if !ctx.has_capability("card.exile.public_graveyard") {
-                return Err(err(
-                    "exile_public_graveyard_card_result v2 lacks card.exile.public_graveyard capability",
-                ));
+            if ctx.schema_version < 6
+                || result != serde_json::json!({
+                    "schema_version":2,"card_type":"permanent",
+                    "source_counter":{"amount":1,"counter":"+1/+1"}
+                }).as_object().unwrap()
+                || !has_all_caps(ctx, &[
+                    "card.exile.public_graveyard", "card.exile.public_graveyard_permanent_source_counter",
+                    "counter.producer.fixed_effect", "target.revalidate_resolution"
+                ])
+            {
+                return Err(err("permanent graveyard result requires one admitted source counter"));
             }
-            fail_missing_variant(
-                "exile_public_graveyard_card_result v2",
-                "EffectCondition::PriorZonePermanentCard",
-            )
+            Ok(Operation::Sequence { body: vec![
+                Operation::Exile { target: 0 },
+                Operation::Conditional {
+                    condition: EffectCondition::PriorZonePermanentCard { slot: 0, origin: Zone::Graveyard },
+                    then_body: vec![Operation::AddSourceCounters {
+                        kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+                        count: 1,
+                    }],
+                    else_body: Vec::new(),
+                },
+            ]})
         }
         _ => Err(err(
             "unsupported exile_public_graveyard_card_result schema version",
@@ -1259,6 +1306,9 @@ pub(super) fn lower_reanimate(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::is_subtype_entry_counter(map) {
+        return crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::lower_subtype_entry_counter(ctx, map, targets);
+    }
     if map.contains_key("death_equipment_return_version") {
         let ability = require_ability(ctx)?;
         require_exact_keys(map, &["op", "source", "death_equipment_arrivals", "death_equipment_return_version"])?;
@@ -1545,6 +1595,23 @@ pub(super) fn lower_self_zone_move(
             ));
         }
         return Ok(Operation::ReturnSourceToHand);
+    }
+    if map.get("fixed_source_sacrifice_version").and_then(Value::as_u64) == Some(5) {
+        use serde_json::json;
+        let expected = json!({"op":"self_zone_move", "origin":"battlefield","destination":"graveyard",
+            "source_form":"permanent","tapped":false,"fixed_source_sacrifice_version":5});
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+            || ctx.current_instruction_index != Some(0) || !targets.is_empty()
+            || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+            || expected.as_object() != Some(map) || ability.effects.as_slice() != [expected]
+            || ability.event_condition.as_ref().is_some_and(|value| !value.is_null())
+            || !has_all_caps(ctx,&["permanent.sacrifice.fixed_source", "trigger.event.normalized_zone_change",
+                "trigger.result.source_entry_escape_sacrifice", "zone.self_move.activated"])
+        {
+            return Err(err("escape exception requires the exact source entry sacrifice"));
+        }
+        return Ok(Operation::SacrificeSourceUnlessEscaped);
     }
     if map.get("fixed_source_sacrifice_version").and_then(Value::as_u64) == Some(6) {
         use _np_rules_native::game::artifacts::ManaColor;
@@ -2047,6 +2114,9 @@ pub(super) fn lower_move_public_zone_set(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("hand_size_power_exile") {
+        return crate::lowering::choose_option::zone_set::lower_power_against_hand(ctx, map, targets);
+    }
     if map.contains_key("island_toughness_return_version") {
         return lower_opponent_creatures_by_island_count(ctx, map, targets);
     }
@@ -2558,6 +2628,48 @@ mod tests {
     }
 
     #[test]
+    fn equal_x_spell_sweep_requires_matching_printed_price_on_its_own_face() {
+        use crate::lowering::input::FaceIR;
+        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+
+        let effect = json!({"op":"destroy_all","source":"$source","set":{
+            "controller_relation":"any", "target_controller":null, "exclude_source":false,
+            "query":{"zones":["battlefield"], "types_any":["artifact","creature","enchantment"]},
+            "mana_value_filter":{"comparison":"equal", "schema_version":1,
+                "value":{"kind":"cast_x_effect_amount", "schema_version":1,"coefficient":1}},
+        }});
+        let primary = FaceIR { face_id: "left".into(), name: "Front".into(),
+            type_line: "Sorcery".into(), mana_cost: Some("{X}{U}".into()), ..FaceIR::default() };
+        let secondary = FaceIR { face_id: "right".into(), name: "Back".into(),
+            type_line: "Sorcery".into(), mana_cost: Some("{X}{B}{G}".into()), ..FaceIR::default() };
+        let mut record = CardRecord { layout: "split".into(), mana_cost: Some("{X}{U}".into()),
+            faces: vec![primary.clone(), secondary.clone()], ..CardRecord::default() };
+        let program = CardProgram {
+            faces: vec![primary, secondary],
+            abilities: vec![AbilityIR {
+                face_id: Some("right".into()), event: "resolve".into(), active_zone: "stack".into(),
+                destination: Some("graveyard".into()), effects: vec![effect.clone()],
+                capability_dependencies: vec!["permanent.destroy.fixed_set".into(),
+                    "state_query.permanent.mana_value_filter".into(),
+                    "quantity_expression.declared_effect_amount".into()],
+                ..AbilityIR::default()
+            }], ..CardProgram::default()
+        };
+        let lower = |record: &CardRecord| {
+            let ctx = LoweringContext::new(record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_dynamic_mana_value_sweep(&ctx, effect.as_object().unwrap(), &[])
+        };
+        assert!(matches!(lower(&record), Ok(Operation::DestroyByManaValue {
+            bound: SweepManaValue::EqualPaidX, ..
+        })));
+        record.faces[1].mana_cost = Some("{B}{G}".into());
+        assert!(lower(&record).is_err());
+        record.faces[1].face_id = "unrelated".into();
+        assert!(lower(&record).is_err());
+    }
+
+    #[test]
     fn counter_then_bounce_keeps_the_second_declared_permanent_slot() {
         let (record, mut program) = make_record_and_program();
         let mut ability = make_ability("resolve", "stack");
@@ -2637,6 +2749,40 @@ mod tests {
         }
         ability.cost_schema = None;
         assert!(lower(&ability, &[TargetRequirement::Creature]).is_err());
+    }
+
+    #[test]
+    fn graveyard_permanent_counter_recipe_preserves_the_committed_card_branch() {
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("activate", "battlefield");
+        let node = json!({"op":"exile_public_graveyard_card_result","card":"$target.0",
+            "result":{"schema_version":2,"card_type":"permanent","source_counter":{"amount":1,"counter":"+1/+1"}}
+        });
+        ability.effects = vec![node.clone()];
+        ability.capability_dependencies = [
+            "card.exile.public_graveyard", "card.exile.public_graveyard_permanent_source_counter",
+            "counter.producer.fixed_effect", "target.revalidate_resolution",
+        ].into_iter().map(str::to_owned).collect();
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let target = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Graveyard], ..Default::default()
+        }};
+        let lower = |node: &Value| lower_exile_public_graveyard_card_result(
+            &ctx, node.as_object().unwrap(), std::slice::from_ref(&target), &mut Vec::new(),
+        );
+        assert!(matches!(lower(&node).unwrap(), Operation::Sequence { body }
+            if matches!(body.as_slice(), [
+                Operation::Exile { target: 0 },
+                Operation::Conditional { condition: EffectCondition::PriorZonePermanentCard {
+                    slot: 0, origin: Zone::Graveyard,
+                }, then_body, else_body },
+            ] if else_body.is_empty() && matches!(then_body.as_slice(), [Operation::AddSourceCounters {
+                kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, count: 1
+            }]))));
+        let mut wrong = node;
+        wrong["result"]["source_counter"]["amount"] = json!(2);
+        assert!(lower(&wrong).is_err());
     }
 
     #[test]

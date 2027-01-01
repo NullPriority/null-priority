@@ -14,6 +14,24 @@ struct CounterLane {
 }
 
 impl State {
+    /// All live time-counter permanents and suspended cards, or the subset
+    /// belonging to a time traveler. Each exact public occurrence appears once.
+    pub(crate) fn time_counter_cohort(&self, actor: Option<crate::game::state::SeatId>) -> Vec<ObjectRef> {
+        let mut subjects = self.cards().filter(|card| {
+            card.counters.get(CounterKind::Time.name()).is_some_and(|&count| count > 0)
+                && match card.zone {
+                    Zone::Battlefield => !card.phased_out && actor.is_none_or(|seat| card.controller == seat),
+                    Zone::Exile => !card.face_down && actor.is_none_or(|seat| card.owner == seat)
+                        && self.has_live_suspended(card.owner, card.reference()),
+                    _ => false,
+                }
+        }).map(|card| card.reference()).collect::<Vec<_>>();
+        subjects.sort_unstable();
+        subjects
+    }
+}
+
+impl State {
     pub(crate) fn counter_subject_is_live(&self, card: &Card, counter: CounterKind) -> bool {
         if card.zone == Zone::Battlefield {
             return !card.phased_out;

@@ -315,7 +315,7 @@ pub(crate) fn reconcile_amass_populate_keywords(
         for body in ability.all_instruction_bodies() {
             let _ = visit_instruction_paths(body, |_, op| match op {
                 Operation::Amass { .. } => has_amass = true,
-                Operation::Populate => has_populate = true,
+                Operation::Populate | Operation::PopulateWithHasteAndCleanup => has_populate = true,
                 _ => {}
             });
         }
@@ -854,6 +854,57 @@ fn is_ninjutsu_keyword_activation(
     predicate == &expected_predicate
 }
 
+#[test]
+fn exact_keyword_results_distinguish_manifest_doubling_suspect_and_regeneration() {
+    use _np_rules_native::game::artifacts::instruction::{
+        EventPlusOneCounterAmount, ReanimateCreatureRider,
+    };
+    let actual = |label: &str, op| {
+        let host = crate::lowering::make_ability(
+            "fixture:result".into(), AbilityKind::Spell, vec![], vec![op], None, vec![], None,
+        );
+        let mut compiled = BTreeSet::new();
+        reconcile_verified_op_keywords(&BTreeSet::from([label.into()]), &[host], &mut compiled);
+        compiled.contains(label)
+    };
+    assert!(actual("manifest", Operation::ManifestForTargetController { dread: false }));
+    assert!(!actual("manifest", Operation::ManifestForTargetController { dread: true }));
+    assert!(actual("double", Operation::AddEventPlusOneCounters {
+        amount: EventPlusOneCounterAmount::ExistingOnAttachedAttacker,
+    }));
+    assert!(!actual("double", Operation::AddEventPlusOneCounters {
+        amount: EventPlusOneCounterAmount::CombatDamage,
+    }));
+    assert!(actual("suspect", Operation::ReanimateOwnCreatureWithRider {
+        rider: ReanimateCreatureRider::Suspect,
+    }));
+    assert!(!actual("suspect", Operation::ClearSuspected { predicate: None }));
+    assert!(actual("regenerate", Operation::RegenerateControlledCreatures));
+    assert!(!actual("regenerate", Operation::Destroy { target: 0 }));
+}
+
+fn is_attached_transform_prohibition(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::{ObjectPredicate, RecipientBinding};
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use _np_rules_native::game::state::Zone;
+    let expected = ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+    };
+    matches!(&ability.kind, AbilityKind::QualifiedContinuous { modifier }
+        if modifier.condition.is_none()
+            && matches!(&modifier.base.recipients, RecipientBinding::AttachedObject { predicate }
+                if predicate == &expected)
+            && modifier.declaration_rules == [
+                DeclarationRestriction::CantAttackOrBlock, DeclarationRestriction::CantTransform,
+            ])
+}
+
+fn exert_mana_keyword(activation: &_np_rules_native::game::artifacts::ActivationSpec) -> bool {
+    use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+    activation.requirements.mana_aftermath == Some(ManaAftermath::ExertSource)
+        && activation.validate_for_version(None, 6).is_ok()
+}
+
 /// Reconcile mechanic keywords strictly corroborated by the exact lowered `Operation`
 /// or `ActivationUseLimit::ExhaustOnce` on the card (zero false positives).
 pub(crate) fn reconcile_verified_op_keywords(
@@ -918,6 +969,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                     | Operation::ManifestTopTwo
                     | Operation::ManifestHand
                     | Operation::ManifestTopAttachSourceAsAura
+                    | Operation::ManifestForTargetController { dread: false }
             )))
     {
         actual_keywords.insert("manifest".to_string());
@@ -935,6 +987,9 @@ pub(crate) fn reconcile_verified_op_keywords(
                     Operation::Suspect { .. }
                         | Operation::SuspectSource
                         | Operation::SuspectSourceAttachment
+                        | Operation::ReanimateOwnCreatureWithRider {
+                            rider: _np_rules_native::game::artifacts::instruction::ReanimateCreatureRider::Suspect,
+                        }
                 )
             })
         })
@@ -979,6 +1034,9 @@ pub(crate) fn reconcile_verified_op_keywords(
                     op,
                     Operation::MultiplyStats { factor: 2, .. }
                         | Operation::DoubleCountersOnTargets { .. }
+                        | Operation::AddEventPlusOneCounters {
+                            amount: _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount::ExistingOnAttachedAttacker,
+                        }
                         | Operation::SetLifeTotal {
                             value: _np_rules_native::game::artifacts::instruction::SetLifeTotalValue::TwiceCurrent,
                             ..
@@ -1003,7 +1061,7 @@ pub(crate) fn reconcile_verified_op_keywords(
     // at execution. Its transformed flag alone cannot attest the keyword.
     if expected_keywords.contains("transform")
         && abilities.iter().any(|a| {
-            ability_contains_op(a, &|op| {
+            is_attached_transform_prohibition(a) || ability_contains_op(a, &|op| {
                 matches!(
                     op,
                     Operation::Transform { .. }
@@ -1060,6 +1118,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                     Operation::Regenerate { .. }
                         | Operation::RegenerateSource
                         | Operation::RegenerateSourceAttachment { .. }
+                        | Operation::RegenerateControlledCreatures
                 )
             })
         })
@@ -1125,7 +1184,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                 AbilityKind::Activated { activation }
                     if activation.requirements.source_payment == Some(
                         _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment::Exert
-                    )
+                    ) || exert_mana_keyword(activation)
             )))
     {
         actual_keywords.insert("exert".to_string());
@@ -1170,6 +1229,87 @@ pub(crate) fn reconcile_phase6_keywords(
     reconcile_unearth_keyword(expected_keywords, abilities, actual_keywords);
     reconcile_embalm_eternalize_keywords(expected_keywords, abilities, actual_keywords);
     reconcile_verified_op_keywords(expected_keywords, abilities, actual_keywords);
+    reconcile_equipment_manifest_keywords(expected_keywords, oracle_text, abilities, actual_keywords);
+    reconcile_controller_turn_jump(expected_keywords, oracle_text, abilities, actual_keywords);
+}
+
+fn reconcile_equipment_manifest_keywords(
+    expected: &BTreeSet<String>, oracle_text: &str, abilities: &[AbilityDefinition], actual: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::TriggerEvent;
+    const CLAUSE: &str = "When this Equipment enters, manifest dread, then attach this Equipment to that creature.";
+    if expected.contains("manifest dread")
+        && oracle_text.lines().any(|line| line == CLAUSE || line.strip_prefix(CLAUSE)
+            .is_some_and(|suffix| suffix.starts_with(" (Look at the top two cards of your library.")))
+        && abilities.iter().any(|ability|
+            matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield })
+                && ability.targets.is_empty() && ability.target_groups.is_empty()
+                && !ability.has_mode_shape() && ability.costs.is_none()
+                && ability.instructions == [Operation::ManifestDreadAttachSource])
+    {
+        actual.insert("manifest dread".into());
+        if expected.contains("manifest") {
+            actual.insert("manifest".into());
+        }
+    }
+}
+
+#[test]
+fn attached_manifest_and_jump_keyword_reconciliation_require_executable_source_shapes() {
+    use serde_json::{from_value, json};
+    use _np_rules_native::game::artifacts::TriggerEvent;
+
+    let mut ability: AbilityDefinition = from_value(json!({
+        "id": "fixture:trigger", "kind": {"kind": "spell"}, "targets": [], "instructions": []
+    })).unwrap();
+    let expected = BTreeSet::from(["manifest".into(), "manifest dread".into()]);
+    let oracle = "When this Equipment enters, manifest dread, then attach this Equipment to that creature.";
+    ability.instructions = vec![Operation::ManifestDreadAttachSource];
+    let mut actual = BTreeSet::new();
+    reconcile_equipment_manifest_keywords(&expected, oracle, &[ability.clone()], &mut actual);
+    assert!(actual.is_empty());
+    ability.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+    reconcile_equipment_manifest_keywords(&expected, oracle, &[ability.clone()], &mut actual);
+    assert_eq!(actual, expected);
+
+    let expected = BTreeSet::from(["jump".into()]);
+    let oracle = "Jump — During your turn, This Creature has flying.";
+    let modifier = from_value(json!({
+        "base": {
+            "recipients": {"kind": "source_object", "predicate": {"zones": ["battlefield"]}},
+            "modifier": {"power": 0, "toughness": 0, "keywords": ["flying"]}
+        },
+        "condition": {"kind": "controller_turn"}
+    })).unwrap();
+    ability.instructions.clear();
+    ability.kind = AbilityKind::QualifiedContinuous { modifier };
+    actual.clear();
+    reconcile_controller_turn_jump(&expected, oracle, &[ability.clone()], &mut actual);
+    assert_eq!(actual, expected);
+    let AbilityKind::QualifiedContinuous { modifier } = &mut ability.kind else { unreachable!() };
+    modifier.condition = None;
+    actual.clear();
+    reconcile_controller_turn_jump(&expected, oracle, &[ability], &mut actual);
+    assert!(actual.is_empty());
+}
+
+fn reconcile_controller_turn_jump(
+    expected: &BTreeSet<String>, oracle_text: &str, abilities: &[AbilityDefinition], actual: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::{Keyword, RecipientBinding};
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    if expected.contains("jump")
+        && oracle_text.lines().any(|line| line.starts_with("Jump — During your turn, ")
+            && line.ends_with(" has flying."))
+        && abilities.iter().any(|ability| matches!(&ability.kind, AbilityKind::QualifiedContinuous { modifier }
+            if modifier.condition == Some(PublicCondition::ControllerTurn)
+                && matches!(modifier.base.recipients, RecipientBinding::SourceObject { .. })
+                && modifier.base.modifier == (_np_rules_native::game::layers::Modifier {
+                    keywords: vec![Keyword::Flying], ..Default::default()
+                })))
+    {
+        actual.insert("jump".into());
+    }
 }
 
 /// Reconcile CR 702.128a `embalm` and CR 702.129a `eternalize` strictly from a
@@ -2310,7 +2450,7 @@ mod tests {
 
         // --- discover (Discover and ShuffleTargetIntoLibraryThenOwnerDiscovers) ---
         let exp_disc: BTreeSet<String> = ["discover".to_string()].into_iter().collect();
-        let op = Operation::Discover { amount: AmountExpr::Fixed(4) };
+        let op = Operation::Discover { amount: AmountExpr::Fixed(4), tapped_treasure_difference: None };
         let mut actual = BTreeSet::new();
         reconcile_verified_op_keywords(
             &exp_disc, &[make_spell("discover", vec![op.clone()])], &mut actual,
