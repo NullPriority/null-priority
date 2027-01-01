@@ -1064,7 +1064,11 @@ pub(super) fn lower_self_zone_move(
             ab.active_zone == "graveyard"
                 && matches!(
                     ab.event.as_str(),
-                    "permanent.enter" | "land.enter" | "artifact.enter" | "creature.dies"
+                    "permanent.enter"
+                        | "land.enter"
+                        | "artifact.enter"
+                        | "creature.dies"
+                        | "spell.cast"
                 )
         })
         && targets.is_empty()

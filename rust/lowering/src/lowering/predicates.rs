@@ -1450,6 +1450,7 @@ fn lower_object_predicate_inner(
         controller_seat: None,
         is_source_attached_object: None,
         damage_history: None,
+        target_predicate: None,
         literal_name,
     };
     predicate

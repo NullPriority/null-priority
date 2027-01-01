@@ -1,5 +1,6 @@
 //! Executes one closed card instruction within the scheduler's transaction.
 
+pub(crate) mod bounded_hand_cast;
 pub(crate) mod cast_targeted_graveyard;
 pub(crate) mod connive;
 pub(crate) mod counter_placement;
@@ -115,7 +116,7 @@ pub mod copy_transform;
 pub mod static_permissions;
 pub mod action_permission_rules;
 pub mod opening_hand_reveal;
-pub(crate) use turn_result::{extra_turn_beneficiary, turn_skip_plan};
+pub(crate) use turn_result::{extra_turn_beneficiary, turn_skip_request};
 mod zone_results;
 pub(crate) use optional::OptionalAnswer;
 
@@ -392,6 +393,9 @@ enum PendingInstruction {
         continuation: events::DestructionContinuation,
         path: InstructionPath,
     },
+    BoundedHandCast {
+        request: bounded_hand_cast::BoundedHandCastRequest,
+    },
     CastTargetedGraveyard {
         request: cast_targeted_graveyard::CastTargetedGraveyardRequest,
     },
@@ -441,6 +445,7 @@ impl PendingInstruction {
             Self::ChooseExiledForPlay { request } => Some(request.path()),
             Self::DestroyAllReplacement { path, .. } => Some(path),
             Self::MadnessCast { path, .. } => Some(path),
+            Self::BoundedHandCast { request } => Some(request.path()),
             Self::CastTargetedGraveyard { request } => Some(request.path()),
             Self::Discover { request } => Some(request.path()),
             Self::DamageThenReanimate { path, .. } => Some(path),
@@ -539,7 +544,7 @@ impl EffectContinuation {
             }
             PendingInstruction::Draw { request } => scheduler::zone_choice_slot(request.choice())?,
             PendingInstruction::Private { request } => request.slot(state, catalog, entry)?,
-            PendingInstruction::Apnap { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::Apnap { request } => return request.slots(state, catalog, entry),
             PendingInstruction::CommittedSacrifice { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::RevealedAura { choice, .. } => target_reveal::aura_slot(choice),
             PendingInstruction::Soulbond { request } => {
@@ -709,6 +714,7 @@ impl EffectContinuation {
                 scheduler::destruction_replacement_slot(continuation.choice())
             }
             PendingInstruction::MadnessCast { .. } => madness_cast_slot(),
+            PendingInstruction::BoundedHandCast { request } => request.choice_slot(),
             PendingInstruction::CastTargetedGraveyard { request } => request.choice_slot(),
             PendingInstruction::Discover { .. } => discover::choice_slot(),
             PendingInstruction::ReturnOwnCommanderToHand { request } => request.choice_slot(),
@@ -876,6 +882,7 @@ impl EffectContinuation {
                 continuation.choice().actor
             }
             PendingInstruction::MadnessCast { .. } => self.frame.controller,
+            PendingInstruction::BoundedHandCast { request } => request.actor(),
             PendingInstruction::CastTargetedGraveyard { request } => request.actor(),
             PendingInstruction::Discover { request } => request.actor(),
             PendingInstruction::ReturnOwnCommanderToHand { request } => request.actor(),
@@ -919,9 +926,11 @@ fn stack_activation(kind: &AbilityKind) -> bool {
 
 pub fn uses_trigger_context(ability: &AbilityDefinition) -> bool {
     ability.instructions.iter().any(|instruction| {
-        matches!(instruction, Operation::DamageTo { .. })
-            || matches!(ability.kind, AbilityKind::Triggered { .. })
-                && instruction.uses_damage_source()
+        matches!(
+            instruction,
+            Operation::DamageTo { .. } | Operation::DamageToAmount { .. }
+        ) || matches!(ability.kind, AbilityKind::Triggered { .. })
+            && instruction.uses_damage_source()
     })
 }
 
@@ -992,7 +1001,9 @@ fn resolution_ability<'a>(
         (&entry.object.kind, &ability.kind),
         (
             StackKind::Spell,
-            AbilityKind::Spell | AbilityKind::OverloadedSpell { .. }
+            AbilityKind::Spell
+                | AbilityKind::OverloadedSpell { .. }
+                | AbilityKind::CleavedSpell { .. }
         ) | (StackKind::TriggeredAbility, AbilityKind::Triggered { .. })
     ) && !(entry.object.kind == StackKind::ActivatedAbility && stack_activation(&ability.kind))
     {
@@ -1006,6 +1017,14 @@ fn resolution_ability<'a>(
     if overloaded != matches!(ability.kind, AbilityKind::OverloadedSpell { .. }) {
         return Err(invalid_state(
             "spell body contradicts its sealed Overload method",
+        ));
+    }
+    let cleaved = entry.paid_cost.as_ref().is_some_and(|paid| {
+        paid.declaration.cast_method == super::artifacts::cast_permissions::CastMethod::Cleave
+    });
+    if cleaved != matches!(ability.kind, AbilityKind::CleavedSpell { .. }) {
+        return Err(invalid_state(
+            "spell body contradicts its sealed Cleave method",
         ));
     }
     Ok(Some(ability))
@@ -1084,7 +1103,111 @@ pub(crate) fn reflexive_trigger_parts(
     }
 }
 
+enum SpliceStep {
+    Exhausted,
+    Frame(StackEntry),
+}
+
+fn splice_host_counts(
+    ability: Option<&AbilityDefinition>,
+    entry: &StackEntry,
+) -> Result<(usize, usize), Error> {
+    let Some(ability) = ability else {
+        return Ok((0, 0));
+    };
+    let parts = checked_mode_parts(ability, entry)?;
+    let declared = entry
+        .paid_cost
+        .as_ref()
+        .map_or(entry.triggered_target_groups.as_slice(), |paid| {
+            paid.declaration.target_groups.as_slice()
+        });
+    let mut inst_len = 0usize;
+    let mut target_len = 0usize;
+    for part in parts {
+        inst_len = inst_len.saturating_add(part.instructions.len());
+        target_len = target_len.saturating_add(part.targets.len());
+        for group in part.target_groups {
+            let actual = actions::bound_group(declared, &entry.object.targets, group.id)?;
+            target_len = target_len.saturating_add(actual.len());
+        }
+    }
+    Ok((inst_len, target_len))
+}
+
+fn splice_step_frame(
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Option<SpliceStep>, Error> {
+    let Some(paid) = entry.paid_cost.as_ref() else {
+        return Ok(None);
+    };
+    if paid.declaration.splice_paid.is_empty() {
+        return Ok(None);
+    }
+    let host_ability = resolution_ability(catalog, entry)?;
+    let (host_inst_len, host_target_len) = splice_host_counts(host_ability, entry)?;
+    if entry.instruction < host_inst_len {
+        return Ok(None);
+    }
+    let mut inst_cursor = host_inst_len;
+    let mut target_cursor = host_target_len;
+    for sp in &paid.declaration.splice_paid {
+        let sp_card = catalog
+            .card(&sp.card)
+            .ok_or_else(|| invalid_state("spliced card definition missing from catalog"))?;
+        let sp_ability = sp_card
+            .spell_ability()
+            .ok_or_else(|| invalid_state("spliced card lacks an authored spell ability"))?;
+        let sp_inst_len = sp_ability.instructions.len();
+        let sp_target_len = sp_ability.targets.len();
+        let target_end = target_cursor
+            .checked_add(sp_target_len)
+            .filter(|&end| end <= entry.object.targets.len())
+            .ok_or_else(|| invalid_state("resolving entry lost its spliced target slots"))?;
+        if entry.instruction < inst_cursor.saturating_add(sp_inst_len) {
+            let mut scoped = entry.clone();
+            scoped.object.program = scheduler::ProgramRef {
+                card: sp_card.id.clone(),
+                ability: Some(sp_ability.id.clone()),
+            };
+            scoped.object.targets = entry.object.targets[target_cursor..target_end].to_vec();
+            scoped.instruction = entry.instruction - inst_cursor;
+            scoped.paid_cost = None;
+            return Ok(Some(SpliceStep::Frame(scoped)));
+        }
+        inst_cursor = inst_cursor.saturating_add(sp_inst_len);
+        target_cursor = target_end;
+    }
+    Ok(Some(SpliceStep::Exhausted))
+}
+
+fn rebind_pending_frame(mut progress: EffectProgress, entry: &StackEntry) -> EffectProgress {
+    if let EffectProgress::Pending(decision) = &mut progress {
+        decision.continuation.frame = InstructionFrame::from(entry);
+    }
+    progress
+}
+
+fn splice_extra_target_count(
+    catalog: &Catalog,
+    splice_paid: &[super::artifacts::cost::SplicePayment],
+) -> Result<usize, Error> {
+    let mut count = 0usize;
+    for sp in splice_paid {
+        let sp_card = catalog
+            .card(&sp.card)
+            .ok_or_else(|| invalid_state("spliced card definition missing from catalog"))?;
+        let sp_ability = sp_card
+            .spell_ability()
+            .ok_or_else(|| invalid_state("spliced card lacks an authored spell ability"))?;
+        count = count.saturating_add(sp_ability.targets.len());
+    }
+    Ok(count)
+}
+
 fn target_bindings<'a>(
+    catalog: &'a Catalog,
     ability: Option<&'a AbilityDefinition>,
     entry: &'a StackEntry,
 ) -> Result<Vec<&'a TargetRequirement>, Error> {
@@ -1127,6 +1250,17 @@ fn target_bindings<'a>(
             }
         }
     }
+    if let Some(paid) = entry.paid_cost.as_ref() {
+        for sp in &paid.declaration.splice_paid {
+            let sp_card = catalog
+                .card(&sp.card)
+                .ok_or_else(|| invalid_state("spliced card definition missing from catalog"))?;
+            let sp_ability = sp_card
+                .spell_ability()
+                .ok_or_else(|| invalid_state("spliced card lacks an authored spell ability"))?;
+            requirements.extend(sp_ability.targets.iter());
+        }
+    }
     if entry.object.targets.len() != requirements.len() {
         return Err(invalid_state(
             "resolving entry lost its announced target slots",
@@ -1149,7 +1283,7 @@ pub fn resolution_target_count(
         ));
     }
     let ability = resolution_ability(catalog, entry)?;
-    let requirements = target_bindings(ability, entry)?;
+    let requirements = target_bindings(catalog, ability, entry)?;
     let requirement = requirements
         .get(index)
         .ok_or_else(|| invalid_state("target count names an undeclared occurrence"))?;
@@ -1163,9 +1297,36 @@ pub fn validate_resolution_targets(
     entry: &StackEntry,
 ) -> Result<bool, Error> {
     let ability = resolution_ability(catalog, entry)?;
-    let requirements = target_bindings(ability, entry)?;
+    let requirements = target_bindings(catalog, ability, entry)?;
     if requirements.is_empty() {
         return Ok(true);
+    }
+    if entry.reflexive_body.is_empty() {
+        if let Some(ability) = ability {
+            let parts = checked_mode_parts(ability, entry)?;
+            let declared = entry
+                .paid_cost
+                .as_ref()
+                .map_or(entry.triggered_target_groups.as_slice(), |paid| {
+                    paid.declaration.target_groups.as_slice()
+                });
+            for part in parts {
+                if part
+                    .target_groups
+                    .iter()
+                    .any(|group| group.shared_permanent_type_group.is_some())
+                    && !actions::validate_resolution_shared_types(
+                        state,
+                        catalog,
+                        part.target_groups,
+                        declared,
+                        &entry.object.targets,
+                    )?
+                {
+                    return Ok(false);
+                }
+            }
+        }
     }
     let context = bindings::target_context(entry);
     for (requirement, target) in requirements.into_iter().zip(&entry.object.targets) {
@@ -1181,15 +1342,30 @@ fn current_instruction<'a>(
     entry: &StackEntry,
 ) -> Result<Option<mode_body::AdmittedInstruction<'a>>, Error> {
     let Some(ability) = resolution_ability(catalog, entry)? else {
-        target_bindings(None, entry)?;
+        target_bindings(catalog, None, entry)?;
         if entry.instruction == 0 {
             return Ok(None);
         }
         return Err(invalid_state("entry has no authored instruction"));
     };
+    if ability.has_mode_shape()
+        && entry.triggered_modes.is_empty()
+        && entry.paid_cost.is_none()
+        && ability.effective_mode_bounds().is_some_and(|(min, _)| min == 0)
+    {
+        return Ok(None);
+    }
     if selected_modes(entry).len() <= 1 && entry.triggered_modes.is_empty() {
         let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
-        if ability.target_groups.is_empty() && body.targets.len() != entry.object.targets.len() {
+        let splice_target_count = entry
+            .paid_cost
+            .as_ref()
+            .map_or(Ok(0usize), |paid| {
+                splice_extra_target_count(catalog, &paid.declaration.splice_paid)
+            })?;
+        if ability.target_groups.is_empty()
+            && body.targets.len().saturating_add(splice_target_count) != entry.object.targets.len()
+        {
             return Err(invalid_state(
                 "resolving entry lost its announced target slots",
             ));
@@ -1652,7 +1828,7 @@ fn apply_public_zone_followup(
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(!arrivals.is_empty()));
             };
-            place_counters(state, entry, source, *counter, total)?;
+            place_counters(state, catalog, entry, source, *counter, total)?;
             Ok(completed(true))
         }
         PublicZoneFollowupAction::CreateTokenPerCard {
@@ -1869,7 +2045,7 @@ fn finish_destroy_all_with_followup(
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(destroyed_any));
             };
-            place_counters(state, entry, source, *counter, total)?;
+            place_counters(state, catalog, entry, source, *counter, total)?;
             Ok(completed(true))
         }
         DestroyAllFollowup::CreateTokenPerDestroyed { token, tapped } => {
@@ -2038,6 +2214,37 @@ fn movement_proposals(
         }
         // CR 400.3: always move to the card's owner's destination zone.
         let proposal = ZoneProposal::for_object(state, arrival, *destination, None)
+            .map_err(|error| effect_error(entry, error))?;
+        return Ok(vec![proposal]);
+    }
+    if matches!(
+        operation,
+        Operation::GrantCastPermission {
+            grant: crate::game::artifacts::instruction::CastPermissionGrant::LinkedSubtypeDeathCast {
+                phase: crate::game::artifacts::instruction::LinkedDeathCastPhase::Exile,
+                ..
+            },
+        }
+    ) {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state(
+                "linked subtype death exile requires artifact schema 6",
+            ));
+        }
+        let Some((arrival, expected_origin)) = resolve_event_card_arrival(state, entry)? else {
+            return Ok(Vec::new());
+        };
+        let Ok(card) = state.object(arrival) else {
+            // CR 400.7: object ceased to exist or changed incarnation.
+            return Ok(Vec::new());
+        };
+        if card.zone != expected_origin
+            || card.zone != Zone::Graveyard
+            || card.incarnation != arrival.incarnation
+        {
+            return Ok(Vec::new());
+        }
+        let proposal = ZoneProposal::for_object(state, arrival, Zone::Exile, None)
             .map_err(|error| effect_error(entry, error))?;
         return Ok(vec![proposal]);
     }
@@ -2501,6 +2708,7 @@ fn ordinary_zone_options(
         },
         enters_tapped,
         enters_transformed,
+        milled: false,
     })
 }
 
@@ -2594,6 +2802,20 @@ fn finish_zone_change(
                         .map_err(|error| effect_error(entry, error))?;
                         return Ok(completed(true));
                     }
+                    Operation::MoveSourceToOwnerZone {
+                        destination: Zone::Library,
+                        position: Some(crate::game::state::LibraryPosition::Shuffle),
+                    } => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("resumed source shuffle lost its single movement"));
+                        };
+                        if Some(arrival.previous) != entry.object.source {
+                            return Err(invalid_state("resumed shuffle lost its source"));
+                        }
+                        events::shuffle_library_for_effect(state, arrival.departure.owner, Some(arrival.event))
+                            .map_err(|error| effect_error(entry, error))?;
+                        return Ok(completed(true));
+                    }
                     Operation::MoveEventCardToOwnerZone {
                         destination: Zone::Library,
                         position: Some(crate::game::state::LibraryPosition::Shuffle),
@@ -2626,6 +2848,25 @@ fn finish_zone_change(
                         }
                         if let Some(source) = entry.object.source {
                             let _ = state.drain_exile_links_for_source(source, *lifetime);
+                        }
+                        return Ok(completed(!arrivals.is_empty()));
+                    }
+                    Operation::GrantCastPermission {
+                        grant: crate::game::artifacts::instruction::CastPermissionGrant::LinkedSubtypeDeathCast {
+                            phase: crate::game::artifacts::instruction::LinkedDeathCastPhase::Exile,
+                            ..
+                        },
+                    } => {
+                        if let Some(source) = entry.object.source
+                            && !arrivals.is_empty()
+                        {
+                            state
+                                .bind_card_exile_links(
+                                    source,
+                                    crate::game::state::ExileLinkLifetime::LinkedSourceEffect,
+                                    &arrivals,
+                                )
+                                .map_err(|error| effect_error(entry, error))?;
                         }
                         return Ok(completed(!arrivals.is_empty()));
                     }
@@ -3010,20 +3251,24 @@ fn execute_copy_until_end_of_turn(
 
 fn commit_counter_legs(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     legs: Vec<events::ResolvedCounterLeg>,
 ) -> Result<bool, Error> {
     if legs.is_empty() {
         return Ok(false);
     }
-    let prepared = events::prepare_resolved_counters(state, legs)
+    let prepared =
+        events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+            .map_err(|error| effect_error(entry, error))?;
+    let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))?;
-    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
-    Ok(true)
+    Ok(!receipts.is_empty())
 }
 
 fn place_counters(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     subject: ObjectRef,
     kind: CounterKind,
@@ -3034,6 +3279,7 @@ fn place_counters(
     }
     commit_counter_legs(
         state,
+        catalog,
         entry,
         vec![events::ResolvedCounterLeg {
             object: subject,
@@ -3130,7 +3376,7 @@ fn remove_all_counters(
             }
         }
     }
-    commit_counter_legs(state, entry, legs)
+    commit_counter_legs(state, catalog, entry, legs)
 }
 
 fn create_token_fight_opponents(
@@ -3174,11 +3420,13 @@ fn create_token_fight_opponents(
 
 fn place_explore_counter(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     subject: ObjectRef,
 ) -> Result<(), Error> {
     commit_counter_legs(
         state,
+        catalog,
         entry,
         vec![events::ResolvedCounterLeg {
             object: subject,
@@ -3215,7 +3463,7 @@ fn explore_source(
         .map_err(|error| effect_error(entry, error))?;
     let Some(&top_card) = top.first() else {
         // CR 701.44b: exploring with an empty library puts a +1/+1 counter on the creature.
-        place_explore_counter(state, entry, source)?;
+        place_explore_counter(state, catalog, entry, source)?;
         return Ok(true);
     };
     events::publish_selected_library_reveal(state, actor, &top, cause(entry))
@@ -3256,7 +3504,7 @@ fn explore_source(
         // Legacy Operation::Explore cannot suspend for the optional graveyard prompt;
         // use Operation::Library { instruction: LibraryInstruction::Explore { .. } }
         // for full CR 701.44a top-vs-graveyard selection.
-        place_explore_counter(state, entry, source)?;
+        place_explore_counter(state, catalog, entry, source)?;
     }
     Ok(true)
 }
@@ -3428,6 +3676,45 @@ fn create_token_for_with_base_pt(
 
 /// Execute an instruction with no outstanding decision. A suspended instruction
 /// remains on the same scheduler cursor until resumed through `resume_instruction`.
+/// Recover the exact movement committed by a final self-library instruction.
+/// An ordinary spell, copy, countered spell or fizzle cannot use this path.
+pub(crate) fn terminal_library_arrival(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Option<events::ZoneArrival>, Error> {
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::Spell
+        || entry.is_copy || !entry.targets_checked || entry.instruction == 0
+    {
+        return Ok(None);
+    }
+    let Some(source) = entry.object.source else { return Ok(None) };
+    if state.object(source).is_ok() { return Ok(None); }
+    let mut before = entry.clone();
+    before.instruction -= 1;
+    let Some(current) = current_instruction(catalog, &before)? else { return Ok(None) };
+    if !matches!(current.body.get(current.path.root()..), Some([Operation::MoveSourceToOwnerZone {
+        destination: Zone::Library,
+        position: Some(crate::game::state::LibraryPosition::Shuffle | crate::game::state::LibraryPosition::Bottom),
+    }])) {
+        return Ok(None);
+    }
+    let receipt = events::departure(state, source)
+        .ok_or_else(|| invalid_state("terminal library movement lost its departure"))?;
+    let event = events::event_at(state, receipt.event)
+        .ok_or_else(|| invalid_state("terminal library movement lost its event"))?;
+    if receipt.before.object != source || receipt.before.origin != Zone::Stack
+        || receipt.before.definition != entry.object.program.card || event.cause != cause(entry)
+        || !matches!(event.kind, events::EventKind::ZoneChanged {
+            from: Some(previous), origin: Zone::Stack, destination, ..
+        } if previous == source && destination == receipt.destination)
+    {
+        return Err(invalid_state("terminal spell movement differs from its resolving source"));
+    }
+    Ok(Some(events::ZoneArrival {
+        previous: source, object: receipt.arrival, destination: receipt.destination,
+        event: receipt.event, departure: receipt.before.clone(),
+    }))
+}
+
 pub fn resolve_next_instruction(
     state: &mut State,
     catalog: &Catalog,
@@ -3446,6 +3733,22 @@ pub fn resolve_next_instruction(
         let path = InstructionPath::flat(entry.instruction)
             .ok_or_else(|| invalid_state("reflexive instruction has no stable root path"))?;
         return execute_instruction(state, catalog, entry, operation, &path);
+    }
+    if let Some(splice) = splice_step_frame(catalog, entry)? {
+        return match splice {
+            SpliceStep::Exhausted => Ok(EffectProgress::Complete(InstructionOutcome::Exhausted)),
+            SpliceStep::Frame(scoped) => {
+                let Some(current) = current_instruction(catalog, &scoped)? else {
+                    return Ok(EffectProgress::Complete(InstructionOutcome::Exhausted));
+                };
+                let progress = if catalog.schema_version() >= 4 {
+                    execute_v4_path(state, catalog, &scoped, current.path)?
+                } else {
+                    execute_instruction(state, catalog, &scoped, current.operation, &current.path)?
+                };
+                Ok(rebind_pending_frame(progress, entry))
+            }
+        };
     }
     let Some(current) = current_instruction(catalog, entry)? else {
         return Ok(EffectProgress::Complete(InstructionOutcome::Exhausted));
@@ -3495,6 +3798,9 @@ fn execute_v4_path(
                         entry,
                         PendingInstruction::Private { request },
                     ));
+                }
+                if request.requires_prohibited_shuffle() {
+                    return request.commit_prohibited_shuffle(state, catalog, entry);
                 }
                 if request.has_nonempty_variable_window() {
                     return request.commit_empty_remainder(state, catalog, entry);
@@ -3576,6 +3882,91 @@ fn execute_v4_path(
     }
 }
 
+pub(super) fn enqueue_reflexive_operation(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    operation: &Operation,
+) -> Result<bool, Error> {
+    let Operation::ReflexiveTrigger {
+        controller,
+        target_schema_present: _,
+        targets,
+        target_groups,
+        body,
+        paid_x_binding,
+        mechanic_ids: _,
+    } = operation
+    else {
+        return Err(invalid_artifact(
+            "expected a reflexive_trigger operation",
+        ));
+    };
+    if catalog.schema_version() < 6 {
+        return Err(invalid_state(
+            "reflexive_trigger requires artifact schema 6",
+        ));
+    }
+    if body.is_empty() {
+        return Err(invalid_artifact(
+            "reflexive_trigger body must be non-empty",
+        ));
+    }
+    let seats = bindings::bound_player_set(state, entry, controller)?;
+    let seat = match seats.as_slice() {
+        [] => return Ok(false),
+        [seat] => *seat,
+        _ => {
+            return Err(invalid_state(
+                "reflexive_trigger requires a single live controller seat",
+            ));
+        }
+    };
+    let Some(ability) = entry.object.program.ability.clone() else {
+        return Err(invalid_state(
+            "reflexive_trigger requires an originating ability id",
+        ));
+    };
+    let Some(event_cause) = cause(entry).filter(|id| id.0 > 0) else {
+        return Err(invalid_state(
+            "reflexive_trigger requires a committed causal event id",
+        ));
+    };
+    let reflexive_paid_x = if *paid_x_binding {
+        entry
+            .paid_cost
+            .as_ref()
+            .and_then(|receipt| receipt.declaration.announced_x)
+            .or(entry.reflexive_paid_x)
+    } else {
+        None
+    };
+    let spec = events::TriggerSpec {
+        source: entry.object.source,
+        controller: seat,
+        card: entry.object.program.card.clone(),
+        ability,
+    };
+    // TriggerState::validate requires `discovery.is_some()` whenever
+    // `context` is non-None, and `enqueue_reflexive` stores `discovery: None`,
+    // so pass `TriggerContext::None` to preserve state invariants.
+    let payload = if !targets.is_empty() || !target_groups.is_empty() {
+        vec![operation.clone()]
+    } else {
+        body.clone()
+    };
+    events::enqueue_reflexive_trigger(
+        state,
+        spec,
+        event_cause,
+        events::TriggerContext::None,
+        payload,
+        reflexive_paid_x,
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
 fn execute_instruction(
     state: &mut State,
     catalog: &Catalog,
@@ -3583,6 +3974,35 @@ fn execute_instruction(
     operation: &Operation,
     path: &InstructionPath,
 ) -> Result<EffectProgress, Error> {
+    // CR 608.2b keeps a multi-target spell on the stack if any target is
+    // legal. An exchange still needs both endpoints (CR 701.10a). A
+    // targeted destruction cannot use a protected or transferred object.
+    if entry.instruction == 0 && path.children().is_empty()
+        && entry.reflexive_body.is_empty() && entry.object.targets.len() > 1
+    {
+        use crate::game::artifacts::instruction::ExchangePermanentRef;
+        let legal = |slot: u8| -> Result<bool, Error> {
+            Ok(bindings::legal_target_object(state, catalog, entry, usize::from(slot))?.is_some())
+        };
+        match operation {
+            Operation::ExchangePermanentControl { left, right } => {
+                for endpoint in [left, right] {
+                    if let ExchangePermanentRef::Target { slot } = endpoint && !legal(*slot)? {
+                        return Ok(completed(false));
+                    }
+                }
+            }
+            Operation::DestructionBatch { batch } => {
+                if let crate::game::artifacts::RecipientRef::AnnouncedTarget { slot } = &batch.recipients
+                    && !legal(*slot)?
+                {
+                    return Ok(completed(false));
+                }
+            }
+            Operation::Destroy { target } if !legal(*target)? => return Ok(completed(false)),
+            _ => {}
+        }
+    }
     if entry.reflexive_body.is_empty()
         && let Some(progress) = normalized::execute(state, catalog, entry, path)?
     {
@@ -3630,7 +4050,9 @@ fn execute_instruction(
                     | Operation::Suspect { .. }
                     | Operation::ManifestTop
                     | Operation::ManifestDread
+                    | Operation::ManifestTopAttachSourceAsAura
                     | Operation::KinshipReveal { .. }
+                    | Operation::BoundedHandCast { .. }
                     | Operation::Discover { .. }
                     | Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
                     | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
@@ -3677,6 +4099,7 @@ fn execute_instruction(
                     | Operation::DestroyTargets { .. }
                     | Operation::MoveCounters { .. }
                     | Operation::CopyUntilEndOfTurn { .. }
+                    | Operation::GrantNextSpellCostReduction { .. }
                     | Operation::SwitchPowerToughness { .. }
                     | Operation::RequireBlockingThisCombat { .. }
                     | Operation::RemoveFromCombat { .. }
@@ -3723,6 +4146,7 @@ fn execute_instruction(
         Operation::AllocatedDamage { .. }
         | Operation::Damage { .. }
         | Operation::DamageTo { .. }
+        | Operation::DamageToAmount { .. }
         | Operation::DamageAmount { .. }
         | Operation::DamageBatch { .. }
         | Operation::CreaturePowerDamage { .. }
@@ -3926,13 +4350,13 @@ fn execute_instruction(
             return Ok(completed(changed));
         }
         Operation::AddCounters { kind, count, .. } => {
-            place_counters(state, entry, object_operand(target)?, *kind, *count)?;
+            place_counters(state, catalog, entry, object_operand(target)?, *kind, *count)?;
         }
         Operation::AddSourceCounters { kind, count } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
-            place_counters(state, entry, source, *kind, *count)?;
+            place_counters(state, catalog, entry, source, *kind, *count)?;
         }
         Operation::AddEventObjectCounters {
             binding,
@@ -3942,14 +4366,14 @@ fn execute_instruction(
             let Some(object) = bindings::event_counter_object(state, entry, *binding) else {
                 return Ok(completed(false));
             };
-            place_counters(state, entry, object, *kind, *count)?;
+            place_counters(state, catalog, entry, object, *kind, *count)?;
         }
         Operation::AddCountersAmount { kind, amount, .. } => {
             let count = amounts::magnitude(state, catalog, entry, amount)?;
             if count == 0 {
                 return Ok(completed(false));
             }
-            place_counters(state, entry, object_operand(target)?, *kind, count)?;
+            place_counters(state, catalog, entry, object_operand(target)?, *kind, count)?;
         }
         Operation::AddSourceCountersAmount { kind, amount } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
@@ -3959,7 +4383,7 @@ fn execute_instruction(
             if count == 0 {
                 return Ok(completed(false));
             }
-            place_counters(state, entry, source, *kind, count)?;
+            place_counters(state, catalog, entry, source, *kind, count)?;
         }
         Operation::CreateToken {
             token,
@@ -4006,6 +4430,27 @@ fn execute_instruction(
             for seat in seats {
                 publish_draws_to(state, catalog, entry, seat, *amount)?;
             }
+        }
+        Operation::DrawControllerAndOpponents {
+            controller_amount,
+            opponent_amount,
+        } => {
+            let actor = entry.object.controller;
+            let plan: Vec<(SeatId, u32)> = scheduler::apnap_order(state)
+                .into_iter()
+                .map(|seat| {
+                    let amt = if seat == actor {
+                        *controller_amount
+                    } else {
+                        *opponent_amount
+                    };
+                    (seat, amt)
+                })
+                .collect();
+            if plan.is_empty() {
+                return Ok(completed(false));
+            }
+            return draws::start_many(state, catalog, entry, plan);
         }
         Operation::CreateTokenAttackThisCombat { token } => {
             tokens::create(
@@ -4057,11 +4502,11 @@ fn execute_instruction(
                 .token(token)
                 .ok_or_else(|| invalid_state("missing token definition for dynamic P/T token"))?;
             let base_power = match power_expr {
-                Some(expr) => amounts::signed_value(state, catalog, entry, expr)?,
+                Some(expr) => tokens::token_base_stat(state, catalog, entry, expr)?,
                 None => def.power.unwrap_or(0),
             };
             let base_toughness = match toughness_expr {
-                Some(expr) => amounts::signed_value(state, catalog, entry, expr)?,
+                Some(expr) => tokens::token_base_stat(state, catalog, entry, expr)?,
                 None => def.toughness.unwrap_or(0),
             };
             return create_token_for_with_base_pt(
@@ -4862,7 +5307,7 @@ fn execute_instruction(
             let Some((_, chosen)) = best else {
                 return Ok(completed(false));
             };
-            place_counters(state, entry, chosen, CounterKind::PlusOnePlusOne, *amount)?;
+            place_counters(state, catalog, entry, chosen, CounterKind::PlusOnePlusOne, *amount)?;
         }
         Operation::AcquireMonarch { recipient } => {
             let Some(player) = batch::bound_player(state, catalog, entry, recipient)? else {
@@ -4897,6 +5342,11 @@ fn execute_instruction(
         } => {
             return crate::game::effects::counter_placement::execute_place_counters_on_set(
                 state, catalog, entry, predicate, *kind, *count,
+            );
+        }
+        Operation::DoubleCountersOnSet { predicate, kind } => {
+            return crate::game::effects::counter_placement::execute_double_counters_on_set(
+                state, catalog, entry, predicate, *kind,
             );
         }
         Operation::PlacePlayerCountersAmount {
@@ -5421,7 +5871,7 @@ fn execute_instruction(
                 catalog,
                 entry,
                 *color,
-                *followup,
+                followup.clone(),
             )? {
                 Some(request) => {
                     Ok(pending_effect(entry, PendingInstruction::RevealColoredHand { request }))
@@ -5431,7 +5881,7 @@ fn execute_instruction(
                     catalog,
                     entry,
                     entry.object.controller,
-                    *followup,
+                    followup,
                     0,
                 ),
             };
@@ -5477,7 +5927,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             }
             if *amount > 0 {
-                place_counters(state, entry, source, CounterKind::PlusOnePlusOne, *amount)?;
+                place_counters(state, catalog, entry, source, CounterKind::PlusOnePlusOne, *amount)?;
             }
             state
                 .commit_permanent_status_change(
@@ -5498,7 +5948,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             }
             if *amount > 0 {
-                place_counters(state, entry, source, CounterKind::PlusOnePlusOne, *amount)?;
+                place_counters(state, catalog, entry, source, CounterKind::PlusOnePlusOne, *amount)?;
             }
             state
                 .commit_permanent_status_change(
@@ -5740,6 +6190,16 @@ fn execute_instruction(
                 cause(entry),
             )?;
             return Ok(completed(res.is_some()));
+        }
+        Operation::ManifestTopAttachSourceAsAura => {
+            let changed = crate::game::effects::manifest::execute_manifest_top_attach_source_as_aura(
+                state,
+                catalog,
+                entry.object.source,
+                entry.object.controller,
+                cause(entry),
+            )?;
+            return Ok(completed(changed));
         }
         Operation::ManifestDread => {
             let actor = entry.object.controller;
@@ -6129,7 +6589,7 @@ fn execute_instruction(
                     cause: None,
                 });
             }
-            return Ok(completed(commit_counter_legs(state, entry, legs)?));
+            return Ok(completed(commit_counter_legs(state, catalog, entry, legs)?));
         }
         Operation::CounterContextStack { destination } => {
             let events::TriggerContext::Cast { spell, .. } = entry.trigger_context else {
@@ -6465,8 +6925,18 @@ fn execute_instruction(
             .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(event.is_some()));
         }
-        Operation::MoveEventCardToOwnerZone { .. } | Operation::ExileDeathArrivals => {
+        Operation::MoveEventCardToOwnerZone { .. }
+        | Operation::ExileDeathArrivals
+        | Operation::GrantCastPermission {
+            grant: crate::game::artifacts::instruction::CastPermissionGrant::LinkedSubtypeDeathCast {
+                phase: crate::game::artifacts::instruction::LinkedDeathCastPhase::Exile,
+                ..
+            },
+        } => {
             return start_zone_change(state, catalog, entry, operation, None, path);
+        }
+        Operation::GrantCastPermission { grant } => {
+            return cast_permissions::execute_grant_cast_permission(state, catalog, entry, grant);
         }
         Operation::ExileDeathArrivalsThenReturnTargetToHand { target } => {
             return conditional_zone_moves::execute_exile_death_arrivals_then_return_target_to_hand(
@@ -6486,6 +6956,25 @@ fn execute_instruction(
         Operation::ExileTopAndChooseForPlay { count, duration } => {
             return exile_top_choose::execute_exile_top_and_choose_for_play(
                 state, catalog, entry, *count, *duration, path,
+            );
+        }
+        Operation::BoundedHandCast {
+            origin,
+            limit,
+            types_any,
+            exclude_land,
+            or_put_land_onto_battlefield,
+        } => {
+            return bounded_hand_cast::execute_bounded_hand_cast(
+                state,
+                catalog,
+                entry,
+                *origin,
+                limit,
+                types_any,
+                *exclude_land,
+                *or_put_land_onto_battlefield,
+                path,
             );
         }
         Operation::CastTargetedGraveyardSpell {
@@ -6852,7 +7341,7 @@ fn execute_instruction(
             if counters == 0 {
                 return Ok(completed(false));
             }
-            place_counters(state, entry, source, CounterKind::Charge, counters)?;
+            place_counters(state, catalog, entry, source, CounterKind::Charge, counters)?;
             return Ok(completed(true));
         }
         Operation::Incubate {
@@ -6894,7 +7383,7 @@ fn execute_instruction(
                         cause: cause(entry),
                     })
                     .collect();
-                commit_counter_legs(state, entry, legs)?;
+                commit_counter_legs(state, catalog, entry, legs)?;
             }
             return Ok(completed(true));
         }
@@ -6953,7 +7442,7 @@ fn execute_instruction(
                         cause: None,
                     })
                     .collect();
-                commit_counter_legs(state, entry, legs)?;
+                commit_counter_legs(state, catalog, entry, legs)?;
             }
             return Ok(completed(true));
         }
@@ -7104,8 +7593,9 @@ fn execute_instruction(
             if legs.is_empty() {
                 return Ok(completed(false));
             }
-            let prepared = events::prepare_resolved_counters(state, legs)
-                .map_err(|error| effect_error(entry, error))?;
+            let prepared =
+                events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+                    .map_err(|error| effect_error(entry, error))?;
             let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(!receipts.is_empty()));
@@ -7312,8 +7802,9 @@ fn execute_instruction(
             if legs.is_empty() {
                 return Ok(completed(false));
             }
-            let prepared = events::prepare_resolved_counters(state, legs)
-                .map_err(|error| effect_error(entry, error))?;
+            let prepared =
+                events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+                    .map_err(|error| effect_error(entry, error))?;
             let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(!receipts.is_empty()));
@@ -7364,78 +7855,88 @@ fn execute_instruction(
         Operation::CopyUntilEndOfTurn { scope, duration } => {
             return execute_copy_until_end_of_turn(state, catalog, entry, scope, *duration);
         }
-        Operation::ReflexiveTrigger {
-            controller,
-            target_schema_present: _,
-            targets,
-            target_groups,
-            body,
-            paid_x_binding,
-            mechanic_ids: _,
-        } => {
+        Operation::GrantNextSpellCostReduction { grants } => {
+            use crate::game::artifacts::instruction::{
+                NextSpellCostAmount, NextSpellCostDuration, SourceCostCharacteristic,
+            };
             if catalog.schema_version() < 6 {
                 return Err(invalid_state(
-                    "reflexive_trigger requires artifact schema 6",
+                    "grant_next_spell_cost_reduction requires artifact schema 6",
                 ));
             }
-            if body.is_empty() {
-                return Err(invalid_artifact(
-                    "reflexive_trigger body must be non-empty",
-                ));
+            let actor = entry.object.controller;
+            for grant in grants {
+                grant.validate()?;
+                let (generic_reduction, opponent_count) = match &grant.amount {
+                    NextSpellCostAmount::Fixed { amount } => (Some(u32::from(*amount)), false),
+                    NextSpellCostAmount::PublicQuery { query } => {
+                        let frame = layers::CharacteristicRead::new(state, catalog);
+                        let match_ctx = layers::MatchContext {
+                            controller: actor,
+                            source: entry.object.source,
+                        };
+                        let mut count: u32 = 0;
+                        for card in state.battlefield() {
+                            if card.phased_out {
+                                continue;
+                            }
+                            if let Some(facts) = frame.current(card.reference())?
+                                && layers::predicates::matches_with_state(
+                                    state, catalog, card, &facts, query, match_ctx,
+                                )
+                            {
+                                count = count.saturating_add(1);
+                            }
+                        }
+                        (Some(count), false)
+                    }
+                    NextSpellCostAmount::SourceCharacteristic { characteristic } => {
+                        let raw = match entry.object.source {
+                            Some(source) => {
+                                if let Some(facts) =
+                                    layers::current_characteristics(state, catalog, source)?
+                                {
+                                    match characteristic {
+                                        SourceCostCharacteristic::Power => facts.power,
+                                        SourceCostCharacteristic::Toughness => facts.toughness,
+                                    }
+                                } else {
+                                    state
+                                        .object_lki(source)
+                                        .ok()
+                                        .and_then(|lki| catalog.card(&lki.definition))
+                                        .and_then(|def| match characteristic {
+                                            SourceCostCharacteristic::Power => def.power,
+                                            SourceCostCharacteristic::Toughness => def.toughness,
+                                        })
+                                }
+                            }
+                            None => None,
+                        };
+                        (Some(raw.unwrap_or(0).max(0) as u32), false)
+                    }
+                    NextSpellCostAmount::OpponentCount => (None, true),
+                    NextSpellCostAmount::WithoutManaCost => (None, false),
+                };
+                let until_controller_next_turn =
+                    grant.duration == NextSpellCostDuration::UntilNextTurn;
+                state
+                    .grant_next_spell_cost(
+                        actor,
+                        grant.predicate.clone(),
+                        generic_reduction,
+                        opponent_count,
+                        grant.face_down_only,
+                        grant.recurring,
+                        until_controller_next_turn,
+                    )
+                    .map_err(|error| effect_error(entry, error))?;
             }
-            let seats = bindings::bound_player_set(state, entry, controller)?;
-            let seat = match seats.as_slice() {
-                [] => return Ok(completed(false)),
-                [seat] => *seat,
-                _ => {
-                    return Err(invalid_state(
-                        "reflexive_trigger requires a single live controller seat",
-                    ));
-                }
-            };
-            let Some(ability) = entry.object.program.ability.clone() else {
-                return Err(invalid_state(
-                    "reflexive_trigger requires an originating ability id",
-                ));
-            };
-            let Some(event_cause) = cause(entry).filter(|id| id.0 > 0) else {
-                return Err(invalid_state(
-                    "reflexive_trigger requires a committed causal event id",
-                ));
-            };
-            let reflexive_paid_x = if *paid_x_binding {
-                entry
-                    .paid_cost
-                    .as_ref()
-                    .and_then(|receipt| receipt.declaration.announced_x)
-                    .or(entry.reflexive_paid_x)
-            } else {
-                None
-            };
-            let spec = events::TriggerSpec {
-                source: entry.object.source,
-                controller: seat,
-                card: entry.object.program.card.clone(),
-                ability,
-            };
-            // TriggerState::validate requires `discovery.is_some()` whenever
-            // `context` is non-None, and `enqueue_reflexive` stores `discovery: None`,
-            // so pass `TriggerContext::None` to preserve state invariants.
-            let payload = if !targets.is_empty() || !target_groups.is_empty() {
-                vec![operation.clone()]
-            } else {
-                body.clone()
-            };
-            events::enqueue_reflexive_trigger(
-                state,
-                spec,
-                event_cause,
-                events::TriggerContext::None,
-                payload,
-                reflexive_paid_x,
-            )
-            .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(true));
+        }
+        Operation::ReflexiveTrigger { .. } => {
+            let applied = enqueue_reflexive_operation(state, catalog, entry, operation)?;
+            return Ok(completed(applied));
         }
         Operation::MultiplyStats {
             target: mult_target,
@@ -7854,6 +8355,22 @@ fn evaluate_set_life_total_value(
         }
         SetLifeTotalValue::LibraryCount => i64::try_from(state.objects_in(seat, Zone::Library).len())
             .map_err(|_| invalid_state("set_life_total library count overflow")),
+        SetLifeTotalValue::ControlledCreatureTotalToughness => {
+            let mut total = 0i64;
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let Some(facts) = layers::current_characteristics(state, catalog, card.reference())?
+                else {
+                    continue;
+                };
+                if facts.controller == seat && facts.has_type(CardType::Creature) {
+                    let toughness = facts.toughness
+                        .ok_or_else(|| invalid_state("controlled creature lacks current toughness"))?;
+                    total = total.checked_add(i64::from(toughness))
+                        .ok_or_else(|| invalid_state("controlled creature toughness total overflow"))?;
+                }
+            }
+            Ok(total)
+        }
         SetLifeTotalValue::ControlledCreatureMaxToughness => {
             let mut max_toughness: Option<i32> = None;
             for card in state.battlefield() {
@@ -8068,6 +8585,16 @@ fn validate_continuation_binding(
             "effect continuation no longer belongs to the active instruction",
         ));
     }
+    let scoped = match splice_step_frame(catalog, entry)? {
+        Some(SpliceStep::Frame(frame)) => Some(frame),
+        Some(SpliceStep::Exhausted) => {
+            return Err(invalid_state(
+                "effect continuation lies past the end of spliced instructions",
+            ));
+        }
+        None => None,
+    };
+    let entry = scoped.as_ref().unwrap_or(entry);
     let active_path = if let Some(owned_path) = effect.pending.owned_path() {
         if effect.branch.is_some() || effect.instruction_path.is_some() {
             return Err(invalid_state(
@@ -8131,6 +8658,7 @@ fn validate_continuation_binding(
                     | Operation::ChooseCreatureType { .. }
                     | Operation::ChooseBasicLandType { .. }
                     | Operation::ChooseAttackingTokenDestinations { .. }
+                    | Operation::BoundedHandCast { .. }
                     | Operation::Discover { .. }
                     | Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
                     | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
@@ -8151,6 +8679,7 @@ fn validate_continuation_binding(
             Operation::AllocatedDamage { .. }
             | Operation::Damage { .. }
             | Operation::DamageTo { .. }
+            | Operation::DamageToAmount { .. }
             | Operation::DamageAmount { .. }
             | Operation::DamageBatch { .. }
             | Operation::CreaturePowerDamage { .. },
@@ -8192,6 +8721,24 @@ fn validate_continuation_binding(
                 return Err(invalid_state(
                     "damage continuation changed the original proposal",
                 ));
+            }
+        }
+        (
+            PendingInstruction::Damage { continuation },
+            Operation::RevealColoredHandThenEffect {
+                color: Some(color),
+                followup: crate::game::artifacts::ColoredHandFollowup::DealDamage { target, coefficient },
+            },
+        ) => {
+            let factor = u32::try_from(*coefficient)
+                .map_err(|_| invalid_state("invalid revealed-card damage coefficient"))?;
+            let amount = reveal_colored_hand::scaled_disclosure_amount(
+                state, catalog, entry, *color, factor,
+            )?;
+            let expected = reveal_colored_hand::damage_proposal(state, catalog, entry, *target, amount)?
+                .ok_or_else(|| invalid_state("held revealed-card damage lost its target"))?;
+            if continuation.proposals() != [expected] {
+                return Err(invalid_state("held damage differs from the committed disclosure"));
             }
         }
         (
@@ -8309,7 +8856,12 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::Draw { request },
-            Operation::Draw { .. } | Operation::DrawFor { .. },
+            Operation::Draw { .. }
+            | Operation::DrawFor { .. }
+            | Operation::DrawAmount {
+                amount: AmountExpr::Captured(super::artifacts::quantity::BoundAmountRef::PaidObject { .. }),
+            }
+            | Operation::DrawControllerAndOpponents { .. },
         ) => {
             request.validate(state, catalog, entry, &active_path)?;
         }
@@ -8392,6 +8944,12 @@ fn validate_continuation_binding(
             request.validate(state, entry)?;
         }
         (PendingInstruction::EffectMana, Operation::AddOneMana) => {}
+        (
+            PendingInstruction::BoundedHandCast { request },
+            Operation::BoundedHandCast { .. },
+        ) => {
+            request.validate_authored(state, catalog, entry)?;
+        }
         (
             PendingInstruction::CastTargetedGraveyard { request },
             Operation::CastTargetedGraveyardSpell { .. },
@@ -8567,7 +9125,7 @@ fn validate_continuation_binding(
             PendingInstruction::RevealColoredHand { request },
             Operation::RevealColoredHandThenEffect { color, followup },
         ) => {
-            if request.color() != *color || request.followup() != *followup {
+            if request.color() != *color || request.followup() != followup {
                 return Err(invalid_state(
                     "reveal_colored_hand continuation differs from its active instruction",
                 ));
@@ -8577,20 +9135,17 @@ fn validate_continuation_binding(
         (
             PendingInstruction::CounterPayment { request },
             Operation::RevealColoredHandThenEffect {
+                color: Some(color),
                 followup:
                     crate::game::artifacts::ColoredHandFollowup::CounterUnlessPay {
                         target,
                         generic_coefficient,
                     },
-                ..
             },
         ) => {
-            let generic = u32::from(request.price.generic);
-            if *generic_coefficient == 0 || generic % *generic_coefficient != 0 {
-                return Err(invalid_state(
-                    "reveal_colored_hand counter_unless_pay price is not a multiple of coefficient",
-                ));
-            }
+            let generic = reveal_colored_hand::scaled_disclosure_amount(
+                state, catalog, entry, *color, *generic_coefficient,
+            )?;
             conditional_counter::validate_dynamic(
                 state,
                 entry,
@@ -8956,6 +9511,32 @@ pub(crate) fn resume_instruction(
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("effects.resume");
     validate_continuation_binding(state, catalog, entry, &effect)?;
+    let scoped = match splice_step_frame(catalog, entry)? {
+        Some(SpliceStep::Frame(frame)) => Some(frame),
+        Some(SpliceStep::Exhausted) => {
+            return Err(invalid_state(
+                "effect continuation lies past the end of spliced instructions",
+            ));
+        }
+        None => None,
+    };
+    if let Some(scoped_entry) = scoped.as_ref() {
+        let mut inner = effect;
+        inner.frame = InstructionFrame::from(scoped_entry);
+        let progress = resume_instruction_inner(state, catalog, scoped_entry, inner, selection, grant)?;
+        return Ok(rebind_pending_frame(progress, entry));
+    }
+    resume_instruction_inner(state, catalog, entry, effect, selection, grant)
+}
+
+fn resume_instruction_inner(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    effect: EffectContinuation,
+    selection: &Selection,
+    grant: scheduler::NativeDecisionReceipt,
+) -> Result<EffectProgress, Error> {
     let ordered = effect
         .pending
         .owned_path()
@@ -9093,6 +9674,11 @@ pub(crate) fn resume_instruction(
         PendingInstruction::ControlledAttachmentSet { request } => request.resolve(state, catalog, entry, selection),
         PendingInstruction::PutGraveyardTargetsInLibrary { request } => {
             request.resolve(state, catalog, entry, selection, grant.actor(), ordered.as_ref())
+        }
+        PendingInstruction::BoundedHandCast { request } => {
+            bounded_hand_cast::resume_bounded_hand_cast(
+                state, catalog, entry, request, selection,
+            )
         }
         PendingInstruction::CastTargetedGraveyard { request } => {
             cast_targeted_graveyard::resume_cast_targeted_graveyard(
@@ -9536,7 +10122,7 @@ pub(crate) fn resume_instruction(
             if !is_live_battlefield_artifact_creature(state, catalog, entry, destination)? {
                 return Ok(completed(false));
             }
-            let prepared = events::prepare_resolved_counters(
+            let prepared = events::prepare_resolved_counters_with_actor(
                 state,
                 vec![events::ResolvedCounterLeg {
                     object: destination,
@@ -9545,6 +10131,7 @@ pub(crate) fn resume_instruction(
                     amount: count,
                     cause: cause(entry),
                 }],
+                Some(entry.object.controller),
             )
             .map_err(|error| effect_error(entry, error))?;
             let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
@@ -9572,7 +10159,7 @@ pub(crate) fn resume_instruction(
                 return Ok(completed(false));
             }
             let op_cause = cause(entry);
-            let prepared = events::prepare_resolved_counters(
+            let prepared = events::prepare_resolved_counters_with_actor(
                 state,
                 vec![
                     events::ResolvedCounterLeg {
@@ -9590,6 +10177,7 @@ pub(crate) fn resume_instruction(
                         cause: op_cause,
                     },
                 ],
+                Some(entry.object.controller),
             )
             .map_err(|error| effect_error(entry, error))?;
             let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
@@ -9684,7 +10272,7 @@ pub(crate) fn resume_instruction(
                     .object(permanent)
                     .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
             {
-                let prepared = events::prepare_resolved_counters(
+                let prepared = events::prepare_resolved_counters_with_actor(
                     state,
                     vec![events::ResolvedCounterLeg {
                         object: permanent,
@@ -9693,6 +10281,7 @@ pub(crate) fn resume_instruction(
                         amount: nonland_discarded,
                         cause: op_cause,
                     }],
+                    Some(actor),
                 )
                 .map_err(|error| effect_error(entry, error))?;
                 events::commit_counters_with_catalog(state, catalog, prepared)
@@ -10368,6 +10957,34 @@ mod p1_f_effect_tests {
     }
 
     #[test]
+    fn controller_life_setting_sums_current_toughness_without_counting_opponents() {
+        let creature = card_def(CREATURE_ID, "Fixture", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![creature]).unwrap();
+        let permanent = |controller| FixtureCard {
+            definition: CREATURE_ID.into(),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let state = fixture_state(
+            &catalog,
+            "controlled-creature-toughness",
+            vec![permanent(CASTER), permanent(CASTER), permanent(SeatId(1))],
+        );
+        let source = state.battlefield().next().unwrap().reference();
+        let entry = stack_entry(source, vec![]);
+        let read = |value| evaluate_set_life_total_value(&state, &catalog, &entry, CASTER, value).unwrap();
+        assert_eq!(read(SetLifeTotalValue::ControlledCreatureTotalToughness), 4);
+        assert_eq!(read(SetLifeTotalValue::ControlledCreatureMaxToughness), 2);
+        assert!(Operation::SetLifeTotal {
+            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            value: SetLifeTotalValue::ControlledCreatureTotalToughness,
+        }.validate().is_err());
+    }
+
+    #[test]
     fn additional_land_play_grants_allowance_and_event() {
         let spell = card_def(
             SPELL_ID,
@@ -10583,6 +11200,85 @@ mod p1_f_effect_tests {
         assert!(events::journal(&nonland_state).iter().any(|event| {
             matches!(event.kind, events::EventKind::LibraryTopRevealed { owner, .. } if owner == CASTER)
         }));
+    }
+
+    #[test]
+    fn exchange_skips_protected_endpoint_when_the_other_remains_legal() {
+        use crate::game::artifacts::instruction::ExchangePermanentRef;
+        let spell = card_def(SPELL_ID, "Exchange", CardType::Sorcery,
+            vec![TargetRequirement::Creature, TargetRequirement::Creature],
+            vec![Operation::ExchangePermanentControl {
+                left: ExchangePermanentRef::Target { slot: 0 },
+                right: ExchangePermanentRef::Target { slot: 1 },
+            }]);
+        let mut creature = card_def(CREATURE_ID, "Protected", CardType::Creature, vec![], vec![]);
+        creature.keywords.push(Keyword::Hexproof);
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let fixture = |id: &str, owner, zone| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone, tapped: false, commander: false,
+        };
+        let opponent = SeatId(1);
+        let mut state = fixture_state(&catalog, "exchange-protection", vec![
+            fixture(SPELL_ID, CASTER, Zone::Hand),
+            fixture(CREATURE_ID, CASTER, Zone::Battlefield),
+            fixture(CREATURE_ID, opponent, Zone::Battlefield),
+        ]);
+        let object = |seat, zone| state.card(state.objects_in(seat, zone)[0]).unwrap().reference();
+        let left = object(CASTER, Zone::Battlefield);
+        let right = object(opponent, Zone::Battlefield);
+        let source = object(CASTER, Zone::Hand);
+        let spell = state.move_object(source, Zone::Stack, Some(CASTER)).unwrap();
+        let entry = stack_entry(spell, vec![
+            Target::Object { object: left }, Target::Object { object: right },
+        ]);
+        assert!(validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        assert!(matches!(resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)));
+        assert_eq!(state.object(left).unwrap().controller, CASTER);
+        assert_eq!(state.object(right).unwrap().controller, opponent);
+    }
+
+    #[test]
+    fn linked_destruction_rechecks_the_creature_controller_and_incarnation() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+        let mut spell = card_def(SPELL_ID, "Linked destruction", CardType::Sorcery, vec![],
+            vec![Operation::DestructionBatch { batch: DestructionBatch {
+                recipients: crate::game::artifacts::RecipientRef::AnnouncedTarget { slot: 1 },
+                regeneration: RegenerationPolicy::Allowed,
+            }}]);
+        spell.abilities[0].target_groups = vec![
+            TargetGroup::new(TargetGroupId(0), TargetRequirement::OpponentPlayer, TargetCount::Fixed(1)),
+            TargetGroup {
+                same_player_group: Some(TargetGroupId(0)),
+                ..TargetGroup::new(TargetGroupId(1), TargetRequirement::Creature, TargetCount::Fixed(1))
+            },
+        ];
+        let creature = card_def(CREATURE_ID, "Creature", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let opponent = SeatId(1);
+        let mut state = fixture_state(&catalog, "linked-destruction", vec![
+            FixtureCard { definition: SPELL_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Hand, tapped: false, commander: false },
+            FixtureCard { definition: CREATURE_ID.into(), owner: opponent, controller: opponent,
+                zone: Zone::Battlefield, tapped: false, commander: false },
+        ]);
+        let creature = state.battlefield().next().unwrap().reference();
+        let source = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let spell = state.move_object(source, Zone::Stack, Some(CASTER)).unwrap();
+        let mut entry = stack_entry(spell, vec![Target::Player { seat: opponent }, Target::Object { object: creature }]);
+        entry.triggered_target_groups = [0, 1].map(|id| DeclaredTargetGroup {
+            group: TargetGroupId(id), count: 1, controllers: vec![],
+        }).to_vec();
+        assert_eq!(bindings::legal_target_object(&state, &catalog, &entry, 1).unwrap(), Some(creature));
+        events::change_permanent_control(&mut state, creature, CASTER).unwrap();
+        assert!(validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        assert!(matches!(resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)));
+        let left = state.move_object(creature, Zone::Exile, None).unwrap();
+        let returned = state.move_object(left, Zone::Battlefield, Some(opponent)).unwrap();
+        assert_ne!(returned, creature);
+        assert!(bindings::legal_target_object(&state, &catalog, &entry, 1).unwrap().is_none());
     }
 
     #[test]
@@ -11329,7 +12025,7 @@ mod p1_f_effect_tests {
         shield_entry.trigger_context = events::TriggerContext::Damage {
             event: shield_damage,
         };
-        place_counters(&mut shield_state, &shield_entry, shield_ref, CounterKind::Shield, 1)
+        place_counters(&mut shield_state, &catalog, &shield_entry, shield_ref, CounterKind::Shield, 1)
             .unwrap();
 
         assert!(matches!(

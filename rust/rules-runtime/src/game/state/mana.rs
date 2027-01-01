@@ -114,6 +114,31 @@ impl State {
         restricted_total(self.player(seat)?)
     }
 
+    /// Only lots usable for the announced purpose may pay. Keep snow
+    /// attribution on that same subset, never on its disallowed complement.
+    pub(crate) fn eligible_restricted_mana(
+        &self,
+        seat: SeatId,
+        permits: &dyn Fn(&ManaSpendRestriction) -> bool,
+    ) -> Result<(ManaPool, ManaPool), StateError> {
+        let mut available = ManaPool::default();
+        let mut snow = ManaPool::default();
+        for lot in self.mana_source_lots(seat)? {
+            if !lot.restriction.as_ref().is_some_and(permits) {
+                continue;
+            }
+            available = checked_add_mana_pool(available, lot.bundle,
+                StateError::InvalidSnapshot("eligible restricted mana overflow"))?;
+            if lot.snow && lot.production_event.is_some_and(|event|
+                self.mana_production_matches(seat, lot, event, false))
+            {
+                snow = checked_add_mana_pool(snow, lot.bundle,
+                    StateError::InvalidSnapshot("eligible restricted snow mana overflow"))?;
+            }
+        }
+        Ok((available, snow))
+    }
+
     pub(crate) fn restricted_mana_tiers(
         &self,
         seat: SeatId,
@@ -215,6 +240,7 @@ impl State {
             snow_unrestricted,
             snow_creature_only,
             false,
+            &|_| true,
         )
         .map(|_| ())
     }
@@ -234,10 +260,11 @@ impl State {
             snow_unrestricted,
             snow_creature_only,
             true,
+            &|_| true,
         )
     }
 
-    fn debit_mana(
+    pub(crate) fn debit_mana(
         &mut self,
         seat: SeatId,
         total: ManaPool,
@@ -245,6 +272,7 @@ impl State {
         snow_unrestricted: ManaPool,
         snow_creature_only: ManaPool,
         collect_portions: bool,
+        permits: &dyn Fn(&ManaSpendRestriction) -> bool,
     ) -> Result<Vec<SpentManaPortion>, StateError> {
         let player = self.require_live_seat(seat, "mana spender is out of the game")?;
         let restricted = restricted_total(player)?;
@@ -252,10 +280,15 @@ impl State {
         let mut ordinary = ManaPool::default();
         let snow_required =
             snow_unrestricted != ManaPool::default() || snow_creature_only != ManaPool::default();
-        let (ordinary_snow, restricted_snow) = if snow_required {
-            self.snow_tiers(seat)?
+        let (eligible, restricted_snow) = if creature_only != ManaPool::default() {
+            self.eligible_restricted_mana(seat, permits)?
         } else {
             (ManaPool::default(), ManaPool::default())
+        };
+        let ordinary_snow = if snow_required {
+            self.snow_tiers(seat)?.0
+        } else {
+            ManaPool::default()
         };
         for color in 0..remaining.len() {
             let available = remaining[color];
@@ -267,7 +300,7 @@ impl State {
                     .ok_or(StateError::InvalidMutation(
                         "restricted spend exceeds the declared payment",
                     ))?;
-            if selected > scoped || ordinary[color] > available - scoped {
+            if selected > eligible[color] || ordinary[color] > available - scoped {
                 return Err(StateError::InvalidMutation(
                     "payment exceeds its eligible mana tier",
                 ));
@@ -296,6 +329,7 @@ impl State {
                 snow_unrestricted,
                 false,
                 true,
+                permits,
             );
             trim_lots(
                 &mut player.mana_lots,
@@ -303,6 +337,7 @@ impl State {
                 snow_creature_only,
                 true,
                 true,
+                permits,
             );
         }
         trim_lots(
@@ -311,6 +346,7 @@ impl State {
             std::array::from_fn(|color| ordinary[color] - snow_unrestricted[color]),
             false,
             false,
+            permits,
         );
         trim_lots(
             &mut player.mana_lots,
@@ -318,6 +354,7 @@ impl State {
             std::array::from_fn(|color| creature_only[color] - snow_creature_only[color]),
             true,
             false,
+            permits,
         );
         let receipt = player
             .mana_lots
@@ -715,9 +752,11 @@ fn trim_lots(
     mut spent: ManaPool,
     restricted: bool,
     snow: bool,
+    permits: &dyn Fn(&ManaSpendRestriction) -> bool,
 ) {
     for (index, lot) in lots.iter_mut().enumerate().filter(|(_, lot)| {
         lot.restriction.is_some() == restricted
+            && lot.restriction.as_ref().is_none_or(permits)
             && (!snow || (lot.snow && lot.production_event.is_some()))
     }) {
         let mut taken = ManaPool::default();
@@ -752,6 +791,8 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
                 | ManaSpendRestriction::KickedSpellOnly
                 | ManaSpendRestriction::SpellSubtypesAny(_)
                 | ManaSpendRestriction::AbilitySubtypesAny(_)
+                | ManaSpendRestriction::ChosenMonocoloredSpell
+                | ManaSpendRestriction::MonocoloredSpellOfColor(_)
                 | ManaSpendRestriction::AnyOf(_),
             ) => &mut tiers.any_of,
             None => continue,
@@ -974,7 +1015,7 @@ mod tests {
             retain_until: None,
         }];
         let mut portions = vec![ManaPool::default()];
-        trim_lots(&mut lots, &mut portions, [0, 0, 0, 0, 0, 2], true, false);
+        trim_lots(&mut lots, &mut portions, [0, 0, 0, 0, 0, 2], true, false, &|_| true);
         assert_eq!(lots[0].bundle, ManaPool::default());
         assert_eq!(portions[0], [0, 0, 0, 0, 0, 2]);
         assert!(check_total(ManaPool::default(), &lots).is_ok());

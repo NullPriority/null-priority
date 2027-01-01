@@ -92,6 +92,55 @@ pub(crate) fn lower_manifest(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("manifest_aura_version") {
+        if map.contains_key("manifest_attachment_version")
+            || map.contains_key("manifest_result_counters")
+        {
+            return Err(err(
+                "manifest_card with `manifest_aura_version` cannot combine other manifest riders",
+            ));
+        }
+        if str_field(map, "mode") != Some("top") {
+            return Err(err(
+                "manifest_card with `manifest_aura_version` requires `mode: \"top\"` (CR 701.34)",
+            ));
+        }
+        if ctx.schema_version < 6 {
+            return Err(err("manifest_aura_version requires schema version 6+"));
+        }
+        require_exact_keys(
+            "manifest_card",
+            map,
+            &["op", "mode", "player", "manifest_aura_version"],
+        )?;
+        if str_field(map, "op") != Some("manifest_card") {
+            return Err(err(
+                "manifest_card with `manifest_aura_version` requires `op: \"manifest_card\"`",
+            ));
+        }
+        if str_field(map, "player") != Some("$controller") {
+            return Err(err(
+                "manifest_card with `manifest_aura_version` requires `player: \"$controller\"`",
+            ));
+        }
+        if map.get("manifest_aura_version").and_then(Value::as_u64) != Some(1) {
+            return Err(err(
+                "manifest_card supports only `manifest_aura_version: 1`",
+            ));
+        }
+        if !targets.is_empty() {
+            return Err(err(format!(
+                "manifest_card with `manifest_aura_version` expects 0 target requirements, got {}",
+                targets.len()
+            )));
+        }
+        if ctx.current_ability.is_some_and(|ability| ability.event == "permanent.enter.self") {
+            return Err(err(
+                "manifest Aura entry requires face-down characteristics before entry planning and trigger publication",
+            ));
+        }
+        return Ok(Operation::ManifestTopAttachSourceAsAura);
+    }
     reject_manifest_riders(map)?;
     match str_field(map, "mode") {
         Some("dread") => return lower_manifest_dread(ctx, map, targets, derivatives),
@@ -240,6 +289,23 @@ mod tests {
         let map = effect.as_object().unwrap();
         let mut derivatives = Vec::new();
         handler(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn manifest_aura_entry_requires_face_down_precommit() {
+        let payload = json!({
+            "op": "manifest_card", "mode": "top", "player": "$controller",
+            "manifest_aura_version": 1
+        });
+        let failure = run_handler(
+            lower_manifest, 6, "permanent.enter.self", "battlefield", payload, &[],
+        ).unwrap_err();
+        assert!(failure.message.contains("before entry planning"));
+        let plain = json!({ "op": "manifest_card", "mode": "top", "player": "$controller" });
+        assert_eq!(
+            run_handler(lower_manifest, 6, "permanent.enter.self", "battlefield", plain, &[]).unwrap(),
+            Operation::ManifestTop
+        );
     }
 
     #[test]

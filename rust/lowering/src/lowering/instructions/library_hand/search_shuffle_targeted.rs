@@ -62,6 +62,21 @@ const TARGET_NAME_SEARCH_KEYS: &[&str] = &[
     "schema_version",
 ];
 
+const TARGET_PLAYER_BASIC_LAND_SEARCH_KEYS: &[&str] = &[
+    "op",
+    "zone",
+    "count",
+    "selector",
+    "destination",
+    "enters_tapped_override",
+    "searching_player",
+    "reveal",
+    "shuffle_after",
+    "schema_version",
+];
+
+const TARGET_PLAYER_BASIC_LAND_SCHEMA: u32 = 21;
+
 /// Lower a Wave 6B targeted-player or target-name library search onto
 /// `LibrarySelection::SearchTargetedLibrary`.
 ///
@@ -78,6 +93,17 @@ pub(crate) fn try_lower_search_shuffle_targeted(
 
     if map.contains_key("library_player") && !map.contains_key("name_target") {
         return lower_targeted_library_exile(map, targets).map(Some);
+    }
+
+    if map.contains_key("searching_player")
+        && !map.contains_key("library_player")
+        && !map.contains_key("name_target")
+        && !map.contains_key("public_search_chooser")
+        && str_field(map, "searching_player") == Some(TARGET_SLOT_ZERO_REF)
+        && map.get("schema_version").and_then(Value::as_u64)
+            == Some(u64::from(TARGET_PLAYER_BASIC_LAND_SCHEMA))
+    {
+        return lower_target_player_basic_land_search(map, targets).map(Some);
     }
 
     if map.contains_key("name_target")
@@ -157,6 +183,118 @@ fn lower_targeted_library_exile(
                 reveal: false,
                 library_player_slot: Some(0),
                 name_target_slot: None,
+                actor_is_library_player: false,
+            },
+        },
+    })
+}
+
+fn lower_target_player_basic_land_search(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    if !exact_keys(map, TARGET_PLAYER_BASIC_LAND_SEARCH_KEYS) {
+        return Err(err(
+            "target-player basic land search has unexpected or missing keys",
+        ));
+    }
+    let op_schema = exact_u32(&map["schema_version"], "search.schema_version")?;
+    if op_schema != TARGET_PLAYER_BASIC_LAND_SCHEMA {
+        return Err(err(
+            "target-player basic land search requires schema_version 21",
+        ));
+    }
+    if str_field(map, "zone") != Some("library") {
+        return Err(err(
+            "target-player basic land search requires zone: \"library\"",
+        ));
+    }
+    if str_field(map, "searching_player") != Some(TARGET_SLOT_ZERO_REF) {
+        return Err(err(
+            "target-player basic land search requires searching_player: \"$target.0\"",
+        ));
+    }
+    if targets.len() != 1
+        || !matches!(
+            targets[0],
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        )
+    {
+        return Err(err(
+            "target-player basic land search requires exactly one declared player target at slot 0",
+        ));
+    }
+    if !exact_bool(&map["shuffle_after"], "search.shuffle_after")? {
+        return Err(err(
+            "target-player basic land search requires shuffle_after: true (CR 701.19)",
+        ));
+    }
+    if exact_bool(&map["reveal"], "search.reveal")? {
+        return Err(err(
+            "target-player basic land search requires reveal: false",
+        ));
+    }
+    if str_field(map, "destination") != Some("battlefield") {
+        return Err(err(
+            "target-player basic land search requires destination: \"battlefield\"",
+        ));
+    }
+    let enters_tapped =
+        exact_bool(&map["enters_tapped_override"], "search.enters_tapped_override")?;
+    let destination = if enters_tapped {
+        LibrarySearchDestination::BattlefieldTapped
+    } else {
+        LibrarySearchDestination::Battlefield
+    };
+    let (min_count, max_count) = parse_count_bounds(&map["count"])?;
+    if min_count != 1 || max_count != 1 {
+        return Err(err(
+            "target-player basic land search requires count bounds 1..=1",
+        ));
+    }
+    let selector = map
+        .get("selector")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search selector must be an object"))?;
+    if !exact_keys(selector, &["supertypes", "types"]) {
+        return Err(err(
+            "target-player basic land search selector must contain only supertypes and types",
+        ));
+    }
+    let supertypes = selector["supertypes"]
+        .as_array()
+        .ok_or_else(|| err("search selector.supertypes must be an array"))?;
+    let types = selector["types"]
+        .as_array()
+        .ok_or_else(|| err("search selector.types must be an array"))?;
+    if supertypes.len() != 1 || supertypes[0].as_str() != Some("basic") {
+        return Err(err(
+            "target-player basic land search requires selector.supertypes == [\"basic\"]",
+        ));
+    }
+    if types.len() != 1 || types[0].as_str() != Some("land") {
+        return Err(err(
+            "target-player basic land search requires selector.types == [\"land\"]",
+        ));
+    }
+
+    // CR 701.19b: searching a hidden library for a card with a stated quality
+    // (basic land) allows failing to find even when count.minimum is 1.
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchTargetedLibrary {
+                filter: LibraryCardFilter {
+                    supertypes_all: vec!["basic".to_owned()],
+                    types_all: vec![CardType::Land],
+                    ..LibraryCardFilter::default()
+                },
+                min_count: 0,
+                max_count: 1,
+                destination,
+                reveal: false,
+                library_player_slot: Some(0),
+                name_target_slot: None,
+                actor_is_library_player: true,
             },
         },
     })
@@ -247,6 +385,7 @@ fn lower_target_name_library_search(
                 reveal,
                 library_player_slot: None,
                 name_target_slot: Some(0),
+                actor_is_library_player: false,
             },
         },
     })
@@ -385,6 +524,7 @@ mod tests {
                         reveal: false,
                         library_player_slot: Some(0),
                         name_target_slot: None,
+                        actor_is_library_player: false,
                     }
                 }
             }
@@ -445,6 +585,7 @@ mod tests {
                         reveal: true,
                         library_player_slot: None,
                         name_target_slot: Some(0),
+                        actor_is_library_player: false,
                     }
                 }
             }
@@ -495,6 +636,7 @@ mod tests {
                         reveal: false,
                         library_player_slot: None,
                         name_target_slot: Some(0),
+                        actor_is_library_player: false,
                     }
                 }
             }
@@ -599,5 +741,85 @@ mod tests {
             "targeted_search_round": 1
         }));
         assert!(try_lower_search_shuffle_targeted(&ctx, &paired, &[]).unwrap().is_none());
+    }
+
+    #[test]
+    fn lowers_target_player_basic_land_search_tapped() {
+        let (record, program, schema) = make_record_program(6);
+        let ctx = LoweringContext::new(&record, &program, schema);
+        let node = as_map(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "searching_player": "$target.0",
+            "reveal": false,
+            "shuffle_after": true,
+            "schema_version": 21
+        }));
+        let op = try_lower_search_shuffle_targeted(&ctx, &node, &[TargetRequirement::Player])
+            .expect("should lower")
+            .expect("should match");
+        assert_eq!(
+            op,
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchTargetedLibrary {
+                        filter: LibraryCardFilter {
+                            supertypes_all: vec!["basic".to_owned()],
+                            types_all: vec![CardType::Land],
+                            ..LibraryCardFilter::default()
+                        },
+                        min_count: 0,
+                        max_count: 1,
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                        library_player_slot: Some(0),
+                        name_target_slot: None,
+                        actor_is_library_player: true,
+                    }
+                }
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_target_player_basic_land_search_shapes() {
+        let (record, program, schema) = make_record_program(6);
+        let ctx = LoweringContext::new(&record, &program, schema);
+        let bad_target = as_map(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "searching_player": "$target.0",
+            "reveal": false,
+            "shuffle_after": true,
+            "schema_version": 21
+        }));
+        assert!(
+            try_lower_search_shuffle_targeted(&ctx, &bad_target, &[TargetRequirement::Creature])
+                .is_err()
+        );
+        let bad_selector = as_map(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "supertypes": ["snow"], "types": ["land"] },
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "searching_player": "$target.0",
+            "reveal": false,
+            "shuffle_after": true,
+            "schema_version": 21
+        }));
+        assert!(
+            try_lower_search_shuffle_targeted(&ctx, &bad_selector, &[TargetRequirement::Player])
+                .is_err()
+        );
     }
 }

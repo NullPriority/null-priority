@@ -241,6 +241,15 @@ const ATTACH_TOKEN_CAPABILITIES: &[&str] = &[
     "trigger.keyword.job_select",
 ];
 
+fn is_existing_named_counter_count(raw: &Value) -> bool {
+    matches!(
+        crate::lowering::quantities::counter_amount::parse_dynamic_counter_amount(raw),
+        Ok(crate::lowering::quantities::counter_amount::DynamicCounterAmount::ExistingNamedCounterCount {
+            schema_version: 1
+        })
+    )
+}
+
 pub(super) fn lower_place_counters(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -276,6 +285,17 @@ pub(super) fn lower_place_counters(
             }) && (TARGET_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter)
         });
         if is_source_card || target_slot.is_some() {
+            if !is_source_card
+                && is_existing_named_counter_count(raw_amount)
+                && let Some(slot) = target_slot
+            {
+                let kind = lower_counter_kind(counter_name, ctx.schema_version)?;
+                return Ok(Operation::DoubleCountersOnTargets {
+                    targets: vec![slot],
+                    kind: Some(kind),
+                    announced_target_count: false,
+                });
+            }
             let paid_slot =
                 crate::lowering::quantities::paid_object_activation::resolve_verified_activation_cost_slot_id(
                     ctx, raw_amount,
@@ -503,6 +523,18 @@ pub(super) fn lower_place_counters_on_set(
             true,
             false,
         )?;
+        if is_existing_named_counter_count(raw_amount) {
+            predicate
+                .validate()
+                .map_err(|e| err(e.to_string()))?;
+            if predicate.zones.as_slice() != [Zone::Battlefield] {
+                return Err(err(
+                    "place_counters_on_set doubling predicate must restrict to Zone::Battlefield",
+                ));
+            }
+            let kind = lower_counter_kind(counter_name, ctx.schema_version)?;
+            return Ok(Operation::DoubleCountersOnSet { predicate, kind });
+        }
         let paid_slot =
             crate::lowering::quantities::paid_object_activation::resolve_verified_activation_cost_slot_id(
                 ctx, raw_amount,

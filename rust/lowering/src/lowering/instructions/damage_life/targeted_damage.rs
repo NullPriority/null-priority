@@ -4,7 +4,9 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{DeathExileScope, Operation};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use _np_rules_native::game::artifacts::quantity::{
+    AmountArithmetic, AmountExpr, BoundAmountRef, QueryDomain, QueryQuantity, QueryReduction,
+};
 use _np_rules_native::game::artifacts::recipient::RecipientRef;
 use _np_rules_native::game::artifacts::TokenDefinition;
 
@@ -41,6 +43,157 @@ pub(crate) fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<(
         Err(err(
             "announced X operand lacks declared effect amount capability",
         ))
+    }
+}
+
+fn lower_context_player_damage_amount(
+    ctx: &LoweringContext<'_>,
+    amount_val: &Value,
+) -> LoweringResult<AmountExpr> {
+    let map = amount_val.as_object().ok_or_else(|| {
+        err("context player damage amount must be a positive integer or supported dynamic object")
+    })?;
+    match map.get("kind").and_then(Value::as_str) {
+        Some("scalar_effect_amount") => {
+            if map.get("origin").and_then(Value::as_str)
+                != Some("upkeep_participant_hand_difference")
+            {
+                return Err(err(
+                    "unsupported scalar_effect_amount origin for context player damage",
+                ));
+            }
+            require_exact_keys(
+                map,
+                &[
+                    "binding_id",
+                    "characteristic",
+                    "coefficient",
+                    "hand_difference",
+                    "history_fact",
+                    "kind",
+                    "origin",
+                    "schema_version",
+                ],
+            )?;
+            if require_ability(ctx)?.event != "step.begin" {
+                return Err(err(
+                    "upkeep_participant_hand_difference requires a step.begin trigger",
+                ));
+            }
+            if !map["binding_id"].is_null()
+                || !map["characteristic"].is_null()
+                || !map["history_fact"].is_null()
+            {
+                return Err(err(
+                    "upkeep_participant_hand_difference requires null binding_id, characteristic, and history_fact",
+                ));
+            }
+            if map["coefficient"].as_i64() != Some(1) {
+                return Err(err(
+                    "upkeep_participant_hand_difference requires coefficient 1",
+                ));
+            }
+            let sv = map["schema_version"].as_i64().unwrap_or(0);
+            if sv != 14 {
+                return Err(err(format!(
+                    "unsupported upkeep_participant_hand_difference schema_version {sv}"
+                )));
+            }
+            let hd = map["hand_difference"].as_object().ok_or_else(|| {
+                err("upkeep_participant_hand_difference requires hand_difference object")
+            })?;
+            require_exact_keys(hd, &["constant", "direction", "schema_version"])?;
+            let hd_sv = hd["schema_version"].as_i64().unwrap_or(0);
+            if !matches!(hd_sv, 1 | 3) {
+                return Err(err(format!(
+                    "unsupported hand_difference schema_version {hd_sv}"
+                )));
+            }
+            let constant = hd["constant"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .filter(|&v| v > 0)
+                .ok_or_else(|| err("hand_difference constant must be a positive i32"))?;
+            let arithmetic = match req_str(hd, "direction")? {
+                "hand_minus_constant" => AmountArithmetic {
+                    multiplier: 1,
+                    offset: -constant,
+                    divisor: None,
+                    rounding: None,
+                },
+                "constant_minus_hand" => AmountArithmetic {
+                    multiplier: -1,
+                    offset: constant,
+                    divisor: None,
+                    rounding: None,
+                },
+                other => {
+                    return Err(err(format!(
+                        "unsupported hand_difference direction `{other}`"
+                    )));
+                }
+            };
+            Ok(AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::Captured(
+                    BoundAmountRef::ContextPlayerHandCount,
+                )),
+                arithmetic,
+            })
+        }
+        Some("public_query_effect_amount") => {
+            let lowered = lower_amount_with_bindings(amount_val, None, None, ctx.schema_version)?;
+            match lowered {
+                AmountExpr::PublicQuery {
+                    quantity:
+                        QueryQuantity {
+                            domain: QueryDomain::Battlefield,
+                            predicate,
+                            reduction: QueryReduction::Count,
+                        },
+                    read: _,
+                } => Ok(AmountExpr::ContextPlayerQuery { predicate }),
+                other => Err(err(format!(
+                    "unsupported public_query_effect_amount shape for context player damage: {other:?}"
+                ))),
+            }
+        }
+        Some("event_caster_noncreature_count") => {
+            require_exact_keys(map, &["kind", "schema_version"])?;
+            if map["schema_version"].as_i64() != Some(1) {
+                return Err(err(
+                    "event_caster_noncreature_count requires schema_version 1",
+                ));
+            }
+            let ability = require_ability(ctx)?;
+            if ability.event != "spell.cast" {
+                return Err(err(
+                    "event_caster_noncreature_count requires a spell.cast trigger",
+                ));
+            }
+            Ok(AmountExpr::Captured(
+                BoundAmountRef::ContextPlayerNoncreatureSpellsCastThisTurn,
+            ))
+        }
+        Some("end_step_nonattacking_creatures") => {
+            require_exact_keys(map, &["kind", "schema_version"])?;
+            if map["schema_version"].as_i64() != Some(1) {
+                return Err(err(
+                    "end_step_nonattacking_creatures requires schema_version 1",
+                ));
+            }
+            let ability = require_ability(ctx)?;
+            if ability.event != "step.begin" {
+                return Err(err(
+                    "end_step_nonattacking_creatures requires a step.begin trigger",
+                ));
+            }
+            Ok(AmountExpr::Captured(
+                BoundAmountRef::ContextPlayerNonattackingCreatures,
+            ))
+        }
+        other => Err(err(format!(
+            "unsupported context player damage amount kind: {other:?}"
+        ))),
     }
 }
 
@@ -108,6 +261,7 @@ fn is_admitted_targeted_damage_source_w9(ctx: &LoweringContext<'_>) -> bool {
                 | "card.second_draw"
                 | "life.gained"
                 | "permanent.tap"
+                | "counter.put"
         )
         && ctx.has_capability("damage.source.stack_current_or_lki")
     {
@@ -219,7 +373,51 @@ pub(crate) fn lower_damage_w9(
     if req_str(map, "source")? != "$source" {
         return Err(err("damage requires `source: \"$source\"`"));
     }
-    let target_ref = req_str(map, "target")?;
+    let target_val = req_field(map, "target")?;
+    if let Some(target_obj) = target_val.as_object() {
+        if ctx.schema_version >= 6
+            && str_field(target_obj, "kind") == Some("occurrence_controller_information")
+            && target_obj.get("schema_version").and_then(Value::as_u64) == Some(1)
+            && target_obj.len() == 2
+        {
+            if !targets.is_empty() {
+                return Err(err(
+                    "occurrence_controller_information damage cannot carry targets",
+                ));
+            }
+            let ability = require_ability(ctx)?;
+            if ability.event != "permanent.tap"
+                || ability.active_zone != "battlefield"
+                || ability.target_schema.is_some()
+                || !has_all_caps(
+                    ctx,
+                    &[
+                        "damage.amount.positive",
+                        "damage.result.player_life",
+                        "resolution.target_controller_information",
+                    ],
+                )
+            {
+                return Err(err(
+                    "occurrence_controller_information damage requires a V6 battlefield `permanent.tap` trigger with controller-information capability",
+                ));
+            }
+            let amount_val = req_field(map, "amount")?;
+            let amount = as_positive_u32(amount_val).ok_or_else(|| {
+                err("occurrence_controller_information damage amount must be a positive integer")
+            })?;
+            return Ok(Operation::DamageTo {
+                amount,
+                recipient: RecipientRef::OccurrenceController,
+            });
+        }
+        return Err(err(
+            "damage with object `target` requires an admitted occurrence-controller or source-attachment recipient",
+        ));
+    }
+    let target_ref = target_val
+        .as_str()
+        .ok_or_else(|| err("field `target` must be a string"))?;
     let amount_val = req_field(map, "amount")?;
 
     if target_ref == "$controller" {
@@ -251,9 +449,34 @@ pub(crate) fn lower_damage_w9(
     }
 
     if target_ref == "$context.player" {
-        return Err(err(
-            "damage targeting `$context.player` requires an occurrence-player RecipientRef on Operation::DamageTo",
-        ));
+        if ctx.schema_version < 6 || !targets.is_empty() {
+            return Err(err(
+                "context player damage requires schema version 6+ and no targets",
+            ));
+        }
+        let ability = require_ability(ctx)?;
+        if !matches!(
+            ability.event.as_str(),
+            "step.begin" | "spell.cast" | "card.drawn"
+        ) || ability.active_zone != "battlefield"
+        {
+            return Err(err(
+                "context player damage requires a battlefield step/spell/draw trigger",
+            ));
+        }
+        if let Some(amount) = as_positive_u32(amount_val) {
+            return Ok(Operation::DamageTo {
+                amount,
+                recipient: RecipientRef::ContextPlayer,
+            });
+        }
+        let amount = lower_context_player_damage_amount(ctx, amount_val)?;
+        let op = Operation::DamageToAmount {
+            amount,
+            recipient: RecipientRef::ContextPlayer,
+        };
+        op.validate().map_err(|e| err(e.detail))?;
+        return Ok(op);
     }
     if target_ref == "$context.previous_controller" {
         return Err(err(
@@ -475,6 +698,191 @@ mod tests {
         )
         .expect_err("V5 damage.received must fail closed");
         assert!(err_v5.message.contains("admitted source ability"));
+    }
+
+    #[test]
+    fn lowers_v6_context_player_dynamic_damage_and_rejects_unsupported_shapes() {
+        let ab_step = ability_with(
+            "step.begin",
+            "battlefield",
+            &["damage.amount.positive", "damage.result.player_life"],
+            &[],
+        );
+        let upkeep_damage = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$context.player",
+            "amount": {
+                "binding_id": null,
+                "characteristic": null,
+                "coefficient": 1,
+                "hand_difference": {
+                    "constant": 4,
+                    "direction": "hand_minus_constant",
+                    "schema_version": 1
+                },
+                "history_fact": null,
+                "kind": "scalar_effect_amount",
+                "origin": "upkeep_participant_hand_difference",
+                "schema_version": 14
+            }
+        });
+        let op = run(6, &ab_step, upkeep_damage.clone(), &[], lower_damage_w9)
+            .expect("upkeep hand difference should lower");
+        match op {
+            Operation::DamageToAmount {
+                recipient: RecipientRef::ContextPlayer,
+                amount:
+                    AmountExpr::Adjusted {
+                        arithmetic,
+                        ..
+                    },
+            } => {
+                assert_eq!(arithmetic.multiplier, 1);
+                assert_eq!(arithmetic.offset, -4);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        let ab_cast = ability_with(
+            "spell.cast",
+            "battlefield",
+            &["damage.amount.positive", "damage.result.player_life"],
+            &[],
+        );
+        assert!(run(6, &ab_cast, upkeep_damage, &[], lower_damage_w9).is_err());
+        let op_cast = run(
+            6,
+            &ab_cast,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$context.player",
+                "amount": {
+                    "kind": "event_caster_noncreature_count",
+                    "schema_version": 1
+                }
+            }),
+            &[],
+            lower_damage_w9,
+        )
+        .expect("event_caster_noncreature_count should lower");
+        assert!(matches!(
+            op_cast,
+            Operation::DamageToAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::ContextPlayerNoncreatureSpellsCastThisTurn),
+                recipient: RecipientRef::ContextPlayer,
+            }
+        ));
+
+        // Fail closed on V5 and on wrong event.
+        assert!(run(
+            5,
+            &ab_cast,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$context.player",
+                "amount": {
+                    "kind": "event_caster_noncreature_count",
+                    "schema_version": 1
+                }
+            }),
+            &[],
+            lower_damage_w9,
+        )
+        .is_err());
+        assert!(run(
+            6,
+            &ab_step,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$context.player",
+                "amount": {
+                    "kind": "event_caster_noncreature_count",
+                    "schema_version": 1
+                }
+            }),
+            &[],
+            lower_damage_w9,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn lowers_v6_permanent_tap_occurrence_controller_damage_and_rejects_invalid_shapes() {
+        let ab_tap = ability_with(
+            "permanent.tap",
+            "battlefield",
+            &[
+                "damage.amount.positive",
+                "damage.result.player_life",
+                "resolution.target_controller_information",
+            ],
+            &["current_ability_fragment_required"],
+        );
+        let ok_payload = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": {"kind": "occurrence_controller_information", "schema_version": 1},
+            "amount": 3
+        });
+        let op = run(6, &ab_tap, ok_payload.clone(), &[], lower_damage_w9)
+            .expect("V6 permanent.tap occurrence_controller_information should lower");
+        match op {
+            Operation::DamageTo {
+                amount: 3,
+                recipient: RecipientRef::OccurrenceController,
+            } => {}
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Adjacent reject: schema version < 6.
+        assert!(run(5, &ab_tap, ok_payload.clone(), &[], lower_damage_w9).is_err());
+
+        // Adjacent reject: event without runtime TriggerContext player binding.
+        let ab_entry = ability_with(
+            "land.enter",
+            "battlefield",
+            &[
+                "damage.amount.positive",
+                "damage.result.player_life",
+                "resolution.target_controller_information",
+            ],
+            &["current_ability_fragment_required"],
+        );
+        assert!(run(6, &ab_entry, ok_payload.clone(), &[], lower_damage_w9).is_err());
+
+        // Adjacent reject: missing resolution.target_controller_information capability.
+        let ab_no_cap = ability_with(
+            "permanent.tap",
+            "battlefield",
+            &["damage.amount.positive", "damage.result.player_life"],
+            &["current_ability_fragment_required"],
+        );
+        assert!(run(6, &ab_no_cap, ok_payload.clone(), &[], lower_damage_w9).is_err());
+
+        // Adjacent reject: unexpected key on target descriptor.
+        let bad_target = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": {"kind": "occurrence_controller_information", "schema_version": 1, "extra": true},
+            "amount": 3
+        });
+        assert!(run(6, &ab_tap, bad_target, &[], lower_damage_w9).is_err());
+
+        // Adjacent reject: non-empty target list.
+        assert!(run(6, &ab_tap, ok_payload, &[TargetRequirement::Creature], lower_damage_w9).is_err());
+
+        // Adjacent reject: source_attachment object target remains unsupported.
+        let att_target = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": {"kind": "source_attachment", "relation": "enchanted_object", "required_card_type": "permanent", "schema_version": 2},
+            "amount": 2
+        });
+        assert!(run(6, &ab_tap, att_target, &[], lower_damage_w9).is_err());
     }
 
 }

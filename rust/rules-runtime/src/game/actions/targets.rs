@@ -10,7 +10,7 @@ use crate::game::artifacts::protection::{
 };
 use crate::game::artifacts::action_targets::StackAbilityKind;
 use crate::game::artifacts::object_predicate::{
-    ControllerSeatBinding, DamageHistoryFilter, ManaValueFilter,
+    ControllerSeatBinding, DamageHistoryFilter, ManaValueFilter, TargetPredicateFilter,
 };
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
@@ -22,7 +22,8 @@ use crate::game::events::{
     DamageTarget, EventKind, Trigger, TriggerContext, event_time, has_event_time, journal,
 };
 use crate::game::layers::{
-    CharacteristicFacts, CharacteristicRead, MatchContext, active_source_abilities, matches,
+    CharacteristicFacts, CharacteristicRead, MatchContext, active_source_abilities,
+    has_active_activated_tap_ability, matches,
 };
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{
@@ -275,7 +276,8 @@ fn blocked_by_player_target_protection(
 }
 
 fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
-    predicate.counter_absence.is_some()
+    predicate.literal_name.is_some()
+        || predicate.counter_absence.is_some()
         || predicate.commander.is_some()
         || predicate.controller_seat.is_some()
         || predicate
@@ -285,6 +287,7 @@ fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
         || predicate.token.is_some()
         || predicate.tapped.is_some()
         || predicate.damage_history.is_some()
+        || predicate.target_predicate.is_some()
         || matches!(
             predicate.mana_value,
             Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
@@ -385,13 +388,148 @@ fn matches_damage_history(
     })
 }
 
+fn has_controlled_island(frame: &CharacteristicRead<'_>, controller: SeatId) -> bool {
+    frame.state().battlefield().any(|perm| {
+        perm.controller == controller
+            && !perm.phased_out
+            && frame
+                .current(perm.reference())
+                .ok()
+                .flatten()
+                .is_some_and(|facts| {
+                    facts
+                        .subtypes
+                        .iter()
+                        .any(|subtype| subtype.eq_ignore_ascii_case("island"))
+                })
+    })
+}
+
+fn count_controlled_islands(frame: &CharacteristicRead<'_>, controller: SeatId) -> usize {
+    frame
+        .state()
+        .battlefield()
+        .filter(|perm| {
+            perm.controller == controller
+                && !perm.phased_out
+                && frame
+                    .current(perm.reference())
+                    .ok()
+                    .flatten()
+                    .is_some_and(|facts| {
+                        facts
+                            .subtypes
+                            .iter()
+                            .any(|subtype| subtype.eq_ignore_ascii_case("island"))
+                    })
+        })
+        .count()
+}
+
+fn matches_controller_three_pirate_damage_this_turn(state: &State, controller: SeatId) -> bool {
+    if !has_event_time(state) {
+        return false;
+    }
+    let turn_sequence = state.turn_sequence();
+    let mut pirates = BTreeSet::new();
+    for row in journal(state) {
+        let EventKind::Damage {
+            source,
+            target: DamageTarget::Player(seat),
+            dealt,
+            combat: true,
+            combat_source: Some(combat_source),
+            ..
+        } = &row.kind
+        else {
+            continue;
+        };
+        if *dealt == 0 || *seat != controller {
+            continue;
+        }
+        if !combat_source.all_creature_types
+            && !combat_source
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("pirate"))
+        {
+            continue;
+        }
+        if event_time(state, row.id).is_some_and(|ts| ts.turn_sequence == turn_sequence)
+            && let Some(object) = source.object
+        {
+            pirates.insert(object);
+            if pirates.len() >= 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn matches_current_turn_library_arrival(
+    state: &State,
+    card: &Card,
+    require_milled: bool,
+) -> bool {
+    if card.zone != Zone::Graveyard || !has_event_time(state) {
+        return false;
+    }
+    let target_ref = card.reference();
+    let turn_sequence = state.turn_sequence();
+    journal(state).iter().any(|row| {
+        let EventKind::ZoneChanged {
+            origin: Zone::Library,
+            destination: Zone::Graveyard,
+            to: Some(arrived),
+            details,
+            ..
+        } = &row.kind
+        else {
+            return false;
+        };
+        *arrived == target_ref
+            && (!require_milled || details.as_ref().is_some_and(|bits| bits.milled))
+            && event_time(state, row.id).is_some_and(|ts| ts.turn_sequence == turn_sequence)
+    })
+}
+
+fn matches_target_predicate(
+    frame: &CharacteristicRead<'_>,
+    card: &Card,
+    facts: &CharacteristicFacts,
+    actor: SeatId,
+    filter: TargetPredicateFilter,
+) -> bool {
+    match filter {
+        TargetPredicateFilter::ControllerControlsIsland => {
+            has_controlled_island(frame, card.controller)
+        }
+        TargetPredicateFilter::ControllerThreePirateDamageThisTurn => {
+            matches_controller_three_pirate_damage_this_turn(frame.state(), card.controller)
+        }
+        TargetPredicateFilter::CurrentTurnMilled => {
+            matches_current_turn_library_arrival(frame.state(), card, true)
+        }
+        TargetPredicateFilter::CurrentTurnLibraryArrival => {
+            matches_current_turn_library_arrival(frame.state(), card, false)
+        }
+        TargetPredicateFilter::HasActivatedTapCost => {
+            has_active_activated_tap_ability(frame, card.reference(), facts).unwrap_or(false)
+        }
+        TargetPredicateFilter::PowerAtMostActorIslands => facts.power.is_some_and(|power| {
+            let islands = i64::try_from(count_controlled_islands(frame, actor)).unwrap_or(i64::MAX);
+            i64::from(power) <= islands
+        }),
+    }
+}
+
 /// Evaluate `ObjectPredicate` against completed characteristics and live
 /// storage fields that `CharacteristicFacts` / `layers::matches` omit
 /// (`counter_absence`, `commander`, `owner`, `exclude_attached_object`, `token`,
-/// `tapped`, `damage_history`, `state_predicate`, and the `basic` supertype).
+/// `tapped`, `damage_history`, `target_predicate`, `state_predicate`, and the `basic` supertype).
 fn matches_object_predicate(
-    state: &State,
-    catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
     card: &Card,
     facts: &CharacteristicFacts,
     predicate: &ObjectPredicate,
@@ -399,6 +537,11 @@ fn matches_object_predicate(
     target_player: Option<SeatId>,
     source_power: Option<i32>,
 ) -> bool {
+    let state = frame.state();
+    let catalog = frame.catalog();
+    if predicate.literal_name.as_ref().is_some_and(|name| name != &facts.name) {
+        return false;
+    }
     if !predicate_needs_live_fields(predicate) {
         return matches(facts, predicate, context);
     }
@@ -470,6 +613,11 @@ fn matches_object_predicate(
     }
     if let Some(filter) = predicate.damage_history
         && !matches_damage_history(state, card.reference(), context.controller, filter)
+    {
+        return false;
+    }
+    if let Some(filter) = predicate.target_predicate
+        && !matches_target_predicate(frame, card, facts, context.controller, filter)
     {
         return false;
     }
@@ -552,8 +700,7 @@ fn matches_object_predicate(
             .iter()
             .any(|branch| {
                 matches_object_predicate(
-                    state,
-                    catalog,
+                    frame,
                     card,
                     facts,
                     branch,
@@ -574,6 +721,7 @@ fn matches_object_predicate(
     normalized.token = None;
     normalized.tapped = None;
     normalized.damage_history = None;
+    normalized.target_predicate = None;
     if matches!(
         normalized.mana_value,
         Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
@@ -639,25 +787,11 @@ fn target_is_legal_in(
             let Ok(card) = state.object(*object) else {
                 return Ok(false);
             };
-            // No private zone becomes inspectable through a target offer.
-            let allows_face_down = match requirement {
-                TargetRequirement::PermanentOrPlayer => true,
-                TargetRequirement::Object { predicate } => predicate
-                    .state_predicate
-                    .as_ref()
-                    .and_then(|s| s.face_down)
-                    == Some(true),
-                TargetRequirement::ObjectAlternatives { predicates } => predicates.iter().any(|p| {
-                    p.state_predicate
-                        .as_ref()
-                        .and_then(|s| s.face_down)
-                        == Some(true)
-                }),
-                _ => false,
-            };
+            // Face-down permanents have public characteristics (CR 708.2).
+            // Their printed front and face-down cards in other zones remain hidden.
             if !matches!(card.zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
                 || card.phased_out
-                || card.face_down && !allows_face_down
+                || (card.face_down && card.zone != Zone::Battlefield)
             {
                 return Ok(false);
             }
@@ -750,8 +884,7 @@ fn target_is_legal_in(
                 | TargetRequirement::OwnGraveyard { predicate, .. }
                 | TargetRequirement::AnyGraveyard { predicate, .. }
                 | TargetRequirement::Exile { predicate } => matches_object_predicate(
-                    state,
-                    frame.catalog(),
+                    frame,
                     card,
                     &facts,
                     predicate,
@@ -762,8 +895,7 @@ fn target_is_legal_in(
                 TargetRequirement::ObjectAlternatives { predicates } => {
                     predicates.iter().any(|predicate| {
                         matches_object_predicate(
-                            state,
-                            frame.catalog(),
+                            frame,
                             card,
                             &facts,
                             predicate,
@@ -1143,6 +1275,7 @@ fn predicate_has_unsupported_stack_source_fields(predicate: &ObjectPredicate) ->
         || predicate.known_to_actor.is_some()
         || predicate.controlled_by_nonowner
         || predicate.is_source_attached_object.is_some()
+        || predicate.target_predicate.is_some()
         || predicate
             .state_predicate
             .as_ref()
@@ -1170,6 +1303,7 @@ fn matches_lki_stack_source_predicate(
         || predicate.token.is_some()
         || predicate.tapped.is_some()
         || predicate.damage_history.is_some()
+        || predicate.target_predicate.is_some()
         || matches!(
             predicate.mana_value,
             Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
@@ -1281,8 +1415,7 @@ pub(crate) fn stack_ability_entry_matches(
                 return Ok(false);
             };
             matches_object_predicate(
-                frame.state(),
-                frame.catalog(),
+                frame,
                 source_card,
                 &pred_facts,
                 predicate,
@@ -4035,6 +4168,19 @@ mod tests {
                 ..ObjectPredicate::default()
             },
         };
+        // A public 2/2 may be selected as a creature, but the printed name
+        // must not let a player distinguish it from another face-down card.
+        let named_bear = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                literal_name: Some("Bear".into()),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(!target_is_legal(&state, &catalog, ctx, &named_bear,
+            &Target::Object { object: fd_creature }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &named_bear,
+            &Target::Object { object: *other_counter }).unwrap());
         let alt_face_down = TargetRequirement::ObjectAlternatives {
             predicates: vec![ObjectPredicate {
                 zones: vec![Zone::Battlefield],
@@ -4096,7 +4242,7 @@ mod tests {
             .unwrap()
         );
         assert!(
-            !target_is_legal(
+            target_is_legal(
                 &state,
                 &catalog,
                 ctx,
@@ -4365,6 +4511,7 @@ mod tests {
             panic!("expected synchronous zone draft for LKI test");
         };
         let demand = DepartureDemand {
+            modified: false,
             effective: true,
             damage: false,
             attachments: false,
@@ -4800,6 +4947,7 @@ mod tests {
             panic!("expected synchronous zone draft for commander LKI test");
         };
         let demand = DepartureDemand {
+            modified: false,
             effective: true,
             damage: false,
             attachments: false,

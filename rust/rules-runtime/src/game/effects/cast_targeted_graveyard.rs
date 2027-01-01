@@ -518,6 +518,7 @@ pub(crate) fn resume_cast_targeted_graveyard(
             exile_on_stack_departure,
             lock_further_spells_this_turn,
             request.allow_land_play,
+            false,
         )
         .map_err(|error| effect_error(entry, error))?;
     Ok(completed(true))

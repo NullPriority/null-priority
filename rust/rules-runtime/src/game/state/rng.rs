@@ -174,16 +174,29 @@ impl State {
     }
 
     pub(super) fn shuffle_opening(&mut self, seat: SeatId) -> Result<(), StateError> {
-        self.permute_library(seat, &format!("opening-library:{}", seat.0), None)
+        self.permute_library(seat, &format!("opening-library:{}", seat.0), None, &[])
     }
 
     pub(crate) fn shuffle_library(&mut self, seat: SeatId) -> Result<(), StateError> {
+        self.shuffle_library_under_top(seat, &[])
+    }
+
+    /// The searched cards are still library occurrences. Only the unselected
+    /// cards participate in the shuffle. The first submitted card is drawn first.
+    pub(crate) fn shuffle_library_under_top(
+        &mut self,
+        seat: SeatId,
+        top: &[super::ObjectRef],
+    ) -> Result<(), StateError> {
+        if !top.is_empty() {
+            self.validate_library_selection(seat, top, top)?;
+        }
         let count = self
             .player(seat)?
             .shuffle_count
             .checked_add(1)
             .ok_or(StateError::Limit("shuffle count"))?;
-        self.permute_library(seat, &format!("library-shuffles:{}", seat.0), Some(count))
+        self.permute_library(seat, &format!("library-shuffles:{}", seat.0), Some(count), top)
     }
 
     /// Deny a committed move that failed to reach its recorded chance branch.
@@ -293,6 +306,7 @@ impl State {
         seat: SeatId,
         stream: &str,
         shuffle_count: Option<u64>,
+        top: &[super::ObjectRef],
     ) -> Result<(), StateError> {
         let mut cards: Vec<ObjectId> = self.objects_in(seat, Zone::Library).to_vec();
         self.player(seat)?;
@@ -316,6 +330,10 @@ impl State {
             }
         }
         self.check_zone_timestamps(revealed_count)?;
+        if !top.is_empty() {
+            let reserved: std::collections::BTreeSet<_> = top.iter().map(|object| object.id).collect();
+            cards.retain(|id| !reserved.contains(id));
+        }
         if let Some(ordinals) = self.stock_library_permutation(seat, &cards, shuffle_count)? {
             cards = ordinals
                 .into_iter()
@@ -333,6 +351,7 @@ impl State {
                 }
             }
         }
+        cards.extend(top.iter().rev().map(|object| object.id));
         // Shuffling ends positional knowledge. A live reveal also has a
         // fresh incarnation, even when the same card remains on top.
         self.library_knowledge.retain(|_, look| look.viewer != seat && look.owner.unwrap_or(look.viewer) != seat);
@@ -354,6 +373,10 @@ impl State {
         player.zones.insert(Zone::Library, cards);
         if let Some(count) = shuffle_count {
             player.shuffle_count = count;
+        }
+        if !top.is_empty() {
+            let restored = self.scry_candidates(seat, top.len())?;
+            self.begin_scry_knowledge(seat, top.len(), &restored)?;
         }
         Ok(())
     }

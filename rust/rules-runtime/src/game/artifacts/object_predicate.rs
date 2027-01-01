@@ -152,6 +152,25 @@ pub enum DamageHistoryFilter {
     DealtDamage,
 }
 
+/// Closed v6 contextual target predicate filters that require live board,
+/// ability, or event-journal facts beyond flat `CharacteristicFacts`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetPredicateFilter {
+    /// Battlefield permanent's controller controls a phased-in permanent with subtype `island`.
+    ControllerControlsIsland,
+    /// Battlefield permanent's controller was dealt combat damage by three or more distinct Pirates this turn (CR 120.3 / 400.7 / 608.2h).
+    ControllerThreePirateDamageThisTurn,
+    /// Graveyard card's current incarnation was milled from a library into a graveyard this turn (CR 701.13 / 400.7).
+    CurrentTurnMilled,
+    /// Graveyard card's current incarnation was put into a graveyard from a library this turn (CR 400.7).
+    CurrentTurnLibraryArrival,
+    /// Battlefield permanent has an active activated ability with `{T}` in its cost (CR 602 / 305.6 / 305.7 / 613.1f).
+    HasActivatedTapCost,
+    /// Battlefield creature's power is less than or equal to the number of phased-in Islands the actor controls.
+    PowerAtMostActorIslands,
+}
+
 /// Minimum count filter for a normalized counter name on a permanent.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -496,6 +515,8 @@ pub struct ObjectPredicate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_history: Option<DamageHistoryFilter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_predicate: Option<TargetPredicateFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub literal_name: Option<String>,
 }
 
@@ -571,6 +592,28 @@ impl ObjectPredicate {
             return Err(invalid_predicate(
                 "damage_history requires the battlefield zone scope",
             ));
+        }
+        if let Some(filter) = self.target_predicate {
+            match filter {
+                TargetPredicateFilter::ControllerControlsIsland
+                | TargetPredicateFilter::ControllerThreePirateDamageThisTurn
+                | TargetPredicateFilter::HasActivatedTapCost
+                | TargetPredicateFilter::PowerAtMostActorIslands => {
+                    if self.zones.as_slice() != [Zone::Battlefield] {
+                        return Err(invalid_predicate(
+                            "battlefield target_predicate requires an exact battlefield zone scope",
+                        ));
+                    }
+                }
+                TargetPredicateFilter::CurrentTurnMilled
+                | TargetPredicateFilter::CurrentTurnLibraryArrival => {
+                    if self.zones.as_slice() != [Zone::Graveyard] {
+                        return Err(invalid_predicate(
+                            "graveyard target_predicate requires an exact graveyard zone scope",
+                        ));
+                    }
+                }
+            }
         }
         if self
             .literal_name
@@ -781,6 +824,7 @@ impl ObjectPredicate {
             || self.exclude_attached_object
             || self.is_source_attached_object.is_some()
             || self.damage_history.is_some()
+            || self.target_predicate.is_some()
             || self.literal_name.is_some()
             || self.toughness.is_some()
             || self.equal_power_toughness
@@ -826,6 +870,7 @@ impl ObjectPredicate {
             || self.is_source_attached_object.is_some()
             || self.combat_state.is_some()
             || self.damage_history.is_some()
+            || self.target_predicate.is_some()
             || self.literal_name.is_some()
         {
             return false;
@@ -1161,6 +1206,7 @@ mod tests {
             "exclude_attached_object",
             "is_source_attached_object",
             "damage_history",
+            "target_predicate",
             "literal_name",
             "toughness",
             "equal_power_toughness",

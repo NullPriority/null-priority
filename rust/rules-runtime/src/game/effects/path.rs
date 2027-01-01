@@ -580,6 +580,7 @@ fn declared_cast_cost(
                 "alternative_fixed_mana" => CastMethod::AlternativeFixedMana,
                 "without_mana_cost" => CastMethod::WithoutManaCost,
                 "overload" => CastMethod::Overload,
+                "cleave" => CastMethod::Cleave,
                 _ => {
                     return Err(unsupported(
                         "declared cast cost kind is not recorded on CostDeclaration",

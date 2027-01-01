@@ -53,8 +53,51 @@ pub(crate) fn execute_place_counters_on_set(
             cause: op_cause,
         })
         .collect();
-    let prepared = events::prepare_resolved_counters(state, legs)
+    let prepared =
+        events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+            .map_err(|error| effect_error(entry, error))?;
+    let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))?;
+    Ok(completed(!receipts.is_empty()))
+}
+
+pub(crate) fn execute_double_counters_on_set(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    kind: CounterKind,
+) -> Result<EffectProgress, Error> {
+    let recipients = predicates::select_battlefield(state, catalog, predicate, match_context(entry))?;
+    if recipients.is_empty() {
+        return Ok(completed(false));
+    }
+    let op_cause = cause(entry);
+    let mut legs = Vec::new();
+    for object in recipients {
+        let Ok(card) = state.object(object) else {
+            continue;
+        };
+        if card.zone != crate::game::state::Zone::Battlefield || card.phased_out {
+            continue;
+        }
+        let current = card.counters.get(kind.name()).copied().unwrap_or(0);
+        if current > 0 {
+            legs.push(ResolvedCounterLeg {
+                object,
+                counter: kind,
+                direction: CounterDirection::Place,
+                amount: current,
+                cause: op_cause,
+            });
+        }
+    }
+    if legs.is_empty() {
+        return Ok(completed(false));
+    }
+    let prepared =
+        events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+            .map_err(|error| effect_error(entry, error))?;
     let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))?;
     Ok(completed(!receipts.is_empty()))
@@ -351,6 +394,41 @@ mod tests {
             counter_count(&state, opp_creature, CounterKind::PlusOnePlusOne),
             0
         );
+    }
+
+    #[test]
+    fn doubling_uses_each_permanents_count_and_attributes_placement_to_caster() {
+        let opponents = creature_predicate(ControllerRelation::Opponent, false);
+        let all = creature_predicate(ControllerRelation::Any, false);
+        let kind = CounterKind::PlusOnePlusOne;
+        let (catalog, mut state, caster_a, caster_b, opponent) = setup(
+            vec![],
+            vec![Operation::PlaceCountersOnSet {
+                predicate: opponents.clone(),
+                kind,
+                count: 2,
+            }],
+        );
+        let entry = make_entry(None, vec![]);
+        execute_place_counters_on_set(&mut state, &catalog, &entry, &opponents, kind, 2).unwrap();
+        execute_double_counters_on_set(&mut state, &catalog, &entry, &all, kind).unwrap();
+
+        assert_eq!(counter_count(&state, opponent, kind), 4);
+        assert_eq!(counter_count(&state, caster_a, kind), 0);
+        assert_eq!(counter_count(&state, caster_b, kind), 0);
+        let placements: Vec<_> = events::journal(&state)
+            .iter()
+            .filter_map(|event| match &event.kind {
+                events::EventKind::CounterPlaced {
+                    subject,
+                    amount,
+                    actor,
+                    ..
+                } => Some((*subject, *amount, *actor)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(placements, vec![(opponent, 2, Some(CASTER)); 2]);
     }
 
     #[test]

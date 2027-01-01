@@ -10,6 +10,7 @@ use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::{
     LibraryInstruction, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
 };
+use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{Catalog, ObjectPredicate};
 use crate::game::events::{self, ZoneOptions, ZoneProgress, ZoneProposal};
 use crate::game::layers::{self, predicates::MatchContext};
@@ -19,6 +20,7 @@ use crate::game::wire::{ChoiceValue, Error, ErrorCode, Selection, Target};
 use std::collections::BTreeSet;
 
 pub(crate) const REVEAL_UNTIL_BOTTOM: &str = "reveal_until_bottom";
+pub(crate) const REVEAL_UNTIL_GRAVEYARD: &str = "reveal_until_graveyard";
 
 fn matches_predicate_groups(
     state: &State,
@@ -139,6 +141,7 @@ pub(super) fn begin(
     predicate_groups: &[Vec<ObjectPredicate>],
     selection: RevealUntilSelection,
     stop_count: u16,
+    stop_count_expr: Option<&AmountExpr>,
     selected_destination: RevealUntilSelectedDestination,
     entry_tapped: bool,
     remainder_destination: crate::game::artifacts::private_selection::LibraryRestDestination,
@@ -162,7 +165,14 @@ pub(super) fn begin(
         return Ok(LibraryProgress::Complete);
     }
 
-    let target_matches = usize::from(stop_count);
+    let target_matches = match stop_count_expr {
+        Some(expr) => usize::try_from(super::amounts::magnitude(state, catalog, entry, expr)?)
+            .unwrap_or(usize::MAX),
+        None => usize::from(stop_count),
+    };
+    if target_matches == 0 {
+        return Ok(LibraryProgress::Complete);
+    }
     let mut revealed = Vec::new();
     let mut matched = Vec::new();
     let mut unmatched = Vec::new();
@@ -205,6 +215,13 @@ pub(super) fn begin(
         return Ok(LibraryProgress::Complete);
     }
 
+    if remainder_order == RemainderOrder::Chosen && remainder.len() > 1 {
+        state.begin_scry_knowledge(owner, remainder.len(), &remainder)
+            .map_err(|error| effect_error(entry, error))?;
+        return Ok(LibraryProgress::Pending(LibraryRequest::reveal_until_order_request(
+            entry, owner, path, instruction, remainder,
+        )));
+    }
     match remainder_destination {
         crate::game::artifacts::private_selection::LibraryRestDestination::Graveyard => {
             library::move_library_cards_with_cause(
@@ -234,45 +251,34 @@ pub(super) fn begin(
                         .map_err(|error| effect_error(entry, error))?;
                     Ok(LibraryProgress::Complete)
                 }
-                RemainderOrder::Chosen => {
-                    state
-                        .begin_scry_knowledge(owner, remainder.len(), &remainder)
-                        .map_err(|error| effect_error(entry, error))?;
-                    let request: LibraryRequest = LibraryRequest::reveal_until_bottom_request(
-                        entry,
-                        owner,
-                        path,
-                        instruction,
-                        remainder,
-                    );
-                    Ok(LibraryProgress::Pending(request))
-                }
+                RemainderOrder::Chosen => unreachable!("chosen orders handled before movement"),
             }
         }
     }
 }
 
-pub(super) fn decode_bottom_order(
+pub(super) fn decode_remainder_order(
+    slot: &str,
     selection: &Selection,
     expected: &[ObjectRef],
 ) -> Result<Vec<ObjectRef>, Error> {
     if selection.choices.len() != 1 {
         return Err(Error::new(
             ErrorCode::InvalidSelection,
-            "Expected one reveal-until bottom ordering slot",
+            "Expected one reveal-until remainder ordering slot",
         ));
     }
     let choice = &selection.choices[0];
-    if choice.slot != REVEAL_UNTIL_BOTTOM {
+    if choice.slot != slot {
         return Err(Error::new(
             ErrorCode::InvalidSelection,
-            "Unexpected reveal-until bottom ordering slot",
+            "Unexpected reveal-until remainder ordering slot",
         ));
     }
     let allowed: BTreeSet<ObjectRef> = expected.iter().copied().collect();
     if allowed.len() != expected.len() {
         return Err(invalid_state(
-            "issued reveal-until bottom domain contains duplicates",
+            "issued reveal-until remainder domain contains duplicates",
         ));
     }
     let mut seen = BTreeSet::new();
@@ -290,7 +296,7 @@ pub(super) fn decode_bottom_order(
         if !allowed.contains(object) || !seen.insert(*object) {
             return Err(Error::new(
                 ErrorCode::InvalidSelection,
-                "Revealed library card was duplicated or outside the bottom ordering domain",
+                "Revealed library card was duplicated or outside the remainder ordering domain",
             ));
         }
         bottom.push(*object);
@@ -401,6 +407,16 @@ mod tests {
         instruction: LibraryInstruction,
         library_bottom_to_top: &[&str],
     ) -> (Catalog, State, StackEntry) {
+        let (catalog, state, entry, _) = setup_with_announcement(instruction, library_bottom_to_top);
+        (catalog, state, entry)
+    }
+
+    fn setup_with_announcement(
+        instruction: LibraryInstruction,
+        library_bottom_to_top: &[&str],
+    ) -> (Catalog, State, StackEntry, ObjectRef) {
+        use crate::game::artifacts::cost::{AnnouncedXLimit, CostSpec};
+        use crate::game::artifacts::quantity::BoundAmountRef;
         let spell_ability = AbilityDefinition {
             id: format!("{SPELL_ID}:spell"),
             kind: AbilityKind::Spell,
@@ -408,7 +424,13 @@ mod tests {
             instructions: vec![Operation::Library {
                 instruction: instruction.clone(),
             }],
-            costs: None,
+            costs: matches!(&instruction, LibraryInstruction::RevealUntil {
+                stop_count_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)), ..
+            }).then(|| CostSpec {
+                x_units: 1,
+                x_limit: Some(AnnouncedXLimit::PlayersInGame),
+                ..CostSpec::default()
+            }),
             modes: vec![],
             mode_count: None,
             min_modes: None,
@@ -547,7 +569,7 @@ mod tests {
             reflexive_body: vec![],
             reflexive_paid_x: None,
         };
-        (catalog, state, entry)
+        (catalog, state, entry, spell_ref)
     }
 
     fn defs_in<'a>(state: &'a State, ids: &[ObjectId]) -> Vec<&'a str> {
@@ -585,6 +607,7 @@ mod tests {
             predicate_groups: vec![vec![nonland_predicate()]],
             selection: RevealUntilSelection::AllRevealed,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Graveyard,
@@ -627,6 +650,7 @@ mod tests {
             predicate_groups: vec![vec![nonland_predicate()]],
             selection: RevealUntilSelection::AllRevealed,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Graveyard,
@@ -663,6 +687,7 @@ mod tests {
             predicate_groups: vec![vec![pred]],
             selection: RevealUntilSelection::Matching,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Graveyard,
@@ -682,7 +707,18 @@ mod tests {
             instr,
         )
         .unwrap();
-        assert!(matches!(progress, LibraryProgress::Complete));
+        let LibraryProgress::Pending(request) = progress else {
+            panic!("multiple graveyard cards need an owner-selected order");
+        };
+        let slots = request.slots(&state, &catalog, &entry).unwrap();
+        assert_eq!(slots[0].id, REVEAL_UNTIL_GRAVEYARD);
+        assert_eq!((slots[0].min, slots[0].max), (2, 2));
+        let request: LibraryRequest = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+        let choice = Selection { choices: vec![ChoiceInput {
+            slot: REVEAL_UNTIL_GRAVEYARD.into(),
+            values: slots[0].options.clone(),
+        }] };
+        request.resume(&mut state, &catalog, &entry, &choice).unwrap();
         assert_eq!(
             revealed_defs(&state, before),
             vec![vec![
@@ -697,7 +733,7 @@ mod tests {
         );
         assert_eq!(
             defs_in(&state, state.objects_in(SeatId(0), Zone::Graveyard)),
-            vec![NONBASIC_LAND, CREATURE]
+            vec![CREATURE, NONBASIC_LAND]
         );
         assert_eq!(
             defs_in(&state, state.objects_in(SeatId(0), Zone::Library)),
@@ -717,6 +753,7 @@ mod tests {
             predicate_groups: vec![vec![pred]],
             selection: RevealUntilSelection::Matching,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Graveyard,
@@ -732,7 +769,18 @@ mod tests {
             instr,
         )
         .unwrap();
-        assert!(matches!(progress, LibraryProgress::Complete));
+        let LibraryProgress::Pending(request) = progress else {
+            panic!("multiple graveyard cards need an owner-selected order");
+        };
+        let slots = request.slots(&state, &catalog, &entry).unwrap();
+        assert_eq!(slots[0].id, REVEAL_UNTIL_GRAVEYARD);
+        assert_eq!((slots[0].min, slots[0].max), (2, 2));
+        let request: LibraryRequest = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+        let choice = Selection { choices: vec![ChoiceInput {
+            slot: REVEAL_UNTIL_GRAVEYARD.into(),
+            values: slots[0].options.clone(),
+        }] };
+        request.resume(&mut state, &catalog, &entry, &choice).unwrap();
         assert_eq!(
             revealed_defs(&state, before),
             vec![vec![CREATURE.to_owned(), NONBASIC_LAND.to_owned()]]
@@ -753,6 +801,7 @@ mod tests {
             predicate_groups: vec![vec![pred]],
             selection: RevealUntilSelection::Matching,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Battlefield,
             entry_tapped: true,
             remainder_destination: LibraryRestDestination::Bottom,
@@ -802,6 +851,7 @@ mod tests {
             predicate_groups: vec![vec![pred]],
             selection: RevealUntilSelection::Matching,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Battlefield,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Bottom,
@@ -836,6 +886,7 @@ mod tests {
             predicate_groups: vec![vec![nonland_predicate()]],
             selection: RevealUntilSelection::Matching,
             stop_count: 3,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Bottom,
@@ -906,6 +957,7 @@ mod tests {
             predicate_groups: vec![vec![nonland_predicate()]],
             selection: RevealUntilSelection::AllRevealed,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Hand,
             entry_tapped: false,
             remainder_destination: LibraryRestDestination::Graveyard,
@@ -932,6 +984,7 @@ mod tests {
             predicate_groups: vec![vec![nonland_predicate()]],
             selection: RevealUntilSelection::Matching,
             stop_count: 1,
+            stop_count_expr: None,
             selected_destination: RevealUntilSelectedDestination::Battlefield,
             entry_tapped: true,
             remainder_destination: LibraryRestDestination::Bottom,
@@ -951,6 +1004,7 @@ mod tests {
                 predicate_groups: vec![vec![nonland_predicate()]],
                 selection: RevealUntilSelection::Matching,
                 stop_count: 0,
+                stop_count_expr: None,
                 selected_destination: RevealUntilSelectedDestination::Hand,
                 entry_tapped: false,
                 remainder_destination: LibraryRestDestination::Bottom,
@@ -964,6 +1018,7 @@ mod tests {
                 predicate_groups: vec![],
                 selection: RevealUntilSelection::Matching,
                 stop_count: 1,
+                stop_count_expr: None,
                 selected_destination: RevealUntilSelectedDestination::Hand,
                 entry_tapped: false,
                 remainder_destination: LibraryRestDestination::Bottom,
@@ -977,6 +1032,7 @@ mod tests {
                 predicate_groups: vec![vec![nonland_predicate()]],
                 selection: RevealUntilSelection::Matching,
                 stop_count: 1,
+                stop_count_expr: None,
                 selected_destination: RevealUntilSelectedDestination::Hand,
                 entry_tapped: true,
                 remainder_destination: LibraryRestDestination::Bottom,
@@ -990,6 +1046,7 @@ mod tests {
                 predicate_groups: vec![vec![nonland_predicate()]],
                 selection: RevealUntilSelection::Matching,
                 stop_count: 1,
+                stop_count_expr: None,
                 selected_destination: RevealUntilSelectedDestination::Hand,
                 entry_tapped: false,
                 remainder_destination: LibraryRestDestination::Graveyard,
@@ -998,5 +1055,110 @@ mod tests {
             .validate()
             .is_err()
         );
+
+        // Dynamic stop_count_expr requires sentinel stop_count == 1.
+        let bad_sentinel = LibraryInstruction::RevealUntil {
+            predicate_groups: vec![vec![nonland_predicate()]],
+            selection: RevealUntilSelection::Matching,
+            stop_count: 2,
+            stop_count_expr: Some(AmountExpr::Captured(
+                crate::game::artifacts::quantity::BoundAmountRef::AnnouncedX,
+            )),
+            selected_destination: RevealUntilSelectedDestination::Battlefield,
+            entry_tapped: true,
+            remainder_destination: LibraryRestDestination::Bottom,
+            remainder_order: RemainderOrder::Random,
+        };
+        assert!(bad_sentinel.validate().is_err());
+    }
+
+    #[test]
+    fn dynamic_announced_x_stop_count_handles_zero_and_positive_matches() {
+        use crate::game::artifacts::cost::{
+            CostDeclaration, PaidCostReceipt,
+        };
+        use crate::game::artifacts::quantity::BoundAmountRef;
+
+        let land_pred = ObjectPredicate {
+            zones: vec![Zone::Library],
+            types_any: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let instr = LibraryInstruction::RevealUntil {
+            predicate_groups: vec![vec![land_pred]],
+            selection: RevealUntilSelection::Matching,
+            stop_count: 1,
+            stop_count_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+            selected_destination: RevealUntilSelectedDestination::Battlefield,
+            entry_tapped: true,
+            remainder_destination: LibraryRestDestination::Bottom,
+            remainder_order: RemainderOrder::Random,
+        };
+        assert!(instr.clone().validate().is_ok());
+
+        let with_x = |x: u32, lib: &[&str]| {
+            let (catalog, state, mut entry, announced_source) =
+                setup_with_announcement(instr.clone(), lib);
+            entry.paid_cost = Some(PaidCostReceipt {
+                payer: SeatId(0),
+                announced_source,
+                ability: format!("{SPELL_ID}:spell"),
+                declaration: CostDeclaration {
+                    announced_x: Some(x),
+                    ..CostDeclaration::default()
+                },
+                mana_spent: [0, 0, 0, 0, 2, x],
+                spent_sources: vec![],
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: vec![],
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            });
+            (catalog, state, entry)
+        };
+
+        // A receipt naming the post-cast incarnation must remain invalid.
+        let (catalog, mut state, mut stale) = with_x(1, &[BASIC_LAND]);
+        stale.paid_cost.as_mut().unwrap().announced_source = stale.object.source.unwrap();
+        let before = events::tail(&state);
+        assert!(library::begin(
+            &mut state, &catalog, &stale, InstructionPath::flat(0).unwrap(), instr.clone(),
+        ).is_err());
+        assert_eq!(events::tail(&state), before);
+
+        // X = 0 reveals 0 cards and performs no reveal event.
+        let (catalog, mut state, entry) = with_x(0, &[BASIC_LAND, CREATURE]);
+        let before = events::tail(&state);
+        assert!(matches!(
+            library::begin(&mut state, &catalog, &entry, InstructionPath::flat(0).unwrap(), instr.clone()).unwrap(),
+            LibraryProgress::Complete
+        ));
+        assert!(revealed_defs(&state, before).is_empty());
+        assert!(state.objects_in(SeatId(0), Zone::Battlefield).is_empty());
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 2);
+
+        // X = 2 reveals until 2 lands, puts both tapped onto battlefield, shuffles rest to bottom.
+        let (catalog, mut state, entry) = with_x(2, &[SORCERY, BASIC_LAND, CREATURE, NONBASIC_LAND]);
+        let before = events::tail(&state);
+        assert!(matches!(
+            library::begin(&mut state, &catalog, &entry, InstructionPath::flat(0).unwrap(), instr).unwrap(),
+            LibraryProgress::Complete
+        ));
+        assert_eq!(
+            revealed_defs(&state, before),
+            vec![vec![
+                NONBASIC_LAND.to_owned(),
+                CREATURE.to_owned(),
+                BASIC_LAND.to_owned(),
+            ]]
+        );
+        let bf = state.objects_in(SeatId(0), Zone::Battlefield);
+        assert_eq!(bf.len(), 2);
+        assert!(bf.iter().all(|id| state.card(*id).unwrap().tapped));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 2);
     }
 }

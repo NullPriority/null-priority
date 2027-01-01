@@ -10,6 +10,7 @@ pub mod continuous;
 pub mod cost;
 pub mod damage_filter;
 pub mod damage_rules;
+pub mod deck_construction;
 mod derivative_address;
 #[cfg(test)]
 pub(crate) use self::derivative_address::derivative_id;
@@ -49,10 +50,10 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
 pub use action_targets::{
-    ActivationAbilityScope, ActivationCostModifier, ActivationSubjectRelation,
-    ActivationTargetCondition, ActivationTargetRelation, CastCostModifier, StackAbilityKind,
-    TargetDivision, TargetDivisionKind, TargetDivisionTotal,
-    TargetGroup, TargetRequirement,
+    ActivationAbilityScope, ActivationCostModifier, ActivationOpponentComparison,
+    ActivationSubjectRelation, ActivationTargetCondition, ActivationTargetRelation,
+    CastCostModifier, SharedPermanentTypeLink, SharedPermanentTypeScope, StackAbilityKind,
+    TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup, TargetRequirement,
 };
 pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
@@ -80,6 +81,10 @@ pub use damage_filter::{
     DamageDealtContext, DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
 pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
+pub use deck_construction::{
+    ConstructionGrant, DECK_CONSTRUCTION_RULE_SCHEMA_VERSION, DeckConstructionRule,
+    DeckConstructionRuleKind,
+};
 pub use emblem::{CreateEmblemSpec, EMBLEM_DEFINITION_SCHEMA_VERSION, EmblemDefinition};
 pub use entry::{
     CounterReplacementCondition, DevourMultiplier, DevourQuality, DrawReplacementRule,
@@ -92,7 +97,8 @@ pub use instruction::{
     ConnivePlayerRef, CounterKind,
     CreatureTypeAmount, CreatureTypeChoiceEffect, CreatureTypeTargetSet, DestroyAllFollowup,
     EventObjectRef, ExchangePermanentRef, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
-    ExtraCombatUntapScope, ManaRetention, MultiTargetCounterAmount, Operation,
+    ExtraCombatUntapScope, ManaRetention, MultiTargetCounterAmount, NextSpellCostAmount,
+    NextSpellCostDuration, NextSpellCostGrant, Operation, SourceCostCharacteristic,
     ReanimateDelayedDeparture,
     ReanimateDeparture, ReanimateEndStep, ReanimateFollowup, ReanimateHasteDuration,
     ReanimateReturnController, ReanimateSubtypeBonusTokens, ReanimateTransformOverride,
@@ -108,14 +114,15 @@ pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
     CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
     DamageHistoryFilter, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
-    ObjectStatePredicate, PowerBound, SeatRelation, ToughnessBound,
+    ObjectStatePredicate, PowerBound, SeatRelation, TargetPredicateFilter, ToughnessBound,
 };
 pub use prevention_scope::{
     DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
     ScopeObjectRef, ScopeTargetKind,
 };
 pub use private_selection::{
-    ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec, HandSelection, LandPlacement,
+    AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec,
+    HandSelection, LandPlacement,
     LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
     LibrarySelection, SacrificeDomain, SacrificeFollowup,
 };
@@ -591,6 +598,50 @@ impl CardDefinition {
                 AbilityKind::TurnStepSkipRule { rule } => Some(rule),
                 _ => None,
             })
+    }
+
+    pub fn deck_construction_rules(&self) -> impl Iterator<Item = &DeckConstructionRule> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::DeckConstructionRule { rule } => Some(rule),
+                _ => None,
+            })
+    }
+
+    pub fn deck_copy_limit_rule(&self) -> Option<(&str, Option<u32>)> {
+        self.deck_construction_rules().find_map(|rule| match &rule.rule {
+            DeckConstructionRuleKind::CopyLimit { card_name, maximum } => {
+                Some((card_name.as_str(), *maximum))
+            }
+            DeckConstructionRuleKind::Designated { .. } => None,
+        })
+    }
+
+    /// Count the English card name across printings and registration roles.
+    /// A conflicting definition may never relax an already recorded limit.
+    pub fn record_deck_copies(
+        &self,
+        copies: &mut std::collections::BTreeMap<String, (usize, usize)>,
+        quantity: usize,
+        default_limit: usize,
+    ) {
+        let limit = match self.deck_copy_limit_rule() {
+            Some((_, Some(maximum))) => maximum as usize,
+            Some((_, None)) => usize::MAX,
+            None if registration::is_basic_land(self) => usize::MAX,
+            None => default_limit,
+        };
+        let entry = copies.entry(self.name.clone()).or_insert((0, limit));
+        entry.0 = entry.0.saturating_add(quantity);
+        entry.1 = entry.1.min(limit);
+    }
+
+    pub fn designated_construction_grants(&self) -> impl Iterator<Item = ConstructionGrant> + '_ {
+        self.deck_construction_rules().filter_map(|rule| match &rule.rule {
+            DeckConstructionRuleKind::Designated { grant } => Some(*grant),
+            DeckConstructionRuleKind::CopyLimit { .. } => None,
+        })
     }
 
     pub fn static_action_permissions(

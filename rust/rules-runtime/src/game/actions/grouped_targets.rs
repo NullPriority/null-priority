@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::payment::{QuoteDomainUpdate, invalid_selection, number_range_slot, single_number};
 use super::targets::{group_candidates, parse_canonical_usize};
 use super::{TargetContext, choice_values};
+use crate::game::artifacts::{CardType, Catalog};
 use crate::game::artifacts::action_targets::{
-    DamageShare, DeclaredTargetGroup, TargetCount, TargetDivisionKind, TargetDivisionTotal,
-    TargetGroup, TargetGroupId,
+    ActivationOpponentComparison, DamageShare, DeclaredTargetGroup, SharedPermanentTypeScope,
+    TargetCount, TargetDivisionKind, TargetDivisionTotal, TargetGroup, TargetGroupId,
 };
 use crate::game::artifacts::cost::{CostSlotId, DeclaredAddon};
 use crate::game::events::Trigger;
@@ -395,6 +396,226 @@ fn max_count_sharing_player(state: &State, options: &[Target]) -> u16 {
     u16::try_from(counts.into_values().max().unwrap_or(0)).unwrap_or(u16::MAX)
 }
 
+fn scope_contains_type(scope: SharedPermanentTypeScope, card_type: CardType) -> bool {
+    match scope {
+        SharedPermanentTypeScope::Permanent => matches!(
+            card_type,
+            CardType::Artifact
+                | CardType::Battle
+                | CardType::Creature
+                | CardType::Enchantment
+                | CardType::Land
+                | CardType::Planeswalker
+        ),
+        SharedPermanentTypeScope::ArtifactOrCreature => {
+            matches!(card_type, CardType::Artifact | CardType::Creature)
+        }
+    }
+}
+
+fn targets_share_permanent_type(
+    frame: &CharacteristicRead<'_>,
+    scope: SharedPermanentTypeScope,
+    left: Target,
+    right: Target,
+) -> Result<bool, Error> {
+    let (Target::Object { object: left_obj }, Target::Object { object: right_obj }) = (left, right)
+    else {
+        return Ok(false);
+    };
+    // Never derive characteristics of a hidden-zone card for a pair check.
+    if [left_obj, right_obj].iter().any(|&object| {
+        !frame.state().object(object).is_ok_and(|card| {
+            card.zone == Zone::Battlefield && !card.phased_out
+        })
+    }) {
+        return Ok(false);
+    }
+    let Some(left_facts) = frame.current(left_obj)? else {
+        return Ok(false);
+    };
+    let Some(right_facts) = frame.current(right_obj)? else {
+        return Ok(false);
+    };
+    Ok(left_facts
+        .types
+        .iter()
+        .copied()
+        .any(|card_type| scope_contains_type(scope, card_type) && right_facts.types.contains(&card_type)))
+}
+
+fn count_zone_creatures(
+    frame: &CharacteristicRead<'_>,
+    seat: SeatId,
+    zone: Zone,
+) -> Result<usize, Error> {
+    let mut count = 0usize;
+    for &id in frame.state().objects_in(seat, zone) {
+        let Some(card) = frame.state().card(id) else {
+            continue;
+        };
+        if zone == Zone::Battlefield && card.phased_out {
+            continue;
+        }
+        if frame
+            .current(card.reference())?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+fn opponent_matches_comparison(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    opponent: SeatId,
+    comparison: ActivationOpponentComparison,
+) -> Result<bool, Error> {
+    let state = frame.state();
+    let actor_player = state
+        .player(actor)
+        .map_err(|_| invalid("Unknown activating player"))?;
+    let opponent_player = state
+        .player(opponent)
+        .map_err(|_| invalid("Unknown opponent player"))?;
+    if !actor_player.in_game || !opponent_player.in_game || actor == opponent {
+        return Ok(false);
+    }
+    match comparison {
+        ActivationOpponentComparison::TwoMoreCardsInHand => Ok(state
+            .objects_in(opponent, Zone::Hand)
+            .len()
+            >= state
+                .objects_in(actor, Zone::Hand)
+                .len()
+                .saturating_add(2)),
+        ActivationOpponentComparison::TwoFewerCreatureCards => {
+            let opp_count = count_zone_creatures(frame, opponent, Zone::Graveyard)?;
+            let actor_count = count_zone_creatures(frame, actor, Zone::Graveyard)?;
+            Ok(opp_count.saturating_add(2) <= actor_count)
+        }
+        ActivationOpponentComparison::MoreLife => Ok(opponent_player.life > actor_player.life),
+        ActivationOpponentComparison::MoreCreatures => {
+            let opp_count = count_zone_creatures(frame, opponent, Zone::Battlefield)?;
+            let actor_count = count_zone_creatures(frame, actor, Zone::Battlefield)?;
+            Ok(opp_count > actor_count)
+        }
+    }
+}
+
+fn filter_opponent_comparison(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    groups: &[TargetGroup],
+    id: TargetGroupId,
+    options: Vec<Target>,
+    comparison: ActivationOpponentComparison,
+) -> Result<Vec<Target>, Error> {
+    let mut kept = Vec::with_capacity(options.len());
+    for target in options {
+        let Target::Player { seat } = target else {
+            continue;
+        };
+        if opponent_matches_comparison(frame, context.actor, seat, comparison)? {
+            kept.push(target);
+        }
+    }
+    // Choosing the opponent must leave enough legal objects for every
+    // mandatory group linked to that player. Optional groups may stay empty.
+    for linked in groups.iter().filter(|group| group.same_player_group == Some(id)) {
+        let floor = group_floor(linked.count);
+        if floor == 0 {
+            continue;
+        }
+        let candidates = group_candidates(frame, context, trigger, &linked.requirement)?;
+        kept.retain(|target| {
+            let Target::Player { seat } = *target else { return false };
+            let eligible = filter_same_player(frame.state(), &candidates, seat);
+            capacity(frame.state(), linked, &eligible) >= floor
+        });
+    }
+    Ok(kept)
+}
+
+fn filter_shared_type_against_chosen(
+    frame: &CharacteristicRead<'_>,
+    scope: SharedPermanentTypeScope,
+    options: &[Target],
+    other_targets: &[Target],
+) -> Result<Vec<Target>, Error> {
+    let mut kept = Vec::with_capacity(options.len());
+    for &target in options {
+        let mut ok = true;
+        for &other in other_targets {
+            if !targets_share_permanent_type(frame, scope, other, target)? {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            kept.push(target);
+        }
+    }
+    Ok(kept)
+}
+
+fn filter_shared_type_partners(
+    frame: &CharacteristicRead<'_>,
+    scope: SharedPermanentTypeScope,
+    candidates: &[Target],
+    partners: &[Target],
+    disjoint: bool,
+) -> Result<Vec<Target>, Error> {
+    let mut kept = Vec::with_capacity(candidates.len());
+    for &target in candidates {
+        let mut has_partner = false;
+        for &partner in partners {
+            if disjoint && partner == target {
+                continue;
+            }
+            if targets_share_permanent_type(frame, scope, target, partner)? {
+                has_partner = true;
+                break;
+            }
+        }
+        if has_partner {
+            kept.push(target);
+        }
+    }
+    Ok(kept)
+}
+
+/// CR 608.2b revalidation for `shared_permanent_type_group` links on resolution.
+/// `activation_opponent_comparison` is intentionally NOT rechecked here because
+/// those abilities specify "...as you activate this ability."
+pub(crate) fn validate_resolution_shared_types(
+    state: &State,
+    catalog: &Catalog,
+    authored: &[TargetGroup],
+    declared: &[DeclaredTargetGroup],
+    targets: &[Target],
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    for group in authored {
+        let Some(link) = group.shared_permanent_type_group else {
+            continue;
+        };
+        let group_targets = bound_group(declared, targets, group.id)?;
+        let other_targets = bound_group(declared, targets, link.group)?;
+        for &target in group_targets {
+            for &other in other_targets {
+                if !targets_share_permanent_type(&frame, link.scope, other, target)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn excluded_targets_for_group(
     group: &TargetGroup,
     chosen_by_group: &[(TargetGroupId, Vec<Target>)],
@@ -495,14 +716,43 @@ pub(super) fn group_slots(
     trigger: Option<&Trigger>,
     groups: &[TargetGroup],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    let mut slots = Vec::new();
-    let mut prior: Vec<(TargetGroupId, u16, bool, BTreeSet<Target>)> = Vec::new();
+    let mut slots: Vec<ChoiceSlot> = Vec::new();
+    let mut prior: Vec<(TargetGroupId, u16, bool, BTreeSet<Target>, usize)> = Vec::new();
     for group in groups {
         let mut options = group_candidates(frame, context, trigger, &group.requirement)?;
+        if let Some(comparison) = group.activation_opponent_comparison {
+            options = filter_opponent_comparison(frame, context, trigger, groups, group.id, options, comparison)?;
+        }
         let minimum = group_floor(group.count);
+        if let Some(link) = group.shared_permanent_type_group {
+            let Some(prior_idx) = prior.iter().position(|(id, _, _, _, _)| *id == link.group)
+            else {
+                return Ok(None);
+            };
+            let (other_id, other_min, other_global, other_opts, other_slot_idx) =
+                prior[prior_idx].clone();
+            let disjoint = group.globally_distinct
+                || other_global
+                || group.different_from_groups.contains(&other_id);
+            let other_vec: Vec<Target> = other_opts.iter().copied().collect();
+            let filtered =
+                filter_shared_type_partners(frame, link.scope, &options, &other_vec, disjoint)?;
+            let surviving_other =
+                filter_shared_type_partners(frame, link.scope, &other_vec, &filtered, disjoint)?;
+            if surviving_other.len() < usize::from(other_min) {
+                return Ok(None);
+            }
+            let surviving_set: BTreeSet<Target> = surviving_other.iter().copied().collect();
+            slots[other_slot_idx].options = surviving_other
+                .into_iter()
+                .map(|target| ChoiceValue::Target { target })
+                .collect();
+            prior[prior_idx].3 = surviving_set;
+            options = filtered;
+        }
         let group_capacity = if let Some(other_id) = group.same_player_group {
-            let Some(&(_, other_min, _, ref other_opts)) =
-                prior.iter().find(|(id, _, _, _)| *id == other_id)
+            let Some(&(_, other_min, _, ref other_opts, _)) =
+                prior.iter().find(|(id, _, _, _, _)| *id == other_id)
             else {
                 return Ok(None);
             };
@@ -533,7 +783,7 @@ pub(super) fn group_slots(
         // Check exact pairwise disjointness feasibility against referenced or globally
         // distinct earlier groups before offering the action.
         let option_set: BTreeSet<Target> = options.iter().copied().collect();
-        for &(other_id, other_min, other_global, ref other_opts) in &prior {
+        for &(other_id, other_min, other_global, ref other_opts, _) in &prior {
             let disjoint = group.globally_distinct
                 || other_global
                 || group.different_from_groups.contains(&other_id);
@@ -547,6 +797,7 @@ pub(super) fn group_slots(
                 return Ok(None);
             }
         }
+        let slot_idx = slots.len();
         slots.push(targets_choice(group.id, minimum, maximum, &options));
         if has_division(group) {
             let Some(division) = resolved_division(group, None)? else {
@@ -566,9 +817,26 @@ pub(super) fn group_slots(
                 )
             }));
         }
-        prior.push((group.id, minimum, group.globally_distinct, option_set));
+        prior.push((
+            group.id,
+            minimum,
+            group.globally_distinct,
+            option_set,
+            slot_idx,
+        ));
     }
     Ok(Some(slots))
+}
+
+/// Relations may read a controller or characteristics. Check the issued
+/// public domain before inspecting any caller-supplied object reference.
+fn check_group_domain(submitted: &[ChoiceValue], options: &[Target]) -> Result<(), Error> {
+    if submitted.iter().any(|value| {
+        !matches!(value, ChoiceValue::Target { target } if options.contains(target))
+    }) {
+        return Err(invalid("A grouped target is repeated or outside the actual offered domain"));
+    }
+    Ok(())
 }
 
 fn selected_targets(
@@ -673,7 +941,7 @@ pub(super) fn quote_groups(
     let mut incomplete_groups: BTreeSet<TargetGroupId> = BTreeSet::new();
     let mut globally_locked = BTreeSet::new();
     let mut all_chosen: Vec<Target> = Vec::new();
-    for group in groups {
+    for (group_idx, group) in groups.iter().enumerate() {
         let Some((minimum, authored_maximum)) =
             division_group_bounds(group, addons, announced_x)?
         else {
@@ -693,13 +961,31 @@ pub(super) fn quote_groups(
                 .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
             continue;
         };
-        let raw_options = group_candidates(frame, context, trigger, &group.requirement)?;
+        let mut raw_options = group_candidates(frame, context, trigger, &group.requirement)?;
+        let submitted = choice_values(selection, &target_slot(group.id));
+        check_group_domain(submitted, &raw_options)?;
+        if let Some(comparison) = group.activation_opponent_comparison {
+            for value in submitted {
+                if let ChoiceValue::Target { target } = value {
+                    let Target::Player { seat } = *target else {
+                        return Err(invalid(
+                            "Target opponent does not satisfy the activation comparison condition",
+                        ));
+                    };
+                    if !opponent_matches_comparison(frame, context.actor, seat, comparison)? {
+                        return Err(invalid(
+                            "Target opponent does not satisfy the activation comparison condition",
+                        ));
+                    }
+                }
+            }
+            raw_options = filter_opponent_comparison(frame, context, trigger, groups, group.id, raw_options, comparison)?;
+        }
         let excluded =
             excluded_targets_for_group(group, &chosen_by_group, &globally_locked, &all_chosen);
         let mut options = filter_globally_distinct(&raw_options, &excluded);
         // Reject selections that collide with earlier distinct/globally-distinct groups
         // with an explicit diagnostic before validating against the filtered domain.
-        let submitted = choice_values(selection, &target_slot(group.id));
         for value in submitted {
             if let ChoiceValue::Target { target } = value
                 && excluded.contains(target)
@@ -745,6 +1031,61 @@ pub(super) fn quote_groups(
                 }
                 options = filter_same_player(frame.state(), &options, required);
             }
+        }
+        if let Some(link) = group.shared_permanent_type_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == link.group)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for shared-type relation",
+                ));
+            };
+            if other_targets.is_empty() {
+                if !submitted.is_empty() {
+                    return Err(invalid("Related target groups must both contain a target"));
+                }
+                if incomplete_groups.contains(&link.group) {
+                    quote.complete = false;
+                    incomplete_groups.insert(group.id);
+                    quote
+                        .updates
+                        .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
+                    chosen_by_group.push((group.id, Vec::new()));
+                    continue;
+                }
+                options.clear();
+            } else {
+                for value in submitted {
+                    if let ChoiceValue::Target { target } = value {
+                        for &other in other_targets {
+                            if !targets_share_permanent_type(frame, link.scope, other, *target)? {
+                                return Err(invalid(
+                                    "A target violates cross-group shared permanent type constraints",
+                                ));
+                            }
+                        }
+                    }
+                }
+                options = filter_shared_type_against_chosen(frame, link.scope, &options, other_targets)?;
+            }
+        }
+        for later in &groups[group_idx + 1..] {
+            let Some(link) = later.shared_permanent_type_group else {
+                continue;
+            };
+            if link.group != group.id {
+                continue;
+            }
+            let later_candidates = group_candidates(frame, context, trigger, &later.requirement)?;
+            let disjoint = later.globally_distinct
+                || group.globally_distinct
+                || later.different_from_groups.contains(&group.id);
+            options = filter_shared_type_partners(
+                frame,
+                link.scope,
+                &options,
+                &later_candidates,
+                disjoint,
+            )?;
         }
         let group_capacity = capacity(frame.state(), group, &options);
         let maximum = authored_maximum.min(group_capacity);
@@ -873,7 +1214,26 @@ pub(super) fn announce_groups(
                     "Missing paid addon target count"
                 })
             })?;
-        let raw_legal = group_candidates(frame, context, trigger, &group.requirement)?;
+        let mut raw_legal = group_candidates(frame, context, trigger, &group.requirement)?;
+        let submitted = choice_values(selection, &target_slot(group.id));
+        check_group_domain(submitted, &raw_legal)?;
+        if let Some(comparison) = group.activation_opponent_comparison {
+            for value in submitted {
+                if let ChoiceValue::Target { target } = value {
+                    let Target::Player { seat } = *target else {
+                        return Err(invalid(
+                            "Target opponent does not satisfy the activation comparison condition",
+                        ));
+                    };
+                    if !opponent_matches_comparison(frame, context.actor, seat, comparison)? {
+                        return Err(invalid(
+                            "Target opponent does not satisfy the activation comparison condition",
+                        ));
+                    }
+                }
+            }
+            raw_legal = filter_opponent_comparison(frame, context, trigger, groups, group.id, raw_legal, comparison)?;
+        }
         let excluded = excluded_targets_for_group(
             group,
             &chosen_by_group,
@@ -881,7 +1241,6 @@ pub(super) fn announce_groups(
             &result.targets,
         );
         let mut legal = filter_globally_distinct(&raw_legal, &excluded);
-        let submitted = choice_values(selection, &target_slot(group.id));
         for value in submitted {
             if let ChoiceValue::Target { target } = value
                 && excluded.contains(target)
@@ -917,6 +1276,33 @@ pub(super) fn announce_groups(
                     }
                 }
                 legal = filter_same_player(frame.state(), &legal, required);
+            }
+        }
+        if let Some(link) = group.shared_permanent_type_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == link.group)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for shared-type relation",
+                ));
+            };
+            if other_targets.is_empty() {
+                if !submitted.is_empty() {
+                    return Err(invalid("Related target groups must both contain a target"));
+                }
+                legal.clear();
+            } else {
+                for value in submitted {
+                    if let ChoiceValue::Target { target } = value {
+                        for &other in other_targets {
+                            if !targets_share_permanent_type(frame, link.scope, other, *target)? {
+                                return Err(invalid(
+                                    "A target violates cross-group shared permanent type constraints",
+                                ));
+                            }
+                        }
+                    }
+                }
+                legal = filter_shared_type_against_chosen(frame, link.scope, &legal, other_targets)?;
             }
         }
         let targets = selected_targets(frame.state(), group, &legal, selection)?;
@@ -1061,6 +1447,20 @@ pub(super) fn validate_locked_groups_with_x(
         previous = Some(scoped.group);
         let prior_targets = &targets[..target_start];
         target_start = target_end;
+        // A changed zone or controller does not invalidate a saved declaration.
+        // Its wire target kind, however, is immutable.
+        if scoped_targets.iter().any(|target| match target {
+            Target::Player { .. } => !group.requirement.is_player(),
+            Target::Stack { .. } => !group.requirement.is_stack(),
+            Target::Object { .. } => group.requirement.is_stack() || matches!(
+                group.requirement,
+                crate::game::artifacts::action_targets::TargetRequirement::Player
+                    | crate::game::artifacts::action_targets::TargetRequirement::OpponentPlayer
+                    | crate::game::artifacts::action_targets::TargetRequirement::TargetController
+            ),
+        }) {
+            return Err(invalid("Saved target kind differs from its authored group"));
+        }
         if scoped.group != group.id
             || !(minimum..=maximum).contains(&scoped.count)
             || scoped_targets.iter().collect::<BTreeSet<_>>().len() != scoped_targets.len()
@@ -1125,6 +1525,17 @@ pub(super) fn validate_locked_groups_with_x(
                 return Err(invalid(
                     "Saved target group violates cross-group same-player relation",
                 ));
+            }
+        }
+        if let Some(link) = group.shared_permanent_type_group {
+            let Some((_, other_targets)) = chosen_by_group.iter().find(|(id, _)| *id == link.group)
+            else {
+                return Err(invalid(
+                    "Target group references an unknown earlier group for shared-type relation",
+                ));
+            };
+            if !scoped_targets.is_empty() && other_targets.is_empty() {
+                return Err(invalid("Related target groups must both contain a target"));
             }
         }
         if group.globally_distinct {
@@ -1228,6 +1639,8 @@ mod tests {
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
+            shared_permanent_type_group: None,
+            activation_opponent_comparison: None,
         }];
         let t1 = Target::Object {
             object: ObjectRef {
@@ -2076,6 +2489,27 @@ mod tests {
             division_group_bounds(&coeff2_group, &[], Some(2)).unwrap(),
             Some((4, 4))
         );
+    }
+
+    #[test]
+    fn grouped_target_authorization_precedes_relations_and_restore_checks_kind() {
+        let issued = Target::Object { object: ObjectRef { id: ObjectId(1), incarnation: 3 } };
+        let stale = Target::Object { object: ObjectRef { id: ObjectId(1), incarnation: 2 } };
+        let other = Target::Object { object: ObjectRef { id: ObjectId(2), incarnation: 1 } };
+        let check = |target| check_group_domain(&[ChoiceValue::Target { target }], &[issued]);
+        assert!(check(issued).is_ok());
+        assert_eq!(check(stale).unwrap_err().detail, check(other).unwrap_err().detail);
+        let mut group = TargetGroup::new(
+            TargetGroupId(0), TargetRequirement::OpponentPlayer, TargetCount::Fixed(1),
+        );
+        group.activation_opponent_comparison = Some(ActivationOpponentComparison::MoreLife);
+        let locked = [DeclaredTargetGroup { group: group.id, count: 1, controllers: vec![] }];
+        let validate = |target| validate_locked_groups(
+            std::slice::from_ref(&group), &locked, &[target], &[], &[],
+        );
+        assert!(validate(Target::Player { seat: SeatId(1) }).is_ok());
+        assert!(validate(issued).is_err());
+        assert!(validate(Target::Stack { stack: crate::game::state::StackId(1) }).is_err());
     }
 
     #[test]

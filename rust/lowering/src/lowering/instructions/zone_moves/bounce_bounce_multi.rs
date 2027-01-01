@@ -1305,6 +1305,8 @@ mod tests {
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
+            shared_permanent_type_group: None,
+            activation_opponent_comparison: None,
         };
 
         let node2 = json!({

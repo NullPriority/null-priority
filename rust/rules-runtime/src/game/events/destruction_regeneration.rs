@@ -317,7 +317,7 @@ pub(super) fn validate_source_regeneration_receipts(
                 if *seat != creator || *source != subject || !targets.is_empty()
                     || !catalog.ability(ability).is_some_and(|authorized| {
                         (if is_spell {
-                            matches!(authorized.kind, AbilityKind::Spell | AbilityKind::OverloadedSpell { .. })
+                            matches!(authorized.kind, AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::CleavedSpell { .. })
                         } else {
                             matches!(authorized.kind, AbilityKind::Activated { .. })
                         }) && contains_regenerate_op(&authorized.instructions, None)
@@ -466,7 +466,9 @@ fn grant_regeneration_with_subject(
         (StackKind::ActivatedAbility, AbilityKind::Activated { .. })
             | (
                 StackKind::Spell,
-                AbilityKind::Spell | AbilityKind::OverloadedSpell { .. }
+                AbilityKind::Spell
+                    | AbilityKind::OverloadedSpell { .. }
+                    | AbilityKind::CleavedSpell { .. }
             )
             | (StackKind::TriggeredAbility, AbilityKind::Triggered { .. })
     );

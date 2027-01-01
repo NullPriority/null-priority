@@ -578,12 +578,24 @@ mod tests {
             &[],
         )
         .is_err());
+        assert_eq!(
+            run_handler(
+                lower_manifest,
+                6,
+                "resolve",
+                "stack",
+                json!({ "op": "manifest_card", "mode": "top", "player": "$controller", "manifest_aura_version": 1 }),
+                &[],
+            )
+            .unwrap(),
+            _np_rules_native::game::artifacts::instruction::Operation::ManifestTopAttachSourceAsAura
+        );
         assert!(run_handler(
             lower_manifest,
             6,
             "resolve",
             "stack",
-            json!({ "op": "manifest_card", "mode": "top", "player": "$controller", "manifest_aura_version": 1 }),
+            json!({ "op": "manifest_card", "mode": "top", "player": "$controller", "manifest_aura_version": 2 }),
             &[],
         )
         .is_err());

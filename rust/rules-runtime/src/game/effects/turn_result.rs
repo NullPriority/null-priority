@@ -55,26 +55,64 @@ pub(crate) fn turn_skip_plan(
     entry: &StackEntry,
     authored: &InstructionPath,
 ) -> Result<Option<(SeatId, u32)>, Error> {
-    let count = match path::operation_at(catalog, entry, authored)? {
-        Operation::SkipNextTurn { .. } => 1u32,
+    let Some((players, boundary, count, scope)) =
+        turn_skip_request(state, catalog, entry, authored)?
+    else {
+        return Ok(None);
+    };
+    if boundary != crate::game::scheduler::SkippableBoundary::NextTurn
+        || scope != crate::game::artifacts::instruction::TurnSkipScope::Next
+    {
+        return Err(invalid_state(
+            "turn_skip_plan only supports whole-turn skips",
+        ));
+    }
+    Ok(players.into_iter().next().map(|player| (player, count)))
+}
+
+pub(crate) fn turn_skip_request(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    authored: &InstructionPath,
+) -> Result<
+    Option<(
+        Vec<SeatId>,
+        crate::game::scheduler::SkippableBoundary,
+        u32,
+        crate::game::artifacts::instruction::TurnSkipScope,
+    )>,
+    Error,
+> {
+    use crate::game::artifacts::instruction::TurnSkipScope;
+    use crate::game::scheduler::SkippableBoundary;
+    if !entry.targets_checked {
+        return Err(invalid_state("turn skip has not passed resolution preflight"));
+    }
+    let (recipient, boundary, count, scope) = match path::operation_at(catalog, entry, authored)? {
+        Operation::SkipNextTurn { recipient } => {
+            (recipient, SkippableBoundary::NextTurn, 1u32, TurnSkipScope::Next)
+        }
         Operation::ScheduleTurnSkip {
+            recipient,
             boundary,
             count,
             scope,
-            ..
-        } => {
-            if *boundary != crate::game::scheduler::SkippableBoundary::NextTurn
-                || *scope != crate::game::artifacts::instruction::TurnSkipScope::Next
-            {
-                return Err(invalid_state(
-                    "scheduled step/phase skip requires mounting BoundarySkipQueue on TurnAgenda",
-                ));
-            }
-            u32::from(*count)
-        }
+        } => (recipient, *boundary, u32::from(*count), *scope),
         _ => return Err(invalid_state("turn skip has no exact authored operation")),
     };
-    Ok(turn_skip_beneficiary(state, catalog, entry, authored)?.map(|player| (player, count)))
+    let players = match recipient {
+        RecipientRef::Opponents | RecipientRef::ContextPlayer => {
+            bindings::bound_player_set(state, entry, recipient)?
+        }
+        _ => beneficiary(state, entry, recipient, "turn skip")?
+            .into_iter()
+            .collect(),
+    };
+    if players.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((players, boundary, count, scope)))
 }
 
 /// Build the deterministic CR 721.1 end-the-turn plan for the currently

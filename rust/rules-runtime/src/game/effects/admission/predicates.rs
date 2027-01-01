@@ -10,7 +10,10 @@ use crate::game::wire::Error;
 pub(super) fn is_spell_or_triggered(kind: &AbilityKind) -> bool {
     matches!(
         kind,
-        AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::Triggered { .. }
+        AbilityKind::Spell
+            | AbilityKind::OverloadedSpell { .. }
+            | AbilityKind::CleavedSpell { .. }
+            | AbilityKind::Triggered { .. }
     )
 }
 
@@ -53,6 +56,32 @@ pub(super) fn is_defending_player_occurrence_binding(version: u16, kind: &Abilit
                             }
                     )
             ))
+}
+
+/// Admits occurrence-controller life-loss bindings (`occurrence_controller_information`)
+/// for v6+ battlefield triggers whose subscriptions are strictly drawn from
+/// `Timing::Attack`, `Timing::Block`, `Timing::BecomesBlockedBy`, or `Timing::Tap`
+/// with `Cardinality::EachMember` (covering both single `TriggerEvent::Subscription`
+/// and multi-event `TriggerEvent::Subscriptions`).
+pub(super) fn is_occurrence_controller_binding(version: u16, kind: &AbilityKind) -> bool {
+    version >= 6
+        && matches!(
+            kind,
+            AbilityKind::Triggered { event } if {
+                let subs = event.subscriptions();
+                !subs.is_empty()
+                    && subs.iter().all(|subscription| {
+                        subscription.cardinality == events::Cardinality::EachMember
+                            && matches!(
+                                subscription.timing,
+                                events::Timing::Attack { .. }
+                                    | events::Timing::Block { .. }
+                                    | events::Timing::BecomesBlockedBy { .. }
+                                    | events::Timing::Tap { .. }
+                            )
+                    })
+            }
+        )
 }
 
 pub(super) fn is_granted_equip(version: u16, kind: &AbilityKind) -> bool {

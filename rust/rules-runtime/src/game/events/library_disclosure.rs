@@ -131,13 +131,22 @@ pub fn shuffle_library_for_effect(
     owner: SeatId,
     cause: Option<EventId>,
 ) -> Result<EventId, EventError> {
+    shuffle_library_below_selection(state, owner, cause, &[])
+}
+
+pub(crate) fn shuffle_library_below_selection(
+    state: &mut State,
+    owner: SeatId,
+    cause: Option<EventId>,
+    top: &[ObjectRef],
+) -> Result<EventId, EventError> {
     require_optional_cause(
         state,
         cause,
         "shuffle lacks its actual preceding occurrence",
     )?;
     super::history::reserve_event_ids(state, 1, "event ID exhausted")?;
-    state.shuffle_library(owner)?;
+    state.shuffle_library_under_top(owner, top)?;
     emit_optional_cause(state, cause, EventKind::LibraryShuffled { owner })
 }
 

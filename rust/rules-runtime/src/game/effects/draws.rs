@@ -3,13 +3,13 @@
 use super::{
     EffectProgress, PendingInstruction, completed, effect_error, invalid_state, pending_effect,
 };
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{Catalog, Operation};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
     self, DrawMode, DrawProgress, DrawReplacementOutcome, DrawReplacementSpec, DrawResult,
     DrawWithReplacementResult, EventId, EventKind, ZoneContinuation, ZoneProgress, ZoneSelection,
 };
-use crate::game::scheduler::StackEntry;
+use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,8 @@ pub(crate) struct DrawHold {
     total: u32,
     committed: Vec<DrawAttempt>,
     movement: ZoneContinuation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    remaining: Vec<(SeatId, u32)>,
 }
 
 impl DrawHold {
@@ -62,12 +64,40 @@ impl DrawHold {
         path: &InstructionPath,
     ) -> Result<(), Error> {
         use super::batch::canonical::PreparedCanonicalEffect;
-        let Some(PreparedCanonicalEffect::Draw { seat, amount }) =
-            super::normalized::prepare(state, catalog, entry, path)?
-        else {
-            return Err(invalid_state(
-                "held draw lost its checked recipient or authored count",
-            ));
+        let current = super::current_instruction(catalog, entry)?
+            .ok_or_else(|| invalid_state("held draw has no exact active instruction"))?;
+        let expected_plan: Vec<(SeatId, u32)> = match current.operation {
+            Operation::DrawAmount {
+                amount: amount @ crate::game::artifacts::quantity::AmountExpr::Captured(
+                    crate::game::artifacts::quantity::BoundAmountRef::PaidObject { .. }
+                ),
+            } => vec![(entry.object.controller, super::amounts::magnitude(state, catalog, entry, amount)?)],
+            Operation::DrawControllerAndOpponents {
+                controller_amount,
+                opponent_amount,
+            } => {
+                let actor = entry.object.controller;
+                scheduler::apnap_order(state)
+                    .into_iter()
+                    .map(|seat| {
+                        let amt = if seat == actor {
+                            *controller_amount
+                        } else {
+                            *opponent_amount
+                        };
+                        (seat, amt)
+                    })
+                    .collect()
+            }
+            _ => match super::normalized::prepare(state, catalog, entry, path)? {
+                Some(PreparedCanonicalEffect::Draw { seat, amount }) => vec![(seat, amount)],
+                Some(PreparedCanonicalEffect::DrawMany { plan }) => plan,
+                _ => {
+                    return Err(invalid_state(
+                        "held draw lost its checked recipient or authored count",
+                    ));
+                }
+            },
         };
         if !state
             .player(self.seat)
@@ -78,37 +108,37 @@ impl DrawHold {
                 "held draw recipient is no longer in the game",
             ));
         }
-        if self.seat != seat || self.total != amount || self.committed.len() >= amount as usize {
+        let pos = expected_plan
+            .iter()
+            .position(|(seat, _)| *seat == self.seat)
+            .ok_or_else(|| {
+                invalid_state("held draw lost its checked recipient or authored count")
+            })?;
+        let (seat, amount) = expected_plan[pos];
+        if self.remaining != expected_plan[pos + 1..] {
             return Err(invalid_state(
-                "held draw changed its requested actor or number of attempts",
+                "held draw remaining recipients disagree with the planned draw order",
             ));
         }
         let cause = super::cause(entry)
             .ok_or_else(|| invalid_state("held draw has no exact resolving cause"))?;
-        // Match any destination so draw replacements redirecting to graveyard,
-        // exile, command, or battlefield validate cleanly alongside ordinary draws.
-        let actual: Vec<_> = events::events_after(state, cause)
+        // Library departures intentionally redact both references for a draw.
+        // Authenticate against the retained private link, never a public from.
+        let actual = events::events_after(state, cause)
             .iter()
-            .filter(|event| {
-                event.cause == Some(cause)
-                    && matches!(
-                        event.kind,
-                        EventKind::ZoneChanged {
-                            origin: Zone::Library,
-                            ..
-                        }
-                    )
-            })
-            .map(|event| event.id)
-            .collect();
-        if !self
-            .committed
-            .iter()
-            .map(|attempt| attempt.movement)
-            .eq(actual)
-        {
+            .filter(|event| event.cause == Some(cause)
+                && events::departures::is_library_departure_for(state, event, seat))
+            .map(|event| event.id);
+        if !self.committed.iter().map(|attempt| attempt.movement).eq(actual) {
+            return Err(invalid_state("held draw omitted or repeated a committed movement"));
+        }
+        let drawn = self.committed.iter().filter(|attempt| attempt.drawn.is_some()).count();
+        let expected_total = events::effective_draw_amount_before_attempts(
+            state, catalog, seat, amount, drawn,
+        ).map_err(|error| effect_error(entry, error))?;
+        if self.seat != seat || self.total != expected_total || self.committed.len() >= self.total as usize {
             return Err(invalid_state(
-                "held draw omitted or repeated a committed movement",
+                "held draw changed its requested actor or number of attempts",
             ));
         }
         let mut seen_movements = BTreeSet::new();
@@ -146,6 +176,7 @@ impl DrawHold {
             self.total,
             self.committed,
             Some(DrawProgress::Zone(progress)),
+            self.remaining,
         )
     }
 }
@@ -197,7 +228,66 @@ pub(super) fn start(
     if amount == 0 {
         return Ok(completed(false));
     }
-    run(state, catalog, entry, seat, amount, Vec::new(), None)
+    run(
+        state,
+        catalog,
+        entry,
+        seat,
+        amount,
+        Vec::new(),
+        None,
+        Vec::new(),
+    )
+}
+
+/// CR 121.2c orders a single multi-player draw by active player, then turn
+/// order. The order in which targets were announced is not the draw order.
+pub(super) fn apnap_plan(
+    state: &State, seats: &[SeatId], amount: u32,
+) -> Result<Vec<(SeatId, u32)>, Error> {
+    let plan: Vec<_> = scheduler::apnap_order(state).into_iter()
+        .filter(|seat| seats.contains(seat))
+        .map(|seat| (seat, amount))
+        .collect();
+    if plan.len() != seats.len() {
+        return Err(invalid_state("draw group has duplicate or inactive recipients"));
+    }
+    Ok(plan)
+}
+
+/// Execute a multi-player draw sequence in exact APNAP order, carrying any
+/// remaining `(seat, amount)` legs in `DrawHold` when a draw replacement pauses.
+pub(super) fn start_many(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    plan: Vec<(SeatId, u32)>,
+) -> Result<EffectProgress, Error> {
+    let mut iter = plan.into_iter();
+    while let Some((seat, amount)) = iter.next() {
+        if amount == 0 {
+            continue;
+        }
+        if !state
+            .player(seat)
+            .map_err(|error| effect_error(entry, error))?
+            .in_game
+        {
+            continue;
+        }
+        let remaining: Vec<(SeatId, u32)> = iter.collect();
+        return run(
+            state,
+            catalog,
+            entry,
+            seat,
+            amount,
+            Vec::new(),
+            None,
+            remaining,
+        );
+    }
+    Ok(completed(false))
 }
 
 /// Apply one single-draw replacement (`Dredge` or `WinEmptyLibrary`) using the
@@ -295,6 +385,7 @@ pub(super) fn start_with_replacements(
                             total,
                             committed,
                             movement,
+                            remaining: Vec::new(),
                         },
                     },
                 ));
@@ -353,6 +444,7 @@ fn run(
     total: u32,
     mut committed: Vec<DrawAttempt>,
     mut resumed: Option<DrawProgress>,
+    remaining: Vec<(SeatId, u32)>,
 ) -> Result<EffectProgress, Error> {
     let cause = super::cause(entry);
     let total = if committed.is_empty() && resumed.is_none() {
@@ -379,6 +471,7 @@ fn run(
                             total,
                             committed,
                             movement,
+                            remaining,
                         },
                     },
                 ));
@@ -437,6 +530,11 @@ fn run(
             movement: arrival.event,
             drawn,
         });
+    }
+    if !remaining.is_empty() {
+        // A replacement may interrupt any later player's leg. Its hold
+        // becomes the active continuation of the same draw instruction.
+        return start_many(state, catalog, entry, remaining);
     }
     Ok(completed(true))
 }
@@ -549,6 +647,33 @@ mod tests {
             targets_checked: true,
         };
         (catalog, state, entry)
+    }
+
+    #[test]
+    fn grouped_draw_orders_targets_and_authenticates_hidden_attempts() {
+        let (catalog, mut state, entry) = fixture_setup(&[Zone::Library, Zone::Library]);
+        let other = SeatId(1);
+        state.scheduler.turn.active = other;
+        assert_eq!(apnap_plan(&state, &[CASTER, other], 2).unwrap(), vec![(other, 2), (CASTER, 2)]);
+        assert!(apnap_plan(&state, &[CASTER, CASTER], 1).is_err());
+        assert!(apnap_plan(&state, &[SeatId(9)], 1).is_err());
+        let run_plan = |state: &mut State| {
+            let before = events::tail(state);
+            let result = start_many(state, &catalog, &entry, vec![(other, 1), (CASTER, 2)]).unwrap();
+            assert!(matches!(result, EffectProgress::Complete(_)));
+            let rows = events::events_after(state, before);
+            let draws: Vec<_> = rows.iter().filter(|e| {
+                events::departures::is_library_departure_for(state, e, CASTER)
+            }).collect();
+            assert_eq!(draws.len(), 2);
+            assert!(draws.iter().all(|e| matches!(e.kind,
+                EventKind::ZoneChanged { from: None, to: None, destination: Zone::Hand, .. }
+            ) && !events::departures::is_library_departure_for(state, e, other)));
+            assert!(state.player(other).unwrap().attempted_empty_draw);
+            serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap()
+        };
+        let mut replay = state.clone();
+        assert_eq!(run_plan(&mut state), run_plan(&mut replay));
     }
 
     #[test]

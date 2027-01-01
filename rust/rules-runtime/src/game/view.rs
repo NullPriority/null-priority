@@ -10,7 +10,7 @@ pub(crate) mod motion;
 
 #[cfg(feature = "native-game")]
 pub mod motion_projection {
-    //! Narrow read-only façade for attaching motion cues across an established projection gap.
+    //! Narrow read-only faÃƒÆ’Ã‚Â§ade for attaching motion cues across an established projection gap.
 
     use serde_json::Value;
 
@@ -459,6 +459,9 @@ pub fn observe(
                 authorized(card)
                     || temporary_top.contains(&card.reference())
                     || static_visible_top == Some(card.reference())
+                    || (viewer_seat == Some(seat)
+                        && state.has_library_top_life_play_turn(seat)
+                        && state.top_of_library(seat) == Some(card.reference()))
             })
             .map(|card| card_view(&characteristics, card, true));
         let mut exile = zone(Zone::Exile)
@@ -585,35 +588,20 @@ pub fn observe(
             .iter()
             .find(|offer| offer.id == id)
             .ok_or_else(library::unscoped_candidate)?;
-        let observed: std::collections::BTreeSet<_> = prompt.observed.iter().copied().collect();
-        let options = library::domain(prompt.instruction.clone(), offer)?
-            .iter()
-            .map(|issued| {
-                let ChoiceValue::Target {
-                    target: Target::Object { object },
-                } = issued
-                else {
-                    return Err(library::unscoped_candidate());
-                };
-                if !observed.contains(object) {
-                    return Err(library::unscoped_candidate());
-                }
-                let card = state
-                    .library_candidate(prompt.owner, *object)
-                    .map_err(|_| library::unscoped_candidate())?;
-                let definition = catalog
-                    .card(&card.definition)
-                    .ok_or_else(library::unscoped_candidate)?;
-                Ok(LibraryCandidateView {
-                    issued: issued.clone(),
-                    title: definition.name.clone(),
-                    definition: definition.id.clone(),
-                    card_types: definition.card_types.clone(),
-                    mana_cost: definition.mana_cost,
-                    color_identity: definition.color_identity.clone(),
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        use super::artifacts::library::LibraryInstruction;
+        let zone = match &prompt.instruction {
+            LibraryInstruction::MillAndFollowup { .. }
+            | LibraryInstruction::MillAmountAndFollowup { .. } => Zone::Graveyard,
+            _ => Zone::Library,
+        };
+        let options = selection_previews(
+            catalog,
+            state,
+            prompt.owner,
+            zone,
+            prompt.observed,
+            library::domain(prompt.instruction.clone(), offer)?,
+        )?;
         observation.library_advice = Some(LibraryAdvice {
             offer: id,
             kind: prompt.instruction.clone(),
@@ -754,6 +742,11 @@ fn selection_previews(
             }
             let card = match zone {
                 Zone::Library => state.library_candidate(owner, *object).ok(),
+                // The issued mill domain can span multiple players' graveyards.
+                Zone::Graveyard => state
+                    .object(*object)
+                    .ok()
+                    .filter(|card| card.zone == zone && !card.face_down),
                 Zone::Hand => state
                     .object(*object)
                     .ok()
@@ -1132,6 +1125,13 @@ fn static_visibility_permissions(
                 continue;
             };
             for ability in active.programs {
+                if !crate::game::layers::class_level_ability_active(
+                    card,
+                    active.registry_owner,
+                    &ability.id,
+                ) {
+                    continue;
+                }
                 if let AbilityKind::StaticActionPermission { permission } = ability.kind
                     && matches!(
                         permission,
@@ -1513,6 +1513,107 @@ mod tests {
             })
             .is_none()
         );
+    }
+
+    fn preview_fixture(zone: Zone) -> (Catalog, State) {
+        let id = "60000000-0000-4000-8000-000000000001";
+        let catalog = fixture_catalog(vec![fixture_land_definition(id, "Private top")]).unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "private-library-top".into(),
+                seed: 13,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: [owner, owner, opponent]
+                    .into_iter()
+                    .map(|seat| FixtureCard {
+                        definition: id.into(),
+                        owner: seat,
+                        controller: seat,
+                        zone,
+                        tapped: false,
+                        commander: false,
+                    })
+                    .collect(),
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    #[test]
+    fn mill_previews_require_observed_face_up_graveyard_cards() {
+        let (catalog, mut state) = preview_fixture(Zone::Graveyard);
+        let object = state
+            .cards()
+            .find(|card| card.owner == SeatId(1))
+            .unwrap()
+            .reference();
+        let options = [ChoiceValue::Target {
+            target: Target::Object { object },
+        }];
+        let preview = |state: &State, zone, observed: &[ObjectRef]| {
+            selection_previews(&catalog, state, SeatId(0), zone, observed, &options)
+        };
+        assert_eq!(
+            preview(&state, Zone::Graveyard, &[object]).unwrap().len(),
+            1
+        );
+        assert!(preview(&state, Zone::Graveyard, &[]).is_err());
+        assert!(preview(&state, Zone::Library, &[object]).is_err());
+        state.object_mut(object).unwrap().face_down = true;
+        assert!(preview(&state, Zone::Graveyard, &[object]).is_err());
+    }
+
+    #[test]
+    fn library_top_life_play_visibility_is_private_and_expires() {
+        let (catalog, mut state) = preview_fixture(Zone::Library);
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        state.scheduler.turn.number = 1;
+        let source = state.top_of_library(owner).unwrap();
+        state
+            .grant_library_top_life_play_turn(owner, source)
+            .unwrap();
+        for viewer in [
+            Viewer::Seat(owner),
+            Viewer::Seat(opponent),
+            Viewer::Spectator,
+        ] {
+            let scoped = observe(&catalog, &state, viewer, None).unwrap();
+            let visible = viewer == Viewer::Seat(owner);
+            assert_eq!(
+                scoped.player(owner).unwrap().known_library_top.len(),
+                usize::from(visible)
+            );
+            assert!(
+                scoped
+                    .player(opponent)
+                    .unwrap()
+                    .known_library_top
+                    .is_empty()
+            );
+            assert_eq!(
+                browser::capture(&scoped)
+                    .unwrap()
+                    .to_string()
+                    .contains("Private top"),
+                visible
+            );
+        }
+        state.scheduler.turn.number = 2;
+        let scoped = observe(&catalog, &state, Viewer::Seat(owner), None).unwrap();
+        assert!(scoped.player(owner).unwrap().known_library_top.is_empty());
     }
 
     #[test]

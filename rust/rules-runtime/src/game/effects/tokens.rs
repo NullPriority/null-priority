@@ -619,6 +619,18 @@ fn plan_token_copy(
                     "battlefield token copy carries an unsupported additional card type",
                 ));
             }
+            // Copy exceptions belong to the original token's copiable values.
+            // Inherit the stored form, never counters or temporary layer changes.
+            let inherited = state.copied_token_form(resolved_source)
+                .and_then(|form| form.exception.as_ref());
+            let exception = match (inherited, exception) {
+                (Some(prior), None) => Some(prior.clone()),
+                (None, requested) => requested,
+                (Some(_), Some(_)) => return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "composing two token-copy exceptions requires a merged copiable form",
+                )),
+            };
             Ok(CopyPlan::BattlefieldPermanent {
                 source: resolved_source,
                 additional_type,
@@ -846,6 +858,42 @@ pub(super) fn create_attacking_tokens_with_aims(
         cleanup,
         false,
     )
+}
+
+pub(super) fn token_base_stat(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    expression: &AmountExpr,
+) -> Result<i32, Error> {
+    use crate::game::artifacts::quantity::{ObjectRead, QueryDomain};
+    use crate::game::events::{EventKind, TriggerContext};
+    // Only the token base characteristic of a self-death trigger may use
+    // the counter seal. Ordinary current-state queries retain their contract.
+    if let AmountExpr::PublicQuery { quantity, read: ObjectRead::Current } = expression
+        && let QueryDomain::SourceCounter { counter } = quantity.domain
+        && let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context
+        && Some(subject) == entry.object.source
+        && matches!(events::event_at(state, event).map(|row| &row.kind),
+            Some(EventKind::ZoneChanged {
+                from: Some(prior), origin: Zone::Battlefield, destination: Zone::Graveyard, ..
+            }) if *prior == subject)
+    {
+        quantity.validate()?;
+        if catalog.schema_version() < 6
+            || entry.object.kind != scheduler::StackKind::TriggeredAbility
+            || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        {
+            return Err(super::invalid_state("token counter read lost its death trigger"));
+        }
+        let counters = events::departure(state, subject)
+            .filter(|receipt| receipt.event == event && receipt.left_battlefield_to_graveyard())
+            .and_then(|receipt| receipt.counters_before())
+            .ok_or_else(|| super::invalid_state("token counter read lacks exact departure facts"))?;
+        let value = counters.get(events::counter_name(counter)).copied().unwrap_or(0);
+        return i32::try_from(value).map_err(|_| super::invalid_state("token base stat exceeds i32"));
+    }
+    super::amounts::signed_value(state, catalog, entry, expression)
 }
 
 fn resolve_token_creation_count(
@@ -1536,7 +1584,7 @@ pub(super) fn amass(
     }
     let count = super::amounts::magnitude(state, catalog, entry, amount)?;
     if count > 0 {
-        let prepared = events::prepare_resolved_counters(
+        let prepared = events::prepare_resolved_counters_with_actor(
             state,
             vec![ResolvedCounterLeg {
                 object: army,
@@ -1545,6 +1593,7 @@ pub(super) fn amass(
                 amount: count,
                 cause: super::cause(entry),
             }],
+            Some(controller),
         )
         .map_err(|error| effect_error(entry, error))?;
         events::commit_counters_with_catalog(state, catalog, prepared)
@@ -2120,6 +2169,44 @@ mod tests {
     }
 
     #[test]
+    fn copying_a_token_keeps_its_copy_exception_but_not_its_counters() {
+        let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        let (mut state, source) = graveyard_card_state(&catalog, Zone::Battlefield);
+        let entry = graveyard_copy_entry(source, None);
+        let exception = TokenCopyException {
+            add_subtypes: vec!["zombie".into()],
+            set_colors: Some(vec![ManaColor::Black]),
+            power: Some(4), toughness: Some(4), remove_mana_cost: true,
+            ..Default::default()
+        };
+        let first = state.create_token_copy_of_permanent_with_exception(
+            &catalog, SeatId(0), SeatId(0), source, false, None, Some(exception.clone()),
+        ).unwrap();
+        let placed = events::prepare_resolved_counters(&state, vec![ResolvedCounterLeg {
+            object: first, counter: CounterKind::PlusOnePlusOne, direction: CounterDirection::Place,
+            amount: 2, cause: None,
+        }]).unwrap();
+        events::commit_counters(&mut state, placed).unwrap();
+        let second = create_token_copy(
+            &mut state, &catalog, &entry, first, SeatId(0), 1, false, false, None,
+        ).unwrap();
+        assert_eq!(second.len(), 1);
+        let copy = second[0];
+        let form = state.copied_token_form(copy).unwrap();
+        assert_eq!(form.source, first);
+        assert_eq!(form.exception.as_ref(), Some(&exception));
+        assert!(!state.has_any_counter(copy));
+        let facts = layers::current_characteristics(&state, &catalog, copy).unwrap().unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(4), Some(4)));
+        assert_eq!(facts.colors, vec![ManaColor::Black]);
+        assert!(facts.subtypes.iter().any(|s| s == "zombie"));
+        assert_eq!(facts.mana_value, Some(0));
+        assert!(plan_token_copy(
+            &state, &catalog, &entry, copy, CopySpecOrigin::Target, Some(exception),
+        ).is_err());
+    }
+
+    #[test]
     fn plan_graveyard_copy_rejects_arbitrary_exiled_card_without_paid_departure() {
         let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
         let (state, exiled_ref) = graveyard_card_state(&catalog, Zone::Exile);
@@ -2151,6 +2238,88 @@ mod tests {
         .err()
         .expect("origin=source arbitrary exiled card must be rejected");
         assert_eq!(origin_err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn self_death_token_base_uses_only_matching_departure_counters() {
+        use crate::game::artifacts::{ObjectPredicate, Operation, TriggerEvent};
+        use crate::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+
+        let expr = AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter: CounterKind::PlusOnePlusOne },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        };
+        let mut card = dummy_card(SPELL_ID);
+        let ability = format!("{SPELL_ID}:death");
+        let token_id = format!("token:{ability}:0");
+        let mut token = elemental_token_def(&token_id);
+        token.parent_ability = ability.clone();
+        token.power = Some(0);
+        token.toughness = Some(0);
+        card.abilities.push(fixture_ability(
+            ability.clone(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Dies,
+                        subject: SubjectRelation::Source,
+                        predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                        token: None, mana_value_at_most: None, equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None, intervening: None,
+                }),
+            },
+            vec![],
+            vec![Operation::CreateTokenDynamicPT {
+                token: token_id.clone(), amount: AmountExpr::Fixed(1),
+                power_expr: Some(expr.clone()), toughness_expr: Some(expr.clone()),
+                recipient: None, tapped: false, attacking: false, cleanup: None,
+            }],
+        ));
+        let catalog = fixture_catalog_v6_with_tokens(vec![card], vec![token]).unwrap();
+        for count in [0u32, 4] {
+            let (mut state, source) = graveyard_card_state(&catalog, Zone::Battlefield);
+            if count > 0 {
+                let changes = events::prepare_resolved_counters(&state, vec![ResolvedCounterLeg {
+                    object: source, counter: CounterKind::PlusOnePlusOne,
+                    direction: CounterDirection::Place, amount: count, cause: None,
+                }]).unwrap();
+                events::commit_counters(&mut state, changes).unwrap();
+            }
+            let movement = events::ZoneProposal::for_object(&state, source, Zone::Graveyard, None).unwrap();
+            let arrival = events::move_zone(&mut state, &catalog, movement).unwrap();
+            let occurrence = events::journal(&state).iter().find_map(|row| match &row.kind {
+                events::EventKind::TriggerDiscovered { occurrence } if occurrence.ability == ability =>
+                    Some(occurrence.clone()),
+                _ => None,
+            }).unwrap();
+            events::validate_trigger_receipt(&state, &catalog, &occurrence).unwrap();
+            let mut entry = graveyard_copy_entry(source, None);
+            entry.object.kind = scheduler::StackKind::TriggeredAbility;
+            entry.object.program.ability = Some(ability.clone());
+            entry.trigger_context = occurrence.context;
+            entry.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: occurrence.id, cause: occurrence.cause, discovery: occurrence.discovery,
+            });
+            assert!(super::super::amounts::signed_value(&state, &catalog, &entry, &expr).is_err());
+            let stat = token_base_stat(&state, &catalog, &entry, &expr).unwrap();
+            assert_eq!(stat, count as i32);
+            let tokens = create_with_flags_and_base_pt(
+                &mut state, &catalog, &entry, &token_id, SeatId(0), 1,
+                false, false, None, false, Some((stat, stat)),
+            ).unwrap();
+            let facts = layers::current_characteristics(&state, &catalog, tokens[0]).unwrap().unwrap();
+            assert_eq!((facts.power, facts.toughness), (Some(stat), Some(stat)));
+            entry.trigger_occurrence.as_mut().unwrap().cause = EventId(arrival.event.0 + 1);
+            assert!(token_base_stat(&state, &catalog, &entry, &expr).is_err());
+        }
     }
 
     #[test]

@@ -819,6 +819,8 @@ pub struct TimedModifier {
     pub(super) copy_values: Option<CopyValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) copy_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) grants_enchant_creature: bool,
 }
 
 impl TimedModifier {
@@ -851,6 +853,7 @@ impl TimedModifier {
             switch_pt: false,
             copy_values: None,
             copy_timestamp: None,
+            grants_enchant_creature: false,
         }
     }
 
@@ -1031,6 +1034,7 @@ impl<'a> StaticSources<'a> {
             for ability in &owner.abilities {
                 if !leveler_ability_active(source, owner, &ability.id)
                     || !station_ability_active(source, owner, &ability.id)
+                    || !class_level_ability_active(source, owner, &ability.id)
                 {
                     continue;
                 }
@@ -1214,6 +1218,31 @@ pub(crate) fn station_ability_active(
         }
     }
     true
+}
+
+/// Returns `false` when `ability_id` is listed in an [`AbilityKind::ClassLevelScope`]
+/// on `owner` whose `minimum_level` exceeds `card`'s current Class level
+/// (CR 716.2; uninitialized `class_level` defaults to level 1).
+pub(crate) fn class_level_ability_active(
+    card: &Card,
+    owner: &CardDefinition,
+    ability_id: &str,
+) -> bool {
+    let required = owner
+        .abilities
+        .iter()
+        .filter_map(|ability| match &ability.kind {
+            AbilityKind::ClassLevelScope {
+                minimum_level,
+                child_ability_ids,
+            } if child_ability_ids.iter().any(|id| id == ability_id) => Some(*minimum_level),
+            _ => None,
+        })
+        .max();
+    match required {
+        None | Some(0..=1) => true,
+        Some(min_level) => card.permanent_statuses().class_level.unwrap_or(1) >= min_level,
+    }
 }
 
 pub(super) struct ResultValues {
@@ -2466,6 +2495,7 @@ pub(crate) fn add_zone_object_keywords(
         switch_pt: false,
         copy_values: None,
         copy_timestamp: None,
+        grants_enchant_creature: false,
     });
     Ok(())
 }
@@ -2591,6 +2621,53 @@ pub fn add_land_creature_animation_persistent(
         base_power: Some(0),
         base_toughness: Some(0),
         retain_types: true,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// Returns `true` when `target` carries a live `Duration::ZoneObject` dynamic
+/// `enchant creature` grant installed by an animate-to-Aura effect (e.g. Rageform).
+pub(crate) fn has_granted_enchant_creature(state: &State, target: ObjectRef) -> bool {
+    state.continuous_effects.iter().any(|effect| {
+        effect.target == target
+            && effect.duration == Duration::ZoneObject
+            && effect.grants_enchant_creature
+    })
+}
+
+/// CR 303.4 / CR 611.2b: Install a persistent `Duration::ZoneObject` effect
+/// turning a live battlefield permanent into an Aura with `enchant creature`.
+/// Expires automatically when the incarnation leaves the battlefield.
+pub fn become_aura_enchant_creature_persistent(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "persistent become-Aura with enchant creature requires schema version 6+",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    if state.continuous_effects.iter().any(|effect| {
+        effect.target == target
+            && effect.duration == Duration::ZoneObject
+            && effect.grants_enchant_creature
+            && effect
+                .added_subtypes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case("aura"))
+    }) {
+        return Ok(false);
+    }
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::ZoneObject,
+        added_subtypes: vec!["aura".to_string()],
+        grants_enchant_creature: true,
         ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(true)
@@ -3091,6 +3168,7 @@ pub fn add_until_end_of_turn_set(
             switch_pt: false,
             copy_values: None,
             copy_timestamp: None,
+            grants_enchant_creature: false,
         }));
     Ok(())
 }
@@ -3310,6 +3388,29 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::new(
                 ErrorCode::InvalidState,
                 "unexpected copy_timestamp without copy_values",
+            ));
+        }
+        if effect.grants_enchant_creature
+            && !(catalog.schema_version() >= 6
+                && effect.duration == Duration::ZoneObject
+                && effect.added_card_types.is_empty()
+                && effect
+                    .added_subtypes
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case("aura"))
+                && valid_added_subtypes(&effect.added_subtypes)
+                && effect.replaced_creature_type.is_none()
+                && effect.replaced_basic_land_type.is_none()
+                && effect.keyword_loss.is_empty()
+                && effect.base_power.is_none()
+                && effect.base_toughness.is_none()
+                && effect.copy_values.is_none()
+                && effect.declaration_rule.is_none()
+                && effect.modifier.is_empty())
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "malformed continuous modifier or unknown object incarnation",
             ));
         }
         let valid = match &effect.declaration_rule {
@@ -5101,6 +5202,223 @@ mod tests {
     }
 
     #[test]
+    fn class_level_scope_gates_abilities_cumulatively() {
+        use crate::game::artifacts::{ObjectPredicate, fixture_catalog_v6};
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut class_def = test_card_def(
+            "92000000-0000-0000-0000-000000000099",
+            "Fixture Class",
+            CardType::Enchantment,
+        );
+        class_def.subtypes = vec!["class".into()];
+        let l2_id = format!("{}:static:l2", class_def.id);
+        let l3_id = format!("{}:static:l3", class_def.id);
+        let unscope_id = format!("{}:static:l1", class_def.id);
+        class_def.abilities = vec![
+            crate::game::artifacts::AbilityDefinition {
+                id: format!("{}:fixture:spell", class_def.id),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: format!("{}:scope:l2", class_def.id),
+                kind: AbilityKind::ClassLevelScope {
+                    minimum_level: 2,
+                    child_ability_ids: vec![l2_id.clone()],
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: format!("{}:scope:l3", class_def.id),
+                kind: AbilityKind::ClassLevelScope {
+                    minimum_level: 3,
+                    child_ability_ids: vec![l3_id.clone()],
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: unscope_id.clone(),
+                kind: AbilityKind::Continuous {
+                    modifier: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            toughness: 1,
+                            ..Modifier::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: l2_id.clone(),
+                kind: AbilityKind::Continuous {
+                    modifier: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            power: 1,
+                            toughness: 0,
+                            ..Modifier::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: l3_id.clone(),
+                kind: AbilityKind::Continuous {
+                    modifier: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            power: 0,
+                            toughness: 2,
+                            ..Modifier::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            },
+        ];
+        let creature = test_card_def(
+            "92000000-0000-0000-0000-000000000098",
+            "Fixture Student",
+            CardType::Creature,
+        );
+        let catalog = fixture_catalog_v6(vec![creature.clone(), class_def.clone()]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "class-level-scope-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: ["A", "B"].into_iter().map(|label| crate::game::state::FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                }).collect(),
+                cards: Vec::new(),
+            },
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &class_def.id, SeatId(0));
+
+        let student = insert_bf(&mut state, &creature.id, SeatId(0));
+        let stats = |state: &State| {
+            let facts = crate::game::layers::current_characteristics(state, &catalog, student)
+                .unwrap().unwrap();
+            (facts.power, facts.toughness)
+        };
+
+        // Uninitialized class_level defaults to level 1.
+        let card = state.object(obj).unwrap();
+        assert!(class_level_ability_active(card, &class_def, &unscope_id));
+        assert!(!class_level_ability_active(card, &class_def, &l2_id));
+        assert!(!class_level_ability_active(card, &class_def, &l3_id));
+        assert_eq!(StaticSources::collect(&state, &catalog).unwrap().sources.len(), 1);
+        assert_eq!(stats(&state), (Some(2), Some(3)));
+
+        // Level 2 enables level 2 scope while keeping level 3 gated.
+        state
+            .commit_permanent_status_change(
+                obj,
+                crate::game::layers::PermanentStatusChange::SetClassLevel {
+                    expected: None,
+                    level: 2,
+                },
+            )
+            .unwrap();
+        let card = state.object(obj).unwrap();
+        assert!(class_level_ability_active(card, &class_def, &unscope_id));
+        assert!(class_level_ability_active(card, &class_def, &l2_id));
+        assert!(!class_level_ability_active(card, &class_def, &l3_id));
+        assert_eq!(StaticSources::collect(&state, &catalog).unwrap().sources.len(), 2);
+        assert_eq!(stats(&state), (Some(3), Some(3)));
+
+        // Level 3 enables both cumulatively.
+        state
+            .commit_permanent_status_change(
+                obj,
+                crate::game::layers::PermanentStatusChange::SetClassLevel {
+                    expected: Some(2),
+                    level: 3,
+                },
+            )
+            .unwrap();
+        let card = state.object(obj).unwrap();
+        assert!(class_level_ability_active(card, &class_def, &unscope_id));
+        assert!(class_level_ability_active(card, &class_def, &l2_id));
+        assert!(class_level_ability_active(card, &class_def, &l3_id));
+        assert_eq!(StaticSources::collect(&state, &catalog).unwrap().sources.len(), 3);
+        assert_eq!(stats(&state), (Some(3), Some(5)));
+    }
+
+    #[test]
     fn station_spacecraft_becomes_creature_and_unlocks_activated_ability() {
         use crate::game::artifacts::continuous::{StationSymbol, StationSymbols};
         use crate::game::artifacts::{
@@ -5220,6 +5538,12 @@ mod tests {
         assert!(!values.keywords.contains(&Keyword::Flying));
         assert!(!values.keywords.contains(&Keyword::FirstStrike));
         assert!(!activation_available(&state, &catalog, obj, &act_key).unwrap());
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        let facts = read.current(obj).unwrap().unwrap();
+        assert!(!crate::game::layers::has_active_activated_tap_ability(
+            &read, obj, &facts,
+        ).unwrap());
+
 
         // 9 charge counters: Artifact Creature 3/4 with Flying & First Strike, ability unlocked.
         state
@@ -5234,6 +5558,12 @@ mod tests {
         assert!(values.keywords.contains(&Keyword::Flying));
         assert!(values.keywords.contains(&Keyword::FirstStrike));
         assert!(activation_available(&state, &catalog, obj, &act_key).unwrap());
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        let facts = read.current(obj).unwrap().unwrap();
+        assert!(crate::game::layers::has_active_activated_tap_ability(
+            &read, obj, &facts,
+        ).unwrap());
+
     }
 
     #[test]

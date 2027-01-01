@@ -233,6 +233,9 @@ pub(crate) fn lower_search_library(
         max_count: max,
         destination,
         reveal,
+        max_count_expr: None,
+        ordered: false,
+        exile_free_cast_this_turn: false,
     };
     selection.validate().map_err(|error| err(error.detail))?;
 
@@ -740,6 +743,7 @@ mod tests {
                                 max_count,
                                 destination,
                                 reveal,
+                                ..
                             },
                     },
             } => (filter, max_count, destination, reveal),
@@ -1425,6 +1429,7 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        ..
                     }
                 }
             } if filter.mana_value_equal_discarded_source

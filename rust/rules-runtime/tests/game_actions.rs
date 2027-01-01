@@ -3755,9 +3755,6 @@ mod v6_actions_tests {
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -3771,9 +3768,6 @@ mod v6_actions_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
@@ -4030,6 +4024,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4387,6 +4384,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4617,6 +4617,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4694,6 +4697,7 @@ mod v6_actions_tests {
                     targets: Vec::new(),
                     instructions: vec![Operation::GainLife { amount: 2 }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 },
                 ModeDefinition {
                     id: ModeId(1),
@@ -4703,12 +4707,14 @@ mod v6_actions_tests {
                         target: 0,
                     }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 },
                 ModeDefinition {
                     id: ModeId(2),
                     targets: Vec::new(),
                     instructions: vec![Operation::GainLife { amount: 5 }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 },
             ],
             mode_count: Some(2),
@@ -4749,6 +4755,8 @@ mod v6_actions_tests {
                 globally_distinct: false,
                 different_from_groups: Vec::new(),
                 same_player_group: None,
+                shared_permanent_type_group: None,
+                activation_opponent_comparison: None,
             }],
         });
         let catalog = build_v6_catalog(&[modal.clone(), split.clone()]);
@@ -5024,6 +5032,9 @@ mod v6_actions_tests {
                     }),
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 });
                 c
@@ -5678,6 +5689,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];

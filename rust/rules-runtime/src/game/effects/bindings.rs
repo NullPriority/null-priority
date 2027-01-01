@@ -222,10 +222,10 @@ fn announced_player_group(
     Ok(seats)
 }
 
-/// Resolve `RecipientRef::ContextPlayer` from the triggering occurrence context
-/// or committed journal event. Fails closed with `invalid_state` when missing,
-/// playerless, or departed (zero silent defaults).
-pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId, Error> {
+/// Resolve the triggering occurrence's context player seat without requiring
+/// that player to remain in the game (CR 113.7a / 800.4a). Fails closed when
+/// missing or playerless.
+fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Error> {
     let seat = match &entry.trigger_context {
         TriggerContext::Cast { caster, .. } => Some(*caster),
         TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
@@ -262,12 +262,47 @@ pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId
         }
     }
     .ok_or_else(|| invalid_state("context_player triggering occurrence carries no player"))?;
+    state.player(seat).map_err(invalid_state)?;
+    Ok(seat)
+}
 
+/// Resolve `RecipientRef::ContextPlayer` from the triggering occurrence context
+/// or committed journal event. Fails closed with `invalid_state` when missing,
+/// playerless, or departed (zero silent defaults).
+pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId, Error> {
+    let seat = context_player_seat(state, entry)?;
     let player = state.player(seat).map_err(invalid_state)?;
     if !player.in_game {
         return Err(invalid_state("context_player has departed from the game"));
     }
     Ok(seat)
+}
+
+/// Resolve distinct live controllers of battlefield permanents matching
+/// `predicate` in APNAP order (CR 608.2h / Layer 2).
+pub(super) fn battlefield_controllers(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &crate::game::artifacts::ObjectPredicate,
+) -> Result<Vec<SeatId>, Error> {
+    if predicate.zones != [Zone::Battlefield] {
+        return Err(invalid_state(
+            "battlefield controllers recipient crosses the declared battlefield domain",
+        ));
+    }
+    let context = super::match_context(entry);
+    let mut controllers = std::collections::BTreeSet::new();
+    for object in layers::select_battlefield(state, catalog, predicate, context)? {
+        let Some(facts) = layers::current_characteristics(state, catalog, object)? else {
+            continue;
+        };
+        controllers.insert(facts.controller);
+    }
+    Ok(scheduler::apnap_order(state)
+        .into_iter()
+        .filter(|seat| controllers.contains(seat))
+        .collect())
 }
 
 fn event_context_player(kind: &EventKind) -> Option<SeatId> {
@@ -311,6 +346,101 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
             .and_then(|d| d.before.as_ref().map(|before| before.controller)),
         _ => None,
     }
+}
+
+/// Resolve the controller of the triggering occurrence object
+/// (`RecipientRef::OccurrenceController`, CR 608.2h):
+/// - `TriggerContext::Attack`: attacking creature (`attacker`), falling back to
+///   its committed battlefield departure or sealed `AttackersDeclared` facts.
+/// - `TriggerContext::BlockPair`: blocking creature (`row.blocker`), falling back
+///   to its committed battlefield departure or sealed `blocker_facts`.
+/// - `TriggerContext::Tap`: tapped permanent (`before.reference`), falling back
+///   to its committed battlefield departure or sealed `before.controller`.
+///
+/// Returns `Ok(None)` when the resolved player has departed from the game;
+/// fails closed with `invalid_state` on unsupported trigger contexts or missing
+/// journal rows.
+pub(super) fn occurrence_controller(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<SeatId>, Error> {
+    let (object, fallback_controller) = match &entry.trigger_context {
+        TriggerContext::Attack {
+            declaration,
+            member,
+            attacker,
+            ..
+        } => {
+            let sealed = events::event_at(state, *declaration).and_then(|ev| match &ev.kind {
+                EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+                    declaration: Some(decl),
+                    ..
+                }) => decl
+                    .members
+                    .get(*member as usize)
+                    .filter(|row| row.facts.reference == *attacker)
+                    .map(|row| row.facts.controller),
+                _ => None,
+            });
+            (*attacker, sealed)
+        }
+        TriggerContext::BlockPair { event, pair } => {
+            let ev = events::event_at(state, *event).ok_or_else(|| {
+                invalid_state("occurrence_controller block-pair event is missing from journal")
+            })?;
+            let EventKind::Combat(crate::game::combat::CombatEvent::BlockingPairs {
+                pairs, ..
+            }) = &ev.kind
+            else {
+                return Err(invalid_state(
+                    "occurrence_controller block-pair event is not BlockingPairs",
+                ));
+            };
+            let row = pairs.get(*pair as usize).ok_or_else(|| {
+                invalid_state("occurrence_controller block-pair index is out of bounds")
+            })?;
+            (
+                row.blocker,
+                row.blocker_facts.as_ref().map(|facts| facts.controller),
+            )
+        }
+        TriggerContext::Tap { event } => {
+            let ev = events::event_at(state, *event).ok_or_else(|| {
+                invalid_state("occurrence_controller tap event is missing from journal")
+            })?;
+            let EventKind::TapChanged { before, .. } = &ev.kind else {
+                return Err(invalid_state(
+                    "occurrence_controller tap event is not TapChanged",
+                ));
+            };
+            (before.reference, Some(before.controller))
+        }
+        _ => {
+            return Err(invalid_state(
+                "occurrence_controller requires an attack, block-pair, or tap trigger context",
+            ));
+        }
+    };
+
+    let controller = match state.object(object) {
+        Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => card.controller,
+        _ => {
+            if let Some(receipt) = events::departure(state, object).filter(|receipt| {
+                receipt.before.object == object && receipt.before.origin == Zone::Battlefield
+            }) {
+                receipt.before.controller
+            } else if let Some(sealed) = fallback_controller {
+                sealed
+            } else {
+                return Err(invalid_state(
+                    "occurrence_controller lacks live state, departure receipt, or sealed facts",
+                ));
+            }
+        }
+    };
+
+    let player = state.player(controller).map_err(invalid_state)?;
+    Ok(player.in_game.then_some(controller))
 }
 
 /// Bind any player-scoped `RecipientRef` (including `AllPlayers`,
@@ -414,6 +544,19 @@ pub(super) fn bound_player_set(
         RecipientRef::OpponentGroup { group } => announced_player_group(state, entry, *group, true),
         RecipientRef::TargetControllers { group } => target_group_controllers(state, entry, *group),
         RecipientRef::ContextPlayer => Ok(vec![context_player(state, entry)?]),
+        RecipientRef::OccurrenceController => Ok(occurrence_controller(state, entry)?
+            .into_iter()
+            .collect()),
+        RecipientRef::ContextPlayerOpponents => {
+            let context_seat = context_player_seat(state, entry)?;
+            Ok(scheduler::apnap_order(state)
+                .into_iter()
+                .filter(|seat| *seat != context_seat)
+                .collect())
+        }
+        RecipientRef::BattlefieldControllers { .. } => Err(invalid_state(
+            "battlefield controllers recipient requires catalog resolution",
+        )),
         RecipientRef::HandOfTarget { .. }
         | RecipientRef::SharedTargetSet { .. }
         | RecipientRef::Battlefield { .. }
@@ -441,10 +584,18 @@ pub(super) fn resolve_recipient(
         | RecipientRef::AnnouncedPlayerSet { .. }
         | RecipientRef::OpponentGroup { .. }
         | RecipientRef::TargetControllers { .. }
-        | RecipientRef::ContextPlayer => Ok(bound_player_set(state, entry, recipient)?
+        | RecipientRef::ContextPlayer
+        | RecipientRef::OccurrenceController
+        | RecipientRef::ContextPlayerOpponents => Ok(bound_player_set(state, entry, recipient)?
             .into_iter()
             .map(ResolvedRecipient::Player)
             .collect()),
+        RecipientRef::BattlefieldControllers { predicate } => {
+            Ok(battlefield_controllers(state, catalog, entry, predicate)?
+                .into_iter()
+                .map(ResolvedRecipient::Player)
+                .collect())
+        }
         RecipientRef::AnnouncedTarget { slot } => {
             let Some(target) = current_bound_target(state, entry, usize::from(*slot))? else {
                 return Ok(Vec::new());
@@ -485,20 +636,20 @@ pub(super) fn resolve_recipient(
     }
 }
 
-/// The only admitted two-role damage body is a single instruction. Each
-/// target can become independently illegal during the opponents' response.
-pub(super) fn legal_damage_object(
+/// For a single instruction, each role can become independently illegal
+/// during the response window even when another target is still legal.
+pub(super) fn legal_target_object(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     slot: usize,
 ) -> Result<Option<ObjectRef>, Error> {
     let ability = super::resolution_ability(catalog, entry)?
-        .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
-    let requirement = super::target_bindings(Some(ability), entry)?
+        .ok_or_else(|| invalid_state("operation has no declared target domains"))?;
+    let requirement = super::target_bindings(catalog, Some(ability), entry)?
         .get(slot)
         .copied()
-        .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
+        .ok_or_else(|| invalid_state("operation has no declared target slot"))?;
     let Some(target @ Target::Object { object }) = current_bound_target(state, entry, slot)? else {
         return Ok(None);
     };
@@ -509,6 +660,29 @@ pub(super) fn legal_damage_object(
         requirement,
         &target,
     )?;
+    // "That player controls" is a live target restriction. The opponent's
+    // life/hand/graveyard comparison, in contrast, was activation-only.
+    if legal && !ability.target_groups.is_empty() {
+        let declared = declared_target_groups(entry)?;
+        let mut start = 0usize;
+        for group in &ability.target_groups {
+            let count = actions::bound_group(declared, &entry.object.targets, group.id)?.len();
+            if (start..start + count).contains(&slot) {
+                if let Some(prior) = group.same_player_group {
+                    let related = actions::bound_group(declared, &entry.object.targets, prior)?;
+                    if let [Target::Player { seat }] = related
+                        && state.object(object).is_ok_and(|card| {
+                            card.zone == Zone::Battlefield && card.controller != *seat
+                        })
+                    {
+                        return Ok(None);
+                    }
+                }
+                break;
+            }
+            start += count;
+        }
+    }
     Ok(legal.then_some(object))
 }
 
@@ -812,6 +986,44 @@ pub(super) fn declared_attack_recipient(
     let recipient = events::attack_recipient_for_trigger(state, &entry.trigger_context)
         .map_err(|error| effect_error(entry, error))?;
     Ok(resolve_declared_attack_recipient(state, recipient))
+}
+
+/// Read only X from the payment belonging to this frame. Activated abilities
+/// keep the announced source identity, whereas a cast changes incarnation.
+pub(super) fn paid_announced_x(catalog: &Catalog, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::artifacts::AbilityKind;
+    use crate::game::artifacts::activation::ActivationResult;
+
+    let (costs, declaration) = if entry.object.kind == StackKind::ActivatedAbility {
+        let paid = entry.paid_cost.as_ref()
+            .ok_or_else(|| invalid_state("activated X lacks a payment receipt"))?;
+        if catalog.schema_version() < 6
+            || entry.object.source != Some(paid.announced_source)
+            || !paid_receipt_matches_frame(paid, entry)
+            || paid.default_destination.is_some()
+            || paid.granted_play.is_some()
+        {
+            return Err(invalid_state("activated X names a different payment or source"));
+        }
+        let ability = catalog.card(&entry.object.program.card)
+            .and_then(|card| card.abilities.iter().find(|a| a.id == paid.ability))
+            .ok_or_else(|| invalid_state("activated X lacks its authored ability"))?;
+        if !matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.result == ActivationResult::Stack)
+        {
+            return Err(invalid_state("activated X requires a stack activation"));
+        }
+        let costs = ability.costs.as_ref().filter(|cost| cost.x_units > 0)
+            .ok_or_else(|| invalid_state("activated X requires variable mana"))?;
+        paid.validate_for(Some(costs))?;
+        (costs, &paid.declaration)
+    } else {
+        paid_spell_declaration(catalog, entry)?
+    };
+    if costs.x_units == 0 && !costs.has_announced_x_life() {
+        return Err(invalid_state("X amount lacks its authored variable cost"));
+    }
+    declaration.announced_x.ok_or_else(|| invalid_state("X quantity is missing its announced value"))
 }
 
 /// The mechanic reads an explicit operand after matching the committed cast.
@@ -1571,5 +1783,165 @@ mod tests {
         entry.object.targets = vec![Target::Object { object: creature }];
         state.object_mut(creature).unwrap().phased_out = true;
         assert!(bound_player_set(&state, &entry, &RecipientRef::TargetOwner { slot: 0 }).is_err());
+    }
+
+    #[test]
+    fn occurrence_controller_resolves_attack_block_pair_and_tap() {
+        use super::{ResolvedRecipient, bound_player_set, occurrence_controller, resolve_recipient};
+        use crate::game::artifacts::{CardType, RecipientRef};
+        use crate::game::combat::{
+            AttackDeclaration, CombatEvent, DeclaredAttack, DeclaredBlockPair,
+        };
+        use crate::game::events::{self, CommittedTapCause, EventKind};
+        use crate::game::layers::CharacteristicFacts;
+
+        let make_facts = |id: u64, controller: SeatId| CharacteristicFacts {
+            reference: obj(id, 1),
+            zone: crate::game::state::Zone::Battlefield,
+            controller,
+            name: format!("Obj {id}"),
+            types: vec![CardType::Creature],
+            subtypes: vec![],
+            all_creature_types: false,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            colors: vec![],
+            mana_value: Some(2),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            protection: vec![],
+            hexproof_from: vec![],
+            hexproof_from_qualities: vec![],
+            toxic_value: 0,
+            declaration_rules: vec![],
+            band_qualities: vec![],
+        };
+
+        let (catalog, mut state) = context_player_test_state();
+        let controller = SeatId(0);
+        let other = SeatId(1);
+        let source = obj(1, 1);
+        let attacker = obj(10, 1);
+        let blocker = obj(11, 1);
+        let land = obj(12, 1);
+
+        // Attack: resolves attacking creature's controller (other), not defending player (controller).
+        let atk_event = events::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: other,
+                attackers: vec![],
+                declaration: Some(AttackDeclaration {
+                    active: other,
+                    members: vec![DeclaredAttack {
+                        facts: make_facts(10, other),
+                        recipient: AttackRecipient::Player(controller),
+                        commander: None,
+                        token: None,
+                        equipment: vec![],
+                        saddled: false,
+                    }],
+                }),
+            }),
+        )
+        .expect("emit AttackersDeclared");
+        let atk_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Attack {
+                declaration: atk_event,
+                member: 0,
+                attacker,
+                recipient: AttackRecipient::Player(controller),
+            },
+            None,
+            None,
+        );
+        assert_eq!(occurrence_controller(&state, &atk_entry).unwrap(), Some(other));
+        assert_eq!(
+            bound_player_set(&state, &atk_entry, &RecipientRef::OccurrenceController).unwrap(),
+            vec![other]
+        );
+        assert_eq!(
+            resolve_recipient(&state, &catalog, &atk_entry, &RecipientRef::OccurrenceController)
+                .unwrap(),
+            vec![ResolvedRecipient::Player(other)]
+        );
+
+        // BlockPair: resolves blocker's controller (other), not attacker's controller (controller).
+        let blk_event = events::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::BlockingPairs {
+                declaration: atk_event,
+                pairs: vec![DeclaredBlockPair {
+                    attacker,
+                    blocker,
+                    attacker_facts: Some(make_facts(10, controller)),
+                    blocker_facts: Some(make_facts(11, other)),
+                    equipment: vec![],
+                }],
+            }),
+        )
+        .expect("emit BlockingPairs");
+        let blk_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::BlockPair {
+                event: blk_event,
+                pair: 0,
+            },
+            None,
+            None,
+        );
+        assert_eq!(occurrence_controller(&state, &blk_entry).unwrap(), Some(other));
+
+        // Tap: resolves tapped permanent's controller from sealed TapChanged facts.
+        let mut land_facts = make_facts(12, other);
+        land_facts.types = vec![CardType::Land];
+        let tap_event = events::emit(
+            &mut state,
+            EventKind::TapChanged {
+                before: land_facts,
+                tapped: true,
+                cause: CommittedTapCause::Effect,
+                payment: None,
+            },
+        )
+        .expect("emit TapChanged");
+        let tap_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Tap { event: tap_event },
+            None,
+            None,
+        );
+        assert_eq!(occurrence_controller(&state, &tap_entry).unwrap(), Some(other));
+        assert_eq!(
+            bound_player_set(&state, &tap_entry, &RecipientRef::OccurrenceController).unwrap(),
+            vec![other]
+        );
+        assert_eq!(land, obj(12, 1));
+
+        // Unsupported trigger context fails closed.
+        let entry_ctx = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Entry { permanent: obj(2, 1) },
+            None,
+            None,
+        );
+        assert!(occurrence_controller(&state, &entry_ctx).is_err());
+
+        // Departed player yields Ok(None) and empty player set.
+        state.player_mut(other).unwrap().in_game = false;
+        assert_eq!(occurrence_controller(&state, &atk_entry).unwrap(), None);
+        assert!(
+            bound_player_set(&state, &atk_entry, &RecipientRef::OccurrenceController)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

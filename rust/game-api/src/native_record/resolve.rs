@@ -662,6 +662,7 @@ mod tests {
             },
             counter: "lore".into(),
             amount: 1,
+            actor: None,
         };
         assert!(unsupported_resolution_event_reason(&lore)
             .unwrap()

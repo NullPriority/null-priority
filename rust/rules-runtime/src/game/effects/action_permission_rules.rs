@@ -32,6 +32,8 @@ pub const HANDLER_ACTIVATE_CONTROLLED_CREATURE_AS_HASTE: &str =
 pub const HANDLER_CONTROLLED_PLANESWALKER_LOYALTY_TWICE: &str =
     "permission.action.controlled-planeswalker-loyalty-twice.v1";
 pub const HANDLER_SELF_LOYALTY_INSTANT: &str = "permission.action.self-loyalty-instant.v1";
+pub const HANDLER_ENTERED_SELF_LOYALTY_INSTANT: &str =
+    "permission.action.entered-self-loyalty-instant.v1";
 pub const HANDLER_LIBRARY_TOP_ACTION_V2: &str = "permission.action.library-top-action.v2";
 
 /// Closed typed representation of the Wave 6C static `action.permission` rules.
@@ -53,6 +55,11 @@ pub enum ActionPermissionRule {
     /// Controller may activate this permanent's loyalty abilities on any player's
     /// turn any time they could cast an instant (still subject to turn limit).
     ActivateSourceLoyaltyAtInstant,
+    /// `permission.action.entered-self-loyalty-instant.v1`
+    /// As long as this permanent entered the battlefield this turn, controller
+    /// may activate its loyalty abilities any time they could cast an instant
+    /// (still subject to turn limit).
+    ActivateEnteredSourceLoyaltyAtInstant,
     /// `permission.action.library-top-action.v2` (`qualifier: "opponent_more_lands"`,
     /// unqualified land-only queries)
     /// As long as an opponent controls more lands than the controller, controller
@@ -150,7 +157,11 @@ fn controller_has_battlefield_rule(
             continue;
         };
         if active.programs.iter().any(|program| {
-            matches!(
+            crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) && matches!(
                 program.kind,
                 AbilityKind::ActionPermissionRule { rule } if rule == expected
             )
@@ -258,12 +269,22 @@ pub fn source_has_self_loyalty_instant(
         return Ok(false);
     };
     Ok(active.programs.iter().any(|program| {
-        matches!(
-            program.kind,
-            AbilityKind::ActionPermissionRule {
-                rule: ActionPermissionRule::ActivateSourceLoyaltyAtInstant
-            }
-        )
+        crate::game::layers::class_level_ability_active(
+            card,
+            active.registry_owner,
+            &program.id,
+        ) && match program.kind {
+        AbilityKind::ActionPermissionRule {
+            rule: ActionPermissionRule::ActivateSourceLoyaltyAtInstant,
+        } => true,
+        AbilityKind::ActionPermissionRule {
+            rule: ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant,
+        } => {
+            let turn = state.turn_sequence();
+            turn > 0 && card.entered_on == turn
+        }
+        _ => false,
+    }
     }))
 }
 
@@ -473,6 +494,13 @@ pub fn has_battlefield_top_library_land_action_permission(
             continue;
         };
         for program in active.programs {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) {
+                continue;
+            }
             let AbilityKind::ActionPermissionRule { rule } = program.kind else {
                 continue;
             };
@@ -506,6 +534,7 @@ pub fn has_battlefield_top_library_land_action_permission(
                 | ActionPermissionRule::ActivateControlledCreatureAsHaste
                 | ActionPermissionRule::ActivateControlledLoyaltyTwice
                 | ActionPermissionRule::ActivateSourceLoyaltyAtInstant
+                | ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant
                 | ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers
                 | ActionPermissionRule::LibraryTopArtifactOrColorlessSpell
                 | ActionPermissionRule::LibraryTopChosenCreatureTypeSpell
@@ -551,6 +580,27 @@ pub fn has_battlefield_top_library_spell_permission(
             continue;
         };
         for program in active.programs {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) {
+                continue;
+            }
+            // The v1 query lowerer emits CastPermission, while conditional
+            // v2 queries use ActionPermissionRule. Test the selected face
+            // only after current controller and Class eligibility checks.
+            if let AbilityKind::CastPermission {
+                permission: crate::game::artifacts::CastPermission::PlayFromTopOfLibrary {
+                    filter: crate::game::artifacts::cast_permissions::TopOfLibraryFilter::CardType {
+                        card_type: CardType::Creature,
+                    },
+                },
+            } = &program.kind
+                && face.has_type(CardType::Creature)
+            {
+                return Ok(true);
+            }
             let AbilityKind::ActionPermissionRule { rule } = program.kind else {
                 continue;
             };
@@ -593,6 +643,7 @@ pub fn has_battlefield_top_library_spell_permission(
                 | ActionPermissionRule::ActivateControlledCreatureAsHaste
                 | ActionPermissionRule::ActivateControlledLoyaltyTwice
                 | ActionPermissionRule::ActivateSourceLoyaltyAtInstant
+                | ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant
                 | ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands => false,
             };
             if allowed {
@@ -828,6 +879,48 @@ mod tests {
             saga_final_chapter: def.saga_final_chapter,
             abilities: &def.abilities,
         }
+    }
+
+    #[test]
+    fn library_top_creature_permission_obeys_class_level_and_controller() {
+        use crate::game::artifacts::{CastPermission, cast_permissions::TopOfLibraryFilter};
+        let id = "8b000000-0000-0000-0000-000000000011";
+        let child = format!("{id}:top");
+        let class = card_def(id, "Test Class", vec![CardType::Enchantment], vec!["class"], vec![
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, vec![], vec![]),
+            fixture_ability(format!("{id}:level"), AbilityKind::ClassLevelScope {
+                minimum_level: 3, child_ability_ids: vec![child.clone()],
+            }, vec![], vec![]),
+            fixture_ability(child, AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::CardType { card_type: CardType::Creature },
+                },
+            }, vec![], vec![]),
+        ]);
+        let catalog = fixture_catalog_v6(vec![class.clone()]).unwrap();
+        let creature = card_def("host", "Test creature", vec![CardType::Creature], vec![], vec![]);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "class-top".into(), seed: 3, first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards: vec![make_card(id, SeatId(0), Zone::Battlefield)],
+        }).unwrap();
+        let source = state.battlefield().next().unwrap().reference();
+        let allowed = |state: &State, actor, card: &CardDefinition| {
+            has_battlefield_top_library_spell_permission(state, &catalog, actor, test_face_ref(card)).unwrap()
+        };
+        for (expected, level) in [(None, 2), (Some(2), 3)] {
+            assert!(!allowed(&state, SeatId(0), &creature));
+            state.commit_permanent_status_change(
+                source, crate::game::layers::PermanentStatusChange::SetClassLevel { expected, level },
+            ).unwrap();
+        }
+        assert!(allowed(&state, SeatId(0), &creature));
+        assert!(!allowed(&state, SeatId(1), &creature));
+        assert!(!allowed(&state, SeatId(0), &class));
     }
 
     #[test]
@@ -1366,5 +1459,44 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn entered_self_loyalty_instant_checks_entered_on_turn() {
+        const ENTERED_PW: &str = "6c000000-0000-0000-0000-000000000099";
+        let catalog = fixture_catalog_v6(vec![rule_card(
+            ENTERED_PW,
+            "Entered PW",
+            CardType::Planeswalker,
+            ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant,
+        )]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-entered-loyalty-instant".into(),
+                seed: 9,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![make_card(ENTERED_PW, SeatId(0), Zone::Battlefield)],
+            },
+        )
+        .unwrap();
+        let bf = state.objects_in(SeatId(0), Zone::Battlefield).to_vec();
+        let pw_ref = state.card(bf[0]).unwrap().reference();
+
+        state.scheduler.turn.number = 2;
+        state.object_mut(pw_ref).unwrap().entered_on = 2;
+        assert!(source_has_self_loyalty_instant(&state, &catalog, pw_ref).unwrap());
+
+        state.object_mut(pw_ref).unwrap().entered_on = 1;
+        assert!(!source_has_self_loyalty_instant(&state, &catalog, pw_ref).unwrap());
+
+        state.object_mut(pw_ref).unwrap().entered_on = 2;
+        state.object_mut(pw_ref).unwrap().phased_out = true;
+        assert!(!source_has_self_loyalty_instant(&state, &catalog, pw_ref).unwrap());
     }
 }

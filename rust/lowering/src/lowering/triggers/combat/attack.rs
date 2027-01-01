@@ -643,10 +643,16 @@ impl AttackTriggerSpec {
                 limit: None,
                 intervening: None,
             },
-            // Fail closed: `events/occurrences.rs:537-546` returns `false` unconditionally
-            // for `AttackSubject::SourceSaddled` until attack declarations carry `saddled: bool`.
-            Self::SourceAttackingSaddled
-            | Self::OpponentWithMinAttackers { .. }
+            Self::SourceAttackingSaddled => Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::SourceSaddled,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+            Self::OpponentWithMinAttackers { .. }
             | Self::SourceAttackingMostLife {
                 first_declared_attack_this_turn: true,
             }
@@ -1467,13 +1473,10 @@ fn try_lower_attacker_saddled(
             "attacker_saddled trigger requires exact [card == $source.ref, attacker_saddled eq true]",
         ));
     }
-    Ok(Some(LoweredAttackTrigger {
-        spec: AttackTriggerSpec::SourceAttackingSaddled,
-        native_subscription: None,
-        diagnostic: Some(
-            "attacker_saddled requires AttackSubject::SourceSaddled and a saddled fact on attack declarations".to_string(),
-        ),
-    }))
+    finish_lowered(AttackTriggerSpec::SourceAttackingSaddled, || {
+        "attacker_saddled requires AttackSubject::SourceSaddled and a saddled fact on attack declarations".to_string()
+    })
+    .map(Some)
 }
 
 // ---------------------------------------------------------------------------
@@ -2804,7 +2807,19 @@ mod tests {
         );
         let lowered = lower_w8_attack_trigger(6, &ab).unwrap().unwrap();
         assert_eq!(lowered.spec, AttackTriggerSpec::SourceAttackingSaddled);
-        assert!(lowered.diagnostic.is_some());
+        assert!(lowered.diagnostic.is_none());
+        assert_eq!(
+            lowered.native_subscription,
+            Some(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::SourceSaddled,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            })
+        );
         let mut f = base_facts();
         f.is_source = true;
         f.saddled = true;

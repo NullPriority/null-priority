@@ -15,6 +15,7 @@ mod payment;
 mod resolution_payment;
 mod resources;
 mod rules;
+pub(crate) mod splice;
 mod targets;
 
 pub use super::artifacts::cost::PaidCostReceipt;
@@ -26,6 +27,7 @@ pub use cast_paths::{OfferedCastRoute, offered_cast_route, spell_mana_spent, spe
 pub(crate) use cast_paths::{sealed_counter_prohibition, validate_cast_method_receipt};
 pub use declaration::offers_paid_kicker;
 pub use grouped_targets::{DeclarationSlot, bound_group, declaration_slot};
+pub(crate) use grouped_targets::validate_resolution_shared_types;
 pub(crate) use land_entry::{LandAnnouncement, PendingLandPlay, commit_land_play};
 pub(crate) use modal_targets::{
     BoundAbilityBody, DeclaredTriggerTargets, announced_reflexive_trigger_declaration,
@@ -905,10 +907,35 @@ pub(crate) fn priority_offers(
                 EscapeSlotOffer::Unpayable => continue,
                 EscapeSlotOffer::Slot(slot) => choices.push(slot),
             }
+            let mut payment_slots = prices.payment;
+            if catalog.schema_version() >= 6 {
+                let splice_offer = splice::offer_splice_slots(&frame, *actor, source, printed, quote.path.face)?;
+                if !splice_offer.slots.is_empty() {
+                    for mana in &splice_offer.extra_mana {
+                        let extra_price = declaration::Terms::default()
+                            .price_with_extra_mana(&quote, std::slice::from_ref(mana))?;
+                        let extra_window = spell_payment(
+                            state,
+                            player,
+                            catalog,
+                            extra_price,
+                            quote.spend_scope,
+                            &funding,
+                        )?;
+                        if extra_window.payable() {
+                            declaration::merge_payment_slots(
+                                &mut payment_slots,
+                                extra_window.slots()?,
+                            );
+                        }
+                    }
+                    choices.extend(splice_offer.slots);
+                }
+            }
             choices.extend(modifier_slots);
             choices.extend(quote.path.offered_route().slot());
             choices.extend(prices.declaration);
-            choices.extend(prices.payment);
+            choices.extend(payment_slots);
             choices.extend(stack_note_slot(state));
             add_offer(
                 &mut offers,
@@ -1072,8 +1099,9 @@ fn cast(
     }
     let target_context = TargetContext::announcing(actor, source);
     let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
+    declaration::validate_x_limit(state, quote.ability.costs.as_ref(), terms.announced_x)?;
     let frame = CharacteristicRead::new(state, catalog);
-    let (modes, targets, group) = modal_targets::declare_ability_targets_with_entwine(
+    let (modes, host_targets, group) = modal_targets::declare_ability_targets_with_entwine(
         state,
         catalog,
         &frame,
@@ -1083,12 +1111,23 @@ fn cast(
         terms.entwine_paid,
         selection,
     )?;
-    let quote = if targets.is_empty() {
+    let splice_plan = splice::declare_splice(
+        &CharacteristicRead::new(state, catalog),
+        actor,
+        source,
+        definition,
+        quote.path.face,
+        selection,
+        true,
+    )?;
+    let mut targets = host_targets.clone();
+    targets.extend(splice_plan.extra_targets.iter().cloned());
+    let quote = if host_targets.is_empty() {
         quote
     } else {
         let route = quote.path.offered_route();
         cast_quotes_with_targets(
-            state, catalog, player, context, card, definition, &targets,
+            state, catalog, player, context, card, definition, &host_targets,
         )?
         .into_iter()
         .find(|candidate| {
@@ -1181,11 +1220,16 @@ fn cast(
     }
     declaration.cast_method = quote.path.method;
     declaration.play_permission = quote.path.permission();
+    declaration.splice_paid = splice_plan.payments.clone();
     let plan = spell_payment(
         state,
         player,
         catalog,
-        terms.checked_discounted_price(&quote, &modifier_plan.discount)?,
+        terms.checked_discounted_price_with_extra_mana(
+            &quote,
+            &splice_plan.extra_mana,
+            &modifier_plan.discount,
+        )?,
         quote.spend_scope,
         &fuel,
     )?
@@ -1206,7 +1250,32 @@ fn cast(
         None
     };
 
+    let library_top_life_mv = (origin == Zone::Library
+        && quote.path.method == CastMethod::WithoutManaCost
+        && quote.path.authority == cast_paths::OriginAuthority::PrintedPublicZone
+        && state.has_library_top_life_play_turn(actor))
+    .then(|| crate::game::layers::printed_mana_value(definition));
+    if let Some(mv) = library_top_life_mv
+        && mv > 0
+        && !can_pay_life_with_catalog(state, catalog, actor, mv).map_err(Error::from)?
+    {
+        return Err(reject(
+            "Insufficient life to pay mana value from top of library",
+        ));
+    }
+    let linked_exile_cast_source = (origin == Zone::Exile)
+        .then(|| state.linked_exile_creature_cast_source(actor, source))
+        .flatten();
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
+    if origin == Zone::Graveyard
+        && quote.path.authority == cast_paths::OriginAuthority::GrantedGraveyard
+        && state
+            .consume_resolution_graveyard_cast(actor, source, source.id)
+            .is_none()
+        && definition.has_type(crate::game::artifacts::CardType::Creature)
+    {
+        let _ = state.consume_one_owned_graveyard_creature_cast(actor);
+    }
     let movement =
         ZoneProposal::for_object(state, source, Zone::Stack, Some(actor)).map_err(Error::from)?;
     let (spell, arrival_event, granted_play) = if let Some(id) = quote.path.permission() {
@@ -1358,6 +1427,16 @@ fn cast(
         )?
     };
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
+    if !splice_plan.payments.is_empty() {
+        splice::commit_splice_costs(
+            state,
+            catalog,
+            actor,
+            source,
+            &quote.ability.id,
+            &splice_plan,
+        )?;
+    }
     let life_events = if let Some(total) = flashback_life_total {
         vec![commit_flashback_life_payment(
             state, catalog, actor, spell, total,
@@ -1417,6 +1496,23 @@ fn cast(
         state
             .record_commander_cast(actor, commander)
             .map_err(Error::from)?;
+    }
+    state.consume_temporary_cast_timing(actor, definition);
+    if state.has_live_next_spell_cost_grants(actor) {
+        let spell_face_down = state.object(spell).is_ok_and(|c| c.face_down);
+        let used_free_cast = quote.path.method == CastMethod::WithoutManaCost
+            && matches!(quote.path.authority, cast_paths::OriginAuthority::GrantedFreeCast(_));
+        if let Some(facts) = crate::game::layers::current_characteristics(state, catalog, spell)? {
+            state.consume_next_spell_cost_grants(actor, &facts, spell_face_down, used_free_cast);
+        }
+    }
+    if let Some(linked_source) = linked_exile_cast_source {
+        let _ = state.consume_linked_exile_creature_cast(actor, linked_source);
+    }
+    if let Some(mv) = library_top_life_mv
+        && mv > 0
+    {
+        crate::game::events::pay_life(state, actor, mv).map_err(Error::from)?;
     }
     Ok(ActionOutcome {
         stack,
@@ -1536,6 +1632,7 @@ pub(crate) fn quote_payment(
                 false,
             )?;
             let terms = declaration::Terms::read(quote.ability.costs.as_ref(), prefix, false)?;
+            declaration::validate_x_limit(state, quote.ability.costs.as_ref(), terms.announced_x)?;
             let modal = modal_targets::modal_quote_with_entwine(
                 state,
                 catalog,
@@ -1638,11 +1735,21 @@ pub(crate) fn quote_payment(
                     complete = false;
                 }
             }
+            let splice_plan = splice::declare_splice(
+                &frame, *actor, *source, printed, quote.path.face, prefix, false,
+            )?;
+            let splice_complete = splice_plan.missing_slots.is_empty();
+            required.extend(splice_plan.missing_slots);
+            let complete = complete && splice_complete;
             let mut result = spell_payment(
                 state,
                 player,
                 catalog,
-                terms.checked_discounted_price(&quote, &modifier_plan.discount)?,
+                terms.checked_discounted_price_with_extra_mana(
+                    &quote,
+                    &splice_plan.extra_mana,
+                    &modifier_plan.discount,
+                )?,
                 quote.spend_scope,
                 &fuel,
             )?

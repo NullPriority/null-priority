@@ -1476,6 +1476,7 @@ pub(crate) mod domains {
         match cost_option {
             "normal" | "printed" => Ok(Some(CastMethod::Printed)),
             "overload" => Ok(Some(CastMethod::Overload)),
+            "cleave" => Ok(Some(CastMethod::Cleave)),
             "flashback" => Ok(Some(CastMethod::Flashback)),
             "escape" => Ok(Some(CastMethod::Escape)),
             "evoke" => Ok(Some(CastMethod::Evoke)),
@@ -1896,6 +1897,10 @@ mod tests {
         assert!(classify_prompt_family("replacement.order.bogus").is_err());
         assert!(classify_prompt_family("unknown.family").is_err());
 
+        assert_eq!(
+            validate_alternate_cast(Some("cleave"), Some("hand"), None, false, 0, &[]).unwrap(),
+            Some(CastMethod::Cleave)
+        );
         // Alternate cast routes.
         assert_eq!(
             validate_alternate_cast(Some("escape"), Some("graveyard"), Some(0), false, 0, &vecs(&["e1"])).unwrap(),

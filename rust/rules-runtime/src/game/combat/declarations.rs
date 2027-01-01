@@ -2888,23 +2888,67 @@ mod tests {
         assert!(!state.combat.attackers_declared);
         assert!(!state.exerted_this_turn(nef));
 
-        // Valid commit exerts both; vigilance creature stays untapped (CR 701.39b).
-        declare_attackers_with_exert(
-            &catalog,
-            &mut state,
-            A,
-            &assignments,
-            &[(nef, key_nef.to_owned()), (cel, key_cel.to_owned())],
-        )
-        .unwrap();
+        // Exercise the same combat offer and submission as the scheduler.
+        use crate::game::combat::{self, CombatPrompt};
+        use crate::game::wire::{ChoiceInput, Selection, Target};
+        let prompt = CombatPrompt::Attackers;
+        let issued = combat::offer(&catalog, &state, A, prompt).unwrap();
+        let exert = |object| {
+            let slot = issued.choices.iter()
+                .find(|slot| slot.id == combat::exert_slot_id(object)).unwrap();
+            assert_eq!((slot.min, slot.max, slot.options.len()), (0, 1, 1));
+            ChoiceInput { slot: slot.id.clone(), values: slot.options.clone() }
+        };
+        let attack = |object| ChoiceInput {
+            slot: combat::declaration_slot_id(object),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        };
+        let mut forged = exert(nef);
+        forged.values = vec![ChoiceValue::Option { id: "exert:01".to_owned() }];
+        let before = crate::game::events::journal(&state).len();
+        for choices in [
+            vec![attack(nef), forged],
+            vec![attack(nef), exert(cel)],
+            vec![attack(nef), exert(nef), exert(nef)],
+            vec![attack(nef), ChoiceInput {
+                slot: combat::exert_slot_id(idle), values: vec![],
+            }],
+        ] {
+            assert!(combat::submit(&catalog, &mut state, A, prompt, &Selection { choices }).is_err());
+            assert!(!state.combat.attackers_declared);
+            assert_eq!(crate::game::events::journal(&state).len(), before);
+            assert!(!state.exerted_this_turn(nef) && !state.exerted_this_turn(cel));
+        }
+        let mut declined = state.clone();
+        combat::submit(&catalog, &mut declined, A, prompt, &Selection {
+            choices: vec![attack(nef), attack(cel)],
+        }).unwrap();
+        assert!(!declined.exerted_this_turn(nef) && !declined.exerted_this_turn(cel));
+
+        // Reversing the submitted slots must preserve the same ordered receipts.
+        let mut replay = state.clone();
+        let mut selection = Selection { choices: vec![attack(nef), attack(cel), exert(nef), exert(cel)] };
+        combat::submit(&catalog, &mut state, A, prompt, &selection).unwrap();
+        selection.choices.reverse();
+        combat::submit(&catalog, &mut replay, A, prompt, &selection).unwrap();
+        assert_eq!(crate::game::events::journal(&state), crate::game::events::journal(&replay));
         assert!(state.object(nef).unwrap().tapped);
         assert!(!state.object(cel).unwrap().tapped);
         assert!(state.exerted_this_turn(nef));
         assert!(state.exerted_this_turn(cel));
-        assert_eq!(state.object(nef).unwrap().next_untap_skip_steps, 1);
-        assert_eq!(state.object(cel).unwrap().next_untap_skip_steps, 1);
-        assert!(state.consume_next_untap_skip(nef).unwrap());
-        assert!(!state.consume_next_untap_skip(nef).unwrap());
+        assert!(state.object(nef).unwrap().skip_untap_for.contains(&A));
+        assert!(state.object(cel).unwrap().skip_untap_for.contains(&A));
+        assert_eq!(state, replay, "reordered inputs must retain actor-bound durations");
+        for source in [nef, cel] {
+            assert!(declined.object(source).unwrap().skip_untap_for.is_empty());
+            assert_eq!(state.object(source).unwrap().next_untap_skip_steps, 0);
+        }
+        // Probe expiry on a fork. The next combat below is still on this
+        // turn, before the player gets an untap step.
+        let mut expiration = state.clone();
+        assert!(expiration.expire_actor_untap(B).is_empty());
+        assert_eq!(expiration.expire_actor_untap(A), BTreeSet::from([nef, cel]));
+        assert!(expiration.expire_actor_untap(A).is_empty());
 
         let triggered_abilities: BTreeSet<String> = crate::game::events::journal(&state)
             .iter()
@@ -2921,6 +2965,9 @@ mod tests {
         begin_combat(&mut state);
         assert_eq!(exert_offers(&catalog, &state, nef).unwrap().len(), 1);
         assert!(exert_offers(&catalog, &state, cel).unwrap().is_empty());
+        let next = combat::offer(&catalog, &state, A, prompt).unwrap();
+        assert!(next.choices.iter().any(|slot| slot.id == combat::exert_slot_id(nef)));
+        assert!(!next.choices.iter().any(|slot| slot.id == combat::exert_slot_id(cel)));
         assert!(
             declare_attackers_with_exert(
                 &catalog,

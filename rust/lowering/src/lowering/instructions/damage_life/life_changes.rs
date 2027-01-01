@@ -199,6 +199,9 @@ fn validate_dynamic_amount(
         AmountExpr::FractionOfSubject { .. } => Err(err(format!(
             "{label} fraction-of-subject amount is not supported by this lowering path"
         ))),
+        AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
+            "{label} context-player query amount is not supported by this lowering path"
+        ))),
         AmountExpr::Captured(other) => Err(err(format!(
             "{label} captured binding `{other:?}` is not supported by this lowering path"
         ))),
@@ -297,6 +300,47 @@ pub(crate) fn lower_life_w9(
             "scoped public life gain (`scope: \"{scope}\"`) requires multi-player GainLifeAmount admission"
         )));
     }
+    if map.contains_key("players") {
+        require_exact_keys(map, &["op", "players", "delta"], "life")?;
+        if req_str(map, "op", "life")? != "life" {
+            return Err(err("life op mismatch"));
+        }
+        if ctx.schema_version < 6 {
+            return Err(err("scoped `players` life gain requires schema version 6+"));
+        }
+        if !targets.is_empty() {
+            return Err(err("scoped `players` life gain does not accept targets"));
+        }
+        let players_obj = req_field(map, "players", "life")?
+            .as_object()
+            .ok_or_else(|| err("life.players must be an object"))?;
+        if players_obj.len() == 2
+            && players_obj.get("kind").and_then(Value::as_str)
+                == Some("death_controller_opponents")
+            && players_obj.get("schema_version").and_then(Value::as_u64) == Some(1)
+        {
+            if !ctx
+                .current_ability
+                .is_some_and(|ab| ab.event == "creature.dies")
+            {
+                return Err(err(
+                    "life `death_controller_opponents` requires a `creature.dies` trigger",
+                ));
+            }
+            let amount = as_positive_u32(req_field(map, "delta", "life")?).ok_or_else(|| {
+                err("death_controller_opponents life gain requires a positive fixed integer `delta`")
+            })?;
+            return Ok(Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(i32::try_from(amount).map_err(|_| {
+                    err("death_controller_opponents life gain exceeds the supported amount")
+                })?),
+                recipient: RecipientRef::ContextPlayerOpponents,
+            });
+        }
+        return Err(err(
+            "life uses an unrepresented object `players` descriptor",
+        ));
+    }
     require_exact_keys(map, &["op", "player", "delta"], "life")?;
     if req_str(map, "op", "life")? != "life" {
         return Err(err("life op mismatch"));
@@ -380,8 +424,13 @@ pub(crate) fn lower_life_w9(
 /// (`index: 0, schema_version: 1`) -> [`RecipientRef::TargetController`] for a
 /// single non-player battlefield object or stack target.
 ///
-/// Fails closed with exact gap messages for other object `player` bindings
-/// (e.g., `occurrence_controller_information`), context bindings, and
+/// Also supports `occurrence_controller_information` (`schema_version: 1`) ->
+/// [`RecipientRef::OccurrenceController`] with empty targets on battlefield
+/// `permanent.tap`, `creature.attacks`, `creature.blocks`, and
+/// `creature.becomes_blocked_by` triggers.
+///
+/// Fails closed with exact gap messages for other object `player` bindings,
+/// context bindings, and
 /// unrepresented `amount.kind` (`half_quantity`, `third_quantity`,
 /// `per_player_public_query_life_loss_amount`,
 /// `target_player_public_query_amount`, `current_turn_spell_count_life`).
@@ -436,32 +485,69 @@ pub(crate) fn lower_lose_life_w9(
             .get("kind")
             .and_then(Value::as_str)
             .unwrap_or("unknown");
-        if kind != "target_controller_information" {
-            return Err(err(format!(
-                "lose_life with object player kind `{kind}` requires runtime RecipientRef binding"
-            )));
+        match kind {
+            "target_controller_information" => {
+                require_exact_keys(
+                    player_obj,
+                    &["index", "kind", "schema_version"],
+                    "lose_life.player",
+                )?;
+                if player_obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                    return Err(err(
+                        "lose_life.player target_controller_information requires `schema_version: 1`",
+                    ));
+                }
+                if player_obj.get("index").and_then(Value::as_u64) != Some(0) {
+                    return Err(err(
+                        "lose_life.player target_controller_information requires `index: 0`",
+                    ));
+                }
+                if !is_single_object_or_stack_target(targets) {
+                    return Err(err(
+                        "lose_life target_controller_information requires one non-player object or stack target",
+                    ));
+                }
+                RecipientRef::TargetController { slot: 0 }
+            }
+            "occurrence_controller_information" => {
+                require_exact_keys(player_obj, &["kind", "schema_version"], "lose_life.player")?;
+                if player_obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                    return Err(err(
+                        "lose_life.player occurrence_controller_information requires `schema_version: 1`",
+                    ));
+                }
+                if !targets.is_empty() {
+                    return Err(err(
+                        "lose_life occurrence_controller_information requires no targets",
+                    ));
+                }
+                let Some(ability) = ctx.current_ability else {
+                    return Err(err(
+                        "lose_life occurrence_controller_information requires a triggered ability context",
+                    ));
+                };
+                if ability.active_zone != "battlefield"
+                    || !matches!(
+                        ability.event.as_str(),
+                        "permanent.tap"
+                            | "creature.attacks"
+                            | "creature.blocks"
+                            | "creature.becomes_blocked_by"
+                    )
+                {
+                    return Err(err(format!(
+                        "lose_life occurrence_controller_information requires an admitted battlefield trigger (got event={:?}, active_zone={:?})",
+                        ability.event, ability.active_zone
+                    )));
+                }
+                RecipientRef::OccurrenceController
+            }
+            _ => {
+                return Err(err(format!(
+                    "lose_life with object player kind `{kind}` requires runtime RecipientRef binding"
+                )));
+            }
         }
-        require_exact_keys(
-            player_obj,
-            &["index", "kind", "schema_version"],
-            "lose_life.player",
-        )?;
-        if player_obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
-            return Err(err(
-                "lose_life.player target_controller_information requires `schema_version: 1`",
-            ));
-        }
-        if player_obj.get("index").and_then(Value::as_u64) != Some(0) {
-            return Err(err(
-                "lose_life.player target_controller_information requires `index: 0`",
-            ));
-        }
-        if !is_single_object_or_stack_target(targets) {
-            return Err(err(
-                "lose_life target_controller_information requires one non-player object or stack target",
-            ));
-        }
-        RecipientRef::TargetController { slot: 0 }
     } else {
         let player_str = player_val
             .as_str()
@@ -650,7 +736,7 @@ pub(crate) fn lower_exchange_life_gap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lowering::input::{CardProgram, CardRecord};
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
     use crate::lowering::instructions::library_hand::draw::lower_draw_w9;
 
@@ -1714,5 +1800,89 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn lose_life_occurrence_controller_information_v6() {
+        let rec = test_record(Some("{1}{B}"));
+        let prog = test_program();
+        let mut derivs = Vec::new();
+        let make_ability = |event: &str, active_zone: &str| AbilityIR {
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            ..AbilityIR::default()
+        };
+        let instr = obj(json!({
+            "op": "lose_life",
+            "player": { "kind": "occurrence_controller_information", "schema_version": 1 },
+            "amount": 2
+        }));
+
+        for event in [
+            "permanent.tap",
+            "creature.attacks",
+            "creature.blocks",
+            "creature.becomes_blocked_by",
+        ] {
+            let ab = make_ability(event, "battlefield");
+            let ctx = LoweringContext {
+                current_ability: Some(&ab),
+                ..LoweringContext::new(&rec, &prog, 6)
+            };
+            assert_eq!(
+                lower_lose_life_w9(&ctx, &instr, &[], &mut derivs).unwrap(),
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(2),
+                        losers: RecipientRef::OccurrenceController,
+                        gain: CompanionGain::None,
+                    },
+                },
+                "event {event} should lower occurrence_controller_information"
+            );
+        }
+
+        // Reject: schema v5, targets present, wrong event/zone, extra key, wrong schema_version.
+        let tap_ab = make_ability("permanent.tap", "battlefield");
+        let v5_ctx = LoweringContext {
+            current_ability: Some(&tap_ab),
+            ..LoweringContext::new(&rec, &prog, 5)
+        };
+        assert!(lower_lose_life_w9(&v5_ctx, &instr, &[], &mut derivs).is_err());
+
+        let v6_tap = LoweringContext {
+            current_ability: Some(&tap_ab),
+            ..LoweringContext::new(&rec, &prog, 6)
+        };
+        assert!(
+            lower_lose_life_w9(&v6_tap, &instr, &[TargetRequirement::Creature], &mut derivs)
+                .is_err()
+        );
+        for bad_player in [
+            json!({ "kind": "occurrence_controller_information", "schema_version": 2 }),
+            json!({ "kind": "occurrence_controller_information", "schema_version": 1, "index": 0 }),
+        ] {
+            assert!(
+                lower_lose_life_w9(
+                    &v6_tap,
+                    &obj(json!({ "op": "lose_life", "player": bad_player, "amount": 2 })),
+                    &[],
+                    &mut derivs,
+                )
+                .is_err()
+            );
+        }
+        let step_ab = make_ability("step.begin", "battlefield");
+        let step_ctx = LoweringContext {
+            current_ability: Some(&step_ab),
+            ..LoweringContext::new(&rec, &prog, 6)
+        };
+        assert!(lower_lose_life_w9(&step_ctx, &instr, &[], &mut derivs).is_err());
+        let gy_ab = make_ability("permanent.tap", "graveyard");
+        let gy_ctx = LoweringContext {
+            current_ability: Some(&gy_ab),
+            ..LoweringContext::new(&rec, &prog, 6)
+        };
+        assert!(lower_lose_life_w9(&gy_ctx, &instr, &[], &mut derivs).is_err());
     }
 }

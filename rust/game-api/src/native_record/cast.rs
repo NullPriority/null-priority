@@ -37,6 +37,7 @@ pub(super) enum CastPath {
     Flashback,
     Escape,
     Overload,
+    Cleave,
     Evoke,
     Bestow,
     Madness,
@@ -55,6 +56,7 @@ impl CastPath {
             CastMethod::Flashback => Self::Flashback,
             CastMethod::Escape => Self::Escape,
             CastMethod::Overload => Self::Overload,
+            CastMethod::Cleave => Self::Cleave,
             CastMethod::Evoke => Self::Evoke,
             CastMethod::Bestow => Self::Bestow,
             CastMethod::Madness => Self::Madness,
@@ -73,6 +75,7 @@ impl CastPath {
             "flashback" => Some(Self::Flashback),
             "escape" => Some(Self::Escape),
             "overload" => Some(Self::Overload),
+            "cleave" => Some(Self::Cleave),
             "evoke" => Some(Self::Evoke),
             "bestow" => Some(Self::Bestow),
             "madness" => Some(Self::Madness),
@@ -92,6 +95,7 @@ impl CastPath {
             Self::Flashback => "flashback",
             Self::Escape => "escape",
             Self::Overload => "overload",
+            Self::Cleave => "cleave",
             Self::Evoke => "evoke",
             Self::Bestow => "bestow",
             Self::Madness => "madness",
@@ -110,6 +114,7 @@ impl CastPath {
             Self::Madness | Self::Foretell | Self::Plot => Some(Zone::Exile),
             Self::Printed
             | Self::Overload
+            | Self::Cleave
             | Self::Evoke
             | Self::Bestow
             | Self::Spectacle
@@ -244,6 +249,9 @@ pub(super) fn validate_ordinary_paid_receipt(
     }
     if decl.play_permission.is_some() {
         return Err(unsupported("legacy ordinary cast does not admit play_permission"));
+    }
+    if !decl.splice_paid.is_empty() {
+        return Err(unsupported("legacy ordinary cast does not admit splice payments"));
     }
     if decl.kicker_paid || !decl.addons.is_empty() || decl.announced_x.is_some() {
         return Err(unsupported("legacy ordinary cast does not admit kicker, X, or addons"));
@@ -621,6 +629,7 @@ mod tests {
             (CastMethod::Flashback, "flashback", Some(Zone::Graveyard)),
             (CastMethod::Escape, "escape", Some(Zone::Graveyard)),
             (CastMethod::Overload, "overload", None),
+            (CastMethod::Cleave, "cleave", None),
             (CastMethod::Evoke, "evoke", None),
             (CastMethod::Bestow, "bestow", None),
             (CastMethod::Madness, "madness", Some(Zone::Exile)),
@@ -696,6 +705,21 @@ mod tests {
         assert!(validate_ordinary_paid_receipt(&base_receipt(CostDeclaration::default()), Zone::Hand).is_ok());
         assert_eq!(
             validate_ordinary_paid_receipt(&base_receipt(CostDeclaration::default()), Zone::Graveyard)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        let splice_decl = CostDeclaration {
+            splice_paid: vec![serde_json::from_value(json!({
+                "source": {"id": 2, "incarnation": 1},
+                "card": "card:splice"
+            }))
+            .expect("valid splice payment")],
+            ..CostDeclaration::default()
+        };
+        assert_eq!(
+            validate_ordinary_paid_receipt(&base_receipt(splice_decl), Zone::Hand)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::Unsupported

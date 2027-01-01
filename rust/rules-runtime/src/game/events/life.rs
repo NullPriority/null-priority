@@ -287,10 +287,11 @@ pub fn pay_life_with_event(
     publish_loss_inner(state, catalog, seat, amount, source, cause)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum LifeGainPlan {
     None,
     Fixed { seat: SeatId, amount: u32 },
+    FixedMany { seats: Vec<SeatId>, amount: u32 },
     ActualLossSum { seat: SeatId },
 }
 
@@ -331,13 +332,16 @@ pub fn apply_life_batch(
         )?;
         applied_losses.push((seat, amount));
     }
-    let raw_gain = match batch.gain {
-        LifeGainPlan::None => None,
-        LifeGainPlan::Fixed { seat, amount } => Some((seat, amount)),
-        LifeGainPlan::ActualLossSum { seat } => Some((seat, total)),
+    let raw_gains: Vec<(SeatId, u32)> = match batch.gain {
+        LifeGainPlan::None => Vec::new(),
+        LifeGainPlan::Fixed { seat, amount } => vec![(seat, amount)],
+        LifeGainPlan::FixedMany { seats, amount } => {
+            seats.into_iter().map(|seat| (seat, amount)).collect()
+        }
+        LifeGainPlan::ActualLossSum { seat } => vec![(seat, total)],
     };
-    let mut gain = None;
-    if let Some((seat, amount)) = raw_gain {
+    let mut gains = Vec::new();
+    for (seat, amount) in raw_gains {
         require_live_seat(state, seat, "life gain recipient has departed")?;
         if amount > 0 && !super::life_replacement::is_life_gain_prohibited(state, catalog, seat)? {
             stage_life_delta(
@@ -347,14 +351,14 @@ pub fn apply_life_batch(
                 i64::from(amount),
                 "life gain recipient has departed",
             )?;
-            gain = Some((seat, amount));
+            gains.push((seat, amount));
         }
     }
     commit_life_deltas(state, changes, "life change overflow")?;
     for (seat, amount) in applied_losses {
         publish_loss_inner(state, catalog, seat, amount, batch.source, batch.cause)?;
     }
-    if let Some((seat, amount)) = gain {
+    for (seat, amount) in gains {
         publish_gain(state, catalog, seat, amount, batch.source, batch.cause)?;
     }
     Ok(())

@@ -84,6 +84,12 @@ pub(crate) fn commit_land_play(
         "Committed entry does not match its land announcement",
     )?;
     state.spend_land_play(current.actor)?;
+    if let Ok(land_card) = state.object(arrival.object)
+        && let Some(printed) = catalog.card(&land_card.definition)
+        && printed.has_type(CardType::Creature)
+    {
+        let _ = state.consume_temporary_cast_timing(current.actor, printed);
+    }
     Ok(EventKind::LandPlayed {
         seat: current.actor,
         land: arrival.object,
@@ -133,7 +139,11 @@ fn has_battlefield_top_library_land_permission(
             continue;
         };
         if active.programs.iter().any(|program| {
-            matches!(
+            crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) && matches!(
                 &program.kind,
                 AbilityKind::CastPermission {
                     permission: CastPermission::PlayFromTopOfLibrary { filter }
@@ -161,6 +171,13 @@ fn collect_own_graveyard_land_permissions(
             continue;
         };
         for program in active.programs {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) {
+                continue;
+            }
             if matches!(
                 &program.kind,
                 AbilityKind::StaticActionPermission {
@@ -179,13 +196,18 @@ fn collect_own_graveyard_land_permissions(
 }
 
 fn basic_land_play_gate(
+    state: &State,
     player: &Player,
     context: PriorityContext,
     card: &Card,
     printed: &CardDefinition,
 ) -> bool {
+    let timing_ok = context.sorcery_timing()
+        || (printed.has_type(CardType::Creature)
+            && card.physical.is_some()
+            && state.has_next_creature_card_timing(player.id));
     player.in_game
-        && context.sorcery_timing()
+        && timing_ok
         && player.land_plays_remaining > 0
         && card.physical.is_some()
         && !card.face_down
@@ -200,14 +222,20 @@ pub(super) fn eligible_land_play(
     card: &Card,
     printed: &CardDefinition,
 ) -> Option<LandAnnouncement> {
-    if !basic_land_play_gate(player, context, card, printed) {
+    if !basic_land_play_gate(state, player, context, card, printed) {
         return None;
     }
     let actor = player.id;
     let source = card.reference();
     let permission = match card.zone {
         Zone::Hand if card.owner == actor => None,
-        Zone::Exile => Some(state.play_permission(actor, source)?.id),
+        Zone::Exile => {
+            let grant = state.play_permission(actor, source)?;
+            if grant.price == crate::game::state::PermittedPlayPrice::WithoutBaseManaCostOnly {
+                return None;
+            }
+            Some(grant.id)
+        }
         Zone::Graveyard if card.owner == actor => {
             if let Some(grant) = state.play_permission(actor, source) {
                 Some(grant.id)
@@ -218,7 +246,13 @@ pub(super) fn eligible_land_play(
             }
         }
         Zone::Library if card.owner == actor && state.top_of_library(actor) == Some(source) => {
-            Some(state.play_permission(actor, source)?.id)
+            if let Some(grant) = state.play_permission(actor, source) {
+                Some(grant.id)
+            } else if state.has_library_top_life_play_turn(actor) {
+                None
+            } else {
+                return None;
+            }
         }
         _ => return None,
     };
@@ -240,7 +274,7 @@ fn eligible_land_play_with_base_catalog(
     if let Some(announcement) = eligible_land_play(state, player, context, card, printed) {
         return Ok(Some(announcement));
     }
-    if !basic_land_play_gate(player, context, card, printed) {
+    if !basic_land_play_gate(state, player, context, card, printed) {
         return Ok(None);
     }
     let actor = player.id;
@@ -280,7 +314,7 @@ pub(super) fn eligible_land_play_with_catalog(
     {
         return Ok(Some(announcement));
     }
-    if !basic_land_play_gate(player, context, card, printed) {
+    if !basic_land_play_gate(state, player, context, card, printed) {
         return Ok(None);
     }
     let actor = player.id;
@@ -289,6 +323,9 @@ pub(super) fn eligible_land_play_with_catalog(
         let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
         if can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions)
             || can_play_forest_from_own_graveyard(state, catalog, actor, source)?
+            || state
+                .resolution_graveyard_cast(actor, source)
+                .is_some_and(|grant| grant.allow_land_play)
         {
             return Ok(Some(LandAnnouncement {
                 actor,
@@ -323,7 +360,7 @@ pub(super) fn eligible_land_play_with_static_permissions(
     {
         return Ok(Some(announcement));
     }
-    if !basic_land_play_gate(player, context, card, printed) {
+    if !basic_land_play_gate(state, player, context, card, printed) {
         return Ok(None);
     }
     let actor = player.id;

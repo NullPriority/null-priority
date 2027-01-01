@@ -91,6 +91,23 @@ pub(super) fn validate_header(
                     ability.id, other_id.0
                 )));
             }
+            if let Some(link) = group.shared_permanent_type_group {
+                if usize::from(link.group.0) >= index {
+                    return Err(invalid_artifact(format!(
+                        "ability {} target group shared_permanent_type_group must reference an earlier group {}",
+                        ability.id, link.group.0
+                    )));
+                }
+                if !target_groups[usize::from(link.group.0)]
+                    .requirement
+                    .is_battlefield_object()
+                {
+                    return Err(invalid_artifact(format!(
+                        "ability {} target group shared_permanent_type_group requires both groups to be battlefield objects",
+                        ability.id
+                    )));
+                }
+            }
         }
     }
     let current = catalog.schema_version() >= 4;
@@ -177,6 +194,7 @@ fn amount_uses_target(amount: &crate::game::artifacts::quantity::AmountExpr) -> 
     match amount {
         AmountExpr::Captured(
             BoundAmountRef::TargetPlayerHandCount { .. }
+            | BoundAmountRef::TargetPlayerGraveyardCount { .. }
             | BoundAmountRef::TargetCharacteristic { .. },
         ) => true,
         AmountExpr::Adjusted { expr, .. } => amount_uses_target(expr),
@@ -252,13 +270,25 @@ pub(super) fn validate_root(
         Operation::Library {
             instruction: LibraryInstruction::Mill {
                 player: crate::game::artifacts::library::MillPlayer::Target { .. }
-                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. },
+                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetGroup { .. },
                 ..
             } | LibraryInstruction::MillAndFollowup {
                 player: crate::game::artifacts::library::MillPlayer::Target { .. }
-                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. },
+                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetGroup { .. },
                 ..
-            }
+            } | LibraryInstruction::MillAmount {
+                player: crate::game::artifacts::library::MillPlayer::Target { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetGroup { .. },
+                ..
+            } | LibraryInstruction::MillAmountAndFollowup {
+                player: crate::game::artifacts::library::MillPlayer::Target { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetCurrentController { .. }
+                    | crate::game::artifacts::library::MillPlayer::TargetGroup { .. },
+                ..
+            } | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
         }
     );
     let uses_give_control_target = matches!(
@@ -280,9 +310,17 @@ pub(super) fn validate_root(
                 crate::game::artifacts::instruction::ExchangePermanentRef::Target { .. }
             )
     );
+    let uses_draw_target_group = matches!(
+        operation,
+        Operation::DrawFor {
+            recipient: RecipientRef::AnnouncedPlayerSet { .. },
+            ..
+        }
+    );
     let uses_amount_target = operation.amount_operands().any(amount_uses_target);
     Ok(operation.target_slot().is_some()
         || uses_life_target
+        || uses_draw_target_group
         || uses_token_recipient_target
         || uses_mill_target
         || uses_give_control_target

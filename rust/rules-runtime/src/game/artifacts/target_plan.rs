@@ -254,6 +254,38 @@ pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Op
     if version < 6 {
         return None;
     }
+    // Two ordered, independently revalidated slots. Keep the exact roles
+    // here so a multiplier on the recipient or a controller mill cannot
+    // manufacture a second target. Operand validation checks target kinds.
+    if matches!(
+        instructions,
+        [
+            Operation::MultiplyStats {
+                target: super::instruction::MultiplyStatsTarget::Target { slot: 0 },
+                stat: super::instruction::MultipliedStat::PowerAndToughness,
+                factor: 2,
+                keywords,
+            },
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                mode: crate::game::combat::creature_damage::CreatureDamageMode::Fight,
+            },
+        ] if keywords.is_empty()
+    ) || matches!(
+        instructions,
+        [
+            Operation::ModifyTarget { target: 0, condition: None, .. },
+            Operation::Library {
+                instruction: super::library::LibraryInstruction::Mill {
+                    player: super::library::MillPlayer::Target { slot: 1 },
+                    count: 1..,
+                },
+            },
+        ]
+    ) {
+        return Some(2);
+    }
     multi_target_limit_inner(instructions, MAX_MULTI_TARGET_DEPTH).or_else(|| {
         distinct_clause_target_limit(instructions).or_else(|| {
             (is_creature_power_damage_pair(instructions)

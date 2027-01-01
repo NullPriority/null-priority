@@ -377,12 +377,14 @@ fn lower_counter_placed_subscription(
     let Some((qualifier, clauses)) = extract_counter_put_qualifiers(&clauses) else {
         return Ok(None);
     };
-    if qualifier.placing_controller
-        || qualifier.any_counter_kind
+    if qualifier.any_counter_kind
+        || (qualifier.placing_controller && ability.event != "counter.put")
         || (qualifier.amount_gte_one && ability.event != "counter.put")
     {
-        // Until Timing::CounterPlaced carries `actor_controller` / any-counter-kind
-        // (staged in trig_counter_v2.patch), fail closed rather than dropping qualifiers.
+        // `counter_kind_index == 1` requires batch-level first-kind deduplication
+        // across simultaneous multi-kind placements (CR 122.6); fail closed rather
+        // than over-triggering. `placing_player` lowers to `actor_controller: true`
+        // only on `counter.put`, where EventKind::CounterPlaced carries `actor`.
         return Ok(None);
     }
     let fields = PredicateFields {
@@ -440,7 +442,7 @@ fn lower_counter_placed_subscription(
             counter,
             per_counter: false,
             threshold: None,
-            actor_controller: false,
+            actor_controller: qualifier.placing_controller,
         },
         false,
         limit,
@@ -825,6 +827,7 @@ fn lower_graveyard_spell_cast_subscription(
     let mut exclude_from_zone: Option<Zone> = None;
     let mut creature_target_controllers = false;
     let mut kicked = false;
+    let mut seen_owner_controller = false;
     let mut remaining: Vec<&Value> = Vec::new();
     for (i, clause) in clauses.into_iter().enumerate() {
         if other_indices.contains(&i) || intervening_indices.contains(&i) {
@@ -865,6 +868,15 @@ fn lower_graveyard_spell_cast_subscription(
             creature_target_controllers = true;
             continue;
         }
+        // In the graveyard, card.controller == card.owner is a validated runtime invariant
+        // (same invariant as `entry_and_zone.rs` for `SourceRoster::Graveyard`).
+        if is_atom(clause, "controller", "eq").and_then(Value::as_str) == Some("$source.owner") {
+            if seen_owner_controller {
+                return Ok(None);
+            }
+            seen_owner_controller = true;
+            continue;
+        }
         remaining.push(clause);
     }
     let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit)) else {
@@ -875,9 +887,15 @@ fn lower_graveyard_spell_cast_subscription(
     } else {
         SubjectRelation::Other
     };
-    let Some(predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
+    let Some(mut predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
         return Ok(None);
     };
+    if seen_owner_controller {
+        if predicate.controller != ControllerRelation::Any {
+            return Ok(None);
+        }
+        predicate.controller = ControllerRelation::ContextController;
+    }
     build_subscription(
         SourceRoster::Graveyard,
         Timing::SpellCast {
@@ -1068,12 +1086,24 @@ pub(super) fn lower_v6_event_subscription(
         if ability.event == "creature.dies" {
             return lower_dies_intervening_subscription(schema_version, ability);
         }
+        if ability.event == "player.attacks" {
+            return super::combat::player_attacked::lower_player_attacks_subscription(
+                schema_version,
+                ability,
+            );
+        }
         return lower_v6_attack_subscription(schema_version, ability);
     }
     match ability.event.as_str() {
         "spell.cast" => lower_spell_cast_subscription(schema_version, ability),
         "spell.cast_or_copy" => lower_spell_cast_or_copy_subscription(schema_version, ability),
         "creature.attacks" => lower_v6_attack_subscription(schema_version, ability),
+        "player.attacks" => {
+            super::combat::player_attacked::lower_player_attacks_subscription(
+                schema_version,
+                ability,
+            )
+        }
         "combat.player_attacked" => {
             super::combat::player_attacked::lower_player_attacked_subscription(schema_version, ability)
         }
@@ -1489,7 +1519,7 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
                 Some((
                     3,
                     Timing::Block {
-                        subject: BlockSubject::AttachedCreature,
+                        subject: BlockSubject::AttachedBlocker,
                     },
                 ))
             } else {
@@ -1860,7 +1890,7 @@ mod tests {
     }
 
     #[test]
-    fn graveyard_spell_cast_lowers_enigma_eidolon_and_fails_closed_on_source_owner() {
+    fn graveyard_spell_cast_lowers_source_owner_and_rejects_duplicates() {
         let enigma_eidolon = make_event_ability(
             "spell.cast",
             "graveyard",
@@ -1933,7 +1963,54 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert_eq!(lower_v6_event_subscription(6, &source_owner).unwrap(), None);
+        assert_eq!(
+            lower_v6_event_subscription(6, &source_owner).unwrap(),
+            Some(lowered)
+        );
+        assert_eq!(lower_v6_event_subscription(5, &source_owner).unwrap(), None);
+
+        let duplicate_controller = make_event_ability(
+            "spell.cast",
+            "graveyard",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.owner"},
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            lower_v6_event_subscription(6, &duplicate_controller).unwrap(),
+            None
+        );
+
+        let duplicate_owner = make_event_ability(
+            "spell.cast",
+            "graveyard",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.owner"},
+                    {"field": "controller", "op": "eq", "value": "$source.owner"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(lower_v6_event_subscription(6, &duplicate_owner).unwrap(), None);
+
+        let not_owner = make_event_ability(
+            "spell.cast",
+            "graveyard",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "ne", "value": "$source.owner"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(lower_v6_event_subscription(6, &not_owner).unwrap(), None);
     }
 
     #[test]

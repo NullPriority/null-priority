@@ -607,19 +607,198 @@ pub(crate) fn reconcile_unearth_keyword(
     }
 }
 
-fn ability_contains_op(ability: &AbilityDefinition, pred: &impl Fn(&Operation) -> bool) -> bool {
+fn body_contains_op(body: &[Operation], pred: &impl Fn(&Operation) -> bool) -> bool {
     let mut found = false;
-    for body in ability.all_instruction_bodies() {
-        let _ = visit_instruction_paths(body, |_, op| {
-            if pred(op) {
-                found = true;
-            }
-        });
-        if found {
-            return true;
-        }
+    let walked = visit_instruction_paths(body, |_, op| {
+        // A reflexive trigger starts a separate instruction path at resolution.
+        found |= pred(op)
+            || matches!(op, Operation::ReflexiveTrigger { body, .. } if body_contains_op(body, pred));
+    });
+    walked.is_ok() && found
+}
+
+fn ability_contains_op(ability: &AbilityDefinition, pred: &impl Fn(&Operation) -> bool) -> bool {
+    ability.all_instruction_bodies().any(|body| body_contains_op(body, pred))
+}
+
+fn has_trigger_timing<F: Fn(&_np_rules_native::game::events::Timing) -> bool>(
+    ability: &AbilityDefinition,
+    pred: &F,
+) -> bool {
+    let AbilityKind::Triggered { event } = &ability.kind else {
+        return false;
+    };
+    event.subscriptions().iter().any(|sub| pred(&sub.timing))
+}
+
+/// CR 722.1: sorcery-speed battlefield Station activation backed by either
+/// native `ActivationCost::station` or the closed `ObjectCost::Selected`
+/// tap-another-creature-you-control cost AND `Operation::Station`.
+fn is_station_ability(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::cost::ObjectCost;
+    use _np_rules_native::game::artifacts::selected_cost::{
+        PayerAccess, SelectedOperation, SourceRelation,
+    };
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    use _np_rules_native::game::state::Zone;
+
+    let AbilityKind::Activated { activation } = &ability.kind else {
+        return false;
+    };
+    if activation.access != ActivationAccess::BattlefieldController
+        || activation.timing != ActivationTiming::Sorcery
+    {
+        return false;
     }
-    false
+    let has_station_cost = activation.cost.station.is_some()
+        || ability.costs.as_ref().is_some_and(|cost| {
+            cost.x_units == 0
+                && cost.kicker.is_none()
+                && cost.addons.is_empty()
+                && cost.payment_modifiers.is_empty()
+                && cost.extended_mana.is_none()
+                && matches!(
+                    cost.objects.as_slice(),
+                    [ObjectCost::Selected { term }]
+                        if term.operation == SelectedOperation::Tap
+                            && term.access == PayerAccess::ControlledBattlefield
+                            && term.source_relation == SourceRelation::Another
+                            && term.count == 1
+                            && matches!(
+                                term.predicate.as_ref(),
+                                Some(pred)
+                                    if pred.zones == [Zone::Battlefield]
+                                        && pred.controller == ControllerRelation::Any
+                                        && pred.types_any == [CardType::Creature]
+                            )
+                )
+        });
+    has_station_cost && ability_contains_op(ability, &|op| matches!(op, Operation::Station))
+}
+
+/// CR 701.39: optional attack-exert static rule paired with its matching
+/// companion `Timing::SelfExerted` triggered ability.
+fn has_paired_exert_as_attacks(abilities: &[AbilityDefinition]) -> bool {
+    use _np_rules_native::game::events::Timing;
+
+    abilities.iter().any(|ability| {
+        let AbilityKind::ExertAsAttacks { spec } = &ability.kind else {
+            return false;
+        };
+        abilities.iter().any(|other| {
+            has_trigger_timing(other, &|timing| {
+                matches!(
+                    timing,
+                    Timing::SelfExerted { linked_program }
+                        if linked_program == &spec.result_semantic_key
+                )
+            })
+        })
+    })
+}
+
+/// CR 702.53a: sorcery-speed hand-discard Transmute activation searching the
+/// controller's library for one card matching the discarded source's mana value.
+fn is_transmute_ability(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::{LibrarySearchDestination, LibrarySelection};
+
+    let AbilityKind::Activated { activation } = &ability.kind else {
+        return false;
+    };
+    let has_nonzero_mana = activation.cost.mana.generic > 0
+        || activation.cost.mana.colored.iter().any(|&c| c > 0);
+    if activation.access != ActivationAccess::HandOwner
+        || activation.timing != ActivationTiming::Sorcery
+        || !activation.cost.discard_source
+        || activation.cost.tap_source
+        || activation.cost.untap_source
+        || activation.cost.sacrifice_source
+        || activation.cost.exile_source
+        || !has_nonzero_mana
+    {
+        return false;
+    }
+    ability_contains_op(ability, &|op| {
+        matches!(
+            op,
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter,
+                        max_count: 1,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    },
+                },
+            } if filter.mana_value_equal_discarded_source
+        )
+    })
+}
+
+/// CR 702.115a: combat-damage-to-a-player self trigger paired with exiling the
+/// top card of that player's library.
+fn is_ingest_ability(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::MillPlayer;
+    use _np_rules_native::game::events::{
+        DamageRecipientKind, SelfCombatDamageRecipient, Timing,
+    };
+
+    let has_timing = has_trigger_timing(ability, &|timing| {
+        matches!(
+            timing,
+            Timing::SelfCombatDamage {
+                recipient: SelfCombatDamageRecipient::Player,
+                opponents_only: false,
+            } | Timing::SelfDamageDealt {
+                recipient: DamageRecipientKind::Player,
+                combat: Some(true),
+                opponents_only: false,
+            }
+        )
+    });
+    has_timing
+        && ability_contains_op(ability, &|op| {
+            matches!(
+                op,
+                Operation::Library {
+                    instruction: LibraryInstruction::ExileTop {
+                        count: 1,
+                        player: MillPlayer::EventRecipient,
+                        face_down: false,
+                    },
+                }
+            )
+        })
+}
+
+/// CR 702.130a: self becomes-blocked trigger causing the defending player to
+/// lose life with no companion life gain.
+fn is_afflict_ability(ability: &AbilityDefinition) -> bool {
+    use _np_rules_native::game::artifacts::recipient::CompanionGain;
+    use _np_rules_native::game::events::{BecomesBlockedSubject, BlockSubject, Timing};
+
+    let has_timing = has_trigger_timing(ability, &|timing| {
+        matches!(
+            timing,
+            Timing::Block {
+                subject: BlockSubject::SourceBecomesBlocked,
+            } | Timing::BecomesBlocked {
+                subject: BecomesBlockedSubject::Source,
+            }
+        )
+    });
+    has_timing
+        && ability_contains_op(ability, &|op| {
+            matches!(
+                op,
+                Operation::LifeBatch { batch }
+                    if batch.losers == RecipientRef::DeclaredAttack
+                        && matches!(batch.gain, CompanionGain::None)
+            )
+        })
 }
 
 /// Returns `true` when `activation` encodes a closed CR 702.49 hand Ninjutsu stack
@@ -684,6 +863,7 @@ pub(crate) fn reconcile_verified_op_keywords(
     actual_keywords: &mut BTreeSet<String>,
 ) {
     use _np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, QueryDomain, QueryReduction};
 
     if expected_keywords.contains("exhaust")
         && abilities.iter().any(|a| {
@@ -708,16 +888,30 @@ pub(crate) fn reconcile_verified_op_keywords(
         actual_keywords.insert("detain".to_string());
     }
     if expected_keywords.contains("goad")
-        && abilities
-            .iter()
-            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::Goad { .. })))
+        && abilities.iter().any(|a| {
+            matches!(a.kind, AbilityKind::AttachedGoad { .. })
+                || ability_contains_op(a, &|op| {
+                    matches!(
+                        op,
+                        Operation::Goad { .. }
+                            | Operation::ScheduleExtraCombat {
+                                plan: _np_rules_native::game::artifacts::instruction::ExtraCombatPlan {
+                                    rider: _np_rules_native::game::artifacts::instruction::ExtraCombatRider::GoadAttackingCreatures,
+                                    ..
+                                },
+                            }
+                    )
+                })
+        })
     {
         actual_keywords.insert("goad".to_string());
     }
+    // Manifest dread needs a face-down arrival and the paid face-up
+    // special action. A top-two selection alone proves neither.
     if expected_keywords.contains("manifest")
         && abilities
             .iter()
-            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::ManifestTop)))
+            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::ManifestTop | Operation::ManifestTopAttachSourceAsAura)))
     {
         actual_keywords.insert("manifest".to_string());
     }
@@ -764,7 +958,19 @@ pub(crate) fn reconcile_verified_op_keywords(
             ability_contains_op(a, &|op| {
                 matches!(
                     op,
-                    Operation::AddSourceCountersAmount { .. } | Operation::AddCountersAmount { .. }
+                    Operation::AddSourceCountersAmount {
+                        kind,
+                        amount: AmountExpr::PublicQuery { quantity, .. },
+                    } if matches!(&quantity.domain, QueryDomain::SourceCounter { counter } if counter == kind)
+                        && quantity.reduction == QueryReduction::Count
+                ) || matches!(
+                    op,
+                    Operation::MultiplyStats { factor: 2, .. }
+                        | Operation::DoubleCountersOnTargets { .. }
+                        | Operation::SetLifeTotal {
+                            value: _np_rules_native::game::artifacts::instruction::SetLifeTotalValue::TwiceCurrent,
+                            ..
+                        }
                 )
             })
         })
@@ -781,10 +987,21 @@ pub(crate) fn reconcile_verified_op_keywords(
             actual_keywords.insert("partner".to_string());
         }
     }
+    // Attachment-departure reanimation still returns UnsupportedCapability
+    // at execution. Its transformed flag alone cannot attest the keyword.
     if expected_keywords.contains("transform")
-        && abilities
-            .iter()
-            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::Transform { .. })))
+        && abilities.iter().any(|a| {
+            ability_contains_op(a, &|op| {
+                matches!(
+                    op,
+                    Operation::Transform { .. }
+                        | Operation::ReturnLinkedExiled {
+                            transformed: true,
+                            ..
+                        }
+                )
+            })
+        })
     {
         actual_keywords.insert("transform".to_string());
     }
@@ -846,6 +1063,24 @@ pub(crate) fn reconcile_verified_op_keywords(
         })
     {
         actual_keywords.insert("ninjutsu".to_string());
+    }
+    if expected_keywords.contains("station") && abilities.iter().any(is_station_ability) {
+        actual_keywords.insert("station".to_string());
+    }
+    // Venture still lacks room triggers and deferred completion. Discover
+    // still grants a turn-long permission instead of casting on resolution.
+    // Neither operation proves printed keyword closure.
+    if expected_keywords.contains("exert") && has_paired_exert_as_attacks(abilities) {
+        actual_keywords.insert("exert".to_string());
+    }
+    if expected_keywords.contains("transmute") && abilities.iter().any(is_transmute_ability) {
+        actual_keywords.insert("transmute".to_string());
+    }
+    if expected_keywords.contains("ingest") && abilities.iter().any(is_ingest_ability) {
+        actual_keywords.insert("ingest".to_string());
+    }
+    if expected_keywords.contains("afflict") && abilities.iter().any(is_afflict_ability) {
+        actual_keywords.insert("afflict".to_string());
     }
 }
 
@@ -1540,6 +1775,7 @@ mod tests {
                     targets: Vec::new(),
                     instructions: vec![Operation::Draw { amount: 1 }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 },
                 ModeDefinition {
                     id: ModeId(1),
@@ -1549,6 +1785,7 @@ mod tests {
                         amount: AmountExpr::Fixed(3),
                     }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 },
             ],
             mode_count: Some(1),
@@ -1704,5 +1941,734 @@ mod tests {
             );
             assert!(!act_nj_bad.contains("ninjutsu"));
         }
+    }
+
+    #[test]
+    fn reconciles_station_double_transform_venture_discover_and_fails_closed() {
+        use _np_rules_native::game::artifacts::cost::ObjectCost;
+        use _np_rules_native::game::artifacts::instruction::{
+            AttachmentReturnGraveyardScope, AttachmentReturnTiming, LinkedReturnDestination, MultipliedStat,
+            MultiplyStatsTarget, SetLifeTotalValue,
+        };
+        use _np_rules_native::game::artifacts::selected_cost::{
+            PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+        };
+        use _np_rules_native::game::artifacts::{
+            ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
+            ControllerRelation, CostSpec, ModeDefinition, ModeId,
+            ObjectPredicate,
+        };
+        use _np_rules_native::game::state::ExileLinkLifetime;
+
+        let make_spell = |id: &str, ops: Vec<Operation>| AbilityDefinition {
+            id: id.to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: ops,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+
+        // --- station (42) ---
+        let station_cost_spec = |op: SelectedOperation, rel: SourceRelation| CostSpec {
+            objects: vec![ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: op,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: rel,
+                    count: 1,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_any: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    }),
+                },
+            }],
+            ..CostSpec::default()
+        };
+        let make_station_ab = |timing: ActivationTiming, costs: Option<CostSpec>, op: Operation| {
+            AbilityDefinition {
+                id: "station".to_string(),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: false,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![op],
+                costs,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }
+        };
+        let exp_station: BTreeSet<String> = ["station".to_string()].into_iter().collect();
+        let mut act = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_station,
+            &[make_station_ab(
+                ActivationTiming::Sorcery,
+                Some(station_cost_spec(
+                    SelectedOperation::Tap,
+                    SourceRelation::Another,
+                )),
+                Operation::Station,
+            )],
+            &mut act,
+        );
+        assert!(act.contains("station"));
+
+        // Instant timing, wrong cost op, wrong relation, or missing Operation::Station fail closed.
+        for bad_station in [
+            make_station_ab(
+                ActivationTiming::Priority,
+                Some(station_cost_spec(
+                    SelectedOperation::Tap,
+                    SourceRelation::Another,
+                )),
+                Operation::Station,
+            ),
+            make_station_ab(
+                ActivationTiming::Sorcery,
+                Some(station_cost_spec(
+                    SelectedOperation::Sacrifice,
+                    SourceRelation::Another,
+                )),
+                Operation::Station,
+            ),
+            make_station_ab(
+                ActivationTiming::Sorcery,
+                None,
+                Operation::Station,
+            ),
+            make_station_ab(
+                ActivationTiming::Sorcery,
+                Some(station_cost_spec(
+                    SelectedOperation::Tap,
+                    SourceRelation::Another,
+                )),
+                Operation::Draw { amount: 1 },
+            ),
+        ] {
+            let mut bad_act = BTreeSet::new();
+            reconcile_verified_op_keywords(&exp_station, &[bad_station], &mut bad_act);
+            assert!(!bad_act.contains("station"));
+        }
+
+        // --- double (MultiplyStats factor=2, DoubleCountersOnTargets in ReflexiveTrigger, SetLifeTotal TwiceCurrent) ---
+        let exp_double: BTreeSet<String> = ["double".to_string()].into_iter().collect();
+        for ok_op in [
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::Target { slot: 0 },
+                stat: MultipliedStat::Power,
+                factor: 2,
+                keywords: Vec::new(),
+            },
+            Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                then_body: vec![Operation::ReflexiveTrigger {
+                    controller: RecipientRef::Controller,
+                    target_schema_present: true,
+                    targets: Vec::new(),
+                    target_groups: Vec::new(),
+                    body: vec![Operation::DoubleCountersOnTargets {
+                        targets: vec![0],
+                        kind: None,
+                        announced_target_count: true,
+                    }],
+                    paid_x_binding: false,
+                    mechanic_ids: Vec::new(),
+                }],
+                else_body: Vec::new(),
+            },
+            Operation::SetLifeTotal {
+                recipient: RecipientRef::Controller,
+                value: SetLifeTotalValue::TwiceCurrent,
+            },
+        ] {
+            let mut ok_act = BTreeSet::new();
+            reconcile_verified_op_keywords(&exp_double, &[make_spell("d_ok", vec![ok_op])], &mut ok_act);
+            assert!(ok_act.contains("double"));
+        }
+        // Factor 3 (triple) and fixed SetLifeTotal must NOT reconcile "double".
+        for bad_op in [
+            Operation::MultiplyStats {
+                target: MultiplyStatsTarget::Target { slot: 0 },
+                stat: MultipliedStat::PowerAndToughness,
+                factor: 3,
+                keywords: Vec::new(),
+            },
+            Operation::SetLifeTotal {
+                recipient: RecipientRef::Controller,
+                value: SetLifeTotalValue::Fixed(20),
+            },
+            Operation::AddCountersAmount {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                amount: AmountExpr::Fixed(2),
+            },
+            Operation::AddSourceCountersAmount {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: AmountExpr::Fixed(2),
+            },
+            Operation::Draw { amount: 2 },
+        ] {
+            let mut bad_act = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_double,
+                &[make_spell("d_bad", vec![bad_op])],
+                &mut bad_act,
+            );
+            assert!(!bad_act.contains("double"));
+        }
+
+        // Only executable transformed returns provide transform evidence.
+        let exp_tr: BTreeSet<String> = ["transform".to_string()].into_iter().collect();
+        let ok_op = Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        };
+        let mut ok_act = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_tr, &[make_spell("tr_ok", vec![ok_op])], &mut ok_act);
+        assert!(ok_act.contains("transform"));
+        for bad_op in [
+            Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Any,
+                timing: AttachmentReturnTiming::Immediate,
+                transformed: true,
+            },
+            Operation::ReturnLinkedExiled {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                destination: LinkedReturnDestination::BattlefieldController,
+                tapped: false,
+                delayed_next_end_step: false,
+                entry_counters: Vec::new(),
+                transformed: false,
+            },
+            Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Any,
+                timing: AttachmentReturnTiming::Immediate,
+                transformed: false,
+            },
+        ] {
+            let mut bad_act = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_tr,
+                &[make_spell("tr_bad", vec![bad_op])],
+                &mut bad_act,
+            );
+            assert!(!bad_act.contains("transform"));
+        }
+
+        // --- venture into the dungeon (direct and inside modal branch) ---
+        let exp_venture: BTreeSet<String> =
+            ["venture into the dungeon".to_string()].into_iter().collect();
+        let modal_venture = AbilityDefinition {
+            id: "v_modal".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: vec![ModeDefinition {
+                id: ModeId(0),
+                targets: Vec::new(),
+                instructions: vec![Operation::VentureIntoDungeon],
+                target_groups: Vec::new(),
+                distinct_this_turn: false,
+            }],
+            mode_count: Some(1),
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut act_v = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_venture, &[modal_venture], &mut act_v);
+        assert!(!act_v.contains("venture into the dungeon"));
+        let mut direct = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_venture,
+            &[make_spell("venture", vec![Operation::VentureIntoDungeon])],
+            &mut direct,
+        );
+        assert!(!direct.contains("venture into the dungeon"));
+        let mut bad_v = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_venture,
+            &[make_spell("v_bad", vec![Operation::Draw { amount: 1 }])],
+            &mut bad_v,
+        );
+        assert!(!bad_v.contains("venture into the dungeon"));
+
+        // --- discover (Discover and ShuffleTargetIntoLibraryThenOwnerDiscovers) ---
+        let exp_disc: BTreeSet<String> = ["discover".to_string()].into_iter().collect();
+        for partial in [
+            Operation::Discover {
+                amount: AmountExpr::Fixed(4),
+            },
+            Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 },
+        ] {
+            let mut actual = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_disc,
+                &[make_spell("discover", vec![partial])],
+                &mut actual,
+            );
+            assert!(!actual.contains("discover"));
+        }
+        let mut bad_disc = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_disc,
+            &[make_spell("disc_bad", vec![Operation::Draw { amount: 1 }])],
+            &mut bad_disc,
+        );
+        assert!(!bad_disc.contains("discover"));
+    }
+
+    #[test]
+    fn reconciles_exert_manifest_dread_goad_transmute_ingest_afflict_mill_reflexive() {
+        use _np_rules_native::game::artifacts::instruction::{
+            ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
+        };
+        use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch};
+        use _np_rules_native::game::artifacts::{
+            ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
+            AttachedGoadSubtype, ExertAsAttacksSpec, LibraryCardFilter, LibrarySearchDestination,
+            LibrarySelection, MillPlayer, TriggerEvent,
+        };
+        use _np_rules_native::game::events::{
+            BecomesBlockedSubject, BlockSubject, Cardinality, DamageRecipientKind,
+            SelfCombatDamageRecipient, SourceRoster, Subscription, Timing,
+        };
+
+        let sub_trig = |id: &str, timing: Timing, ops: Vec<Operation>| AbilityDefinition {
+            id: id.to_string(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing,
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            },
+            targets: Vec::new(),
+            instructions: ops,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+
+        // --- exert (paired ExertAsAttacks + matching SelfExerted) ---
+        let exp_exert: BTreeSet<String> = ["exert".to_string()].into_iter().collect();
+        let exert_static = AbilityDefinition {
+            id: "ex_s".to_string(),
+            kind: AbilityKind::ExertAsAttacks {
+                spec: ExertAsAttacksSpec {
+                    result_semantic_key: "card:trigger:front:n1".to_string(),
+                    requires_unexerted_this_turn: false,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let exert_trig = sub_trig(
+            "ex_t",
+            Timing::SelfExerted {
+                linked_program: "card:trigger:front:n1".to_string(),
+            },
+            vec![Operation::Draw { amount: 1 }],
+        );
+        let mut act_ex = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_exert,
+            &[exert_static.clone(), exert_trig],
+            &mut act_ex,
+        );
+        assert!(act_ex.contains("exert"));
+
+        // Unpaired ExertAsAttacks or mismatched linked_program fail closed.
+        let mut bad_ex1 = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_exert, &[exert_static.clone()], &mut bad_ex1);
+        assert!(!bad_ex1.contains("exert"));
+        let mut bad_ex2 = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_exert,
+            &[
+                exert_static,
+                sub_trig(
+                    "ex_t_bad",
+                    Timing::SelfExerted {
+                        linked_program: "other:trigger:front:n9".to_string(),
+                    },
+                    vec![Operation::Draw { amount: 1 }],
+                ),
+            ],
+            &mut bad_ex2,
+        );
+        assert!(!bad_ex2.contains("exert"));
+
+        // --- manifest dread vs bare manifest ---
+        let dread_ab = AbilityDefinition {
+            id: "md".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::ManifestDread],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let exp_both: BTreeSet<String> = ["manifest", "manifest dread"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut act_both = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_both, &[dread_ab.clone()], &mut act_both);
+        assert!(act_both.is_empty());
+
+        // Bare {"manifest"} without "manifest dread" MUST fail closed on ManifestDread.
+        let exp_manifest_only: BTreeSet<String> = ["manifest".to_string()].into_iter().collect();
+        let mut act_manifest_only = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_manifest_only,
+            &[dread_ab],
+            &mut act_manifest_only,
+        );
+        assert!(!act_manifest_only.contains("manifest"));
+
+        // --- goad (AttachedGoad and ScheduleExtraCombat::GoadAttackingCreatures) ---
+        let exp_goad: BTreeSet<String> = ["goad".to_string()].into_iter().collect();
+        let attached_goad = AbilityDefinition {
+            id: "ag".to_string(),
+            kind: AbilityKind::AttachedGoad {
+                source_subtype: AttachedGoadSubtype::Aura,
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut act_goad1 = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_goad, &[attached_goad], &mut act_goad1);
+        assert!(act_goad1.contains("goad"));
+
+        let bait = AbilityDefinition {
+            id: "bait".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::AttackingCreatures,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                    rider: ExtraCombatRider::GoadAttackingCreatures,
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut act_goad2 = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_goad, &[bait], &mut act_goad2);
+        assert!(act_goad2.contains("goad"));
+
+        let non_goad_combat = AbilityDefinition {
+            id: "ngc".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::ControlledCreatures,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                    rider: ExtraCombatRider::None,
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut bad_goad = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_goad, &[non_goad_combat], &mut bad_goad);
+        assert!(!bad_goad.contains("goad"));
+
+        // --- transmute ---
+        let make_transmute = |discard_source: bool, mv_eq: bool| AbilityDefinition {
+            id: "tm".to_string(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::HandOwner,
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 1,
+                            colored: [0, 2, 0, 0, 0, 0],
+                        },
+                        tap_source: false,
+                        untap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            mana_value_equal_discarded_source: mv_eq,
+                            ..LibraryCardFilter::default()
+                        },
+                        max_count: 1,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    },
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let exp_tm: BTreeSet<String> = ["transmute".to_string()].into_iter().collect();
+        let mut act_tm = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_tm, &[make_transmute(true, true)], &mut act_tm);
+        assert!(act_tm.contains("transmute"));
+        for (disc, mv_eq) in [(false, true), (true, false)] {
+            let mut bad_tm = BTreeSet::new();
+            reconcile_verified_op_keywords(&exp_tm, &[make_transmute(disc, mv_eq)], &mut bad_tm);
+            assert!(!bad_tm.contains("transmute"));
+        }
+
+        // --- ingest ---
+        let exp_ing: BTreeSet<String> = ["ingest".to_string()].into_iter().collect();
+        let exile_top = |player: MillPlayer| Operation::Library {
+            instruction: LibraryInstruction::ExileTop {
+                count: 1,
+                player,
+                face_down: false,
+            },
+        };
+        for timing in [
+            Timing::SelfCombatDamage {
+                recipient: SelfCombatDamageRecipient::Player,
+                opponents_only: false,
+            },
+            Timing::SelfDamageDealt {
+                recipient: DamageRecipientKind::Player,
+                combat: Some(true),
+                opponents_only: false,
+            },
+        ] {
+            let mut ok_ing = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_ing,
+                &[sub_trig("ing_ok", timing, vec![exile_top(MillPlayer::EventRecipient)])],
+                &mut ok_ing,
+            );
+            assert!(ok_ing.contains("ingest"));
+        }
+        // Non-combat damage or controller exile fails closed.
+        for bad_ing_ab in [
+            sub_trig(
+                "ing_bad1",
+                Timing::SelfDamageDealt {
+                    recipient: DamageRecipientKind::Player,
+                    combat: Some(false),
+                    opponents_only: false,
+                },
+                vec![exile_top(MillPlayer::EventRecipient)],
+            ),
+            sub_trig(
+                "ing_bad2",
+                Timing::SelfCombatDamage {
+                    recipient: SelfCombatDamageRecipient::Player,
+                    opponents_only: false,
+                },
+                vec![exile_top(MillPlayer::Controller)],
+            ),
+        ] {
+            let mut bad_ing = BTreeSet::new();
+            reconcile_verified_op_keywords(&exp_ing, &[bad_ing_ab], &mut bad_ing);
+            assert!(!bad_ing.contains("ingest"));
+        }
+
+        // --- afflict ---
+        let exp_aff: BTreeSet<String> = ["afflict".to_string()].into_iter().collect();
+        let loss_op = |losers: RecipientRef| Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers,
+                gain: CompanionGain::None,
+            },
+        };
+        for timing in [
+            Timing::Block {
+                subject: BlockSubject::SourceBecomesBlocked,
+            },
+            Timing::BecomesBlocked {
+                subject: BecomesBlockedSubject::Source,
+            },
+        ] {
+            let mut ok_aff = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_aff,
+                &[sub_trig("aff_ok", timing, vec![loss_op(RecipientRef::DeclaredAttack)])],
+                &mut ok_aff,
+            );
+            assert!(ok_aff.contains("afflict"));
+        }
+        let mut bad_aff = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_aff,
+            &[sub_trig(
+                "aff_bad",
+                Timing::BecomesBlocked {
+                    subject: BecomesBlockedSubject::Controlled,
+                },
+                vec![loss_op(RecipientRef::DeclaredAttack)],
+            )],
+            &mut bad_aff,
+        );
+        assert!(!bad_aff.contains("afflict"));
+
+        // --- mill inside ReflexiveTrigger (Go-Shintai of Lost Wisdom) ---
+        let exp_mill: BTreeSet<String> = ["mill".to_string()].into_iter().collect();
+        let reflexive_mill = AbilityDefinition {
+            id: "rm".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                then_body: vec![Operation::ReflexiveTrigger {
+                    controller: RecipientRef::Controller,
+                    target_schema_present: true,
+                    targets: Vec::new(),
+                    target_groups: Vec::new(),
+                    body: vec![Operation::Library {
+                        instruction: LibraryInstruction::MillAmount {
+                            amount: AmountExpr::Fixed(3),
+                            player: MillPlayer::Target { slot: 0 },
+                        },
+                    }],
+                    paid_x_binding: false,
+                    mechanic_ids: Vec::new(),
+                }],
+                else_body: Vec::new(),
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut act_rm = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_mill, &[reflexive_mill], &mut act_rm);
+        assert!(act_rm.contains("mill"));
+
+        // --- toxic & fight remain strictly fail-closed without lowered keyword/op ---
+        let exp_tf: BTreeSet<String> = ["toxic", "fight"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut act_tf = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_tf,
+            &[sub_trig(
+                "noop",
+                Timing::Block {
+                    subject: BlockSubject::SourceBecomesBlocked,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+            &mut act_tf,
+        );
+        assert!(act_tf.is_empty());
     }
 }

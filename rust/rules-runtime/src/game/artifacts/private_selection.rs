@@ -247,9 +247,15 @@ pub enum LibrarySelection {
     SearchLibrary {
         filter: LibraryCardFilter,
         max_count: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_count_expr: Option<AmountExpr>,
         destination: LibrarySearchDestination,
         #[serde(default, skip_serializing_if = "is_false")]
         reveal: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exile_free_cast_this_turn: bool,
     },
     /// Search a library (own or targeted player's) with optional minimum count
     /// and/or target-object name matching, placing chosen cards into
@@ -265,6 +271,8 @@ pub enum LibrarySelection {
         library_player_slot: Option<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name_target_slot: Option<u8>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        actor_is_library_player: bool,
     },
 }
 
@@ -421,7 +429,7 @@ impl LibrarySelection {
             }
             Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
-            Self::SearchLibrary { max_count, .. } => (0, eligible.min(usize::from(*max_count)), false),
+            Self::SearchLibrary { max_count, ordered, .. } => (0, eligible.min(usize::from(*max_count)), *ordered),
             Self::SearchTargetedLibrary {
                 min_count,
                 max_count,
@@ -535,10 +543,29 @@ impl LibrarySelection {
             }
             Self::SearchLand { search } => search.validate(),
             Self::SearchLibrary {
-                filter, max_count, ..
+                filter,
+                max_count,
+                max_count_expr,
+                destination,
+                ordered,
+                exile_free_cast_this_turn,
+                ..
             } => {
                 validate_positive_u16(*max_count, "library search max_count must be positive")
                     .map_err(invalid_artifact)?;
+                if let Some(expr) = max_count_expr {
+                    expr.validate()?;
+                }
+                if *ordered && *destination != LibrarySearchDestination::LibraryTop {
+                    return Err(invalid_artifact(
+                        "ordered library search requires library_top destination",
+                    ));
+                }
+                if *exile_free_cast_this_turn && *destination != LibrarySearchDestination::Exile {
+                    return Err(invalid_artifact(
+                        "exile_free_cast_this_turn requires exile destination",
+                    ));
+                }
                 filter.validate()
             }
             Self::SearchTargetedLibrary {
@@ -549,6 +576,7 @@ impl LibrarySelection {
                 reveal,
                 library_player_slot,
                 name_target_slot,
+                actor_is_library_player,
             } => {
                 validate_positive_u16(*max_count, "targeted library search max_count must be positive")
                     .map_err(invalid_artifact)?;
@@ -560,6 +588,11 @@ impl LibrarySelection {
                 if library_player_slot.is_none() && name_target_slot.is_none() {
                     return Err(invalid_artifact(
                         "targeted library search requires library_player_slot or name_target_slot",
+                    ));
+                }
+                if *actor_is_library_player && library_player_slot.is_none() {
+                    return Err(invalid_artifact(
+                        "targeted library search actor_is_library_player requires library_player_slot",
                     ));
                 }
                 if *destination == LibrarySearchDestination::Hand
@@ -677,6 +710,35 @@ pub enum ApnapAction {
     ReturnToHand,
 }
 
+/// Closed alternative-quality hand discard specification (`alternative_discard_count`).
+/// The affected player may discard one card matching any predicate in
+/// `qualifying_queries` OR `min(fallback_count, eligible.len())` cards from hand.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlternativeDiscardSpec {
+    pub fallback_count: u16,
+    pub qualifying_queries: Vec<ObjectPredicate>,
+}
+
+impl AlternativeDiscardSpec {
+    pub fn validate(&self) -> Result<(), Error> {
+        validate_positive_u16(
+            self.fallback_count,
+            "alternative discard fallback_count must be positive",
+        )
+        .map_err(invalid_artifact)?;
+        if self.qualifying_queries.is_empty() {
+            return Err(invalid_artifact(
+                "alternative discard requires at least one qualifying query",
+            ));
+        }
+        for query in &self.qualifying_queries {
+            validate_predicate_in_zone(query, Some(Zone::Hand)).map_err(invalid_artifact)?;
+        }
+        Ok(())
+    }
+}
+
 /// Simultaneous or APNAP per-player card selection (`choose_cards_apnap`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -687,6 +749,8 @@ pub struct ApnapSelection {
     pub count: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count_expr: Option<AmountExpr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternative_discard: Option<AlternativeDiscardSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum: Option<u16>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -702,6 +766,7 @@ impl ApnapSelection {
             || self.action != ApnapAction::Discard
             || !self.hidden
             || self.count_expr.is_some()
+            || self.alternative_discard.is_some()
             || self.minimum.is_some()
     }
 
@@ -723,6 +788,34 @@ impl ApnapSelection {
                 ));
             }
             expr.validate()?;
+        }
+        if let Some(alt) = &self.alternative_discard {
+            alt.validate()?;
+            if self.zone != ApnapZone::Hand || self.action != ApnapAction::Discard {
+                return Err(invalid_artifact(
+                    "APNAP alternative discard requires hand discard",
+                ));
+            }
+            if !self.hidden {
+                return Err(invalid_artifact(
+                    "APNAP alternative discard requires hidden selection",
+                ));
+            }
+            if self.count != 1 {
+                return Err(invalid_artifact(
+                    "APNAP alternative discard requires sentinel count 1",
+                ));
+            }
+            if self.count_expr.is_some() {
+                return Err(invalid_artifact(
+                    "APNAP alternative discard cannot combine with count_expr",
+                ));
+            }
+            if self.minimum.is_some() {
+                return Err(invalid_artifact(
+                    "APNAP alternative discard cannot combine with minimum",
+                ));
+            }
         }
         if let Some(min) = self.minimum {
             if min > self.count {
@@ -1142,6 +1235,7 @@ mod tests {
             },
             count: 2,
             count_expr: None,
+            alternative_discard: None,
             minimum: None,
             hidden: true,
             action: ApnapAction::Discard,
@@ -1150,6 +1244,47 @@ mod tests {
         assert!(valid.validate().is_ok());
         let valid_json = serde_json::to_value(&valid).unwrap();
         assert!(valid_json.get("minimum").is_none());
+        assert!(valid_json.get("alternative_discard").is_none());
+
+        let alt = AlternativeDiscardSpec {
+            fallback_count: 2,
+            qualifying_queries: vec![ObjectPredicate {
+                zones: vec![Zone::Hand],
+                types_any: vec![CardType::Artifact],
+                token: Some(false),
+                ..ObjectPredicate::default()
+            }],
+        };
+        let alt_sel = ApnapSelection {
+            players: RecipientRef::Controller,
+            zone: ApnapZone::Hand,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            count: 1,
+            count_expr: None,
+            alternative_discard: Some(alt.clone()),
+            minimum: None,
+            hidden: true,
+            action: ApnapAction::Discard,
+        };
+        assert!(alt_sel.requires_v6());
+        assert!(alt_sel.validate().is_ok());
+        let alt_json = serde_json::to_value(&alt_sel).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ApnapSelection>(alt_json).unwrap(),
+            alt_sel
+        );
+        let mut bad_alt = alt_sel.clone();
+        bad_alt.count = 2;
+        assert!(bad_alt.validate().is_err());
+        let mut bad_alt_hidden = alt_sel.clone();
+        bad_alt_hidden.hidden = false;
+        assert!(bad_alt_hidden.validate().is_err());
+        let mut bad_alt_empty = alt;
+        bad_alt_empty.qualifying_queries.clear();
+        assert!(bad_alt_empty.validate().is_err());
         assert_eq!(
             serde_json::from_value::<ApnapSelection>(valid_json).unwrap(),
             valid
@@ -1164,6 +1299,7 @@ mod tests {
             },
             count: 2,
             count_expr: None,
+            alternative_discard: None,
             minimum: Some(0),
             hidden: false,
             action: ApnapAction::ReturnToHand,
@@ -1378,6 +1514,9 @@ mod tests {
             max_count: 2,
             destination: LibrarySearchDestination::BattlefieldTapped,
             reveal: true,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
         };
         assert!(!search.is_closed());
         assert!(search.requires_v6());
@@ -1404,6 +1543,9 @@ mod tests {
                 max_count: 1,
                 destination: LibrarySearchDestination::Hand,
                 reveal: false,
+                max_count_expr: None,
+                ordered: false,
+                exile_free_cast_this_turn: false,
             }
         );
         assert!(minimal.validate().is_ok());
@@ -1516,6 +1658,9 @@ mod tests {
             max_count: 0,
             destination: LibrarySearchDestination::Hand,
             reveal: false,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
         }
         .validate()
         .is_err());

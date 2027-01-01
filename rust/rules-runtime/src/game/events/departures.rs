@@ -69,6 +69,8 @@ pub struct DepartureDemand {
     pub quantities: Vec<QuantityDemand>,
     #[serde(default)]
     pub counters: bool,
+    #[serde(default)]
+    pub modified: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -111,6 +113,8 @@ pub struct DepartureFacts {
     quantities: Vec<QuantitySeal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counters_before: Option<BTreeMap<String, u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_before: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -234,6 +238,10 @@ impl DepartureReceipt {
 
     pub fn counters_before(&self) -> Option<&BTreeMap<String, u32>> {
         self.facts.counters_before.as_ref()
+    }
+
+    pub fn modified_before(&self) -> Option<bool> {
+        self.facts.modified_before
     }
 
     pub fn was_attached_to(&self, target: AttachmentTarget) -> bool {
@@ -538,6 +546,14 @@ impl CapturedDeparture {
             })
             .transpose()?;
         let counters_before = demand.counters.then(|| card.counters.clone());
+        let modified_before = demand.modified.then(|| {
+            let (equipped, _enchanted, enchanted_by_controller_aura) =
+                crate::game::layers::predicates::attachment_flags(state, catalog, card);
+            card.zone == Zone::Battlefield
+                && (equipped
+                    || enchanted_by_controller_aura
+                    || card.counters.values().any(|&count| count > 0))
+        });
         Ok(Self {
             before,
             cause,
@@ -548,6 +564,7 @@ impl CapturedDeparture {
                 attack,
                 quantities,
                 counters_before,
+                modified_before,
             },
         })
     }
@@ -821,6 +838,17 @@ impl DepartureHistory {
         Ok(())
     }
 }
+/// Match an already public movement ID without publishing a library reference.
+pub(crate) fn is_library_departure_for(state: &State, event: &Event, seat: SeatId) -> bool {
+    let EventKind::ZoneChanged { origin: Zone::Library, from, to, .. } = &event.kind else {
+        return false;
+    };
+    if let Some(link) = state.events.private_zone_links.get(&event.id) {
+        return link.owner == seat && link.validate_event(event);
+    }
+    to.or(*from).is_some_and(|object| state.retained_object_owner(object.id) == Some(seat))
+}
+
 pub fn departure(state: &State, reference: ObjectRef) -> Option<&DepartureReceipt> {
     state.events.departures.get(reference)
 }
@@ -927,6 +955,12 @@ pub(super) fn capture_batch(
             {
                 capture_mentor_power(&mut requests, &refs, entry.object.source, ability);
                 if let Some(remaining) = ability.instructions.get(entry.instruction..) {
+                    if matches!(remaining, [Operation::Station])
+                        && let Some(paid) = &entry.paid_cost
+                        && Some(paid.announced_source) == entry.object.source
+                    {
+                        capture_station_creature(&mut requests, &refs, &paid.objects);
+                    }
                     capture_event_object_lki(
                         state,
                         &mut requests,
@@ -1026,6 +1060,23 @@ pub(crate) fn capture_attachment_demand(
     }
 }
 
+/// CR 702.184: Station binds the creature tapped as payment, not the
+/// permanent receiving counters. Keep that exact creature's last known
+/// characteristics only if it leaves while the activation is pending.
+fn capture_station_creature(
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    payments: &[crate::game::artifacts::cost::PaidObjectCost],
+) {
+    let mut taps = payments.iter().filter(|paid| paid.tap_paid);
+    if let Some(tap) = taps.next()
+        && taps.next().is_none()
+        && refs.contains(&tap.object)
+    {
+        ensure_demand(requests, tap.object).effective = true;
+    }
+}
+
 fn capture_mentor_power(
     requests: &mut DepartureRequests,
     refs: &std::collections::BTreeSet<ObjectRef>,
@@ -1110,11 +1161,46 @@ fn capture_event_object_lki(
     context: super::TriggerContext,
     instructions: &[Operation],
 ) {
+    if let super::TriggerContext::BlockPair { event, pair } = context
+        && instructions.iter().any(|instruction| matches!(
+            instruction,
+            Operation::LifeBatch {
+                batch: crate::game::artifacts::recipient::LifeBatch {
+                    losers: crate::game::artifacts::RecipientRef::OccurrenceController,
+                    ..
+                }
+            }
+        ))
+        && let Some(EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. })) =
+            event_at_rows(&state.events.journal, event).map(|row| &row.kind)
+        && let Some(member) = pairs.get(pair as usize)
+        && refs.contains(&member.blocker)
+    {
+        let _ = ensure_demand(requests, member.blocker);
+    }
     let Some(subject) = trigger_context_event_subject(state, context) else {
         return;
     };
     if refs.contains(&subject) && instructions_use_event_object_departure(instructions) {
         ensure_demand(requests, subject).effective = true;
+    }
+    // A control change may occur between the tap and the permanent leaving.
+    // Keep the departure controller for this incarnation even after detachment.
+    if refs.contains(&subject) && matches!(context, super::TriggerContext::Tap { .. })
+        && instructions.iter().any(|instruction| matches!(
+            instruction,
+            Operation::DamageTo {
+                recipient: crate::game::artifacts::RecipientRef::OccurrenceController,
+                ..
+            } | Operation::LifeBatch {
+                batch: crate::game::artifacts::recipient::LifeBatch {
+                    losers: crate::game::artifacts::RecipientRef::OccurrenceController,
+                    ..
+                }
+            }
+        ))
+    {
+        let _ = ensure_demand(requests, subject);
     }
 }
 
@@ -1437,6 +1523,33 @@ mod tests {
             serde_json::to_value(&event.kind).unwrap()["data"]["to"],
             serde_json::Value::Null
         );
+    }
+
+    #[test]
+    fn station_retains_only_the_exact_departing_tap_payment() {
+        use crate::game::artifacts::cost::PaidObjectCost;
+        let creature = ObjectRef { id: ObjectId(12), incarnation: 2 };
+        let newer = ObjectRef { incarnation: 3, ..creature };
+        let mut paid = PaidObjectCost {
+            slot: CostSlotId(0), occurrence: 0, object: creature,
+            departure_event: EventId(1), tap_paid: true,
+        };
+        let mut requests = DepartureRequests::new();
+        let refs = std::collections::BTreeSet::from([creature]);
+        capture_station_creature(&mut requests, &std::collections::BTreeSet::from([newer]),
+            std::slice::from_ref(&paid));
+        assert!(requests.is_empty());
+        capture_station_creature(&mut requests, &refs, &[paid, paid]);
+        assert!(requests.is_empty());
+        paid.tap_paid = false;
+        capture_station_creature(&mut requests, &refs, std::slice::from_ref(&paid));
+        assert!(requests.is_empty());
+        paid.tap_paid = true;
+        ensure_demand(&mut requests, creature).counters = true;
+        capture_station_creature(&mut requests, &refs, &[paid]);
+        let demand = &requests[&creature].1;
+        assert!(demand.effective && demand.counters);
+        assert_eq!(requests.len(), 1);
     }
 
     #[test]

@@ -343,6 +343,13 @@ fn for_each_live_battlefield_ability(
                 .card(&card.definition)
                 .ok_or(EventError::Invalid("damage modifier has no loaded source"))?;
             for ability in &definition.abilities {
+                if !crate::game::layers::class_level_ability_active(
+                    card,
+                    definition,
+                    &ability.id,
+                ) {
+                    continue;
+                }
                 f(card.reference(), card.controller, definition, ability)?;
             }
         }

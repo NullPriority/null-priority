@@ -812,7 +812,7 @@ fn v6_plus_one_counters_entry_places_counters_and_emits_receipt() {
     assert_eq!(state.counter_count(arrived, "+1/+1").unwrap(), 3);
     assert!(events::journal(&state).iter().any(|row| matches!(
         &row.kind,
-        EventKind::CounterPlaced { subject, counter, amount: 3 }
+        EventKind::CounterPlaced { subject, counter, amount: 3, .. }
             if *subject == arrived && counter == "+1/+1"
     )));
 }
@@ -910,7 +910,7 @@ fn v6_intrinsic_counter_handles_planeswalker_battle_and_saga_and_rejects_mismatc
         assert_eq!(state.counter_count(arrived, counter_name).unwrap(), expected);
         assert!(events::journal(&state).iter().any(|row| matches!(
             &row.kind,
-            EventKind::CounterPlaced { subject, counter, amount }
+            EventKind::CounterPlaced { subject, counter, amount, .. }
                 if *subject == arrived && counter == counter_name && *amount == expected
         )));
     }
@@ -2282,7 +2282,7 @@ fn v6_dynamic_counters_persist_through_cold_save_reopen_and_continuation() {
     assert_eq!(state.chosen_color(arrived), Some(ManaColor::Green));
     assert!(events::journal(&state).iter().any(|row| matches!(
         &row.kind,
-        EventKind::CounterPlaced { subject, counter, amount: 5 }
+        EventKind::CounterPlaced { subject, counter, amount: 5, .. }
             if *subject == arrived && counter == "+1/+1"
     )));
 

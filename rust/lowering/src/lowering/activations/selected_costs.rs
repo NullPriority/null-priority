@@ -10,11 +10,14 @@ use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use _np_rules_native::game::artifacts::cost::{CostSpec, ObjectCost};
 use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind, ObjectPredicate};
+use _np_rules_native::game::artifacts::{
+    CardType, ControllerRelation, CounterKind, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+};
 use _np_rules_native::game::state::Zone;
 
 use super::catalog::{
-    BASE_CHOICE_KEYS, DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY,
+    BASE_CHOICE_KEYS, BLIGHT_ACTIVATION_CAPABILITY, DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY,
+    NAMED_CREATURE_SACRIFICE_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY,
     SELECTED_PERMANENT_COUNTER_COST_CAPABILITY, SELECTED_TAP_CAPABILITY,
     SELECTED_ZONE_CHANGE_CAPABILITY,
 };
@@ -246,6 +249,15 @@ pub(super) fn expected_compact_choice(choice: &Map<String, Value>) -> Value {
     }
     if let Some(version) = choice.get("return_schema_version") {
         compact.insert("return_schema_version".into(), version.clone());
+    }
+    if let Some(name) = choice.get("sacrifice_name") {
+        compact.insert("sacrifice_name".into(), name.clone());
+    }
+    if let Some(union) = choice.get("predicate_union") {
+        compact.insert("predicate_union".into(), union.clone());
+    }
+    if let Some(amount) = choice.get("counter_amount") {
+        compact.insert("amount".into(), amount.clone());
     }
     Value::Object(compact)
 }
@@ -589,17 +601,124 @@ fn lower_selected_counter_choice(
     Ok((compact, object_cost))
 }
 
+const BLIGHT_CHOICE_KIND: &str = "blight";
+
+fn lower_blight_choice(
+    ability: &AbilityIR,
+    choice: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<(Value, ObjectCost)> {
+    if choice.len() != BASE_CHOICE_KEYS.len() + 1
+        || !BASE_CHOICE_KEYS.iter().all(|key| choice.contains_key(*key))
+        || !choice.contains_key("counter_amount")
+    {
+        return Err(LoweringError::native(
+            "blight activation cost retains an unported choice field",
+        ));
+    }
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "blight activation costs require schema-v6",
+        ));
+    }
+    if !ability.has_capability(BLIGHT_ACTIVATION_CAPABILITY) {
+        return Err(LoweringError::native(
+            "blight activation cost lacks activation.blight.fixed capability",
+        ));
+    }
+    let count = exact_u16(&choice["count"], "blight cost count")?;
+    let another = exact_bool(&choice["another"], "blight cost another")?;
+    let card_type = exact_str(&choice["card_type"], "blight cost card_type")?;
+    let amount = exact_u32(&choice["counter_amount"], "blight counter_amount")?;
+    if count != 1
+        || another
+        || choice["zone"].as_str() != Some("battlefield")
+        || card_type != "creature"
+        || amount == 0
+        || amount > i32::MAX as u32
+    {
+        return Err(LoweringError::native(
+            "blight activation cost requires count=1, another=false, zone=battlefield, card_type=creature, and positive bounded counter_amount",
+        ));
+    }
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Any,
+        types_any: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    Ok((
+        expected_compact_choice(choice),
+        ObjectCost::Blight { amount, predicate },
+    ))
+}
+
+fn lower_predicate_union(
+    raw_union: &Value,
+    zone: Zone,
+    zone_name: &str,
+    payer_field: &str,
+    schema_version: u16,
+) -> LoweringResult<Vec<ObjectPredicate>> {
+    let map = raw_union.as_object().ok_or_else(|| {
+        LoweringError::native("selected activation cost predicate_union must be an object")
+    })?;
+    if map.len() != 2 || !map.contains_key("schema_version") || !map.contains_key("predicates") {
+        return Err(LoweringError::native(
+            "selected activation cost predicate_union requires exact keys schema_version and predicates",
+        ));
+    }
+    let union_version = exact_u32(&map["schema_version"], "predicate_union.schema_version")?;
+    if !matches!(union_version, 2 | 3) {
+        return Err(LoweringError::native(
+            "selected activation cost predicate_union requires schema_version 2 or 3",
+        ));
+    }
+    let raw_branches = map["predicates"].as_array().ok_or_else(|| {
+        LoweringError::native(
+            "selected activation cost predicate_union.predicates must be an array",
+        )
+    })?;
+    if raw_branches.len() < 2 || raw_branches.len() > MAX_ANY_OF_BRANCHES {
+        return Err(LoweringError::native(format!(
+            "selected activation cost predicate_union requires 2..={MAX_ANY_OF_BRANCHES} predicates"
+        )));
+    }
+    let mut branches = Vec::with_capacity(raw_branches.len());
+    for raw_branch in raw_branches {
+        let (mut branch, branch_excludes_source) =
+            lower_selected_predicate(raw_branch, zone, zone_name, payer_field, schema_version)?;
+        if branch_excludes_source {
+            if union_version < 3 {
+                return Err(LoweringError::native(
+                    "predicate_union schema_version 2 does not admit per-branch source exclusion",
+                ));
+            }
+            branch.exclude_source = true;
+        }
+        branches.push(branch);
+    }
+    Ok(branches)
+}
+
 pub(super) fn lower_single_selected_choice(
     ability: &AbilityIR,
     choice: &Map<String, Value>,
     schema_version: u16,
 ) -> LoweringResult<(Value, ObjectCost)> {
+    if choice.get("kind").and_then(Value::as_str) == Some(BLIGHT_CHOICE_KIND) {
+        return lower_blight_choice(ability, choice, schema_version);
+    }
     let has_predicate = choice.contains_key("predicate");
+    let has_predicate_union = choice.contains_key("predicate_union");
+    let has_sacrifice_name = choice.contains_key("sacrifice_name");
     let has_tap_version = choice.contains_key("tap_schema_version");
     let has_sacrifice_version = choice.contains_key("sacrifice_schema_version");
     let has_return_version = choice.contains_key("return_schema_version");
     let expected_len = BASE_CHOICE_KEYS.len()
         + usize::from(has_predicate)
+        + usize::from(has_predicate_union)
+        + usize::from(has_sacrifice_name)
         + usize::from(has_tap_version)
         + usize::from(has_sacrifice_version)
         + usize::from(has_return_version);
@@ -638,13 +757,56 @@ pub(super) fn lower_single_selected_choice(
             &choice["sacrifice_schema_version"],
             "sacrifice_schema_version",
         )?;
+        let valid_version = match sac_version {
+            8 | 80 => !has_sacrifice_name,
+            79 => has_sacrifice_name,
+            _ => false,
+        };
         if row.operation != SelectedOperation::Sacrifice
             || !has_predicate
+            || has_predicate_union
             || !choice["card_type"].is_null()
-            || !matches!(sac_version, 8 | 80)
+            || !valid_version
         {
             return Err(LoweringError::native(
-                "sacrifice_schema_version requires a predicated selected sacrifice cost with version 8 or 80",
+                "sacrifice_schema_version requires a predicated selected sacrifice cost with version 8, 79 (with sacrifice_name), or 80",
+            ));
+        }
+    } else if has_sacrifice_name {
+        return Err(LoweringError::native(
+            "sacrifice_name requires sacrifice_schema_version 79",
+        ));
+    }
+    if has_sacrifice_name {
+        if schema_version < 6
+            || !ability.has_capability(NAMED_CREATURE_SACRIFICE_CAPABILITY)
+            || has_tap_version
+            || has_return_version
+            || has_predicate_union
+        {
+            return Err(LoweringError::native(
+                "sacrifice_name requires schema-v6 and activation.selected_zone_change.named_creature_sacrifice capability",
+            ));
+        }
+        let name = exact_str(&choice["sacrifice_name"], "sacrifice_name")?;
+        if name.is_empty() || name.trim() != name || name.contains(['\n', '\r']) {
+            return Err(LoweringError::native(
+                "sacrifice_name must be a nonempty trimmed single-line string",
+            ));
+        }
+    }
+    if has_predicate_union {
+        if schema_version < 6
+            || row.operation != SelectedOperation::Sacrifice
+            || !has_predicate
+            || !choice["card_type"].is_null()
+            || has_tap_version
+            || has_sacrifice_version
+            || has_return_version
+            || has_sacrifice_name
+        {
+            return Err(LoweringError::native(
+                "predicate_union requires a schema-v6 predicated selected sacrifice cost without conflicting version or name fields",
             ));
         }
     }
@@ -721,8 +883,32 @@ pub(super) fn lower_single_selected_choice(
                 "selected activation cost cannot mix card_type and predicate",
             ));
         }
-        let (pred, pred_excludes_source) =
+        let (mut pred, pred_excludes_source) =
             lower_selected_predicate(raw_pred, zone, row.zone, row.payer_field, schema_version)?;
+        if has_predicate_union {
+            if pred_excludes_source {
+                return Err(LoweringError::native(
+                    "predicate_union base predicate cannot set exclude_ref",
+                ));
+            }
+            pred.any_of = lower_predicate_union(
+                &choice["predicate_union"],
+                zone,
+                row.zone,
+                row.payer_field,
+                schema_version,
+            )?;
+        }
+        if has_sacrifice_name {
+            if pred.literal_name.is_some() {
+                return Err(LoweringError::native(
+                    "selected activation cost cannot combine sacrifice_name with predicate.literal_name",
+                ));
+            }
+            let name = exact_str(&choice["sacrifice_name"], "sacrifice_name")?;
+            pred.literal_name = Some(name.to_owned());
+        }
+        pred.validate().map_err(|err| LoweringError::native(err.to_string()))?;
         another = another || pred_excludes_source;
         Some(pred)
     } else if !choice["card_type"].is_null() {
@@ -1010,5 +1196,156 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn base_bf_pred() -> Value {
+        json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": "$actor",
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": true,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": ["battlefield"],
+        })
+    }
+
+    #[test]
+    fn lowers_blight_predicate_union_and_named_creature_sacrifice_costs() {
+        // Blight 1 and Blight 2 lower with compact `amount` and require capability + v6.
+        let blight_ability = test_ability(&[BLIGHT_ACTIVATION_CAPABILITY]);
+        let blight_choice = json!({
+            "another": false,
+            "card_type": "creature",
+            "count": 1,
+            "counter_amount": 2,
+            "kind": "blight",
+            "zone": "battlefield",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let (blight_compact, blight_cost) =
+            lower_single_selected_choice(&blight_ability, &blight_choice, 6)
+                .expect("blight 2 lowers");
+        assert_eq!(
+            blight_compact,
+            json!({"k": "blight", "n": 1, "z": "battlefield", "t": "creature", "amount": 2})
+        );
+        assert!(matches!(blight_cost, ObjectCost::Blight { amount: 2, .. }));
+        assert!(lower_single_selected_choice(&test_ability(&[]), &blight_choice, 6).is_err());
+        assert!(lower_single_selected_choice(&blight_ability, &blight_choice, 5).is_err());
+
+        // predicate_union v3 (Elite Headhunter shape) preserves per-branch exclude_source.
+        let sac_ability = test_ability(&[SELECTED_ZONE_CHANGE_CAPABILITY]);
+        let mut br_cre = base_bf_pred();
+        br_cre["types_all"] = json!(["creature"]);
+        br_cre["exclude_ref"] = json!("$source");
+        let mut br_art = base_bf_pred();
+        br_art["types_all"] = json!(["artifact"]);
+        let union_choice = json!({
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "kind": "sacrifice_one",
+            "predicate": base_bf_pred(),
+            "predicate_union": {
+                "schema_version": 3,
+                "predicates": [br_cre.clone(), br_art.clone()],
+            },
+            "zone": "battlefield",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let (_, union_cost) =
+            lower_single_selected_choice(&sac_ability, &union_choice, 6)
+                .expect("predicate_union v3 lowers");
+        let ObjectCost::Selected { term } = union_cost else {
+            panic!("expected ObjectCost::Selected");
+        };
+        assert_eq!(term.source_relation, SourceRelation::Eligible);
+        let pred = term.predicate.expect("predicate present");
+        assert_eq!(pred.any_of.len(), 2);
+        assert!(pred.any_of[0].exclude_source);
+        assert!(!pred.any_of[1].exclude_source);
+
+        // predicate_union v2 rejects per-branch exclude_ref.
+        let mut bad_v2 = union_choice.clone();
+        bad_v2.insert(
+            "predicate_union".into(),
+            json!({"schema_version": 2, "predicates": [br_cre, br_art]}),
+        );
+        assert!(lower_single_selected_choice(&sac_ability, &bad_v2, 6).is_err());
+
+        // predicate_union v2 (Soldevi Adnate shape) lowers black or artifact creature.
+        let mut br_black = base_bf_pred();
+        br_black["colors_all"] = json!(["B"]);
+        br_black["types_all"] = json!(["creature"]);
+        let mut br_art_cre = base_bf_pred();
+        br_art_cre["types_all"] = json!(["artifact", "creature"]);
+        let mut adnate_choice = union_choice;
+        adnate_choice.insert(
+            "predicate_union".into(),
+            json!({"schema_version": 2, "predicates": [br_black, br_art_cre]}),
+        );
+        assert!(lower_single_selected_choice(&sac_ability, &adnate_choice, 6).is_ok());
+
+        // Named creature sacrifice (Bubbling Cauldron / Shadowborn Apostle shape) requires capability.
+        let named_ability = test_ability(&[
+            SELECTED_ZONE_CHANGE_CAPABILITY,
+            NAMED_CREATURE_SACRIFICE_CAPABILITY,
+        ]);
+        let mut cre_pred = base_bf_pred();
+        cre_pred["types_all"] = json!(["creature"]);
+        let named_choice = json!({
+            "another": false,
+            "card_type": null,
+            "count": 6,
+            "kind": "sacrifice_one",
+            "predicate": cre_pred,
+            "sacrifice_name": "Shadowborn Apostle",
+            "sacrifice_schema_version": 79,
+            "zone": "battlefield",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let (_, named_cost) =
+            lower_single_selected_choice(&named_ability, &named_choice, 6)
+                .expect("named creature sacrifice lowers with capability");
+        let ObjectCost::Selected { term: named_term } = named_cost else {
+            panic!("expected ObjectCost::Selected");
+        };
+        assert_eq!(named_term.count, 6);
+        assert_eq!(
+            named_term.predicate.and_then(|p| p.literal_name).as_deref(),
+            Some("Shadowborn Apostle")
+        );
+        assert!(lower_single_selected_choice(&sac_ability, &named_choice, 6).is_err());
+
+        // Announced X sacrifice (Ruthless Technomancer) stays rejected fail-closed.
+        let x_choice = json!({
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "count_parameter": "x",
+            "kind": "sacrifice_one",
+            "predicate": base_bf_pred(),
+            "zone": "battlefield",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert!(lower_single_selected_choice(&sac_ability, &x_choice, 6).is_err());
     }
 }

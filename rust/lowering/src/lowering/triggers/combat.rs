@@ -594,9 +594,7 @@ pub(super) fn lower_v6_attack_subscription(
         return build_subscription(
             SourceRoster::Battlefield,
             Timing::Attack {
-                subject: AttackSubject::DefendingRecipient {
-                    opponent_only: false,
-                },
+                subject: AttackSubject::DefendingPlayerOrPlaneswalker,
             },
             false,
             None,
@@ -1114,7 +1112,7 @@ fn classify_v6_block(schema_version: u16, ability: &AbilityIR) -> LoweringResult
     });
     if json_exact_eq(condition, &attached_block) {
         return Ok(Some(Timing::Block {
-            subject: BlockSubject::AttachedCreature,
+            subject: BlockSubject::AttachedBlocker,
         }));
     }
     let clauses = conjuncts(Some(condition));
@@ -1907,12 +1905,19 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        let saddled_err = lower_v6_attack_subscription(6, &saddled)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
-            "unexpected saddled error: {saddled_err}"
+        assert_eq!(
+            lower_v6_attack_subscription(6, &saddled).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::SourceSaddled,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
         );
 
         let defending_mask = make_combat_ability(
@@ -1931,9 +1936,7 @@ mod tests {
                 event: TriggerEvent::Subscription(Subscription {
                     source: SourceRoster::Battlefield,
                     timing: Timing::Attack {
-                        subject: AttackSubject::DefendingRecipient {
-                            opponent_only: false,
-                        },
+                        subject: AttackSubject::DefendingPlayerOrPlaneswalker,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -1987,12 +1990,19 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        let saddled_err = lower_v6_attack_subscription(6, &saddled)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
-            "unexpected saddled diagnostic: {saddled_err}"
+        assert_eq!(
+            lower_v6_attack_subscription(6, &saddled).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::SourceSaddled,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
         );
 
         let first_combat_batch = make_combat_ability(
@@ -2158,12 +2168,19 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        let saddled_err = lower_v6_attack_subscription(6, &saddled)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
-            "unexpected saddled error: {saddled_err}"
+        assert_eq!(
+            lower_v6_attack_subscription(6, &saddled).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::SourceSaddled,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
         );
     }
 

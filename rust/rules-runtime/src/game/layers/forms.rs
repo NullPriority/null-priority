@@ -890,6 +890,9 @@ fn copiable_facts<'a>(
                 }
                 (None, None) => {}
             }
+            if exc.remove_mana_cost {
+                facts.printed_mana_value_override = Some(0);
+            }
             if exc.remove_legendary {
                 facts.legendary = false;
             }
@@ -1167,6 +1170,7 @@ fn early_facts_inner<'a>(
             for ability in &owner.abilities {
                 if !super::modifiers::leveler_ability_active(source, owner, &ability.id)
                     || !super::modifiers::station_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::class_level_ability_active(source, owner, &ability.id)
                 {
                     continue;
                 }

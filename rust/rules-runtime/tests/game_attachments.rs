@@ -1774,9 +1774,6 @@ mod v6_attachments_tests {
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -1898,9 +1895,6 @@ mod v6_attachments_tests {
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -1932,6 +1926,9 @@ mod v6_attachments_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -2321,6 +2318,9 @@ mod v6_attachments_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -2365,6 +2365,9 @@ mod v6_attachments_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             attached_boost(&format!("{}:static:boost", reconf.id), 1, 1),
@@ -2887,6 +2890,9 @@ mod v6_attachments_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -2922,6 +2928,9 @@ mod v6_attachments_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {

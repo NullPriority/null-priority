@@ -122,6 +122,7 @@ fn place_connive_counters(
     catalog: &Catalog,
     entry: &StackEntry,
     permanent: ObjectRef,
+    controller: SeatId,
     amount: u32,
 ) -> Result<u32, Error> {
     if amount == 0 {
@@ -136,7 +137,7 @@ fn place_connive_counters(
     if !still_live {
         return Ok(0);
     }
-    let prepared = events::prepare_resolved_counters(
+    let prepared = events::prepare_resolved_counters_with_actor(
         state,
         vec![ResolvedCounterLeg {
             object: permanent,
@@ -145,6 +146,7 @@ fn place_connive_counters(
             amount,
             cause: cause(entry),
         }],
+        Some(controller),
     )
     .map_err(|error| effect_error(entry, error))?;
     let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
@@ -195,8 +197,14 @@ where
             }
         }
     }
-    result.counters_placed =
-        place_connive_counters(state, catalog, entry, permanent, result.nonland_discarded)?;
+    result.counters_placed = place_connive_counters(
+        state,
+        catalog,
+        entry,
+        permanent,
+        controller,
+        result.nonland_discarded,
+    )?;
     Ok(result)
 }
 

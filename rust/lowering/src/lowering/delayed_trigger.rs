@@ -772,6 +772,10 @@ fn collect_from_effect_value(
     };
     match op {
         "delayed_trigger" => {
+            if map.contains_key("fixed_combats_after_main") {
+                let _ = lower_fixed_combats_after_main(ctx, map, targets)?;
+                return Ok(());
+            }
             let lowered = lower_delayed_trigger_with_companion(ctx, map, targets, derivatives)?;
             companions.push(AbilityDefinition {
                 id: lowered.companion_ability_id,
@@ -1325,12 +1329,38 @@ mod tests {
                 lower_delayed_trigger(&ctx_v5, node.as_object().unwrap(), &[], &mut Vec::new())
                     .is_err()
             );
+            let companions = collect_delayed_trigger_companions(
+                &ctx_v6,
+                std::slice::from_ref(&node),
+                &[],
+                &mut Vec::new(),
+            )
+            .unwrap_or_else(|e| panic!("companions code {code}: {}", e.message));
+            assert!(companions.is_empty());
         }
         // Unknown code and extra keys fail closed.
         let bad = json!({ "op": "delayed_trigger", "fixed_combats_after_main": 99 });
         assert!(lower_delayed_trigger(&ctx_v6, bad.as_object().unwrap(), &[], &mut Vec::new()).is_err());
+        assert!(
+            collect_delayed_trigger_companions(
+                &ctx_v6,
+                std::slice::from_ref(&bad),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
         let extra = json!({ "op": "delayed_trigger", "fixed_combats_after_main": 2, "extra": true });
         assert!(lower_delayed_trigger(&ctx_v6, extra.as_object().unwrap(), &[], &mut Vec::new()).is_err());
+        assert!(
+            collect_delayed_trigger_companions(
+                &ctx_v6,
+                std::slice::from_ref(&extra),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
     }
 
     #[test]

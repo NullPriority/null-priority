@@ -902,7 +902,7 @@ fn commit_cost(
                     "Select exactly one permanent to blight",
                 ));
             };
-            let prepared = events::prepare_resolved_counters(
+            let prepared = events::prepare_resolved_counters_with_actor(
                 state,
                 vec![ResolvedCounterLeg {
                     object: *target,
@@ -911,6 +911,7 @@ fn commit_cost(
                     amount: u32::from(*amount),
                     cause: cause(entry),
                 }],
+                Some(payer),
             )
             .map_err(|error| effect_error(entry, error))?;
             events::commit_counters_with_catalog(state, catalog, prepared)

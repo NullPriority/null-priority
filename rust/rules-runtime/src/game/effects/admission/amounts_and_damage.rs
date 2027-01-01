@@ -22,8 +22,40 @@ fn contains_fraction_of_subject(expr: &AmountExpr) -> bool {
         AmountExpr::Fixed(_)
         | AmountExpr::SourceStat { .. }
         | AmountExpr::PublicQuery { .. }
-        | AmountExpr::Captured(_) => false,
+        | AmountExpr::Captured(_)
+        | AmountExpr::ContextPlayerQuery { .. } => false,
     }
+}
+
+pub(super) fn validate_mill_count_binding(
+    operation: &Operation,
+    targets: &[TargetRequirement],
+) -> Result<(), Error> {
+    use crate::game::artifacts::library::{LibraryInstruction, MillPlayer};
+
+    let Operation::Library {
+        instruction:
+            LibraryInstruction::MillAmount { amount, player }
+            | LibraryInstruction::MillAmountAndFollowup { amount, player, .. },
+    } = operation else {
+        return Ok(());
+    };
+    let mut count = amount;
+    while let AmountExpr::Adjusted { expr, .. } = count {
+        count = expr;
+    }
+    if let AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot }) = count
+        && (!matches!(player, MillPlayer::Target { slot: subject } if subject == slot)
+            || !matches!(
+                targets.get(usize::from(*slot)),
+                Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+            ))
+    {
+        return Err(invalid_artifact(
+            "selected-player graveyard count must reference the milled player target",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn validate_amounts(
@@ -68,7 +100,7 @@ pub(super) fn validate_amounts(
                 || !ability
                     .costs
                     .as_ref()
-                    .is_some_and(|costs| costs.x_units > 0))
+                    .is_some_and(|costs| costs.x_units > 0 || costs.has_announced_x_life()))
         {
             return Err(invalid_artifact(
                 "X operand lacks its exact declared spell price",
@@ -110,6 +142,15 @@ pub(super) fn validate_amounts(
                     ability.id
                 )));
             }
+        }
+        if matches!(
+            amount,
+            AmountExpr::Captured(BoundAmountRef::CastManaColorCount)
+        ) && (catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell))
+        {
+            return Err(invalid_artifact(
+                "cast_mana_color_count requires a schema-v6 spell ability",
+            ));
         }
         if matches!(
             amount,
@@ -257,6 +298,21 @@ pub(super) fn validate_amounts(
             if usize::from(*slot) >= targets.len() {
                 return Err(invalid_artifact(
                     "target_player_hand_count slot exceeds declared target count",
+                ));
+            }
+        }
+        if let AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot }) = amount {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_artifact(
+                    "target_player_graveyard_count requires artifact schema 6",
+                ));
+            }
+            if !matches!(
+                targets.get(usize::from(*slot)),
+                Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+            ) {
+                return Err(invalid_artifact(
+                    "target_player_graveyard_count requires a declared player target",
                 ));
             }
         }
@@ -596,6 +652,30 @@ pub(super) fn validate_target_reference(
             }
         }
     }
+    if let Operation::Library {
+        instruction:
+            crate::game::artifacts::library::LibraryInstruction::MillAndFollowup {
+                followup:
+                    crate::game::artifacts::library::MillFollowup::ReflexiveWhenMilled { trigger },
+                ..
+            }
+            | crate::game::artifacts::library::LibraryInstruction::MillAmountAndFollowup {
+                followup:
+                    crate::game::artifacts::library::MillFollowup::ReflexiveWhenMilled { trigger },
+                ..
+            },
+    } = operation
+    {
+        validate_target_reference(
+            catalog,
+            ability,
+            targets,
+            target_groups,
+            trigger,
+            None,
+            None,
+        )?;
+    }
     if let Operation::ReflexiveTrigger {
         targets: rt_targets,
         target_groups: rt_target_groups,
@@ -661,7 +741,12 @@ pub(super) fn validate_target_reference(
         return Ok(());
     }
     if let Some(slot) = operation.target_slot() {
-        let requirement = targets.get(slot).ok_or_else(|| {
+        let requirement = if !targets.is_empty() {
+            targets.get(slot)
+        } else {
+            fixed_target_group_requirement(target_groups, slot)
+        }
+        .ok_or_else(|| {
             invalid_artifact(format!(
                 "ability {} refers to missing target slot {slot}",
                 ability.id
@@ -715,6 +800,25 @@ pub(super) fn validate_target_reference(
     Ok(())
 }
 
+fn fixed_target_group_requirement(
+    target_groups: &[crate::game::artifacts::action_targets::TargetGroup],
+    slot: usize,
+) -> Option<&TargetRequirement> {
+    let mut cursor = 0usize;
+    for group in target_groups {
+        let crate::game::artifacts::action_targets::TargetCount::Fixed(count) = group.count
+        else {
+            return None;
+        };
+        let next = cursor.checked_add(usize::from(count))?;
+        if slot < next {
+            return Some(&group.requirement);
+        }
+        cursor = next;
+    }
+    None
+}
+
 pub(super) fn validate_damage(
     catalog: &Catalog,
     ability: &AbilityDefinition,
@@ -751,6 +855,24 @@ pub(super) fn validate_damage(
             } else {
                 "controller damage requires its exact committed self-tap subscription"
             }));
+        }
+        Operation::DamageTo {
+            amount,
+            recipient: RecipientRef::OccurrenceController,
+        } => {
+            let valid_tap = matches!(&ability.kind,
+                AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }
+                    if sub.source == events::SourceRoster::Battlefield
+                        && sub.cardinality == events::Cardinality::EachMember
+                        && matches!(sub.timing, events::Timing::Tap { becomes_tapped: true, .. })
+            );
+            if catalog.schema_version() < 6 || *amount == 0 || !targets.is_empty()
+                || !ability.target_groups.is_empty() || !valid_tap
+            {
+                return Err(invalid_artifact(
+                    "occurrence controller damage requires one untargeted tap occurrence",
+                ));
+            }
         }
         Operation::DamageTo { recipient, .. }
             if !matches!(
@@ -793,6 +915,17 @@ pub(super) fn validate_damage(
         {
             return Err(invalid_artifact(format!(
                 "ability {} lacks a trigger context player binding",
+                ability.id
+            )));
+        }
+        Operation::DamageToAmount { recipient, .. }
+            if catalog.schema_version() < 6
+                || !targets.is_empty()
+                || !matches!(recipient, RecipientRef::ContextPlayer)
+                || !matches!(ability.kind, AbilityKind::Triggered { .. }) =>
+        {
+            return Err(invalid_artifact(format!(
+                "ability {} lacks a V6 trigger context player binding for dynamic damage",
                 ability.id
             )));
         }
@@ -844,6 +977,16 @@ pub(super) fn has_targeted_damage_frame(catalog: &Catalog, ability: &AbilityDefi
         return true;
     }
     matches!(kind, AbilityKind::Spell)
+        // A paid cleave body resolves on the spell stack frame. The cast
+        // receipt and the selected program must still agree at resolution.
+        || catalog.schema_version() >= 6
+            && matches!(kind, AbilityKind::CleavedSpell { .. })
+            && matches!(ability.targets.as_slice(), [TargetRequirement::Creature])
+            && ability.target_groups.is_empty()
+            && matches!(ability.instructions.as_slice(), [
+                Operation::Damage { target: 0, amount: 1.. },
+                Operation::GainLife { amount: 1.. },
+            ])
         || catalog.schema_version() >= 3
             && matches!(kind, AbilityKind::Activated { activation }
                 if activation.result == ActivationResult::Stack

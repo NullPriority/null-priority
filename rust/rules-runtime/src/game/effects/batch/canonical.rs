@@ -28,6 +28,7 @@ pub(crate) enum PreparedCanonicalEffect {
     Damage(Vec<DamageProposal>),
     Life(events::LifeBatch),
     Draw { seat: SeatId, amount: u32 },
+    DrawMany { plan: Vec<(SeatId, u32)> },
     Destruction(Vec<events::DestructionProposal>),
 }
 
@@ -71,7 +72,7 @@ fn legal_damage_target(
 ) -> Result<Option<DamageTarget>, Error> {
     let ability = crate::game::effects::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
-    let requirement = crate::game::effects::target_bindings(Some(ability), entry)?
+    let requirement = crate::game::effects::target_bindings(catalog, Some(ability), entry)?
         .get(slot)
         .copied()
         .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
@@ -112,7 +113,7 @@ fn resolve_single_object(
 ) -> Result<Option<ObjectRef>, Error> {
     match participant {
         PowerDamageParticipant::Target(slot) => {
-            bindings::legal_damage_object(state, catalog, entry, usize::from(slot))
+            bindings::legal_target_object(state, catalog, entry, usize::from(slot))
         }
         PowerDamageParticipant::Source => Ok(bindings::live_battlefield_source(state, entry)),
         PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature => {
@@ -339,20 +340,42 @@ pub(crate) fn prepare(
             let proposals = prepare_power_damage(state, catalog, entry, *source, *recipient, *mode)?;
             Some(PreparedCanonicalEffect::Damage(proposals))
         }
-        CanonicalEffect::Draw { amount, recipient } => binding
-            .controller(recipient)?
-            .map(|seat| PreparedCanonicalEffect::Draw {
-                seat,
-                amount: *amount,
-            }),
+        CanonicalEffect::Draw { amount, recipient } => {
+            if recipient.is_multi_player() {
+                let seats =
+                    binding.bind_players(recipient, "normalized draw requires an affected player")?;
+                let plan = crate::game::effects::draws::apnap_plan(state, &seats, *amount)?;
+                Some(PreparedCanonicalEffect::DrawMany { plan })
+            } else {
+                binding
+                    .controller(recipient)?
+                    .map(|seat| PreparedCanonicalEffect::Draw {
+                        seat,
+                        amount: *amount,
+                    })
+            }
+        }
         CanonicalEffect::Life(LifeOperand::Gain { amount, recipient }) => {
-            let gain = binding
-                .controller(recipient)?
-                .map_or(Ok(LifeGainPlan::None), |seat| {
-                    binding
-                        .magnitude(amount)
-                        .map(|amount| LifeGainPlan::Fixed { seat, amount })
-                })?;
+            let gain = if recipient.is_multi_player() {
+                let seats = binding.bind_players(
+                    recipient,
+                    "normalized life gain requires an affected player",
+                )?;
+                if seats.is_empty() {
+                    LifeGainPlan::None
+                } else {
+                    let amount = binding.magnitude(amount)?;
+                    LifeGainPlan::FixedMany { seats, amount }
+                }
+            } else {
+                binding
+                    .controller(recipient)?
+                    .map_or(Ok(LifeGainPlan::None), |seat| {
+                        binding
+                            .magnitude(amount)
+                            .map(|amount| LifeGainPlan::Fixed { seat, amount })
+                    })?
+            };
             // Preserve old scalar gain attribution, including historical
             // records without an occurrence cause or physical source seal.
             let source = bindings::source_facts(state, catalog, entry)?;
@@ -449,7 +472,8 @@ pub(crate) fn commit_counter_batch(
         return Ok(Vec::new());
     }
     let prepared =
-        events::prepare_resolved_counters(state, legs).map_err(|error| effect_error(entry, error))?;
+        events::prepare_resolved_counters_with_actor(state, legs, Some(entry.object.controller))
+            .map_err(|error| effect_error(entry, error))?;
     events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))
 }
 

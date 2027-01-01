@@ -9,7 +9,8 @@ use crate::game::artifacts::library::{
     VariableSelectionPolicy,
 };
 use crate::game::artifacts::private_selection::{
-    ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch,
+    AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement,
+    LandSearch,
     LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
     LibrarySelection,
 };
@@ -52,6 +53,8 @@ pub(crate) struct PrivateChoice {
     path: InstructionPath,
     operand: PrivateOperand,
     domain: PrivateDomain,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resolved_max_count: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -225,14 +228,22 @@ impl PrivateOperand {
     }
 
     fn bounds(&self, eligible: usize) -> ChoiceBounds {
+        self.bounds_with_max(eligible, None)
+    }
+
+    fn bounds_with_max(&self, eligible: usize, resolved_max: Option<u16>) -> ChoiceBounds {
         let (minimum, maximum, ordered) = match self {
             // CR 701.19b: only a restricted search may fail to find.
             Self::Library(LibrarySelection::SearchLibrary {
-                filter, max_count, ..
+                filter,
+                max_count,
+                ordered,
+                ..
             }) => {
-                let maximum = eligible.min(usize::from(*max_count));
+                let cap = resolved_max.unwrap_or(*max_count);
+                let maximum = eligible.min(usize::from(cap));
                 let minimum = if filter.is_empty() { maximum } else { 0 };
-                (minimum, maximum, false)
+                (minimum, maximum, *ordered)
             }
             Self::Library(LibrarySelection::SearchTargetedLibrary {
                 filter,
@@ -668,6 +679,16 @@ impl PrivateChoice {
             .ok_or_else(|| invalid_state("private selection has no live authorized viewer"))?;
         let owner = private_library_owner(state, entry, actor, &operand)?;
         let scope = effective_scope(state, catalog, entry, owner, &operand)?;
+        let resolved_max_count = match &operand {
+            PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                max_count_expr: Some(expr),
+                ..
+            }) => {
+                let raw = super::amounts::magnitude(state, catalog, entry, expr)?;
+                Some(u16::try_from(raw).unwrap_or(u16::MAX))
+            }
+            _ => None,
+        };
         let domain = state
             .inspect_private_domain(actor, owner, scope)
             .map_err(|error| effect_error(entry, error))?;
@@ -676,6 +697,7 @@ impl PrivateChoice {
             path,
             operand,
             domain,
+            resolved_max_count,
         })
     }
 
@@ -704,12 +726,25 @@ impl PrivateChoice {
             self.domain.scope() == expected_scope
         };
         let expected_owner = private_library_owner(state, entry, self.domain.actor(), &self.operand)?;
+        let resolved_max_ok = match &self.operand {
+            PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                max_count_expr: Some(expr),
+                ..
+            }) => {
+                // No actions may intervene in a pending search. Restore must
+                // authenticate the derived bound, including a legitimate zero.
+                let raw = super::amounts::magnitude(state, catalog, entry, expr)?;
+                self.resolved_max_count == Some(u16::try_from(raw).unwrap_or(u16::MAX))
+            }
+            _ => self.resolved_max_count.is_none(),
+        };
         if !entry.targets_checked
             || actual.as_ref() != Some(&self.operand)
             || entry.id != self.stack
             || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
             || self.domain.owner() != expected_owner
             || !scope_ok
+            || !resolved_max_ok
         {
             return Err(invalid_state(
                 "private selection changed its source, actor, or authored scope",
@@ -921,7 +956,7 @@ impl PrivateChoice {
     ) -> Result<ChoiceSlot, Error> {
         self.validate(state, catalog, entry)?;
         let offered = self.eligible(state, catalog, entry)?;
-        let bounds = self.operand.bounds(offered.len());
+        let bounds = self.operand.bounds_with_max(offered.len(), self.resolved_max_count);
         let min = u16::try_from(bounds.minimum)
             .map_err(|_| invalid_state("private choice minimum exceeds the wire bound"))?;
         let max = u16::try_from(bounds.maximum)
@@ -948,7 +983,7 @@ impl PrivateChoice {
     ) -> Result<Vec<ObjectRef>, Error> {
         self.validate(state, catalog, entry)?;
         let offered = self.eligible(state, catalog, entry)?;
-        let bounds = self.operand.bounds(offered.len());
+        let bounds = self.operand.bounds_with_max(offered.len(), self.resolved_max_count);
         let selected =
             replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?;
         if let PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
@@ -1319,18 +1354,27 @@ impl PrivateChoice {
                     .collect();
                 Ok(AcceptedPrivateChoice::Search(moves))
             }
-            PrivateOperand::Library(
-                LibrarySelection::SearchLibrary {
-                    destination,
-                    reveal,
-                    ..
+            PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                destination,
+                reveal,
+                ordered,
+                ..
+            }) => {
+                let placement = search_destination_placement(*destination);
+                if *ordered {
+                    return Err(invalid_state("ordered library search cannot produce a zone move"));
                 }
-                | LibrarySelection::SearchTargetedLibrary {
-                    destination,
-                    reveal,
-                    ..
-                },
-            ) => {
+                let moves = selected
+                    .into_iter()
+                    .map(|object| chosen(object, placement, *reveal))
+                    .collect();
+                Ok(AcceptedPrivateChoice::Search(moves))
+            }
+            PrivateOperand::Library(LibrarySelection::SearchTargetedLibrary {
+                destination,
+                reveal,
+                ..
+            }) => {
                 let placement = search_destination_placement(*destination);
                 let moves = selected
                     .into_iter()
@@ -1559,7 +1603,10 @@ impl PrivateChoice {
             operand: self.operand.clone(),
             ordered: self
                 .operand
-                .bounds(self.eligible(state, catalog, entry)?.len())
+                .bounds_with_max(
+                    self.eligible(state, catalog, entry)?.len(),
+                    self.resolved_max_count,
+                )
                 .ordered,
             observed,
         })
@@ -1618,6 +1665,39 @@ impl PrivateChoice {
         Ok(!options.is_empty() || self.domain.scope() == PrivateZoneScope::Library)
     }
 
+    /// These mandatory searches carry a separate shuffle instruction even
+    /// when a restriction prevents looking at the library altogether.
+    pub(super) fn requires_prohibited_shuffle(&self) -> bool {
+        matches!(&self.operand, PrivateOperand::Library(
+            LibrarySelection::SearchLibrary { max_count_expr: Some(_), .. }
+            | LibrarySelection::SearchLibrary { ordered: true, .. }
+            | LibrarySelection::SearchLibrary { exile_free_cast_this_turn: true, .. }
+        ))
+    }
+
+    pub(super) fn commit_prohibited_shuffle(
+        &self, state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    ) -> Result<super::EffectProgress, Error> {
+        use crate::game::events;
+        self.validate(state, catalog, entry)?;
+        if !self.requires_prohibited_shuffle()
+            || self.needs_choice(state, catalog, entry)?
+            || !self.domain.subjects().is_empty()
+        {
+            return Err(invalid_state("shuffle-only search requires a prohibited search"));
+        }
+        let owner = self.domain.owner();
+        let cause = super::cause(entry);
+        events::shuffle_library_for_effect(state, owner, cause)
+            .map_err(|error| effect_error(entry, error))?;
+        events::publish_library_result(state, catalog, events::CommittedLibraryAction {
+            actor: self.actor(), library_owner: owner,
+            kind: events::LibraryActionKind::Search { searched: false, moved: 0, shuffled: true },
+            cause,
+        }).map_err(|error| effect_error(entry, error))?;
+        Ok(super::completed(true))
+    }
+
     pub(super) fn has_nonempty_variable_window(&self) -> bool {
         matches!(self.operand, PrivateOperand::VariableSelection { .. })
             && !self.domain.subjects().is_empty()
@@ -1671,6 +1751,35 @@ impl PrivateChoice {
             return Ok(super::completed(false));
         }
         let selected = self.read_selection(state, catalog, entry, selection)?;
+        if let PrivateOperand::Library(LibrarySelection::SearchLibrary {
+            destination: LibrarySearchDestination::LibraryTop, ordered: true, reveal, ..
+        }) = &self.operand
+        {
+            let owner = self.domain.owner();
+            let cause = super::cause(entry);
+            if *reveal {
+                // The chosen order remains private. Publish the set in stable
+                // object order before the shuffle, not the submitted draw order.
+                let mut visible = selected.clone();
+                visible.sort_unstable();
+                events::publish_selected_library_reveal(state, owner, &visible, cause)
+                    .map_err(|error| effect_error(entry, error))?;
+            }
+            events::shuffle_library_below_selection(state, owner, cause, &selected)
+                .map_err(|error| effect_error(entry, error))?;
+            events::publish_library_result(state, catalog, events::CommittedLibraryAction {
+                actor: self.actor(),
+                library_owner: owner,
+                kind: events::LibraryActionKind::Search {
+                    searched: true,
+                    moved: u32::try_from(selected.len())
+                        .map_err(|_| invalid_state("ordered search exceeds its checked bound"))?,
+                    shuffled: true,
+                },
+                cause,
+            }).map_err(|error| effect_error(entry, error))?;
+            return Ok(super::completed(true));
+        }
         let plan = self.plan(selected.clone())?;
         if let AcceptedPrivateChoice::OrderedTop(order) = plan {
             let PrivateZoneScope::LibraryTop { requested } = self.domain.scope() else {
@@ -1828,6 +1937,35 @@ impl PrivateChoice {
         };
         let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
             .map_err(|error| effect_error(entry, error))?;
+        if matches!(
+            &self.operand,
+            PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                exile_free_cast_this_turn: true,
+                ..
+            })
+        ) {
+            let exiled: Vec<_> = arrivals
+                .iter()
+                .filter(|arrival| arrival.destination == Zone::Exile)
+                .cloned()
+                .collect();
+            if !exiled.is_empty() {
+                let proof = events::publish_face_up_exile_with_duration(
+                    state,
+                    self.actor(),
+                    &exiled,
+                    super::cause(entry),
+                    crate::game::state::PermittedPlayPrice::WithoutBaseManaCostOnly,
+                    crate::game::state::PlayPermissionDuration::ThisTurn,
+                )
+                .map_err(|error| effect_error(entry, error))?;
+                if !proof.arrivals().is_empty() {
+                    state
+                        .bank_play_permissions(&proof)
+                        .map_err(|error| effect_error(entry, error))?;
+                }
+            }
+        }
         if let Some(parcel) = parcel {
             let actual = arrivals
                 .iter()
@@ -2006,7 +2144,7 @@ impl PrivateMove {
             }
         }
         let offered = self.request.eligible(state, catalog, entry)?;
-        let bounds = self.request.operand.bounds(offered.len());
+        let bounds = self.request.operand.bounds_with_max(offered.len(), self.request.resolved_max_count);
         if !(bounds.minimum..=bounds.maximum).contains(&self.selected.len())
             || self
                 .selected
@@ -2061,16 +2199,36 @@ fn private_actor(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<Option<SeatId>, Error> {
-    if let Operation::Library {
-        instruction: LibraryInstruction::SearchTargetControllerBasic { slot },
-    } = path::operation_at(catalog, entry, path)?
-    {
-        return super::batch::bound_player(
-            state,
-            catalog,
-            entry,
-            &crate::game::artifacts::RecipientRef::TargetController { slot: *slot },
-        );
+    match path::operation_at(catalog, entry, path)? {
+        Operation::Library {
+            instruction: LibraryInstruction::SearchTargetControllerBasic { slot },
+        } => {
+            return super::batch::bound_player(
+                state,
+                catalog,
+                entry,
+                &crate::game::artifacts::RecipientRef::TargetController { slot: *slot },
+            );
+        }
+        Operation::Library {
+            instruction:
+                LibraryInstruction::Selection {
+                    selection:
+                        LibrarySelection::SearchTargetedLibrary {
+                            library_player_slot: Some(slot),
+                            actor_is_library_player: true,
+                            ..
+                        },
+                },
+        } => {
+            return super::batch::bound_player(
+                state,
+                catalog,
+                entry,
+                &crate::game::artifacts::RecipientRef::AnnouncedTarget { slot: *slot },
+            );
+        }
+        _ => {}
     }
     Ok(Some(entry.object.controller))
 }
@@ -2191,6 +2349,57 @@ fn apnap_eligible_for(
     Ok(eligible)
 }
 
+fn apnap_alternative_discard_sets(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    selection: &ApnapSelection,
+    alt: &AlternativeDiscardSpec,
+    seat: SeatId,
+) -> Result<(Vec<ObjectRef>, Vec<ObjectRef>, usize), Error> {
+    let zone = selection.zone.as_zone();
+    let context = crate::game::layers::MatchContext {
+        controller: seat,
+        source: entry.object.source,
+    };
+    let mut eligible = Vec::new();
+    let mut qualifying = Vec::new();
+    for &id in state.objects_in(seat, zone) {
+        let card = state.card(id).ok_or_else(|| {
+            invalid_state("APNAP selection zone index names an unknown object")
+        })?;
+        if card.zone != zone || (zone == Zone::Battlefield && card.phased_out) {
+            continue;
+        }
+        if zone == Zone::Exile && card.face_down {
+            continue;
+        }
+        let reference = card.reference();
+        let Some(facts) = crate::game::layers::current_characteristics(state, catalog, reference)?
+        else {
+            continue;
+        };
+        if !crate::game::layers::matches_with_state(
+            state,
+            catalog,
+            card,
+            &facts,
+            &selection.predicate,
+            context,
+        ) {
+            continue;
+        }
+        eligible.push(reference);
+        if alt.qualifying_queries.iter().any(|pred| {
+            crate::game::layers::matches_with_state(state, catalog, card, &facts, pred, context)
+        }) {
+            qualifying.push(reference);
+        }
+    }
+    let fallback_count = eligible.len().min(usize::from(alt.fallback_count));
+    Ok((eligible, qualifying, fallback_count))
+}
+
 fn resolve_apnap_count(
     state: &State,
     catalog: &Catalog,
@@ -2260,10 +2469,11 @@ impl ApnapChoice {
             return Err(invalid_state("APNAP selection has no authored operand"));
         };
         selection.validate()?;
-        if !selection
-            .count_expr
-            .as_ref()
-            .is_some_and(super::amounts::contains_fraction_of_subject)
+        if selection.alternative_discard.is_none()
+            && !selection
+                .count_expr
+                .as_ref()
+                .is_some_and(super::amounts::contains_fraction_of_subject)
             && resolve_apnap_count(state, catalog, entry, selection)? == 0
         {
             return Ok(ApnapStep::Complete(false));
@@ -2275,9 +2485,17 @@ impl ApnapChoice {
         let mut cursor = 0;
         let mut chosen = Vec::new();
         while let Some(&seat) = order.get(cursor) {
-            let eligible = apnap_eligible_for(state, catalog, entry, selection, seat)?;
-            let count = resolve_apnap_count_for(state, catalog, entry, selection, eligible.len())?;
-            if !eligible.is_empty() && count > 0 {
+            let has_choice = if let Some(alt) = &selection.alternative_discard {
+                let (eligible, _, fallback_count) =
+                    apnap_alternative_discard_sets(state, catalog, entry, selection, alt, seat)?;
+                !eligible.is_empty() && fallback_count > 0
+            } else {
+                let eligible = apnap_eligible_for(state, catalog, entry, selection, seat)?;
+                let count =
+                    resolve_apnap_count_for(state, catalog, entry, selection, eligible.len())?;
+                !eligible.is_empty() && count > 0
+            };
+            if has_choice {
                 break;
             }
             chosen.push(ApnapSeatChoice {
@@ -2349,22 +2567,57 @@ impl ApnapChoice {
                     "APNAP selection recorded a choice out of APNAP order",
                 ));
             }
-            let eligible =
-                apnap_eligible_for(state, catalog, entry, &self.selection, record.seat)?;
-            let count =
-                resolve_apnap_count_for(state, catalog, entry, &self.selection, eligible.len())?;
-            let bounds = apnap_bounds(&self.selection, count, eligible.len());
-            if !(bounds.minimum..=bounds.maximum).contains(&record.selected.len()) {
-                return Err(invalid_state(
-                    "APNAP selection recorded an out-of-bounds choice count",
-                ));
-            }
-            let mut seen = BTreeSet::new();
-            for &object in &record.selected {
-                if !eligible.contains(&object) || !seen.insert(object) {
+            if let Some(alt) = &self.selection.alternative_discard {
+                let (eligible, qualifying, fallback_count) = apnap_alternative_discard_sets(
+                    state,
+                    catalog,
+                    entry,
+                    &self.selection,
+                    alt,
+                    record.seat,
+                )?;
+                let valid_len = if eligible.is_empty() {
+                    record.selected.is_empty()
+                } else {
+                    record.selected.len() == fallback_count
+                        || (record.selected.len() == 1 && qualifying.contains(&record.selected[0]))
+                };
+                if !valid_len {
                     return Err(invalid_state(
-                        "APNAP selection recorded a duplicate or ineligible card",
+                        "APNAP selection recorded an invalid alternative discard subset",
                     ));
+                }
+                let mut seen = BTreeSet::new();
+                for &object in &record.selected {
+                    if !eligible.contains(&object) || !seen.insert(object) {
+                        return Err(invalid_state(
+                            "APNAP selection recorded a duplicate or ineligible card",
+                        ));
+                    }
+                }
+            } else {
+                let eligible =
+                    apnap_eligible_for(state, catalog, entry, &self.selection, record.seat)?;
+                let count = resolve_apnap_count_for(
+                    state,
+                    catalog,
+                    entry,
+                    &self.selection,
+                    eligible.len(),
+                )?;
+                let bounds = apnap_bounds(&self.selection, count, eligible.len());
+                if !(bounds.minimum..=bounds.maximum).contains(&record.selected.len()) {
+                    return Err(invalid_state(
+                        "APNAP selection recorded an out-of-bounds choice count",
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                for &object in &record.selected {
+                    if !eligible.contains(&object) || !seen.insert(object) {
+                        return Err(invalid_state(
+                            "APNAP selection recorded a duplicate or ineligible card",
+                        ));
+                    }
                 }
             }
         }
@@ -2405,15 +2658,30 @@ impl ApnapChoice {
             ));
         }
         self.validate(state, catalog, entry)?;
-        let observed = apnap_eligible_for(state, catalog, entry, &self.selection, viewer)?;
-        let count = u16::try_from(resolve_apnap_count_for(
-            state,
-            catalog,
-            entry,
-            &self.selection,
-            observed.len(),
-        )?)
-        .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
+        let (observed, count) = if let Some(alt) = &self.selection.alternative_discard {
+            let (eligible, _, fallback_count) = apnap_alternative_discard_sets(
+                state,
+                catalog,
+                entry,
+                &self.selection,
+                alt,
+                viewer,
+            )?;
+            let count = u16::try_from(fallback_count)
+                .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
+            (eligible, count)
+        } else {
+            let observed = apnap_eligible_for(state, catalog, entry, &self.selection, viewer)?;
+            let count = u16::try_from(resolve_apnap_count_for(
+                state,
+                catalog,
+                entry,
+                &self.selection,
+                observed.len(),
+            )?)
+            .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
+            (observed, count)
+        };
         Ok(AuthorizedApnapPrompt {
             owner: viewer,
             zone: self.selection.zone,
@@ -2424,13 +2692,59 @@ impl ApnapChoice {
         })
     }
 
-    pub(crate) fn slot(
+    pub(crate) fn slots(
         &self,
         state: &State,
         catalog: &Catalog,
         entry: &StackEntry,
-    ) -> Result<ChoiceSlot, Error> {
+    ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, catalog, entry)?;
+        if let Some(alt) = &self.selection.alternative_discard {
+            let (eligible, qualifying, fallback_count) = apnap_alternative_discard_sets(
+                state,
+                catalog,
+                entry,
+                &self.selection,
+                alt,
+                self.active,
+            )?;
+            let fallback_max = u16::try_from(fallback_count)
+                .map_err(|_| invalid_state("APNAP choice maximum exceeds the wire bound"))?;
+            let eligible_options: Vec<ChoiceValue> = eligible
+                .into_iter()
+                .map(|object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect();
+            if !qualifying.is_empty() && fallback_count > 1 {
+                let qualifying_options: Vec<ChoiceValue> = qualifying
+                    .into_iter()
+                    .map(|object| ChoiceValue::Target {
+                        target: Target::Object { object },
+                    })
+                    .collect();
+                return Ok(vec![
+                    ChoiceSlot {
+                        id: replies::ALTERNATIVE_DISCARD_QUALIFYING.into(),
+                        min: 0,
+                        max: 1,
+                        options: qualifying_options,
+                    },
+                    ChoiceSlot {
+                        id: replies::SELECTION_CARDS.into(),
+                        min: 0,
+                        max: fallback_max,
+                        options: eligible_options,
+                    },
+                ]);
+            }
+            return Ok(vec![ChoiceSlot {
+                id: replies::SELECTION_CARDS.into(),
+                min: fallback_max,
+                max: fallback_max,
+                options: eligible_options,
+            }]);
+        }
         let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
         let count =
             resolve_apnap_count_for(state, catalog, entry, &self.selection, offered.len())?;
@@ -2439,7 +2753,7 @@ impl ApnapChoice {
             .map_err(|_| invalid_state("APNAP choice minimum exceeds the wire bound"))?;
         let max = u16::try_from(bounds.maximum)
             .map_err(|_| invalid_state("APNAP choice maximum exceeds the wire bound"))?;
-        Ok(ChoiceSlot {
+        Ok(vec![ChoiceSlot {
             id: replies::SELECTION_CARDS.into(),
             min,
             max,
@@ -2449,7 +2763,23 @@ impl ApnapChoice {
                     target: Target::Object { object },
                 })
                 .collect(),
-        })
+        }])
+    }
+
+    pub(crate) fn slot(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<ChoiceSlot, Error> {
+        let mut slots = self.slots(state, catalog, entry)?;
+        if slots.len() == 1 {
+            Ok(slots.remove(0))
+        } else {
+            Err(invalid_state(
+                "APNAP alternative discard offers multiple choice slots",
+            ))
+        }
     }
 
     /// Accept the active seat's choice without emitting or leaking it. When the
@@ -2469,22 +2799,67 @@ impl ApnapChoice {
             ));
         }
         self.validate(state, catalog, entry)?;
-        let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
-        let count =
-            resolve_apnap_count_for(state, catalog, entry, &self.selection, offered.len())?;
-        let bounds = apnap_bounds(&self.selection, count, offered.len());
-        let selected =
-            replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?;
+        let selected = if let Some(alt) = &self.selection.alternative_discard {
+            let (eligible, qualifying, fallback_count) = apnap_alternative_discard_sets(
+                state,
+                catalog,
+                entry,
+                &self.selection,
+                alt,
+                self.active,
+            )?;
+            if !qualifying.is_empty() && fallback_count > 1 {
+                replies::decode_alternative_discard(
+                    selection,
+                    &qualifying,
+                    &eligible,
+                    fallback_count,
+                )?
+            } else {
+                replies::decode_selection_cards(
+                    selection,
+                    &eligible,
+                    fallback_count,
+                    fallback_count,
+                )?
+            }
+        } else {
+            let offered =
+                apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
+            let count =
+                resolve_apnap_count_for(state, catalog, entry, &self.selection, offered.len())?;
+            let bounds = apnap_bounds(&self.selection, count, offered.len());
+            replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?
+        };
         self.chosen.push(ApnapSeatChoice {
             seat: self.active,
             selected,
         });
         self.cursor += 1;
         while let Some(&next_seat) = self.order.get(self.cursor) {
-            let eligible = apnap_eligible_for(state, catalog, entry, &self.selection, next_seat)?;
-            let next_count =
-                resolve_apnap_count_for(state, catalog, entry, &self.selection, eligible.len())?;
-            if !eligible.is_empty() && next_count > 0 {
+            let has_choice = if let Some(alt) = &self.selection.alternative_discard {
+                let (eligible, _, fallback_count) = apnap_alternative_discard_sets(
+                    state,
+                    catalog,
+                    entry,
+                    &self.selection,
+                    alt,
+                    next_seat,
+                )?;
+                !eligible.is_empty() && fallback_count > 0
+            } else {
+                let eligible =
+                    apnap_eligible_for(state, catalog, entry, &self.selection, next_seat)?;
+                let next_count = resolve_apnap_count_for(
+                    state,
+                    catalog,
+                    entry,
+                    &self.selection,
+                    eligible.len(),
+                )?;
+                !eligible.is_empty() && next_count > 0
+            };
+            if has_choice {
                 self.active = next_seat;
                 return Ok(ApnapStep::AwaitingSeat(self));
             }
@@ -2908,6 +3283,7 @@ mod tests {
                 },
                 count: 1,
                 count_expr: None,
+                alternative_discard: None,
                 minimum: None,
                 hidden: true,
                 action: ApnapAction::Discard,
@@ -2941,6 +3317,9 @@ mod tests {
             max_count: 1,
             destination: LibrarySearchDestination::Hand,
             reveal: false,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
         };
         assert!(is_executable_library_selection(&unrestricted));
         let op = PrivateOperand::Library(unrestricted);
@@ -2970,6 +3349,9 @@ mod tests {
             max_count: 2,
             destination: LibrarySearchDestination::BattlefieldTapped,
             reveal: true,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
         };
         assert!(is_executable_library_selection(&restricted));
         assert_eq!(
@@ -3008,6 +3390,75 @@ mod tests {
         assert!(LibrarySearchDestination::LibraryTop.shuffles_before_placement());
         assert!(LibrarySearchDestination::LibraryThird.shuffles_before_placement());
         assert!(!LibrarySearchDestination::Hand.shuffles_before_placement());
+
+        // Dynamic max_count_expr clamps bounds to the resolved value (including 0).
+        let dynamic = PrivateOperand::Library(LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter {
+                types_all: vec![CardType::Land],
+                ..LibraryCardFilter::default()
+            },
+            max_count: u16::MAX,
+            max_count_expr: Some(crate::game::artifacts::quantity::AmountExpr::Fixed(2)),
+            destination: LibrarySearchDestination::BattlefieldTapped,
+            reveal: false,
+            ordered: false,
+            exile_free_cast_this_turn: false,
+        });
+        assert_eq!(
+            dynamic.bounds_with_max(5, Some(0)),
+            ChoiceBounds { minimum: 0, maximum: 0, ordered: false }
+        );
+        assert_eq!(
+            dynamic.bounds_with_max(5, Some(2)),
+            ChoiceBounds { minimum: 0, maximum: 2, ordered: false }
+        );
+        assert_eq!(
+            dynamic.bounds_with_max(1, Some(4)),
+            ChoiceBounds { minimum: 0, maximum: 1, ordered: false }
+        );
+
+        // Ordered LibraryTop search (Dwarven Recruiter / Goblin Recruiter).
+        let ordered_top = LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter {
+                subtypes_any: vec!["goblin".to_string()],
+                ..LibraryCardFilter::default()
+            },
+            max_count: u16::MAX,
+            max_count_expr: None,
+            destination: LibrarySearchDestination::LibraryTop,
+            reveal: true,
+            ordered: true,
+            exile_free_cast_this_turn: false,
+        };
+        assert!(ordered_top.validate().is_ok());
+        assert_eq!(
+            PrivateOperand::Library(ordered_top).bounds(3),
+            ChoiceBounds { minimum: 0, maximum: 3, ordered: true }
+        );
+
+        // Reject ordered=true on non-library_top destinations and exile_free_cast on non-exile.
+        assert!(LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter::default(),
+            max_count: 1,
+            max_count_expr: None,
+            destination: LibrarySearchDestination::Hand,
+            reveal: false,
+            ordered: true,
+            exile_free_cast_this_turn: false,
+        }
+        .validate()
+        .is_err());
+        assert!(LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter::default(),
+            max_count: 1,
+            max_count_expr: None,
+            destination: LibrarySearchDestination::Hand,
+            reveal: false,
+            ordered: false,
+            exile_free_cast_this_turn: true,
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
@@ -3152,6 +3603,9 @@ mod tests {
                     max_count: 1,
                     destination: LibrarySearchDestination::Hand,
                     reveal: true,
+                    max_count_expr: None,
+                    ordered: false,
+                    exile_free_cast_this_turn: false,
                 },
             },
         };
@@ -3474,12 +3928,16 @@ mod tests {
             max_count: 1,
             destination: LibrarySearchDestination::Hand,
             reveal: true,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
         });
         let choice_two = PrivateChoice {
             stack: entry_two.id,
             path: InstructionPath::flat(0).unwrap(),
             operand: operand.clone(),
             domain: domain.clone(),
+            resolved_max_count: None,
         };
         assert_eq!(
             choice_two.eligible(&state, &catalog, &entry_two).unwrap(),
@@ -3500,6 +3958,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand,
             domain,
+            resolved_max_count: None,
         };
         assert_eq!(
             choice_zero.eligible(&state, &catalog, &entry_zero).unwrap(),
@@ -3549,6 +4008,7 @@ mod tests {
             },
             count: 3,
             count_expr: None,
+            alternative_discard: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::ReturnToHand,
@@ -3802,6 +4262,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand,
             domain,
+            resolved_max_count: None,
         };
 
         let eligible = choice.eligible(&state, &catalog, &entry).unwrap();
@@ -3964,6 +4425,7 @@ mod tests {
             },
             count,
             count_expr: None,
+            alternative_discard: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Sacrifice,
@@ -4081,6 +4543,9 @@ mod tests {
                     max_count: 1,
                     destination: LibrarySearchDestination::Hand,
                     reveal: false,
+                    max_count_expr: None,
+                    ordered: false,
+                    exile_free_cast_this_turn: false,
                 },
             },
         };
@@ -4260,6 +4725,23 @@ mod tests {
                 top_count: Some(4),
             },
         );
+        let mut capped = tutor_def.clone();
+        capped.abilities[0].instructions = vec![Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    filter: LibraryCardFilter {
+                        types_all: vec![CardType::Creature], ..Default::default()
+                    },
+                    max_count: u16::MAX, max_count_expr: Some(AmountExpr::Fixed(2)),
+                    destination: LibrarySearchDestination::Hand,
+                    reveal: true, ordered: false, exile_free_cast_this_turn: false,
+                },
+            },
+        }];
+        let capped_catalog = fixture_catalog_v6_with_tokens(
+            vec![capped, orb_def.clone(), ashiok_def.clone(), mindcensor_def.clone(), filler_def.clone()],
+            vec![],
+        ).unwrap();
         let catalog = fixture_catalog_v6_with_tokens(
             vec![tutor_def, orb_def, ashiok_def, mindcensor_def, filler_def],
             vec![],
@@ -4354,6 +4836,25 @@ mod tests {
         assert!(orb_choice.domain.subjects().is_empty());
         assert!(!orb_choice.needs_choice(&orb_state, &catalog, &orb_entry).unwrap());
         orb_choice.validate(&orb_state, &catalog, &orb_entry).unwrap();
+        let mut prohibited = orb_state;
+        let capped_choice = PrivateChoice::begin(
+            &prohibited, &capped_catalog, &orb_entry, InstructionPath::flat(0).unwrap(),
+        ).unwrap();
+        assert!(capped_choice.domain.subjects().is_empty());
+        assert!(!capped_choice.needs_choice(&prohibited, &capped_catalog, &orb_entry).unwrap());
+        let before = crate::game::events::tail(&prohibited);
+        capped_choice.commit_prohibited_shuffle(&mut prohibited, &capped_catalog, &orb_entry).unwrap();
+        let rows = crate::game::events::events_after(&prohibited, before);
+        assert_eq!(rows.iter().filter(|e| matches!(e.kind,
+            crate::game::events::EventKind::LibraryShuffled { owner } if owner == p0
+        )).count(), 1);
+        assert!(rows.iter().any(|e| matches!(e.kind,
+            crate::game::events::EventKind::LibraryAction {
+                action: crate::game::events::LibraryActionKind::Search {
+                    searched: false, moved: 0, shuffled: true
+                }, ..
+            }
+        )));
 
         // Ashiok allows its controller to search, and prohibits opponents searching due to Ashiok's controller.
         let mut ashiok_cards = library_cards(p0, 6);
@@ -4686,6 +5187,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: PrivateOperand::Library(mulch),
             domain: domain.clone(),
+            resolved_max_count: None,
         };
         let mulch_eligible = mulch_choice.eligible(&state, &catalog, &entry).unwrap();
         assert_eq!(mulch_eligible.len(), 2);
@@ -4731,6 +5233,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: PrivateOperand::Library(benefaction),
             domain: domain.clone(),
+            resolved_max_count: None,
         };
         let ben_eligible = ben_choice.eligible(&state, &catalog, &entry).unwrap();
         assert_eq!(ben_eligible.len(), 2);
@@ -4762,6 +5265,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: PrivateOperand::Library(telling),
             domain: domain.clone(),
+            resolved_max_count: None,
         };
         match telling_choice
             .plan(vec![subjects[0], subjects[1], subjects[2]])
@@ -4798,6 +5302,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: PrivateOperand::Library(steelseeker),
             domain: domain.clone(),
+            resolved_max_count: None,
         };
         let steel_eligible = steel_choice.eligible(&state, &catalog, &entry).unwrap();
         assert_eq!(steel_eligible.len(), 2);
@@ -4852,6 +5357,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: var_operand,
             domain: var_domain,
+            resolved_max_count: None,
         };
         assert_eq!(var_choice.actor(), owner);
         assert_eq!(
@@ -4931,6 +5437,7 @@ mod tests {
                 remainder_order: RemainderOrder::Chosen,
             },
             domain: var_choice.domain.clone(),
+            resolved_max_count: None,
         };
         assert!(filtered_var.has_nonempty_variable_window());
         match filtered_var.plan(Vec::new()).unwrap() {
@@ -4979,6 +5486,7 @@ mod tests {
             path: InstructionPath::flat(0).unwrap(),
             operand: filtered_var.operand.clone(),
             domain: empty_domain,
+            resolved_max_count: None,
         };
         assert!(!empty_choice.has_nonempty_variable_window());
     }
@@ -5009,6 +5517,7 @@ mod tests {
                 divisor: 2,
                 rounding: RoundingMode::Down,
             }),
+            alternative_discard: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Sacrifice,
@@ -5222,5 +5731,275 @@ mod tests {
             }
             _ => panic!("expected Bob to be prompted after Alice is skipped"),
         }
+    }
+
+    #[test]
+    fn apnap_alternative_discard_offers_separate_qualifying_and_fallback_slots() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ManaColor, ManaCost,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "2".repeat(64);
+        let spell_id = "00000000-0000-0000-0000-000000000b01";
+        let basic_land_id = "00000000-0000-0000-0000-000000000b02";
+        let nonbasic_id = "00000000-0000-0000-0000-000000000b03";
+        let selection = ApnapSelection {
+            players: RecipientRef::Controller,
+            zone: ApnapZone::Hand,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            count: 1,
+            count_expr: None,
+            alternative_discard: Some(AlternativeDiscardSpec {
+                fallback_count: 2,
+                qualifying_queries: vec![ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    supertypes_all: vec!["basic".into()],
+                    types_any: vec![CardType::Land],
+                    token: Some(false),
+                    ..ObjectPredicate::default()
+                }],
+            }),
+            minimum: None,
+            hidden: true,
+            action: ApnapAction::Discard,
+        };
+        let make_def = |id: &str, name: &str, card_types: Vec<CardType>, basic: bool| {
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                legendary: false,
+                basic,
+                token: false,
+                subtypes: vec![],
+                power: None,
+                toughness: None,
+                keywords: vec![],
+                colors: vec![],
+                color_identity: vec![],
+                mana_cost: None,
+                aura_enchant: None,
+                abilities: vec![],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+        let mut spell_def = make_def(spell_id, "Thirst Test", vec![CardType::Instant], false);
+        spell_def.colors = vec![ManaColor::Blue];
+        spell_def.color_identity = vec![ManaColor::Blue];
+        spell_def.mana_cost = Some(ManaCost {
+            generic: 2,
+            colored: [0; 6],
+        });
+        spell_def.abilities = vec![AbilityDefinition {
+            id: format!("{spell_id}:spell"),
+            kind: AbilityKind::Spell,
+            targets: vec![],
+            instructions: vec![Operation::ChooseCardsApnap {
+                selection: selection.clone(),
+            }],
+            costs: None,
+            modes: vec![],
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: vec![],
+        }];
+        let make_land = |id: &str, name: &str, basic: bool, output: ManaColor| {
+            let mut land = make_def(id, name, vec![CardType::Land], basic);
+            if output != ManaColor::Colorless {
+                land.color_identity.push(output);
+            }
+            land.abilities.push(crate::game::artifacts::fixture_ability(
+                format!("{id}:mana"),
+                AbilityKind::Activated {
+                    activation: crate::game::artifacts::ActivationSpec::from_v1(output),
+                },
+                vec![],
+                vec![],
+            ));
+            land
+        };
+        let mut basic_def = make_land(basic_land_id, "Island", true, ManaColor::Blue);
+        basic_def.subtypes.push("island".into());
+        let nonbasic_def = make_land(nonbasic_id, "Reliquary Tower", false, ManaColor::Colorless);
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![spell_def, basic_def, nonbasic_def], vec![])
+                .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-alt-discard".into(),
+                seed: 23,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: basic_land_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: nonbasic_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: nonbasic_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let choice = match ApnapChoice::begin(
+            &state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+        )
+        .unwrap()
+        {
+            ApnapStep::AwaitingSeat(choice) => choice,
+            _ => panic!("expected Alice to be prompted for alternative discard"),
+        };
+        let slots = choice.slots(&state, &catalog, &entry).unwrap();
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].id, replies::ALTERNATIVE_DISCARD_QUALIFYING);
+        assert_eq!(slots[0].min, 0);
+        assert_eq!(slots[0].max, 1);
+        assert_eq!(slots[0].options.len(), 1);
+        assert_eq!(slots[1].id, replies::SELECTION_CARDS);
+        assert_eq!(slots[1].min, 0);
+        assert_eq!(slots[1].max, 2);
+        assert_eq!(slots[1].options.len(), 3);
+        let prompt = choice.prompt(&state, &catalog, &entry, SeatId(0)).unwrap();
+        assert_eq!(prompt.count, 2);
+        assert_eq!(prompt.observed.len(), 3);
+        // Without a qualifying basic land, only the 2-card fallback slot is offered.
+        let no_qual_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-alt-discard-fallback".into(),
+                seed: 24,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: nonbasic_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: nonbasic_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let fallback_choice = match ApnapChoice::begin(
+            &no_qual_state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+        )
+        .unwrap()
+        {
+            ApnapStep::AwaitingSeat(choice) => choice,
+            _ => panic!("expected Alice to be prompted for fallback discard"),
+        };
+        let fallback_slots = fallback_choice
+            .slots(&no_qual_state, &catalog, &entry)
+            .unwrap();
+        assert_eq!(fallback_slots.len(), 1);
+        assert_eq!(fallback_slots[0].id, replies::SELECTION_CARDS);
+        assert_eq!(fallback_slots[0].min, 2);
+        assert_eq!(fallback_slots[0].max, 2);
     }
 }

@@ -235,6 +235,18 @@ fn place_trigger(
             "Earlier native format cannot declare factored triggers",
         ));
     }
+    let record_distinct_source = if !modes.is_empty() {
+        let ability = trigger_ability(catalog, &trigger)?;
+        if ability.distinct_trigger_modes_this_turn() {
+            Some(trigger.source.ok_or_else(|| {
+                invalid_state("Distinct-this-turn modal trigger lost its source object")
+            })?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let reflexive_body = trigger.reflexive_body;
     let reflexive_paid_x = trigger.reflexive_paid_x;
     let object = StackObject {
@@ -264,6 +276,19 @@ fn place_trigger(
         let entry = top_stack_mut(state, stack.0, "Reflexive trigger lost its current stack item")?;
         entry.reflexive_body = reflexive_body;
         entry.reflexive_paid_x = reflexive_paid_x;
+    }
+    if let Some(source) = record_distinct_source {
+        let ability_id = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?
+            .object
+            .program
+            .ability
+            .clone()
+            .ok_or_else(|| {
+                invalid_state("Distinct-this-turn modal trigger lost its ability id")
+            })?;
+        for &mode in &modes {
+            state.record_distinct_trigger_mode(source, &ability_id, mode);
+        }
     }
     if !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty() {
         let entry = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?;

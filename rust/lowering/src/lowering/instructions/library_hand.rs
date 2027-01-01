@@ -42,6 +42,7 @@ use _np_rules_native::game::artifacts::object_predicate::{
 };
 use _np_rules_native::game::artifacts::recipient::OptionalControlled;
 use _np_rules_native::game::artifacts::{
+    AlternativeDiscardSpec,
     ApnapAction,
     ApnapSelection,
     ApnapZone,
@@ -1239,6 +1240,7 @@ fn lower_choose_cards_apnap_base(
     // On schema v6+, this closed target-independent controller discard may also
     // follow a targeted instruction in the same ability (e.g. Statute of Denial).
     if (targets.is_empty() || ctx.schema_version >= 6)
+        && !(ctx.schema_version >= 6 && map.get("count").is_some_and(Value::is_object))
         && exact_keys(
             map,
             &[
@@ -1478,35 +1480,48 @@ fn lower_choose_cards_apnap_base(
     {
         return Err(err("untargeted choose_cards_apnap does not accept targets"));
     }
-    let (count, count_expr) = {
-        let count_val = req_field(map, "count")?;
-        if count_val.is_object() {
-            if count_val.get("kind").and_then(Value::as_str) == Some("half_quantity") {
-                let expr =
-                    crate::lowering::quantities::lower_amount(count_val, ctx.schema_version)?;
-                (1u16, Some(expr))
-            } else {
-                let expr = crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(
-                    ctx, count_val,
-                )?;
-                if !crate::lowering::quantities::paid_object_activation::contains_paid_object_binding(&expr) {
-                    return Err(err(
-                        "choose_cards_apnap dynamic `count` supports only verified paid-object bindings or half_quantity",
-                    ));
-                }
-                (1u16, Some(expr))
-            }
-        } else {
-            let fixed = as_positive_u16(count_val)
-                .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
-            (fixed, None)
-        }
-    };
     let hidden = match map.get("hidden") {
         None => false,
         Some(v) => v
             .as_bool()
             .ok_or_else(|| err("choose_cards_apnap `hidden` must be a boolean"))?,
+    };
+    let (count, count_expr, alternative_discard) = {
+        let count_val = req_field(map, "count")?;
+        if count_val.is_object() {
+            match count_val.get("kind").and_then(Value::as_str) {
+                Some("half_quantity") => {
+                    let expr =
+                        crate::lowering::quantities::lower_amount(count_val, ctx.schema_version)?;
+                    (1u16, Some(expr), None)
+                }
+                Some("alternative_discard_count") => {
+                    let alt = lower_alternative_discard_count(
+                        count_val,
+                        zone,
+                        action,
+                        hidden,
+                        ctx.schema_version,
+                    )?;
+                    (1u16, None, Some(alt))
+                }
+                _ => {
+                    let expr = crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(
+                        ctx, count_val,
+                    )?;
+                    if !crate::lowering::quantities::paid_object_activation::contains_paid_object_binding(&expr) {
+                        return Err(err(
+                            "choose_cards_apnap dynamic `count` supports only verified paid-object bindings, half_quantity, or alternative_discard_count",
+                        ));
+                    }
+                    (1u16, Some(expr), None)
+                }
+            }
+        } else {
+            let fixed = as_positive_u16(count_val)
+                .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
+            (fixed, None, None)
+        }
     };
     let predicate = lower_object_predicate_ext(
         req_field(map, "predicate")?,
@@ -1524,6 +1539,7 @@ fn lower_choose_cards_apnap_base(
         predicate,
         count,
         count_expr,
+        alternative_discard,
         minimum: None,
         hidden,
         action,
@@ -1532,6 +1548,68 @@ fn lower_choose_cards_apnap_base(
         .validate()
         .map_err(|_| err("choose_cards_apnap failed ApnapSelection::validate"))?;
     Ok(Operation::ChooseCardsApnap { selection })
+}
+
+fn lower_alternative_discard_count(
+    value: &Value,
+    zone: ApnapZone,
+    action: ApnapAction,
+    hidden: bool,
+    schema_version: u16,
+) -> LoweringResult<AlternativeDiscardSpec> {
+    if schema_version < 6 {
+        return Err(err(
+            "alternative_discard_count requires schema version 6+",
+        ));
+    }
+    if zone != ApnapZone::Hand || action != ApnapAction::Discard || !hidden {
+        return Err(err(
+            "alternative_discard_count requires hidden hand discard",
+        ));
+    }
+    let map = value
+        .as_object()
+        .ok_or_else(|| err("alternative_discard_count must be an object"))?;
+    if !exact_keys(
+        map,
+        &["fallback_count", "kind", "qualifying_queries", "schema_version"],
+    ) {
+        return Err(err(
+            "alternative_discard_count has missing or unexpected fields",
+        ));
+    }
+    if as_u16(&map["schema_version"]) != Some(1) {
+        return Err(err("alternative_discard_count requires schema_version 1"));
+    }
+    let fallback_count = as_positive_u16(&map["fallback_count"]).ok_or_else(|| {
+        err("alternative_discard_count `fallback_count` must be a positive u16")
+    })?;
+    let raw_queries = map["qualifying_queries"]
+        .as_array()
+        .filter(|items| !items.is_empty())
+        .ok_or_else(|| {
+            err("alternative_discard_count requires non-empty `qualifying_queries`")
+        })?;
+    let mut qualifying_queries = Vec::with_capacity(raw_queries.len());
+    for raw in raw_queries {
+        qualifying_queries.push(lower_object_predicate_ext(
+            raw,
+            Some(&[Zone::Hand]),
+            None,
+            None,
+            schema_version,
+            true,
+            true,
+            true,
+        )?);
+    }
+    let spec = AlternativeDiscardSpec {
+        fallback_count,
+        qualifying_queries,
+    };
+    spec.validate()
+        .map_err(|_| err("alternative_discard_count failed validation"))?;
+    Ok(spec)
 }
 
 pub(super) fn lower_discard_all(
@@ -1620,6 +1698,7 @@ fn object_predicate_to_library_card_filter(
         is_source_attached_object,
         damage_history,
         literal_name,
+        target_predicate,
     } = predicate;
 
     if zones != &[Zone::Hand] {
@@ -1659,6 +1738,7 @@ fn object_predicate_to_library_card_filter(
         || *exclude_attached_object
         || is_source_attached_object.is_some()
         || damage_history.is_some()
+        || target_predicate.is_some()
     {
         return Err(err(
             "put_card_from_hand predicate uses a field not representable by LibraryCardFilter",
@@ -1935,10 +2015,38 @@ mod tests {
             }
         );
 
+        let life_count = json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "current_controller_life_effect_amount", "coefficient": 1, "schema_version": 1 }
+        });
+        let mut life_derivs = Vec::new();
+        assert_eq!(
+            lower_mill_base(
+                &ctx,
+                life_count.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut life_derivs,
+            )
+            .expect("current_controller_life_effect_amount mill lowers"),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAmount {
+                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery {
+                        quantity: _np_rules_native::game::artifacts::quantity::QueryQuantity {
+                            domain: _np_rules_native::game::artifacts::quantity::QueryDomain::ControllerLifeTotal,
+                            predicate: _np_rules_native::game::artifacts::object_predicate::ObjectPredicate::default(),
+                            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                        },
+                        read: _np_rules_native::game::artifacts::quantity::ObjectRead::Current,
+                    },
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }
+        );
+
         let dynamic_counts = [
             json!({ "kind": "scalar_effect_amount", "origin": "source_characteristic", "characteristic": "power", "coefficient": 1, "schema_version": 1 }),
             json!({ "kind": "public_query_effect_amount", "coefficient": 1, "quantity": { "kind": "count" }, "schema_version": 1 }),
-            json!({ "kind": "current_controller_life_effect_amount", "coefficient": 1, "schema_version": 1 }),
             json!("$context.amount"),
         ];
         for count in dynamic_counts {
@@ -2413,5 +2521,273 @@ mod tests {
             LoweringError::native(search_search_library_ext::WRONG_PARTNER_SEARCH_VARIANT_ERR),
         );
         assert_eq!(chosen.message, "sibling detail");
+    }
+
+    #[test]
+    fn lower_choose_cards_apnap_lowers_alternative_discard_and_felothar_shapes() {
+        use _np_rules_native::game::artifacts::Keyword;
+        use _np_rules_native::game::artifacts::cost::CostSlotId;
+        use _np_rules_native::game::artifacts::quantity::{
+            AmountExpr, BoundAmountRef, PaidObjectCharacteristic,
+        };
+
+        let (record, program) = make_mill_ctx_data("permanent.enter.self", "battlefield");
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let mut derivs = Vec::new();
+        let hand_pred = json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": ["hand"]
+        });
+
+        // Steamcore Scholar shape: instant OR sorcery OR creature with flying.
+        let scholar = json!({
+            "actor": "$controller",
+            "count": {
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [
+                    { "types_any": ["instant"], "token": false, "zones": ["hand"] },
+                    { "types_any": ["sorcery"], "token": false, "zones": ["hand"] },
+                    { "keywords_all": ["flying"], "types_any": ["creature"], "token": false, "zones": ["hand"] }
+                ],
+                "schema_version": 1
+            },
+            "hidden": true,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": hand_pred,
+            "prompt": "Choose the required card(s) to discard.",
+            "then": "discard",
+            "zone": "hand"
+        });
+        let Operation::ChooseCardsApnap { selection } = lower_choose_cards_apnap(
+            &ctx,
+            scholar.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("Steamcore Scholar alternative discard lowers") else {
+            panic!("expected ChooseCardsApnap");
+        };
+        let alt = selection.alternative_discard.expect("alternative_discard set");
+        assert_eq!(alt.fallback_count, 2);
+        assert_eq!(alt.qualifying_queries.len(), 3);
+        assert_eq!(alt.qualifying_queries[2].keywords_all, vec![Keyword::Flying]);
+        assert_eq!(alt.qualifying_queries[2].token, Some(false));
+
+        for hidden in [json!(false), json!("true")] {
+            let mut bad = scholar.clone();
+            bad["hidden"] = hidden;
+            assert!(
+                lower_choose_cards_apnap(&ctx, bad.as_object().unwrap(), &[], &mut derivs).is_err()
+            );
+        }
+
+        // Arm-Mounted Anchor shape: subtype pirate with nullable/empty fields.
+        let anchor = json!({
+            "actor": "$controller",
+            "count": {
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [{
+                    "colorless": null,
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_subtypes": [],
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "state_predicate": null,
+                    "subtypes_all": [],
+                    "subtypes_any": ["pirate"],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": false,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": ["hand"]
+                }],
+                "schema_version": 1
+            },
+            "hidden": true,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": hand_pred,
+            "prompt": "Choose the required card(s) to discard.",
+            "then": "discard",
+            "zone": "hand"
+        });
+        let Operation::ChooseCardsApnap { selection: anchor_sel } = lower_choose_cards_apnap(
+            &ctx,
+            anchor.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("Arm-Mounted Anchor alternative discard lowers") else {
+            panic!("expected ChooseCardsApnap");
+        };
+        assert_eq!(
+            anchor_sel.alternative_discard.unwrap().qualifying_queries[0].subtypes_any,
+            vec!["pirate".to_string()]
+        );
+
+        // Thirst for Discovery shape: basic land.
+        let discovery = json!({
+            "actor": "$controller",
+            "count": {
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [{
+                    "supertypes_all": ["basic"],
+                    "types_any": ["land"],
+                    "token": false,
+                    "zones": ["hand"]
+                }],
+                "schema_version": 1
+            },
+            "hidden": true,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": hand_pred,
+            "prompt": "Choose the required card(s) to discard.",
+            "then": "discard",
+            "zone": "hand"
+        });
+        let Operation::ChooseCardsApnap { selection: disc_sel } = lower_choose_cards_apnap(
+            &ctx,
+            discovery.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("Thirst for Discovery alternative discard lowers") else {
+            panic!("expected ChooseCardsApnap");
+        };
+        assert_eq!(
+            disc_sel.alternative_discard.unwrap().qualifying_queries[0].supertypes_all,
+            vec!["basic".to_string()]
+        );
+
+        // Schema v5 rejects alternative_discard_count.
+        let ctx_v5 = LoweringContext::new(&record, &program, 5)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(lower_choose_cards_apnap(
+            &ctx_v5,
+            scholar.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .is_err());
+
+        // Malformed alternative_discard_count fails closed.
+        for bad_count in [
+            json!({
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [{ "types_any": ["artifact"], "zones": ["hand"] }],
+                "schema_version": 2
+            }),
+            json!({
+                "fallback_count": 0,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [{ "types_any": ["artifact"], "zones": ["hand"] }],
+                "schema_version": 1
+            }),
+            json!({
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [],
+                "schema_version": 1
+            }),
+            json!({
+                "fallback_count": 2,
+                "kind": "alternative_discard_count",
+                "qualifying_queries": [{ "types_any": ["artifact"], "zones": ["hand"] }],
+                "schema_version": 1,
+                "extra": true
+            }),
+        ] {
+            let mut bad = scholar.clone();
+            bad["count"] = bad_count;
+            assert!(lower_choose_cards_apnap(&ctx, bad.as_object().unwrap(), &[], &mut derivs).is_err());
+        }
+
+        // Felothar the Steadfast shape: dynamic paid_activation_creature_stat falls
+        // through the V5 closed fast path on schema v6+.
+        let mut act_program = program.clone();
+        act_program.abilities[0].event = "activate".to_string();
+        act_program.abilities[0].cost_schema = Some(json!({
+            "choices": [{
+                "k": "sacrifice_one",
+                "n": 1,
+                "other": 1,
+                "q": {
+                    "controller": "$actor",
+                    "types_any": ["creature"],
+                    "zones": ["battlefield"]
+                },
+                "z": "battlefield"
+            }]
+        }));
+        let act_ctx = LoweringContext::new(&record, &act_program, 6)
+            .for_ability(&act_program.abilities[0])
+            .unwrap();
+        let felothar = json!({
+            "actor": "$controller",
+            "count": {
+                "binding_id": null,
+                "characteristic": "power",
+                "coefficient": 1,
+                "history_fact": null,
+                "kind": "scalar_effect_amount",
+                "origin": "paid_activation_creature_stat",
+                "schema_version": 13
+            },
+            "hidden": true,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": hand_pred,
+            "prompt": "Choose the required card(s) to discard.",
+            "then": "discard",
+            "zone": "hand"
+        });
+        let Operation::ChooseCardsApnap { selection: fel_sel } = lower_choose_cards_apnap(
+            &act_ctx,
+            felothar.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("Felothar dynamic discard count lowers on v6") else {
+            panic!("expected ChooseCardsApnap");
+        };
+        assert!(fel_sel.alternative_discard.is_none());
+        assert_eq!(fel_sel.count, 1);
+        assert_eq!(
+            fel_sel.count_expr,
+            Some(AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: CostSlotId(0),
+                characteristic: PaidObjectCharacteristic::Power,
+            }))
+        );
     }
 }

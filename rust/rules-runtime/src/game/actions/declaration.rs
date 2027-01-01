@@ -5,7 +5,7 @@ use super::payment::{Price, invalid_selection, number_range_slot, single_number}
 use super::{cast_costs::CastQuote, choice_values, funding};
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::cast_permissions::CastMethod;
-use crate::game::artifacts::cost::{CasualtyPayment, ConspirePayment, CostSpec, DeclaredAddon};
+use crate::game::artifacts::cost::{AnnouncedXLimit, CasualtyPayment, ConspirePayment, CostSpec, DeclaredAddon};
 use crate::game::state::{ObjectRef, Player, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
@@ -56,16 +56,43 @@ pub(super) fn is_casualty_slot(id: &str) -> bool {
             .is_some_and(|idx| idx > 0 && casualty_slot_name(idx) == id)
 }
 
-#[allow(dead_code)]
 pub(super) fn is_splice_slot(id: &str) -> bool {
     id == SPLICE_SLOT
+}
+
+pub(super) fn splice_cost_slot_name(source: ObjectRef) -> String {
+    format!("splice_cost_{}", source.id.0)
+}
+
+pub(super) fn is_splice_cost_slot(id: &str) -> bool {
+    id.strip_prefix("splice_cost_")
+        .and_then(|rest| rest.parse::<u64>().ok())
+        .is_some_and(|raw| id == format!("splice_cost_{raw}"))
+}
+
+pub(super) fn splice_target_slot_name(source: ObjectRef, index: usize) -> String {
+    format!("splice_target_{}_{index}", source.id.0)
+}
+
+pub(super) fn is_splice_target_slot(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix("splice_target_") else {
+        return false;
+    };
+    let Some((card_raw, idx_raw)) = rest.split_once('_') else {
+        return false;
+    };
+    card_raw.parse::<u64>().ok().is_some_and(|card| {
+        idx_raw
+            .parse::<usize>()
+            .ok()
+            .is_some_and(|idx| id == format!("splice_target_{card}_{idx}"))
+    })
 }
 
 /// Read ordered distinct hand-card splice sources from `selection`.
 ///
 /// CR 702.47a: each distinct card with splice in hand may be revealed once
 /// when announcing an eligible host spell; announcement order is preserved.
-#[allow(dead_code)]
 pub(super) fn read_splice_sources(selection: &Selection) -> Result<Vec<ObjectRef>, Error> {
     let mut seen = std::collections::BTreeSet::new();
     let mut sources = Vec::new();
@@ -204,10 +231,14 @@ impl Terms {
         complete: bool,
     ) -> Result<Self, Error> {
         let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.has_announced_x_life());
+        let x_min = spec.map_or(0, |cost| cost.x_min);
         let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
         let entwine_allowed = spec.is_some_and(|cost| cost.entwine.is_some());
         let announced_x = if x_allowed {
             match single_number(selection, X_SLOT, "An admitted exact X is required")? {
+                Some(value) if complete && value < u32::from(x_min) => {
+                    return Err(invalid_selection("Announced X is below the required minimum"));
+                }
                 Some(value) => Some(value),
                 None if !complete => Some(0),
                 None => return Err(invalid_selection("An admitted exact X is required")),
@@ -300,6 +331,14 @@ impl Terms {
     }
 
     pub(super) fn price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
+        self.price_with_extra_mana(quote, &[])
+    }
+
+    pub(super) fn price_with_extra_mana(
+        self,
+        quote: &CastQuote<'_>,
+        extra_mana: &[crate::game::artifacts::ManaCost],
+    ) -> Result<Price, Error> {
         let spec = quote.ability.costs.as_ref();
         let mut price = quote.before_reduction;
         if let Some(cost) = spec {
@@ -341,29 +380,76 @@ impl Terms {
                 "This spell does not admit declared additional price terms",
             ));
         }
-        Ok(price.reduce_generic(quote.reduction))
+        // CR 601.2f: splice mana is an additional cost applied before generic reductions.
+        for added in extra_mana {
+            price = price.add_fixed(added);
+        }
+        Ok(super::cast_costs::apply_generic_reduction(price, quote.reduction))
     }
 
     pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
+        self.checked_price_with_extra_mana(quote, &[])
+    }
+
+    pub(super) fn checked_price_with_extra_mana(
+        self,
+        quote: &CastQuote<'_>,
+        extra_mana: &[crate::game::artifacts::ManaCost],
+    ) -> Result<Price, Error> {
         if quote.path.method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0) {
             return Err(invalid_selection(
                 "This fixed alternate price requires X to be zero",
             ));
         }
-        self.price(quote)
+        self.price_with_extra_mana(quote, extra_mana)
     }
 
+    #[allow(dead_code)]
     pub(super) fn checked_discounted_price(
         self,
         quote: &CastQuote<'_>,
         discount: &super::cast_paths::AdditionalCastDiscount,
     ) -> Result<Price, Error> {
-        let base = self.checked_price(quote)?;
+        self.checked_discounted_price_with_extra_mana(quote, &[], discount)
+    }
+
+    pub(super) fn checked_discounted_price_with_extra_mana(
+        self,
+        quote: &CastQuote<'_>,
+        extra_mana: &[crate::game::artifacts::ManaCost],
+        discount: &super::cast_paths::AdditionalCastDiscount,
+    ) -> Result<Price, Error> {
+        let base = self.checked_price_with_extra_mana(quote, extra_mana)?;
         if discount.generic_reduction == 0 && discount.colored_reduction == [0; 6] {
             return Ok(base);
         }
         base.apply_discount(discount.generic_reduction, discount.colored_reduction)
     }
+}
+
+pub(super) fn x_limit_cap(state: &State, limit: AnnouncedXLimit) -> u32 {
+    match limit {
+        AnnouncedXLimit::PlayersInGame => state
+            .live_seats()
+            .count()
+            .min(u32::MAX as usize) as u32,
+    }
+}
+
+pub(super) fn validate_x_limit(
+    state: &State,
+    spec: Option<&CostSpec>,
+    announced_x: Option<u32>,
+) -> Result<(), Error> {
+    if let (Some(limit), Some(x)) = (spec.and_then(|cost| cost.x_limit), announced_x) {
+        let cap = x_limit_cap(state, limit);
+        if x > cap {
+            return Err(invalid_selection(
+                "The announced X exceeds the spell's upper bound",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct OfferedPrice {
@@ -421,10 +507,13 @@ pub(super) fn offer(
             .max(0)
             / i64::from(spec.x_units))
             .min(i64::from(u32::MAX)) as u32;
+        let limit_cap = spec
+            .x_limit
+            .map_or(u32::MAX, |limit| x_limit_cap(state, limit));
         // The closed fixed price has no X-dependent reducers or targets.
         // Compute an optimistic numeric bound, then prove its feasible prefix.
         let high = if quote.path.method == CastMethod::Printed {
-            capacity
+            capacity.min(limit_cap)
         } else {
             0
         };
@@ -1310,5 +1399,47 @@ mod tests {
             addon_bound(&s4, &quote, p4, &catalog, &[], Terms::default(), None).unwrap(),
             2
         );
+    }
+
+    #[test]
+    fn players_in_game_x_limit_caps_offer_and_rejects_excess_x() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{Fixture, FixturePlayer, GameConfig, SeatId};
+
+        let catalog = fixture_catalog_v6(vec![]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "x-limit-players-in-game".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "p0".into(), life: 20 },
+                    FixturePlayer { label: "p1".into(), life: 20 },
+                    FixturePlayer { label: "p2".into(), life: 20 },
+                    FixturePlayer { label: "p3".into(), life: 20 },
+                ],
+                cards: vec![],
+            },
+        )
+        .unwrap();
+        let spec = CostSpec {
+            x_units: 1,
+            x_limit: Some(AnnouncedXLimit::PlayersInGame),
+            ..CostSpec::default()
+        };
+        assert!(spec.validate().is_ok());
+        assert!(spec.requires_v6());
+        assert_eq!(x_limit_cap(&state, AnnouncedXLimit::PlayersInGame), 4);
+        assert!(validate_x_limit(&state, Some(&spec), Some(4)).is_ok());
+        assert!(validate_x_limit(&state, Some(&spec), Some(5)).is_err());
+        assert!(validate_x_limit(&state, Some(&spec), Some(0)).is_ok());
+
+        // Eliminated players do not count toward PlayersInGame (CR 102.1).
+        state.player_mut(SeatId(3)).unwrap().in_game = false;
+        assert_eq!(x_limit_cap(&state, AnnouncedXLimit::PlayersInGame), 3);
+        assert!(validate_x_limit(&state, Some(&spec), Some(3)).is_ok());
+        assert!(validate_x_limit(&state, Some(&spec), Some(4)).is_err());
     }
 }

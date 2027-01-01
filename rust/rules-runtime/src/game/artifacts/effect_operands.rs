@@ -100,12 +100,29 @@ pub(crate) fn normalize_with_controller_damage_authority(
                         DamageAuthority::FixedSetSource
                     }
                 }
-                RecipientRef::ContextPlayer => DamageAuthority::FixedSetSource,
+                RecipientRef::ContextPlayer | RecipientRef::OccurrenceController => {
+                    DamageAuthority::FixedSetSource
+                }
                 RecipientRef::TargetController { .. } => DamageAuthority::TargetedSource,
                 _ => return Err(invalid("damage source lost its authorized recipient")),
             };
             CanonicalEffect::Damage(DamageOperand {
                 amount: Magnitude::Fixed(amount),
+                recipients: vec![recipient],
+                source: authority,
+            })
+        }
+        Operation::DamageToAmount { amount, recipient } => {
+            let authority = match recipient {
+                RecipientRef::ContextPlayer => DamageAuthority::FixedSetSource,
+                _ => {
+                    return Err(invalid(
+                        "damage-to-amount source lost its authorized recipient",
+                    ));
+                }
+            };
+            CanonicalEffect::Damage(DamageOperand {
+                amount: Magnitude::Expression(amount),
                 recipients: vec![recipient],
                 source: authority,
             })

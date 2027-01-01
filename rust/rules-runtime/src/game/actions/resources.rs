@@ -248,6 +248,12 @@ impl SpendContext {
             ManaSpendRestriction::AbilitySubtypesAny(subtypes) => {
                 self.allows_ability_subtypes_any(subtypes)
             }
+            ManaSpendRestriction::ChosenMonocoloredSpell => false,
+            ManaSpendRestriction::MonocoloredSpellOfColor(color) => {
+                matches!(self.purpose, SpendPurpose::Spell)
+                    && *color != ManaColor::Colorless
+                    && self.colors == mana_color_bit(*color)
+            }
             ManaSpendRestriction::AnyOf(restrictions) => {
                 restrictions.iter().any(|item| self.permits_restriction(item))
             }
@@ -316,6 +322,12 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
             ManaSpendRestriction::AbilitySubtypesAny(_) => Err(
                 "AbilitySubtypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
+            ManaSpendRestriction::ChosenMonocoloredSpell => Err(
+                "ChosenMonocoloredSpell mana restriction is not representable in Copy ManaSpendRule",
+            ),
+            ManaSpendRestriction::MonocoloredSpellOfColor(_) => Err(
+                "MonocoloredSpellOfColor mana restriction is not representable in Copy ManaSpendRule",
+            ),
             ManaSpendRestriction::AnyOf(_) => {
                 Err("AnyOf mana restriction is not representable in Copy ManaSpendRule")
             }
@@ -365,6 +377,10 @@ impl SpendScope {
 /// snow+restricted intersections stay exact without double-counting.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Funds {
+    // A payment window has one purpose. Its eligible restricted units share
+    // a selectable tier, while unmatched lots can only satisfy reserve.
+    bound_scope: Option<SpendScope>,
+    unavailable: Pool,
     total: Pool,
     creature_only: Pool,
     snow_unrestricted: Pool,
@@ -381,6 +397,8 @@ impl Funds {
     pub(super) fn ordinary(total: Pool) -> Self {
         Self {
             total,
+            bound_scope: None,
+            unavailable: [0; 6],
             creature_only: [0; 6],
             snow_unrestricted: [0; 6],
             snow_creature_only: [0; 6],
@@ -417,10 +435,37 @@ impl Funds {
         }
         Ok(Self {
             total: total.map(i64::from),
+            bound_scope: None,
+            unavailable: [0; 6],
             creature_only: creature_only.map(i64::from),
             snow_unrestricted: snow_unrestricted.map(i64::from),
             snow_creature_only: snow_creature_only.map(i64::from),
         })
+    }
+
+    pub(super) fn bind_scope(
+        mut self,
+        scope: SpendScope,
+        eligible: ManaBundle,
+    ) -> Result<Self, Error> {
+        for (color, units) in eligible.into_iter().enumerate() {
+            let units = i64::from(units);
+            if units > self.creature_only[color] || self.snow_creature_only[color] > units {
+                return Err(Error::new(ErrorCode::InvalidState, "Invalid eligible mana tier"));
+            }
+            self.unavailable[color] = self.creature_only[color] - units;
+            self.creature_only[color] = units;
+        }
+        self.bound_scope = Some(scope);
+        Ok(self)
+    }
+
+    fn allows_tier(self, scope: SpendScope) -> bool {
+        self.bound_scope.map_or_else(|| scope.allows_restricted(), |bound| bound == scope)
+    }
+
+    pub(super) fn has_eligible_restricted(self, scope: SpendScope) -> bool {
+        self.allows_tier(scope) && self.creature_only != [0; 6]
     }
 
     pub(super) fn total(self) -> Pool {
@@ -428,7 +473,7 @@ impl Funds {
     }
 
     pub(super) fn has_restricted(self) -> bool {
-        self.creature_only != [0; 6]
+        self.creature_only != [0; 6] || self.unavailable != [0; 6]
     }
 
     pub(super) fn snow_total(self) -> Pool {
@@ -436,7 +481,7 @@ impl Funds {
     }
 
     pub(super) fn snow_spendable(self, scope: SpendScope, reserve: Pool) -> Option<Pool> {
-        let allow_restricted = scope.allows_restricted();
+        let allow_restricted = self.allows_tier(scope);
         let mut spendable = [0; 6];
         for (color, amount) in spendable.iter_mut().enumerate() {
             let reserve = reserve[color];
@@ -454,7 +499,7 @@ impl Funds {
     }
 
     fn unrestricted(self, color: usize) -> i64 {
-        self.total[color] - self.creature_only[color]
+        self.total[color] - self.creature_only[color] - self.unavailable[color]
     }
 
     /// Add only output actually computed by the shared mana production owner.
@@ -490,17 +535,21 @@ impl Funds {
             self.total[color] -= 1;
         }
         for (units, restriction, snow) in lots {
-            // Quote-solver gap: only `CreatureSpellOnly` is tracked as a fast-tier
-            // bit here; other restrictions (including `AnyOf`) need dedicated
-            // quote-solver tracking before relying on quote enforcement.
-            let restricted = restriction == Some(ManaSpendRestriction::CreatureSpellOnly);
+            let denied = restriction.as_ref().is_some_and(|rule| {
+                self.bound_scope.map_or_else(
+                    || *rule != ManaSpendRestriction::CreatureSpellOnly,
+                    |scope| !scope.permits_restriction(rule),
+                )
+            });
             for (color, amount) in units.into_iter().enumerate() {
                 let amount = i64::from(amount);
                 self.total[color] = self.total[color].checked_add(amount)?;
                 if self.total[color] > i64::from(u32::MAX) {
                     return None;
                 }
-                if restricted {
+                if denied {
+                    self.unavailable[color] += amount;
+                } else if restriction.is_some() {
                     self.creature_only[color] += amount;
                     if snow {
                         self.snow_creature_only[color] += amount;
@@ -517,7 +566,7 @@ impl Funds {
     /// to meet reserve, but it cannot contribute to the cost itself.
     pub(super) fn spendable(self, scope: SpendScope, reserve: Pool) -> Option<Pool> {
         let ctx = scope.context();
-        let allow_restricted = scope.allows_restricted();
+        let allow_restricted = self.allows_tier(scope);
         let mut spendable = [0; 6];
         for (color, amount) in spendable.iter_mut().enumerate() {
             let reserve = reserve[color];
@@ -531,7 +580,7 @@ impl Funds {
                     self.snow_unrestricted[color]
                 }
             } else if allow_restricted {
-                self.total[color]
+                self.total[color] - self.unavailable[color]
             } else {
                 self.unrestricted(color)
             };
@@ -677,7 +726,7 @@ impl Funds {
         let (unrestricted, ceiling) = if ctx.requires_snow {
             (
                 self.snow_unrestricted[color],
-                if scope.allows_restricted() {
+                if self.allows_tier(scope) {
                     self.snow_creature_only[color]
                 } else {
                     0
@@ -686,7 +735,7 @@ impl Funds {
         } else {
             (
                 self.unrestricted(color),
-                if scope.allows_restricted() {
+                if self.allows_tier(scope) {
                     self.creature_only[color]
                 } else {
                     0
@@ -742,6 +791,34 @@ mod tests {
     const GREEN_UNIT: ManaBundle = [0, 0, 0, 0, 1, 0];
     const GREEN_I64: Pool = [0, 0, 0, 0, 1, 0];
     const SIMIC: ManaBundle = [0, 1, 0, 0, 1, 0];
+
+    #[test]
+    fn same_color_mana_preserves_scope_snow_and_reserve_for_funding_steps() {
+        let rule = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()]),
+            ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".into()]),
+        ]);
+        let spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false);
+        let ability = SpendContext::activated_ability([CardType::Creature]);
+        for (context, legal) in [
+            (spell.with_subtypes(["dragon"]), true),
+            (spell.with_subtypes(["elf"]), false),
+            (ability.with_subtypes(["dragon"]), true),
+            (ability.with_subtypes(["elf"]), false),
+            (SpendContext::RESOLUTION, false),
+        ] {
+            let scope = SpendScope::Context(context);
+            let funds = Funds::ordinary(GREEN_I64).bind_scope(scope, [0; 6]).unwrap()
+                .after_lots(None, [(GREEN_UNIT, Some(rule.clone()), true)]).unwrap();
+            assert_eq!(funds.total()[GREEN], 2);
+            assert_eq!(funds.spendable(scope, [0; 6]).unwrap()[GREEN], if legal { 2 } else { 1 });
+            assert_eq!(funds.snow_spendable(scope, [0; 6]).unwrap()[GREEN], i64::from(legal));
+            assert_eq!(funds.spendable(scope, GREEN_I64).unwrap()[GREEN], 1);
+            let mut explicit = [None; 6];
+            explicit[GREEN] = Some(1);
+            assert_eq!(funds.allocate(scope, GREEN_I64, [0; 6], explicit).is_some(), legal);
+        }
+    }
 
     #[test]
     fn creature_only_output_is_not_the_seed_of_a_paid_mana_activation() {
@@ -1074,5 +1151,41 @@ mod tests {
         assert!(!SpendContext::OTHER.permits_restriction(&union));
         assert!(ManaSpendRule::try_from(ability_dragon).is_err());
         assert!(ManaSpendRule::try_from(union).is_err());
+    }
+
+    #[test]
+    fn monocolored_spell_of_color_restriction_enforces_exact_single_color() {
+        let unbound = ManaSpendRestriction::ChosenMonocoloredSpell;
+        let red_only = ManaSpendRestriction::MonocoloredSpellOfColor(ManaColor::Red);
+
+        let mono_red = SpendContext::spell(
+            [CardType::Creature],
+            [ManaColor::Red],
+            Zone::Hand,
+            false,
+        );
+        let mono_blue = SpendContext::spell(
+            [CardType::Instant],
+            [ManaColor::Blue],
+            Zone::Hand,
+            false,
+        );
+        let gruul = SpendContext::spell(
+            [CardType::Creature],
+            [ManaColor::Red, ManaColor::Green],
+            Zone::Hand,
+            false,
+        );
+        let colorless = SpendContext::spell([CardType::Artifact], [], Zone::Hand, false);
+        let ability = SpendContext::activated_ability([CardType::Artifact]);
+
+        assert!(mono_red.permits_restriction(&red_only));
+        assert!(!mono_blue.permits_restriction(&red_only));
+        assert!(!gruul.permits_restriction(&red_only));
+        assert!(!colorless.permits_restriction(&red_only));
+        assert!(!ability.permits_restriction(&red_only));
+        assert!(!mono_red.permits_restriction(&unbound));
+        assert!(ManaSpendRule::try_from(unbound).is_err());
+        assert!(ManaSpendRule::try_from(red_only).is_err());
     }
 }

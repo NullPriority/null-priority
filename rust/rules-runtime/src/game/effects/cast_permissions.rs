@@ -1251,6 +1251,119 @@ pub fn split_second_granted_active(
     })
 }
 
+/// Execute non-zone-change `Operation::GrantCastPermission` variants.
+///
+/// `LinkedSubtypeDeathCast { phase: Exile }` runs through the ordinary
+/// `start_zone_change` / `finish_zone_change` pipeline in `effects.rs`.
+pub(crate) fn execute_grant_cast_permission(
+    state: &mut crate::game::state::State,
+    catalog: &crate::game::artifacts::Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    grant: &crate::game::artifacts::instruction::CastPermissionGrant,
+) -> Result<super::EffectProgress, crate::game::wire::Error> {
+    use crate::game::artifacts::instruction::{
+        CastPermissionGrant, LinkedDeathCastPhase, TemporaryCastTimingScope,
+    };
+    use crate::game::wire::Target;
+
+    if catalog.schema_version() < 6 {
+        return Err(super::invalid_state(
+            "grant_cast_permission requires artifact schema 6",
+        ));
+    }
+    let actor = entry.object.controller;
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Ok(super::completed(false));
+    }
+    match grant {
+        CastPermissionGrant::TemporaryTiming {
+            scope,
+            until_controller_next_turn,
+        } => {
+            let chosen_subtype = if *scope == TemporaryCastTimingScope::NextChosenType {
+                let Some(source) = entry.object.source else {
+                    return Ok(super::completed(true));
+                };
+                let Some(chosen) = state.chosen_creature_type(source).map(str::to_owned) else {
+                    return Ok(super::completed(true));
+                };
+                Some(chosen)
+            } else {
+                None
+            };
+            state
+                .grant_temporary_cast_timing(
+                    actor,
+                    *scope,
+                    chosen_subtype,
+                    *until_controller_next_turn,
+                )
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::OneOwnedGraveyardCreature => {
+            let Some(source) = entry.object.source else {
+                return Ok(super::completed(false));
+            };
+            state
+                .grant_one_owned_graveyard_creature_cast(actor, source)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::OwnedGraveyardCard { target, types_any } => {
+            let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target))
+            else {
+                return Ok(super::completed(false));
+            };
+            let Ok(card) = state.object(*object) else {
+                return Ok(super::completed(false));
+            };
+            if card.zone != Zone::Graveyard || card.owner != actor || card.face_down {
+                return Ok(super::completed(false));
+            }
+            let Some(card_def) = catalog.card(&card.definition) else {
+                return Ok(super::completed(false));
+            };
+            if !types_any.iter().any(|&ty| card_def.has_type(ty)) {
+                return Ok(super::completed(false));
+            }
+            state
+                .grant_resolution_graveyard_cast(
+                    actor, *object, false, false, false, false, false, true,
+                )
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::LibraryTopLifePlayTurn => {
+            let Some(source) = entry.object.source else {
+                return Ok(super::completed(false));
+            };
+            state
+                .grant_library_top_life_play_turn(actor, source)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::LinkedSubtypeDeathCast {
+            phase: LinkedDeathCastPhase::Grant,
+            ..
+        } => {
+            let Some(source) = entry.object.source else {
+                return Ok(super::completed(false));
+            };
+            state
+                .grant_linked_exile_creature_cast(actor, source)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::LinkedSubtypeDeathCast {
+            phase: LinkedDeathCastPhase::Exile,
+            ..
+        } => Err(super::invalid_state(
+            "linked subtype death exile must execute via start_zone_change",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

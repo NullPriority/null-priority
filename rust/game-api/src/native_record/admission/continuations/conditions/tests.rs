@@ -1,7 +1,7 @@
 use std::io;
 
 use _np_rules_native::game::artifacts::object_predicate::{
-    ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound,
+    ManaValueFilter, ObjectPredicate, ObjectStatePredicate, TargetPredicateFilter, PowerBound,
 };
 use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
@@ -889,6 +889,18 @@ fn public_source_counter_commander_attached_counter_absence_and_mana_value_condi
     );
 
     // Unsupported predicate axis (`power`) and unmodeled `goaded` fail closed
+    let devotion = PublicCondition::ControllerDevotionAtLeastLibrarySize {
+        color: ManaColor::Blue,
+    };
+    validate_public_condition(&devotion).expect("valid colored devotion condition");
+    let error = evaluate_restored_public_condition(&devotion, &admitted, &facts, "cmd", None, None)
+        .expect_err("restored facts cannot evaluate devotion");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert!(error.to_string().contains("controller_devotion_at_least_library_size"));
+    assert!(validate_public_condition(&PublicCondition::ControllerDevotionAtLeastLibrarySize {
+        color: ManaColor::Colorless,
+    }).is_err());
+
     let power_cond = PublicCondition::ObjectMatches {
         subject: ConditionSubject::Source,
         predicate: ObjectPredicate {
@@ -899,6 +911,21 @@ fn public_source_counter_commander_attached_counter_absence_and_mana_value_condi
     };
     assert_eq!(
         evaluate_restored_public_condition(&power_cond, &admitted, &facts, "cmd", None, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+
+    let target_cond = PublicCondition::ObjectMatches {
+        subject: ConditionSubject::Source,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            target_predicate: Some(TargetPredicateFilter::ControllerControlsIsland),
+            ..ObjectPredicate::default()
+        },
+    };
+    assert_eq!(
+        evaluate_restored_public_condition(&target_cond, &admitted, &facts, "cmd", None, None)
             .unwrap_err()
             .kind(),
         io::ErrorKind::Unsupported
@@ -992,6 +1019,15 @@ fn condition_card_facts_reject_self_attach_dangling_and_mismatch_and_intervening
         .expect("opponent has more lands valid");
     validate_intervening_condition(&InterveningCondition::EntrantNameAbsent)
         .expect("entrant name absent valid");
+    validate_intervening_condition(&InterveningCondition::SourceInZone {
+        zone: Zone::Graveyard,
+    })
+    .expect("source zone valid");
+    validate_intervening_condition(&InterveningCondition::SourceHasTypes {
+        zone: Zone::Battlefield,
+        types_all: vec![CardType::Enchantment],
+    })
+    .expect("source types valid");
     validate_intervening_condition(&InterveningCondition::SourceCounterAtLeast {
         counter: "+1/+1".to_owned(),
         minimum: 1,
@@ -1003,6 +1039,10 @@ fn condition_card_facts_reject_self_attach_dangling_and_mismatch_and_intervening
     .expect("valid source counter absent");
 
     for bad in [
+        InterveningCondition::SourceHasTypes {
+            zone: Zone::Battlefield,
+            types_all: vec![],
+        },
         InterveningCondition::SourceCounterAtLeast {
             counter: "+1/+1".to_owned(),
             minimum: 0,

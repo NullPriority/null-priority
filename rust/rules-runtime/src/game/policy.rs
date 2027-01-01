@@ -493,6 +493,27 @@ impl Policy {
     }
 
     fn selection(&self, view: &Observation, offer: &Offer) -> Option<Selection> {
+        // Each branch is optional in isolation, but the discard requires
+        // exactly one complete branch. Use only the actor's issued values.
+        if matches!(offer.action, Action::Choose)
+            && let Some(qualifying) = find_slot(offer, "alternative_discard_qualifying")
+        {
+            let fallback = find_slot(offer, "selection_cards")?;
+            if offer.choices.len() != 2 || qualifying.min != 0 || qualifying.max != 1
+                || fallback.min != 0 || fallback.max <= 1
+                || usize::from(fallback.max) > fallback.options.len()
+                || qualifying.options.is_empty()
+                || qualifying.options.iter().any(|option| {
+                    choice_object(option).is_none() || !fallback.options.contains(option)
+                })
+            {
+                return None;
+            }
+            return Some(Selection { choices: vec![ChoiceInput {
+                slot: qualifying.id.clone(),
+                values: lowest_value_options(view, self.seat, qualifying, 1),
+            }] });
+        }
         let mut selected = Selection::default();
         let mut blocked = BTreeSet::new();
         for slot in &offer.choices {
@@ -1285,6 +1306,27 @@ mod tests {
             selection_cards_fallback(&view, seat, &mandatory_aura),
             vec![mandatory_aura.options[1].clone()]
         );
+
+        let mut either = Offer {
+            id: super::super::wire::OfferId(19),
+            action: Action::Choose,
+            choices: vec![
+                ChoiceSlot {
+                    id: "alternative_discard_qualifying".into(), min: 0, max: 1,
+                    options: vec![mandatory_aura.options[0].clone()],
+                },
+                ChoiceSlot {
+                    id: "selection_cards".into(), min: 0, max: 2,
+                    options: mandatory_aura.options.clone(),
+                },
+            ],
+        };
+        let answer = policy.selection(&view, &either).unwrap();
+        assert_eq!(answer.choices.len(), 1);
+        assert_eq!(answer.choices[0].slot, "alternative_discard_qualifying");
+        assert_eq!(answer.choices[0].values, either.choices[0].options);
+        either.choices[1].options.remove(0);
+        assert!(policy.selection(&view, &either).is_none());
 
         // Discard/bottom choose the lowest-value visible card.
         let discard_slot = ChoiceSlot {

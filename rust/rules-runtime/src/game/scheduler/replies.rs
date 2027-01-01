@@ -70,6 +70,7 @@ pub(crate) const SCRY_TOP: &str = "scry_top";
 pub(crate) const SCRY_BOTTOM: &str = "scry_bottom";
 pub(crate) const SEARCH_CARDS: &str = "search_cards";
 pub(crate) const SELECTION_CARDS: &str = "selection_cards";
+pub(crate) const ALTERNATIVE_DISCARD_QUALIFYING: &str = "alternative_discard_qualifying";
 pub(crate) const APNAP_CARDS: &str = "apnap_cards";
 pub(crate) const MADNESS_CAST: &str = "madness_cast";
 pub(crate) const OPTIONAL_MANA_PAYMENT: &str = "optional_mana_payment";
@@ -150,6 +151,96 @@ pub(crate) fn decode_selection_cards(
     max: usize,
 ) -> Result<Vec<ObjectRef>, Error> {
     decode_card_selection(selection, SELECTION_CARDS, offered, min, max)
+}
+
+/// Validates an `alternative_discard_count` hand discard reply against the
+/// separate qualifying-card and fallback-subset domains.
+pub(crate) fn decode_alternative_discard(
+    selection: &Selection,
+    qualifying: &[ObjectRef],
+    eligible: &[ObjectRef],
+    fallback_count: usize,
+) -> Result<Vec<ObjectRef>, Error> {
+    let qualifying_allowed = exact_domain(qualifying)?;
+    let eligible_allowed = exact_domain(eligible)?;
+    if fallback_count == 0 || fallback_count > eligible_allowed.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Issued alternative discard bounds are inconsistent",
+        ));
+    }
+    let mut qual_values: Option<&[ChoiceValue]> = None;
+    let mut fallback_values: Option<&[ChoiceValue]> = None;
+    for choice in &selection.choices {
+        match choice.slot.as_str() {
+            ALTERNATIVE_DISCARD_QUALIFYING if qual_values.is_none() => {
+                qual_values = Some(choice.values.as_slice());
+            }
+            SELECTION_CARDS if fallback_values.is_none() => {
+                fallback_values = Some(choice.values.as_slice());
+            }
+            ALTERNATIVE_DISCARD_QUALIFYING => {
+                return Err(slot_error(
+                    ALTERNATIVE_DISCARD_QUALIFYING,
+                    "Repeated alternative discard slot",
+                ));
+            }
+            SELECTION_CARDS => {
+                return Err(slot_error(
+                    SELECTION_CARDS,
+                    "Repeated alternative discard slot",
+                ));
+            }
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Invalid alternative discard reply slots",
+                ));
+            }
+        }
+    }
+    let qual_slice = qual_values.unwrap_or(&[]);
+    let fallback_slice = fallback_values.unwrap_or(&[]);
+    match (qual_slice.is_empty(), fallback_slice.is_empty()) {
+        (false, true) => {
+            if qual_slice.len() != 1 {
+                return Err(slot_error(
+                    ALTERNATIVE_DISCARD_QUALIFYING,
+                    "Alternative discard qualifying branch requires exactly one card",
+                ));
+            }
+            let mut found = Vec::with_capacity(1);
+            append_objects(
+                &mut found,
+                &mut BTreeSet::new(),
+                &qualifying_allowed,
+                qual_slice,
+                ALTERNATIVE_DISCARD_QUALIFYING,
+            )?;
+            Ok(found)
+        }
+        (true, false) => {
+            if fallback_slice.len() != fallback_count {
+                return Err(slot_error(
+                    SELECTION_CARDS,
+                    "Invalid number of fallback discard selections",
+                ));
+            }
+            let mut found = Vec::with_capacity(fallback_count);
+            append_objects(
+                &mut found,
+                &mut BTreeSet::new(),
+                &eligible_allowed,
+                fallback_slice,
+                SELECTION_CARDS,
+            )?;
+            Ok(found)
+        }
+        _ => Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Alternative discard must choose either the qualifying card or the fallback subset",
+        )),
+    }
 }
 
 /// Validates a per-player `choose_cards_apnap` selection against the exact
@@ -432,5 +523,72 @@ mod tests {
         );
         assert!(decode_binary_choice(&accept, OPTIONAL_MANA_PAYMENT, "pay", "decline").is_err());
         assert!(decode_binary_choice(&Selection::default(), MADNESS_CAST, "cast", "decline").is_err());
+    }
+
+    #[test]
+    fn alternative_discard_decoder_enforces_exact_qualifying_or_fallback_branch() {
+        let [art, land1, land2] = [object(1, 1), object(2, 1), object(3, 1)];
+        let qualifying = [art];
+        let eligible = [art, land1, land2];
+
+        let qual_reply = Selection {
+            choices: vec![choices(ALTERNATIVE_DISCARD_QUALIFYING, &[art])],
+        };
+        assert_eq!(
+            decode_alternative_discard(&qual_reply, &qualifying, &eligible, 2).unwrap(),
+            vec![art]
+        );
+
+        let fallback_reply = Selection {
+            choices: vec![choices(SELECTION_CARDS, &[land1, land2])],
+        };
+        assert_eq!(
+            decode_alternative_discard(&fallback_reply, &qualifying, &eligible, 2).unwrap(),
+            vec![land1, land2]
+        );
+
+        let fallback_with_empty_qual = Selection {
+            choices: vec![
+                choices(ALTERNATIVE_DISCARD_QUALIFYING, &[]),
+                choices(SELECTION_CARDS, &[art, land1]),
+            ],
+        };
+        assert_eq!(
+            decode_alternative_discard(&fallback_with_empty_qual, &qualifying, &eligible, 2)
+                .unwrap(),
+            vec![art, land1]
+        );
+
+        // Non-qualifying card in qualifying slot fails.
+        let bad_qual = Selection {
+            choices: vec![choices(ALTERNATIVE_DISCARD_QUALIFYING, &[land1])],
+        };
+        assert!(decode_alternative_discard(&bad_qual, &qualifying, &eligible, 2).is_err());
+
+        // Single card in fallback slot fails.
+        let short_fallback = Selection {
+            choices: vec![choices(SELECTION_CARDS, &[land1])],
+        };
+        assert!(decode_alternative_discard(&short_fallback, &qualifying, &eligible, 2).is_err());
+
+        // Both branches populated or both empty fail.
+        let both = Selection {
+            choices: vec![
+                choices(ALTERNATIVE_DISCARD_QUALIFYING, &[art]),
+                choices(SELECTION_CARDS, &[land1, land2]),
+            ],
+        };
+        assert!(decode_alternative_discard(&both, &qualifying, &eligible, 2).is_err());
+        assert!(decode_alternative_discard(&Selection::default(), &qualifying, &eligible, 2).is_err());
+
+        // Duplicate fallback card or unknown slot fails.
+        let dup = Selection {
+            choices: vec![choices(SELECTION_CARDS, &[land1, land1])],
+        };
+        assert!(decode_alternative_discard(&dup, &qualifying, &eligible, 2).is_err());
+        let unknown = Selection {
+            choices: vec![choices("other", &[art])],
+        };
+        assert!(decode_alternative_discard(&unknown, &qualifying, &eligible, 2).is_err());
     }
 }

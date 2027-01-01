@@ -559,6 +559,7 @@ pub(super) fn lower_spell_cast_subscription(
     let mut controller_cast_creature_spell_power_min: Option<u32> = None;
     let mut has_x_cost = false;
     let mut caster_x_cost_spell_number: Option<u32> = None;
+    let mut first_x_cost_spell_this_turn = false;
     let mut owner: Option<SeatRelation> = None;
     let source_controller = Value::String("$source.controller".to_string());
     let context_colors_ref = Value::String("$context.colors".to_string());
@@ -866,6 +867,20 @@ pub(super) fn lower_spell_cast_subscription(
             caster_x_cost_spell_number = Some(n);
             continue;
         }
+        if let Some(value) = is_atom(clause, "first_x_cost_spell_this_turn", "eq") {
+            if schema_version < 6
+                || value.as_bool() != Some(true)
+                || first_x_cost_spell_this_turn
+                || has_x_cost
+                || caster_x_cost_spell_number.is_some()
+            {
+                return Ok(None);
+            }
+            first_x_cost_spell_this_turn = true;
+            has_x_cost = true;
+            caster_x_cost_spell_number = Some(1);
+            continue;
+        }
         remaining.push(clause);
     }
     if has_unresolved_intervening
@@ -931,6 +946,14 @@ pub(super) fn lower_spell_cast_subscription(
     } else {
         SubjectRelation::Other
     };
+    if first_x_cost_spell_this_turn {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        match predicate.controller {
+            ControllerRelation::Any => predicate.controller = ControllerRelation::ContextController,
+            ControllerRelation::ContextController => {}
+            _ => return Ok(None),
+        }
+    }
     if let Some(owner_rel) = owner {
         if predicate.owner.is_some() {
             return Ok(None);
@@ -978,6 +1001,20 @@ pub(super) fn lower_spell_cast_subscription(
         )
     {
         return Ok(None);
+    }
+    // A copy has no paid receipt. Until the copy frame carries the original
+    // declared X separately, the amount resolver cannot execute this family.
+    if has_x_cost && ability.effects.iter().any(|effect| {
+        let is_event_copy = |node: &Value| {
+            node.get("op").and_then(Value::as_str) == Some("copy_stack_item")
+                && node.get("copy_source").and_then(Value::as_str)
+                    == Some("$context.event_spell_copy_source")
+        };
+        is_event_copy(effect) || (effect.get("op").and_then(Value::as_str) == Some("offer_optional_effect")
+            && effect.get("effects").and_then(Value::as_array)
+                .is_some_and(|children| children.iter().any(is_event_copy)))
+    }) {
+        return Err(LoweringError::native("X spell copy requires an authenticated copied X declaration"));
     }
     build_subscription(
         SourceRoster::Battlefield,
@@ -1089,6 +1126,23 @@ mod tests {
             effects: vec![json!({"op": "draw", "player": "controller", "count": 1})],
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn x_cast_event_requires_a_copy_declaration_only_for_copies() {
+        let mut ability = base_ability(
+            "spell.cast", "battlefield",
+            Some(json!({"field":"first_x_cost_spell_this_turn","op":"eq","value":true})),
+        );
+        assert!(lower_spell_cast_subscription(6, &ability).unwrap().is_some());
+        let copy = json!({"op":"copy_stack_item","stack":"$context.stack",
+                          "copy_source":"$context.event_spell_copy_source"});
+        ability.effects = vec![copy.clone()];
+        assert!(lower_spell_cast_subscription(6, &ability).is_err());
+        ability.effects = vec![json!({
+            "op":"offer_optional_effect","player":"$controller","effects":[copy]
+        })];
+        assert!(lower_spell_cast_subscription(6, &ability).is_err());
     }
 
     #[test]
@@ -2132,5 +2186,47 @@ mod tests {
             })),
         );
         assert!(lower_spell_cast_subscription(6, &bad_counter).unwrap().is_none());
+
+        // first_x_cost_spell_this_turn (Owlin Spiralmancer)
+        let owlin = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "first_x_cost_spell_this_turn", "op": "eq", "value": true})),
+        );
+        match lower_spell_cast_subscription(6, &owlin).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    has_x_cost: true,
+                    caster_x_cost_spell_number: Some(1),
+                    predicate: ObjectPredicate {
+                        controller: ControllerRelation::ContextController,
+                        ..
+                    },
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+        assert!(lower_spell_cast_subscription(5, &owlin).unwrap().is_none());
+        let owlin_false = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "first_x_cost_spell_this_turn", "op": "eq", "value": false})),
+        );
+        assert!(lower_spell_cast_subscription(6, &owlin_false).unwrap().is_none());
+        let owlin_opp = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "ne", "value": "$source.controller"},
+                    {"field": "first_x_cost_spell_this_turn", "op": "eq", "value": true},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &owlin_opp).unwrap().is_none());
     }
 }

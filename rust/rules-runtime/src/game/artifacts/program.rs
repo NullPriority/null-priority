@@ -842,6 +842,9 @@ pub enum AbilityKind {
     OverloadedSpell {
         mana: super::ManaCost,
     },
+    CleavedSpell {
+        mana: super::ManaCost,
+    },
     CastPermission {
         permission: CastPermission,
     },
@@ -932,6 +935,10 @@ pub enum AbilityKind {
     TurnStepSkipRule {
         rule: super::TurnStepSkipRule,
     },
+    /// CR 100.2a / 113.6n / 903.5b / 903.5e: Static deck-construction rule functioning outside the game.
+    DeckConstructionRule {
+        rule: super::DeckConstructionRule,
+    },
     StaticActionPermission {
         permission: crate::game::effects::static_permissions::StaticActionPermission,
     },
@@ -998,6 +1005,12 @@ pub enum AbilityKind {
     GraveyardContinuous {
         modifier: QualifiedContinuousModifier,
     },
+    /// CR 716.2: Static scope gating child abilities of a Class enchantment to
+    /// when this permanent's class level is at least `minimum_level` (2 or 3).
+    ClassLevelScope {
+        minimum_level: u8,
+        child_ability_ids: Vec<AbilityId>,
+    },
 }
 
 impl AbilityKind {
@@ -1006,6 +1019,7 @@ impl AbilityKind {
         match self {
             Self::Spell => "spell",
             Self::OverloadedSpell { .. } => "overloaded_spell",
+            Self::CleavedSpell { .. } => "cleaved_spell",
             Self::CastPermission { .. } => "cast_permission",
             Self::UnlimitedHandSize => "unlimited_hand_size",
             Self::HandSizeAdjustment { .. } => "hand_size_adjustment",
@@ -1036,6 +1050,7 @@ impl AbilityKind {
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
             Self::TurnStepSkipRule { .. } => "turn_step_skip_rule",
+            Self::DeckConstructionRule { .. } => "deck_construction_rule",
             Self::StaticActionPermission { .. } => "static_action_permission",
             Self::CastStaticRule { .. } => "cast_static_rule",
             Self::LegendRuleExemption { .. } => "legend_rule_exemption",
@@ -1053,6 +1068,7 @@ impl AbilityKind {
             Self::ActionPermissionRule { .. } => "action_permission_rule",
             Self::OpeningHandReveal { .. } => "opening_hand_reveal",
             Self::GraveyardContinuous { .. } => "graveyard_continuous",
+            Self::ClassLevelScope { .. } => "class_level_scope",
         }
     }
 
@@ -1072,6 +1088,7 @@ impl AbilityKind {
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
                 | Self::TurnStepSkipRule { .. }
+                | Self::DeckConstructionRule { .. }
                 | Self::StaticActionPermission { .. }
                 | Self::CastStaticRule { .. }
                 | Self::HandSizeAdjustment { .. }
@@ -1094,11 +1111,15 @@ impl AbilityKind {
                 | Self::OpeningHandReveal { .. }
                 | Self::ActivationCost { .. }
                 | Self::GraveyardContinuous { .. }
+                | Self::ClassLevelScope { .. }
         )
     }
 
     pub const fn is_spell(&self) -> bool {
-        matches!(self, Self::Spell | Self::OverloadedSpell { .. })
+        matches!(
+            self,
+            Self::Spell | Self::OverloadedSpell { .. } | Self::CleavedSpell { .. }
+        )
     }
 
     pub const fn is_continuous(&self) -> bool {
@@ -1131,6 +1152,8 @@ pub struct ModeDefinition {
     pub instructions: Vec<Operation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_groups: Vec<TargetGroup>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub distinct_this_turn: bool,
 }
 
 impl ModeDefinition {
@@ -1169,6 +1192,12 @@ impl AbilityDefinition {
             || self.min_modes.is_some()
             || self.max_modes.is_some()
             || self.allow_repeat_modes
+    }
+
+    /// True when every authored mode on this triggered ability enforces
+    /// per-incarnation, turn-scoped distinct selection (CR 400.7, 700.2g).
+    pub fn distinct_trigger_modes_this_turn(&self) -> bool {
+        !self.modes.is_empty() && self.modes.iter().all(|mode| mode.distinct_this_turn)
     }
 
     /// Effective inclusive `(min, max)` mode count implied by `min_modes`/`max_modes`,
@@ -1630,6 +1659,7 @@ mod tests {
             targets: Vec::new(),
             instructions: vec![Operation::Draw { amount: 1 }],
             target_groups: Vec::new(),
+            distinct_this_turn: false,
         };
         let base = |mode_count, min_modes, max_modes, allow_repeat_modes, count| AbilityDefinition {
             id: "test:modal".into(),

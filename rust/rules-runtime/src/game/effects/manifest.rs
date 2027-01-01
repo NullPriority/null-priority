@@ -9,7 +9,7 @@
 
 use super::invalid_state;
 use crate::game::{
-    artifacts::Catalog,
+    artifacts::{CardType, Catalog},
     events::{self, EventId, EventKind, ZoneOptions, ZoneProgress, ZoneProposal},
     state::{ObjectRef, SeatId, State, StateError, Zone},
     wire::Error,
@@ -167,6 +167,79 @@ pub(crate) fn execute_manifest_dread(
         manifested,
         graveyarded,
     })
+}
+
+/// CR 701.34a / CR 303.4 / CR 611.2b: Turn `source` (if still a live
+/// battlefield permanent) into an Aura with `enchant creature`, manifest the
+/// top card of `controller`'s library face down as a 2/2 creature, and attach
+/// `source` to that manifested creature if legal.
+pub(crate) fn execute_manifest_top_attach_source_as_aura(
+    state: &mut State,
+    catalog: &Catalog,
+    source: Option<ObjectRef>,
+    controller: SeatId,
+    cause: Option<EventId>,
+) -> Result<bool, Error> {
+    let live_source = source.filter(|&src| {
+        state.card(src.id).is_some_and(|card| {
+            card.reference() == src && card.zone == Zone::Battlefield && !card.phased_out
+        })
+    });
+    let mut changed = false;
+    if let Some(src) = live_source {
+        changed |=
+            crate::game::layers::become_aura_enchant_creature_persistent(state, catalog, src)?;
+    }
+    let Some(result) = execute_manifest_top(state, catalog, controller, controller, cause)? else {
+        return Ok(changed);
+    };
+    changed = true;
+    if let Some(src) = live_source {
+        let can_attach = {
+            let src_still_live = state.card(src.id).is_some_and(|card| {
+                card.reference() == src && card.zone == Zone::Battlefield && !card.phased_out
+            });
+            let target_still_live = state.card(result.arrival.id).is_some_and(|card| {
+                card.reference() == result.arrival
+                    && card.zone == Zone::Battlefield
+                    && !card.phased_out
+            });
+            if src_still_live && target_still_live {
+                let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+                if let (Some(src_facts), Some(target_facts)) =
+                    (read.current(src)?, read.current(result.arrival)?)
+                {
+                    let valid_aura_kind = src_facts.has_type(CardType::Enchantment)
+                        && src_facts
+                            .subtypes
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case("aura"))
+                        && !src_facts.has_type(CardType::Creature)
+                        && !src_facts.has_type(CardType::Battle)
+                        && !src_facts.subtypes.iter().any(|s| {
+                            s.eq_ignore_ascii_case("equipment")
+                                || s.eq_ignore_ascii_case("fortification")
+                        });
+                    let valid_recipient = target_facts.has_type(CardType::Creature)
+                        && !crate::game::combat::protection::protected_from(
+                            &target_facts.protection,
+                            Some(crate::game::combat::protection::ProtectionSource::from_facts(&src_facts)),
+                        )?;
+                    valid_aura_kind && valid_recipient
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        };
+        if can_attach {
+            state
+                .attach_to_object(src, result.arrival)
+                .map_err(|error| invalid_state(error))?;
+        }
+    }
+    Ok(changed)
 }
 
 /// CR 701.34b: Turn a manifested creature permanent face up after its printed
@@ -417,5 +490,69 @@ mod tests {
             assert!(!state.library_known_to(CASTER, second));
             assert_eq!(state.objects_in(CASTER, Zone::Library).len(), 1);
         }
+    }
+
+    #[test]
+    fn manifest_top_attach_source_as_aura_attaches_and_validates_journal() {
+        const FORM_ID: &str = "30000000-0000-0000-0000-000000000199";
+        let catalog = fixture_catalog_v6(vec![
+            card_def(FORM_ID, vec![CardType::Enchantment], None, false),
+            card_def(CARD_A_ID, vec![CardType::Creature], None, false),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "manifest-attach-aura-test".into(),
+                seed: 7,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: FORM_ID.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CARD_A_ID.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let form_id = state.objects_in(CASTER, Zone::Battlefield)[0];
+        let form_ref = state.card(form_id).unwrap().reference();
+        let changed = execute_manifest_top_attach_source_as_aura(
+            &mut state,
+            &catalog,
+            Some(form_ref),
+            CASTER,
+            None,
+        )
+        .unwrap();
+        assert!(changed);
+        assert!(crate::game::layers::has_granted_enchant_creature(&state, form_ref));
+        assert!(crate::game::layers::validate_journal(&state, &catalog).is_ok());
+        let attached_to = state.object(form_ref).unwrap().attached_to;
+        let Some(crate::game::state::AttachmentTarget::Object(manifested)) = attached_to else {
+            panic!("expected form enchantment attached to manifested creature, got {attached_to:?}");
+        };
+        assert_eq!(state.face_down_form(manifested), Some(FaceDownForm::Manifest));
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        let form_facts = read.current(form_ref).unwrap().unwrap();
+        assert!(form_facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("aura")));
+        assert!(crate::game::attachments::ongoing_attachment_is_legal_in(&read, &form_facts).unwrap());
     }
 }

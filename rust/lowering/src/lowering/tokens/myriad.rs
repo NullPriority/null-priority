@@ -8,7 +8,6 @@ use _np_rules_native::game::artifacts::instruction::{
     AttackDestinationScope,
     AttackingTokenSource,
     Operation,
-    TokenCleanup,
 };
 use _np_rules_native::game::artifacts::TokenDefinition;
 
@@ -375,16 +374,13 @@ fn lower_attacking_fixed_token(
 // 12. choose_attacking_token_destinations -> Operation::ChooseAttackingTokenDestinations
 // ============================================================================
 
-/// Lower a `choose_attacking_token_destinations` instruction (Mobilize family)
-/// into `Operation::ChooseAttackingTokenDestinations`.
-///
-/// Corpus (`phase6_b3_enriched`): 11 cards, all with exact keys
-/// `["characteristics", "name", "op", "player", "quantity"]`.
+/// Fixed Mobilize requires a delayed trigger for the entire arrival group.
+/// Immediate end-step cleanup skips the response window and sacrifice facts.
 pub(crate) fn lower_choose_attacking_token_destinations(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    derivatives: &mut Vec<TokenDefinition>,
+    _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     ctx.require_version(6, "choose_attacking_token_destinations")?;
     if str_field(map, "op") != Some("choose_attacking_token_destinations") {
@@ -413,23 +409,16 @@ pub(crate) fn lower_choose_attacking_token_destinations(
             "choose_attacking_token_destinations requires `player == \"$controller\"`",
         ));
     }
-    let amount = lower_copy_quantity(&map["quantity"], ctx.schema_version)?;
-    let token = lower_attacking_fixed_token(ctx, map, derivatives)?;
-    Ok(Operation::ChooseAttackingTokenDestinations {
-        source: AttackingTokenSource::Fixed { token },
-        amount,
-        tapped: true,
-        cleanup: Some(TokenCleanup::SacrificeAtEndStep),
-        destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
-        declared_defender_token: false,
-        other_attacker_token_result: false,
-    })
+    Err(err(
+        "fixed Mobilize requires a grouped delayed sacrifice trigger at the next end step",
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use _np_rules_native::game::artifacts::quantity::AmountExpr;
     use super::*;
+    use _np_rules_native::game::artifacts::instruction::TokenCleanup;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
@@ -837,25 +826,12 @@ mod tests {
                 "type_line": "Token Creature \u{2014} Warrior"
             }
         });
-        let zurgo_op = lower_choose_attacking_token_destinations(
-            &ctx,
-            zurgo.as_object().unwrap(),
-            &[],
-            &mut derivs,
-        )
-        .expect("zurgo mobilize should lower");
-        assert!(matches!(
-            zurgo_op,
-            Operation::ChooseAttackingTokenDestinations {
-                source: AttackingTokenSource::Fixed { .. },
-                amount: AmountExpr::Fixed(1),
-                tapped: true,
-                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
-                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
-                declared_defender_token: false,
-                other_attacker_token_result: false,
-            }
-        ));
+        let prior_count = derivs.len();
+        let denied = lower_choose_attacking_token_destinations(
+            &ctx, zurgo.as_object().unwrap(), &[], &mut derivs,
+        ).unwrap_err();
+        assert!(denied.message.contains("grouped delayed sacrifice trigger"));
+        assert_eq!(derivs.len(), prior_count);
         assert!(
             lower_choose_attacking_token_destinations(
                 &ctx,
@@ -867,5 +843,53 @@ mod tests {
             .message
             .contains("targets")
         );
+    }
+
+    #[test]
+    fn fixed_mobilize_rejects_before_registering_tokens_until_delayed_sacrifice_is_supported() {
+        use crate::lowering::instructions::lower_instruction_with_derivatives;
+        let mobilize = json!({
+            "op": "choose_attacking_token_destinations",
+            "player": "$controller",
+            "name": "Warrior",
+            "quantity": 2,
+            "characteristics": {
+                "colors": ["R"],
+                "power": "1",
+                "toughness": "1",
+                "type_line": "Creature \u{2014} Warrior"
+            }
+        });
+        let (rec, mut prog) = test_record_program(
+            "creature.attacks", "battlefield", vec!["trigger.keyword.mobilize.fixed"],
+        );
+        let ability = &mut prog.abilities[0];
+        ability.provenance["template_id"] = json!("fixed-keyword-mobilize-event-effect-v1");
+        ability.event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+        let mut derivs = Vec::new();
+        for count in [1, 2, 3] {
+            let mut effect = mobilize.clone();
+            effect["quantity"] = json!(count);
+            prog.abilities[0].effects = vec![effect.clone()];
+            let ctx = LoweringContext::new(&rec, &prog, 6)
+                .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let denied = lower_instruction_with_derivatives(&ctx, &effect, &[], &mut derivs)
+                .expect_err("Mobilize must not degrade to unconditional end-step cleanup");
+            assert!(denied.message.contains("grouped delayed sacrifice trigger"));
+            assert!(derivs.is_empty());
+        }
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        // The keyword capability alone must not authorize ordinary token creation.
+        let forged = json!({
+            "op":"create_token", "name":"Warrior", "quantity":1, "controller":"$controller",
+            "characteristics": {
+                "colors":["R"], "literal_token_name_version":1, "power":"1", "toughness":"1",
+                "type_line":"Token Creature — Warrior"
+            }
+        });
+        let denied = lower_fixed_token(&ctx, &forged).unwrap_err();
+        assert!(denied.message.contains("lacks token.creation.fixed_definition"));
+        assert!(derivs.is_empty());
     }
 }

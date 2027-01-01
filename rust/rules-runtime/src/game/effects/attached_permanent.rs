@@ -194,7 +194,7 @@ pub fn add_counters_attached(
     else {
         return Ok(Vec::new());
     };
-    let prepared = events::prepare_resolved_counters(
+    let prepared = events::prepare_resolved_counters_with_actor(
         state,
         vec![ResolvedCounterLeg {
             object: host,
@@ -203,6 +203,7 @@ pub fn add_counters_attached(
             amount,
             cause: cause(entry),
         }],
+        Some(entry.object.controller),
     )
     .map_err(|error| effect_error(entry, error))?;
     events::commit_counters_with_catalog(state, catalog, prepared)

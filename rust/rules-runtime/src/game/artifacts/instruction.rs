@@ -43,6 +43,9 @@ pub(super) fn is_player_recipient(recipient: &RecipientRef) -> bool {
             | RecipientRef::OpponentGroup { .. }
             | RecipientRef::TargetControllers { .. }
             | RecipientRef::ContextPlayer
+            | RecipientRef::OccurrenceController
+            | RecipientRef::ContextPlayerOpponents
+            | RecipientRef::BattlefieldControllers { .. }
             | RecipientRef::DeclaredAttack
     )
 }
@@ -1084,6 +1087,16 @@ pub enum ExtraCombatUntapScope {
     None,
     /// All live battlefield creatures currently controlled by the controller.
     ControlledCreatures,
+    /// All live battlefield creatures currently controlled by the controller
+    /// except the resolving ability's source object (Combat Celebrant).
+    ControlledCreaturesExcludingSource,
+    /// The exact battlefield object that was the equipped attacker
+    /// at declaration, independent of later attachment changes.
+    EquippedCreature,
+    /// The resolving ability's source permanent (if still on the battlefield)
+    /// and all live battlefield Samurai permanents currently controlled by the
+    /// controller (Godo, Bandit Warlord).
+    SourceAndControlledSamurai,
     /// All live battlefield creatures currently attacking (`combat::current_attackers`).
     AttackingCreatures,
     /// All live battlefield creatures that were declared as attackers this turn.
@@ -1133,6 +1146,8 @@ pub enum ExtraCombatRider {
     None,
     /// Attacking creatures gain trample, lifelink, and haste until end of turn.
     GrantTrampleLifelinkHasteUntilEndOfTurn,
+    /// Attacking creatures gain first strike until end of turn.
+    GrantFirstStrikeUntilEndOfTurn,
     /// Creatures you control gain first strike and vigilance until end of turn.
     GrantFirstStrikeVigilanceUntilEndOfTurn,
     /// Goad all attacking creatures (CR 701.38).
@@ -1153,6 +1168,7 @@ impl ExtraCombatPlan {
     pub fn validate(&self) -> Result<(), Error> {
         match self.rider {
             ExtraCombatRider::GrantTrampleLifelinkHasteUntilEndOfTurn
+            | ExtraCombatRider::GrantFirstStrikeUntilEndOfTurn
             | ExtraCombatRider::GoadAttackingCreatures
                 if self.untap != ExtraCombatUntapScope::AttackingCreatures =>
             {
@@ -1437,6 +1453,7 @@ pub enum SetLifeTotalValue {
     ControlledPermanentsCount,
     LibraryCount,
     ControlledCreatureMaxToughness,
+    ControlledCreatureTotalToughness,
     SourceChargeCounters,
 }
 
@@ -1677,6 +1694,96 @@ pub enum EventObjectRef {
     DamageDealer,
     DamageDealerPermanent,
     EntryObject,
+}
+
+/// Duration for a granted spell cost reduction or free-cast permission from
+/// `Operation::GrantNextSpellCostReduction`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextSpellCostDuration {
+    /// Expires at the cleanup step of the current turn.
+    #[default]
+    UntilEndOfTurn,
+    /// Expires at the beginning of the controller's next turn.
+    UntilNextTurn,
+}
+
+impl NextSpellCostDuration {
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::UntilEndOfTurn)
+    }
+}
+
+/// Source creature characteristic read when resolving `NextSpellCostAmount::SourceCharacteristic`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceCostCharacteristic {
+    Power,
+    Toughness,
+}
+
+/// Amount producer for `Operation::GrantNextSpellCostReduction`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
+pub enum NextSpellCostAmount {
+    /// Fixed generic mana reduction `{amount}`.
+    Fixed { amount: u16 },
+    /// Public query count resolved as this ability resolves (battlefield, controller scope).
+    PublicQuery { query: ObjectPredicate },
+    /// Source creature's current-or-last-known characteristic resolved as this ability resolves.
+    SourceCharacteristic { characteristic: SourceCostCharacteristic },
+    /// Undaunted (CR 702.125a): `{1}` less for each live opponent.
+    OpponentCount,
+    /// One-shot free cast (CR 118.9): cast without paying its mana cost.
+    WithoutManaCost,
+}
+
+impl NextSpellCostAmount {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Fixed { .. } | Self::SourceCharacteristic { .. } | Self::OpponentCount | Self::WithoutManaCost => Ok(()),
+            Self::PublicQuery { query } => {
+                query.validate()?;
+                if query.zones != [Zone::Battlefield] {
+                    return Err(invalid_artifact(
+                        "grant_next_spell_cost_reduction public_query requires battlefield zone",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Single granted spell cost modifier entry inside `Operation::GrantNextSpellCostReduction`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NextSpellCostGrant {
+    pub predicate: ObjectPredicate,
+    pub amount: NextSpellCostAmount,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub face_down_only: bool,
+    /// When `false`, consumed by the next matching spell cast.
+    /// When `true`, applies to every matching spell cast until expiration.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub recurring: bool,
+    #[serde(default, skip_serializing_if = "NextSpellCostDuration::is_default")]
+    pub duration: NextSpellCostDuration,
+}
+
+impl NextSpellCostGrant {
+    pub fn validate(&self) -> Result<(), Error> {
+        self.predicate.validate()?;
+        self.amount.validate()?;
+        if matches!(self.amount, NextSpellCostAmount::WithoutManaCost)
+            && (self.recurring || self.duration != NextSpellCostDuration::UntilEndOfTurn || self.face_down_only)
+        {
+            return Err(invalid_artifact(
+                "grant_next_spell_cost_reduction without_mana_cost must be one-shot until end of turn",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Subject binding for `Operation::RemoveFromCombat` (CR 506.4).
@@ -1983,10 +2090,15 @@ pub enum UntapLandsControllerScope {
     Controller,
 }
 
-/// Follow-up effect for `Operation::RevealColoredHandThenEffect` schema v1
-/// (the 5 *Scent* spells + 5 *Seer* creatures), scaled by the count `N` of
-/// revealed cards matching the chosen `ManaColor`.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// Follow-up effect for `Operation::RevealColoredHandThenEffect`:
+/// - Schema v1 (5 *Scent* spells + 5 *Seer* creatures): reveal any number of
+///   cards matching `color`, scaling the follow-up by the revealed count `N`.
+/// - Schema v2 (*Vault 21: House Gambit*): reveal up to `maximum` nonland cards
+///   from hand; create a Treasure for each revealed card sharing a mana value
+///   with another revealed card.
+/// - Schema v3 (*Sarkhan, Dragon Ascendant*): optionally behold a permanent
+///   you control or hand card with `subtype` to create a Treasure token.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ColoredHandFollowup {
     ModifyTargetStatsUntilEndOfTurn {
@@ -2005,6 +2117,14 @@ pub enum ColoredHandFollowup {
         target: u8,
         generic_coefficient: u32,
     },
+    MatchingManaValueTreasures {
+        maximum: u8,
+        treasure_token: CardId,
+    },
+    BeholdSubtypeTreasure {
+        subtype: String,
+        treasure_token: CardId,
+    },
 }
 
 /// Owner scope for `Operation::PutGraveyardTargetsInLibrary`.
@@ -2021,6 +2141,107 @@ pub enum GraveyardTargetScope {
 impl GraveyardTargetScope {
     pub(crate) fn is_own(&self) -> bool {
         matches!(self, Self::Own)
+    }
+}
+
+/// Closed scope for temporary instant-timing cast/play permissions (`grant_cast_permission`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemporaryCastTimingScope {
+    Spells,
+    CreatureSpells,
+    SorcerySpells,
+    NextSorcery,
+    NextCreatureCard,
+    NextChosenType,
+}
+
+/// Phase discriminator for paired controlled-subtype death-to-linked-exile cast grants.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedDeathCastPhase {
+    Exile,
+    Grant,
+}
+
+/// Closed typed operand for `Operation::GrantCastPermission` (schema v6+).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CastPermissionGrant {
+    /// Controller may cast/play matching cards as though they had flash.
+    TemporaryTiming {
+        scope: TemporaryCastTimingScope,
+        #[serde(default, skip_serializing_if = "is_false")]
+        until_controller_next_turn: bool,
+    },
+    /// Controller may cast one creature spell from their own graveyard this turn.
+    OneOwnedGraveyardCreature,
+    /// Controller may cast the targeted owned graveyard card this turn (timing rules apply).
+    OwnedGraveyardCard {
+        target: u8,
+        types_any: Vec<CardType>,
+    },
+    /// Until end of turn, controller may look at and play cards from the top of their library,
+    /// paying life equal to a spell's mana value rather than its mana cost.
+    LibraryTopLifePlayTurn,
+    /// Paired controlled-subtype death exile and one-use linked-exile creature cast grant.
+    LinkedSubtypeDeathCast {
+        binding_id: String,
+        phase: LinkedDeathCastPhase,
+    },
+}
+
+impl CastPermissionGrant {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::TemporaryTiming {
+                scope,
+                until_controller_next_turn,
+            } => {
+                if *until_controller_next_turn && *scope != TemporaryCastTimingScope::SorcerySpells
+                {
+                    return Err(invalid_artifact(
+                        "until_controller_next_turn temporary cast timing requires sorcery_spells scope",
+                    ));
+                }
+                Ok(())
+            }
+            Self::OneOwnedGraveyardCreature | Self::LibraryTopLifePlayTurn => Ok(()),
+            Self::OwnedGraveyardCard { types_any, .. } => {
+                if types_any.is_empty() {
+                    return Err(invalid_artifact(
+                        "OwnedGraveyardCard grant requires non-empty types_any",
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                for &card_type in types_any {
+                    if card_type == CardType::Land {
+                        return Err(invalid_artifact(
+                            "OwnedGraveyardCard grant cannot include Land in types_any",
+                        ));
+                    }
+                    if !seen.insert(card_type) {
+                        return Err(invalid_artifact(
+                            "OwnedGraveyardCard grant repeats a card type in types_any",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::LinkedSubtypeDeathCast { binding_id, .. } => {
+                let trimmed = binding_id.trim();
+                if trimmed.is_empty()
+                    || trimmed != binding_id
+                    || trimmed.chars().count() > 256
+                    || trimmed.chars().any(char::is_control)
+                {
+                    return Err(invalid_artifact(
+                        "LinkedSubtypeDeathCast binding_id must be a non-empty trimmed string without control characters",
+                    ));
+                }
+                Ok(())
+            }
+        }
     }
 }
 
@@ -2044,6 +2265,10 @@ pub enum Operation {
     },
     UntapSource,
     AdditionalLandPlay,
+    /// Grant a turn- or next-turn-scoped cast/play permission (schema v6+).
+    GrantCastPermission {
+        grant: CastPermissionGrant,
+    },
     AddOneMana,
     MovePublicZoneSet {
         selection: PublicZoneSelection,
@@ -2225,6 +2450,10 @@ pub enum Operation {
     DrawEachPlayerAmount {
         amount: AmountExpr,
     },
+    DrawControllerAndOpponents {
+        controller_amount: u32,
+        opponent_amount: u32,
+    },
     CreateTokenAmount {
         token: CardId,
         amount: AmountExpr,
@@ -2259,6 +2488,10 @@ pub enum Operation {
     },
     DamageTo {
         amount: u32,
+        recipient: RecipientRef,
+    },
+    DamageToAmount {
+        amount: AmountExpr,
         recipient: RecipientRef,
     },
     DamageBatch {
@@ -2628,6 +2861,10 @@ pub enum Operation {
         kind: CounterKind,
         count: u32,
     },
+    DoubleCountersOnSet {
+        predicate: ObjectPredicate,
+        kind: CounterKind,
+    },
     PlacePlayerCountersAmount {
         recipient: RecipientRef,
         counter: PlayerCounterName,
@@ -2748,16 +2985,22 @@ pub enum Operation {
     /// library privately, manifest one face down as a 2/2 creature permanent,
     /// and put the other into the owner's graveyard.
     ManifestDread,
+    /// CR 701.34 / CR 303.4: source enchantment becomes an Aura with enchant
+    /// creature, manifests the top card of its controller's library, and
+    /// attaches itself to that manifested creature if legal.
+    ManifestTopAttachSourceAsAura,
     /// CR 207.2c (Kinship): look at the top card of the controller's library; if
     /// it shares a creature type with the source permanent, reveal it and execute
     /// `followup`.
     KinshipReveal {
         followup: Vec<Operation>,
     },
-    /// Reveal any number of cards of `color` from the controller's hand publicly,
-    /// then execute `followup` scaled by the exact revealed count `N`.
+    /// Reveal matching cards from the controller's hand publicly (or behold a
+    /// matching permanent/hand card for `BeholdSubtypeTreasure`), then execute
+    /// `followup`. Schema v1 requires `color: Some(_)`; v2/v3 require `color: None`.
     RevealColoredHandThenEffect {
-        color: ManaColor,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<ManaColor>,
         followup: ColoredHandFollowup,
     },
     /// CR 702.43a (Modular): optionally move the source's +1/+1 counters from
@@ -3024,6 +3267,18 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "is_false")]
         allow_land_play: bool,
     },
+    /// Optional resolution-time free cast from hand or command zone (CR 601.2 / 608.2g).
+    BoundedHandCast {
+        #[serde(default, skip_serializing_if = "BoundedHandCastOrigin::is_default")]
+        origin: BoundedHandCastOrigin,
+        limit: BoundedHandCastLimit,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_any: Vec<CardType>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exclude_land: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        or_put_land_onto_battlefield: bool,
+    },
     /// Exile the top `count` cards of the controller's library face up, choose
     /// one of them, and grant permission to play that card for `duration`.
     ExileTopAndChooseForPlay {
@@ -3139,6 +3394,11 @@ pub enum Operation {
     CopyUntilEndOfTurn {
         scope: TemporaryCopyScope,
         duration: Duration,
+    },
+    /// Grant resolving-controller spell cost reductions or one-shot free-cast
+    /// permissions (`grant_next_spell_cost_reduction`).
+    GrantNextSpellCostReduction {
+        grants: Vec<NextSpellCostGrant>,
     },
     /// CR 603.12: reflexive triggered ability created when an action is taken.
     ReflexiveTrigger {
@@ -3408,6 +3668,31 @@ pub enum GraveyardSpellSource {
     },
 }
 
+/// Origin zone for `Operation::BoundedHandCast`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoundedHandCastOrigin {
+    #[default]
+    ControllerHand,
+    ControllerCommandCommander,
+}
+
+impl BoundedHandCastOrigin {
+    pub fn is_default(&self) -> bool {
+        *self == Self::ControllerHand
+    }
+}
+
+/// Mana-value ceiling for `Operation::BoundedHandCast`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum BoundedHandCastLimit {
+    None,
+    Amount(AmountExpr),
+    SourceCounter { counter: String },
+    CommittedCastManaValue,
+}
+
 impl PublicZoneSelection {
     pub fn destination(&self) -> Zone {
         match self {
@@ -3599,6 +3884,15 @@ impl Operation {
                 validate_positive_u32(*amount, "draw count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::DrawControllerAndOpponents {
+                controller_amount,
+                opponent_amount,
+            } => {
+                validate_positive_u32(*controller_amount, "controller draw count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_positive_u32(*opponent_amount, "opponent draw count must be positive")
+                    .map_err(invalid_artifact)
+            }
             Self::DrawAmount { amount } | Self::DrawEachPlayerAmount { amount } => {
                 validate_positive_amount_expr(amount, "draw count must be positive")
             }
@@ -3617,6 +3911,10 @@ impl Operation {
             }
             Self::DamageAmount { amount, .. } => {
                 validate_positive_amount_expr(amount, "damage amount must be positive")
+            }
+            Self::DamageToAmount { amount, recipient } => {
+                validate_positive_amount_expr(amount, "damage amount must be positive")?;
+                recipient.validate()
             }
             Self::AddCounters { count, .. }
             | Self::AddSourceCounters { count, .. }
@@ -4488,6 +4786,9 @@ impl Operation {
                 validate_positive_u32(*count, "counter count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::DoubleCountersOnSet { predicate, .. } => {
+                validate_battlefield_predicate(predicate).map_err(invalid_artifact)
+            }
             Self::PlacePlayerCountersAmount {
                 recipient, amount, ..
             } => {
@@ -4659,8 +4960,13 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::RevealColoredHandThenEffect { followup, .. } => match followup {
+            Self::RevealColoredHandThenEffect { color, followup } => match followup {
                 ColoredHandFollowup::GainLife { coefficient } => {
+                    if color.is_none() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand gain_life requires a reveal color",
+                        ));
+                    }
                     if *coefficient <= 0 {
                         return Err(invalid_artifact(
                             "reveal_colored_hand gain_life coefficient must be positive",
@@ -4669,6 +4975,11 @@ impl Operation {
                     Ok(())
                 }
                 ColoredHandFollowup::DealDamage { coefficient, .. } => {
+                    if color.is_none() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand deal_damage requires a reveal color",
+                        ));
+                    }
                     if *coefficient <= 0 {
                         return Err(invalid_artifact(
                             "reveal_colored_hand deal_damage coefficient must be positive",
@@ -4676,7 +4987,15 @@ impl Operation {
                     }
                     Ok(())
                 }
-                ColoredHandFollowup::CounterUnlessPay { generic_coefficient, .. } => {
+                ColoredHandFollowup::CounterUnlessPay {
+                    generic_coefficient,
+                    ..
+                } => {
+                    if color.is_none() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand counter_unless_pay requires a reveal color",
+                        ));
+                    }
                     if *generic_coefficient == 0 {
                         return Err(invalid_artifact(
                             "reveal_colored_hand counter_unless_pay generic_coefficient must be positive",
@@ -4684,7 +5003,56 @@ impl Operation {
                     }
                     Ok(())
                 }
-                ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn { .. } => Ok(()),
+                ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn { .. } => {
+                    if color.is_none() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand modify_stats requires a reveal color",
+                        ));
+                    }
+                    Ok(())
+                }
+                ColoredHandFollowup::MatchingManaValueTreasures {
+                    maximum,
+                    treasure_token,
+                } => {
+                    if color.is_some() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand matching_mana_value_treasures must not specify a color",
+                        ));
+                    }
+                    if *maximum == 0 || *maximum > 5 {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand matching_mana_value_treasures maximum must be in 1..=5",
+                        ));
+                    }
+                    if treasure_token.trim().is_empty() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand matching_mana_value_treasures requires a non-empty treasure_token id",
+                        ));
+                    }
+                    Ok(())
+                }
+                ColoredHandFollowup::BeholdSubtypeTreasure {
+                    subtype,
+                    treasure_token,
+                } => {
+                    if color.is_some() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand behold_subtype_treasure must not specify a color",
+                        ));
+                    }
+                    if subtype.is_empty() || subtype.trim() != subtype {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand behold_subtype_treasure requires a non-empty trimmed subtype",
+                        ));
+                    }
+                    if treasure_token.trim().is_empty() {
+                        return Err(invalid_artifact(
+                            "reveal_colored_hand behold_subtype_treasure requires a non-empty treasure_token id",
+                        ));
+                    }
+                    Ok(())
+                }
             },
             Self::Discover { amount } => amount.validate(),
             Self::ReturnOwnCommanderToHand
@@ -4708,6 +5076,7 @@ impl Operation {
             | Self::Suspect { .. }
             | Self::ManifestTop
             | Self::ManifestDread
+            | Self::ManifestTopAttachSourceAsAura
             | Self::OfferModularCounterTransfer { .. }
             | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
@@ -4802,6 +5171,43 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::BoundedHandCast {
+                origin,
+                limit,
+                types_any,
+                exclude_land,
+                or_put_land_onto_battlefield,
+            } => {
+                match limit {
+                    BoundedHandCastLimit::None | BoundedHandCastLimit::CommittedCastManaValue => {}
+                    BoundedHandCastLimit::Amount(expr) => expr.validate()?,
+                    BoundedHandCastLimit::SourceCounter { counter } => {
+                        if counter.trim().is_empty() {
+                            return Err(invalid_artifact(
+                                "BoundedHandCast source counter name must be non-empty",
+                            ));
+                        }
+                    }
+                }
+                if *origin == BoundedHandCastOrigin::ControllerCommandCommander
+                    && *or_put_land_onto_battlefield
+                {
+                    return Err(invalid_artifact(
+                        "BoundedHandCast command-zone cast cannot offer hand land followup",
+                    ));
+                }
+                if *exclude_land && types_any.contains(&CardType::Land) {
+                    return Err(invalid_artifact(
+                        "BoundedHandCast cannot both exclude lands and require CardType::Land",
+                    ));
+                }
+                // ADR 0172 requires casting the child before the parent
+                // leaves the stack. A turn-long permission is not equivalent.
+                Err(invalid_artifact(
+                    "bounded hand casting requires a resolving child-cast continuation",
+                ))
+            }
+            Self::GrantCastPermission { grant } => grant.validate(),
             Self::ExileTopAndChooseForPlay { count, .. } => {
                 if *count == 0 {
                     return Err(invalid_artifact(
@@ -5314,6 +5720,17 @@ impl Operation {
             }
             Self::DestroyEventObject { .. } => Ok(()),
             Self::CopyUntilEndOfTurn { scope, .. } => scope.validate(),
+            Self::GrantNextSpellCostReduction { grants } => {
+                if grants.is_empty() {
+                    return Err(invalid_artifact(
+                        "grant_next_spell_cost_reduction requires at least one grant",
+                    ));
+                }
+                for grant in grants {
+                    grant.validate()?;
+                }
+                Ok(())
+            }
             Self::ReflexiveTrigger {
                 controller,
                 target_schema_present,
@@ -5382,8 +5799,13 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::SetLifeTotal { recipient, .. } => {
+            Self::SetLifeTotal { recipient, value } => {
                 recipient.validate()?;
+                if *value == SetLifeTotalValue::ControlledCreatureTotalToughness
+                    && *recipient != RecipientRef::Controller
+                {
+                    return Err(invalid_artifact("total creature toughness requires the controller"));
+                }
                 if !is_player_recipient(recipient) {
                     return Err(invalid_artifact(
                         "set_life_total recipient must be a player recipient",
@@ -5483,6 +5905,7 @@ impl Operation {
             Self::SoulbondChoice
             | Self::UnearthSource
             | Self::AllocatedDamage { .. }
+            | Self::DamageToAmount { .. }
             | Self::CounterUnlessPaid { .. }
             | Self::CounterUnlessPaidAmount { .. }
             | Self::UntapTarget { .. }
@@ -5512,6 +5935,7 @@ impl Operation {
             | Self::DrawAmount { .. }
             | Self::DrawEachPlayer { .. }
             | Self::DrawEachPlayerAmount { .. }
+            | Self::DrawControllerAndOpponents { .. }
             | Self::ModifySelectionDynamic { .. }
             | Self::SacrificeSource
             | Self::ReturnSourceToHand
@@ -5548,6 +5972,7 @@ impl Operation {
             | Self::CounterStackFollowup { .. }
             | Self::PlacePlayerCounters { .. }
             | Self::PlaceCountersOnSet { .. }
+            | Self::DoubleCountersOnSet { .. }
             | Self::AddCountersAmount { .. }
             | Self::AddSourceCountersAmount { .. }
             | Self::AddEventObjectCounters { .. }
@@ -5590,6 +6015,7 @@ impl Operation {
             | Self::Suspect { .. }
             | Self::ManifestTop
             | Self::ManifestDread
+            | Self::ManifestTopAttachSourceAsAura
             | Self::KinshipReveal { .. }
             | Self::RevealColoredHandThenEffect { .. }
             | Self::Discover { .. }
@@ -5635,7 +6061,9 @@ impl Operation {
             | Self::ReanimateGraveyardTargetsWithSelfDamage
             | Self::ExileDiscardedCardForPlay { .. }
             | Self::CastTargetedGraveyardSpell { .. }
+            | Self::BoundedHandCast { .. }
             | Self::ExileTopAndChooseForPlay { .. }
+            | Self::GrantCastPermission { .. }
             | Self::GrantSetDeclarationRestriction { .. }
             | Self::DestroyAllWithFollowup { .. }
             | Self::AttachTargetToEntry { .. }
@@ -5654,6 +6082,7 @@ impl Operation {
             | Self::MoveCounters { .. }
             | Self::DestroyEventObject { .. }
             | Self::CopyUntilEndOfTurn { .. }
+            | Self::GrantNextSpellCostReduction { .. }
             | Self::ReflexiveTrigger { .. }
             | Self::WinGame { .. }
             | Self::SetLifeTotal { .. }
@@ -5735,7 +6164,8 @@ impl Operation {
                     || then_body.iter().chain(else_body).any(Self::requires_v6)
             }
             Self::OptionalControlled { optional } => {
-                matches!(optional.actor, RecipientRef::TargetController { .. })
+                optional.has_controller_trigger_body()
+                    || matches!(optional.actor, RecipientRef::TargetController { .. })
                     || optional.actor.requires_v6()
                     || optional.body.iter().any(Self::requires_v6)
             }
@@ -5919,6 +6349,16 @@ impl Operation {
             },
             Self::SearchTargetNamedLibrary { slot, .. } => Some(usize::from(*slot)),
             Self::CommittedSacrifice { spec } => spec.followup.damage_target_slot(),
+            Self::RevealColoredHandThenEffect { followup, .. } => match followup {
+                ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn { target, .. }
+                | ColoredHandFollowup::DealDamage { target, .. }
+                | ColoredHandFollowup::CounterUnlessPay { target, .. } => {
+                    Some(usize::from(*target))
+                }
+                ColoredHandFollowup::GainLife { .. }
+                | ColoredHandFollowup::MatchingManaValueTreasures { .. }
+                | ColoredHandFollowup::BeholdSubtypeTreasure { .. } => None,
+            },
             Self::CopyStackItem {
                 source: StackCopySource::Target { slot },
                 ..
@@ -5927,6 +6367,9 @@ impl Operation {
                 source: GraveyardSpellSource::Target { slot },
                 ..
             } => Some(usize::from(*slot)),
+            Self::GrantCastPermission {
+                grant: CastPermissionGrant::OwnedGraveyardCard { target, .. },
+            } => Some(usize::from(*target)),
             Self::Connive { card, player, .. } => match (card, player) {
                 (ConniveCardRef::Target { slot }, _)
                 | (_, ConnivePlayerRef::TargetCurrentController { slot }) => {
@@ -6121,6 +6564,18 @@ impl Operation {
         match self {
             Self::CreateToken { token, .. }
             | Self::InvestigateSequential { clue_token: token, .. }
+            | Self::RevealColoredHandThenEffect {
+                followup:
+                    ColoredHandFollowup::MatchingManaValueTreasures {
+                        treasure_token: token,
+                        ..
+                    }
+                    | ColoredHandFollowup::BeholdSubtypeTreasure {
+                        treasure_token: token,
+                        ..
+                    },
+                ..
+            }
             | Self::CreateTokenAmount { token, .. }
             | Self::CreateTokenDynamicPT { token, .. }
             | Self::CreateTokenAttackThisCombat { token }
@@ -6156,6 +6611,7 @@ impl Operation {
             Self::Damage { .. }
             | Self::DamageAmount { .. }
             | Self::DamageTo { .. }
+            | Self::DamageToAmount { .. }
             | Self::DamageBatch { .. }
             | Self::DamageWithDeathExile { .. } => true,
             Self::OptionalControlled { optional } => {
@@ -6207,6 +6663,7 @@ impl Operation {
         let (first, second) = match self {
             Self::CounterUnlessPaidAmount { amount, .. }
             | Self::DamageAmount { amount, .. }
+            | Self::DamageToAmount { amount, .. }
             | Self::DrawAmount { amount }
             | Self::DrawEachPlayerAmount { amount }
             | Self::CreateTokenAmount { amount, .. }
@@ -6255,6 +6712,9 @@ impl Operation {
                 (allocation.amount_operand(), None)
             }
             Self::ChooseCardsApnap { selection } => (selection.count_expr.as_ref(), None),
+            Self::Library {
+                instruction: super::library::LibraryInstruction::RevealUntil { stop_count_expr, .. },
+            } => (stop_count_expr.as_ref(), None),
             Self::DamageBatch { batch } => (Some(&batch.amount), None),
             Self::LifeBatch { batch } => (
                 Some(&batch.amount),

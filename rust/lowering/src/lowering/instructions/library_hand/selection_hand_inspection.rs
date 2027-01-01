@@ -5,13 +5,13 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::{ColoredHandFollowup, ManaColor, TokenDefinition};
 
 use crate::lowering::context::{
-    LoweringContext, LoweringResult, err, exact_bool, exact_keys as has_exact_keys, exact_str,
-    exact_u32,
+    LoweringContext, LoweringResult, err, exact_bool, exact_i32, exact_keys as has_exact_keys,
+    exact_str, exact_u32,
 };
 use crate::lowering::instructions::library_hand::inspection_hand_inspection::parse_color_code;
 // ---------------------------------------------------------------------------
@@ -704,6 +704,391 @@ pub(crate) fn validate_reveal_colored_hand_then_effect(
     }
 }
 
+const CAP_REVEAL_COLORED_COUNT_RESULT: &str = "hand.reveal.colored_count_result";
+const CAP_REVEAL_COLORED_COUNT_ACTIVATION: &str = "hand.reveal.colored_count_activation";
+const CAP_REVEAL_MATCHING_NONLAND_MV: &str = "hand.reveal.matching_nonland_mana_value";
+const CAP_REVEAL_OPTIONAL_BEHOLD_DRAGON: &str = "trigger.etb.optional_behold_dragon_create_treasure";
+const CAP_TOKEN_FIXED_DEFINITION: &str = "token.creation.fixed_definition";
+const CAP_MANA_ACTIVATED_FIXED_OUTPUT: &str = "mana.activated.fixed_output";
+
+const REVEAL_RESULT_KEYS: &[&str] = &["effect", "kind", "schema_version", "target_schema"];
+const REVEAL_COUNT_KEYS: &[&str] = &["coefficient", "kind", "schema_version"];
+const REVEAL_LIFE_EFFECT_KEYS: &[&str] = &["delta", "op", "player"];
+const REVEAL_MODIFY_STATS_KEYS: &[&str] = &["card", "op", "power", "toughness"];
+const REVEAL_DAMAGE_KEYS: &[&str] = &["amount", "op", "source", "target"];
+const REVEAL_COUNTER_UNLESS_PAY_KEYS: &[&str] = &["cost", "op", "player", "schema_version", "stack"];
+const REVEAL_COUNTER_COST_KEYS: &[&str] = &["B", "C", "G", "GENERIC", "R", "U", "W"];
+
+fn parse_mana_color(code: &str) -> LoweringResult<ManaColor> {
+    match code {
+        "W" => Ok(ManaColor::White),
+        "U" => Ok(ManaColor::Blue),
+        "B" => Ok(ManaColor::Black),
+        "R" => Ok(ManaColor::Red),
+        "G" => Ok(ManaColor::Green),
+        other => Err(err(format!(
+            "reveal_colored_hand_then_effect unsupported color `{other}`"
+        ))),
+    }
+}
+
+fn parse_selected_hand_reveal_count(value: &Value, label: &str) -> LoweringResult<i32> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| err(format!("{label} must be a selected_hand_reveal_count object")))?;
+    if !has_exact_keys(map, REVEAL_COUNT_KEYS) {
+        return Err(err(format!(
+            "{label} has unexpected keys: got {:?}",
+            map.keys().collect::<BTreeSet<_>>()
+        )));
+    }
+    let kind = exact_str(
+        map.get("kind").ok_or_else(|| err("missing `kind`"))?,
+        label,
+    )?;
+    if kind != "selected_hand_reveal_count" {
+        return Err(err(format!(
+            "{label} expected kind `selected_hand_reveal_count`, got `{kind}`"
+        )));
+    }
+    let sv = exact_u32(
+        map.get("schema_version")
+            .ok_or_else(|| err("missing `schema_version`"))?,
+        label,
+    )?;
+    if sv != 1 {
+        return Err(err(format!(
+            "{label} unsupported schema_version {sv} (expected 1)"
+        )));
+    }
+    exact_i32(
+        map.get("coefficient")
+            .ok_or_else(|| err("missing `coefficient`"))?,
+        label,
+    )
+}
+
+/// Lower a `reveal_colored_hand_then_effect` node (12 commander-legal cards):
+/// - v1 (5 Scents + 5 Seers): `Operation::RevealColoredHandThenEffect` with `color: Some(_)`
+/// - v2 (*Vault 21: House Gambit*): `MatchingManaValueTreasures` + canonical Treasure token
+/// - v3 (*Sarkhan, Dragon Ascendant*): `BeholdSubtypeTreasure` + canonical Treasure token
+pub(crate) fn lower_reveal_colored_hand_then_effect(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec = validate_reveal_colored_hand_then_effect(map, ctx.schema_version)?;
+    let ability = ctx.current_ability.ok_or_else(|| {
+        err("reveal_colored_hand_then_effect requires an enclosing ability context")
+    })?;
+    let op = match spec {
+        RevealColoredHandSpec::ColoredCountTemplate { color, effect_op } => {
+            match (ability.event.as_str(), ability.active_zone.as_str()) {
+                ("resolve", "stack") => {}
+                ("activate", "battlefield") => {
+                    if !ctx.has_capability(CAP_REVEAL_COLORED_COUNT_ACTIVATION) {
+                        return Err(err(format!(
+                            "reveal_colored_hand_then_effect activation lacks `{CAP_REVEAL_COLORED_COUNT_ACTIVATION}`"
+                        )));
+                    }
+                }
+                (event, zone) => {
+                    return Err(err(format!(
+                        "reveal_colored_hand_then_effect v1 unsupported (event, active_zone)=({event}, {zone})"
+                    )));
+                }
+            }
+            if !ctx.has_capability(CAP_REVEAL_COLORED_COUNT_RESULT) {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v1 lacks `{CAP_REVEAL_COLORED_COUNT_RESULT}`"
+                )));
+            }
+            let mana_color = parse_mana_color(&color)?;
+            let reveal = map
+                .get("reveal")
+                .and_then(Value::as_object)
+                .ok_or_else(|| err("reveal_colored_hand_then_effect.reveal must be an object"))?;
+            let result = reveal
+                .get("result")
+                .and_then(Value::as_object)
+                .ok_or_else(|| err("reveal_colored_hand_then_effect v1 result must be an object"))?;
+            if !has_exact_keys(result, REVEAL_RESULT_KEYS) {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v1 result unexpected keys: got {:?}",
+                    result.keys().collect::<BTreeSet<_>>()
+                )));
+            }
+            let result_sv = exact_u32(
+                result
+                    .get("schema_version")
+                    .ok_or_else(|| err("missing `schema_version`"))?,
+                "reveal_colored_hand_then_effect.reveal.result.schema_version",
+            )?;
+            if result_sv != 1 {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v1 result unsupported schema_version {result_sv}"
+                )));
+            }
+            let effect = result
+                .get("effect")
+                .and_then(Value::as_object)
+                .ok_or_else(|| err("reveal_colored_hand_then_effect v1 effect must be an object"))?;
+            let target_schema = result.get("target_schema");
+            let followup = match effect_op.as_str() {
+                "life" => {
+                    if !has_exact_keys(effect, REVEAL_LIFE_EFFECT_KEYS) {
+                        return Err(err("reveal_colored_hand_then_effect life unexpected keys"));
+                    }
+                    if exact_str(
+                        effect.get("player").ok_or_else(|| err("missing `player`"))?,
+                        "reveal_colored_hand_then_effect.life.player",
+                    )? != "$controller"
+                    {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect life requires player `$controller`",
+                        ));
+                    }
+                    if !target_schema.is_some_and(Value::is_null) || !targets.is_empty() {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect life must be untargeted",
+                        ));
+                    }
+                    let coefficient = parse_selected_hand_reveal_count(
+                        effect.get("delta").ok_or_else(|| err("missing `delta`"))?,
+                        "reveal_colored_hand_then_effect.life.delta",
+                    )?;
+                    ColoredHandFollowup::GainLife { coefficient }
+                }
+                "modify_stats_until_end_of_turn" => {
+                    if !has_exact_keys(effect, REVEAL_MODIFY_STATS_KEYS) {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect modify_stats unexpected keys",
+                        ));
+                    }
+                    if exact_str(
+                        effect.get("card").ok_or_else(|| err("missing `card`"))?,
+                        "reveal_colored_hand_then_effect.modify_stats.card",
+                    )? != "$target.0"
+                    {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect modify_stats requires card `$target.0`",
+                        ));
+                    }
+                    if !target_schema.is_some_and(Value::is_object) || targets.len() != 1 {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect modify_stats requires exactly 1 target",
+                        ));
+                    }
+                    let power_coefficient = parse_selected_hand_reveal_count(
+                        effect.get("power").ok_or_else(|| err("missing `power`"))?,
+                        "reveal_colored_hand_then_effect.modify_stats.power",
+                    )?;
+                    let toughness_coefficient = parse_selected_hand_reveal_count(
+                        effect
+                            .get("toughness")
+                            .ok_or_else(|| err("missing `toughness`"))?,
+                        "reveal_colored_hand_then_effect.modify_stats.toughness",
+                    )?;
+                    ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn {
+                        target: 0,
+                        power_coefficient,
+                        toughness_coefficient,
+                    }
+                }
+                "damage" => {
+                    if !has_exact_keys(effect, REVEAL_DAMAGE_KEYS) {
+                        return Err(err("reveal_colored_hand_then_effect damage unexpected keys"));
+                    }
+                    if exact_str(
+                        effect.get("source").ok_or_else(|| err("missing `source`"))?,
+                        "reveal_colored_hand_then_effect.damage.source",
+                    )? != "$source"
+                        || exact_str(
+                            effect.get("target").ok_or_else(|| err("missing `target`"))?,
+                            "reveal_colored_hand_then_effect.damage.target",
+                        )? != "$target.0"
+                    {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect damage requires source `$source` and target `$target.0`",
+                        ));
+                    }
+                    if !target_schema.is_some_and(Value::is_object) || targets.len() != 1 {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect damage requires exactly 1 target",
+                        ));
+                    }
+                    let coefficient = parse_selected_hand_reveal_count(
+                        effect.get("amount").ok_or_else(|| err("missing `amount`"))?,
+                        "reveal_colored_hand_then_effect.damage.amount",
+                    )?;
+                    ColoredHandFollowup::DealDamage {
+                        target: 0,
+                        coefficient,
+                    }
+                }
+                "counter_unless_pay" => {
+                    if !has_exact_keys(effect, REVEAL_COUNTER_UNLESS_PAY_KEYS) {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect counter_unless_pay unexpected keys",
+                        ));
+                    }
+                    let effect_sv = exact_u32(
+                        effect
+                            .get("schema_version")
+                            .ok_or_else(|| err("missing `schema_version`"))?,
+                        "reveal_colored_hand_then_effect.counter_unless_pay.schema_version",
+                    )?;
+                    if effect_sv != 2 {
+                        return Err(err(format!(
+                            "reveal_colored_hand_then_effect counter_unless_pay unsupported schema_version {effect_sv}"
+                        )));
+                    }
+                    if exact_str(
+                        effect.get("player").ok_or_else(|| err("missing `player`"))?,
+                        "reveal_colored_hand_then_effect.counter_unless_pay.player",
+                    )? != "$target.current_controller.0"
+                        || exact_str(
+                            effect.get("stack").ok_or_else(|| err("missing `stack`"))?,
+                            "reveal_colored_hand_then_effect.counter_unless_pay.stack",
+                        )? != "$target.0"
+                    {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect counter_unless_pay requires stack `$target.0` and player `$target.current_controller.0`",
+                        ));
+                    }
+                    if !target_schema.is_some_and(Value::is_object) || targets.len() != 1 {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect counter_unless_pay requires exactly 1 target",
+                        ));
+                    }
+                    let cost = effect
+                        .get("cost")
+                        .and_then(Value::as_object)
+                        .ok_or_else(|| {
+                            err("reveal_colored_hand_then_effect counter_unless_pay cost must be an object")
+                        })?;
+                    if !has_exact_keys(cost, REVEAL_COUNTER_COST_KEYS) {
+                        return Err(err(
+                            "reveal_colored_hand_then_effect counter_unless_pay cost unexpected keys",
+                        ));
+                    }
+                    for key in ["W", "U", "B", "R", "G", "C"] {
+                        let amount = exact_u32(
+                            cost.get(key).ok_or_else(|| err("missing colored cost key"))?,
+                            "reveal_colored_hand_then_effect.counter_unless_pay.cost",
+                        )?;
+                        if amount != 0 {
+                            return Err(err(format!(
+                                "reveal_colored_hand_then_effect counter_unless_pay requires {key}=0"
+                            )));
+                        }
+                    }
+                    let raw_coeff = parse_selected_hand_reveal_count(
+                        cost.get("GENERIC")
+                            .ok_or_else(|| err("missing `GENERIC` cost"))?,
+                        "reveal_colored_hand_then_effect.counter_unless_pay.cost.GENERIC",
+                    )?;
+                    let generic_coefficient = u32::try_from(raw_coeff).map_err(|_| {
+                        err("reveal_colored_hand_then_effect counter_unless_pay coefficient must be non-negative")
+                    })?;
+                    ColoredHandFollowup::CounterUnlessPay {
+                        target: 0,
+                        generic_coefficient,
+                    }
+                }
+                other => {
+                    return Err(err(format!(
+                        "reveal_colored_hand_then_effect v1 unsupported effect op `{other}`"
+                    )));
+                }
+            };
+            Operation::RevealColoredHandThenEffect {
+                color: Some(mana_color),
+                followup,
+            }
+        }
+        RevealColoredHandSpec::NonlandMatchingManaValueTreasures { maximum } => {
+            if (ability.event.as_str(), ability.active_zone.as_str())
+                != ("saga.chapter.3", "battlefield")
+            {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v2 unsupported (event, active_zone)=({}, {})",
+                    ability.event, ability.active_zone
+                )));
+            }
+            for cap in [
+                CAP_REVEAL_MATCHING_NONLAND_MV,
+                CAP_TOKEN_FIXED_DEFINITION,
+                CAP_MANA_ACTIVATED_FIXED_OUTPUT,
+            ] {
+                if !ctx.has_capability(cap) {
+                    return Err(err(format!(
+                        "reveal_colored_hand_then_effect v2 lacks `{cap}`"
+                    )));
+                }
+            }
+            if !targets.is_empty() {
+                return Err(err(
+                    "reveal_colored_hand_then_effect v2 must be untargeted",
+                ));
+            }
+            if maximum == 0 || maximum > 5 {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v2 maximum {maximum} must be in 1..=5"
+                )));
+            }
+            let treasure_token =
+                crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
+            Operation::RevealColoredHandThenEffect {
+                color: None,
+                followup: ColoredHandFollowup::MatchingManaValueTreasures {
+                    maximum,
+                    treasure_token,
+                },
+            }
+        }
+        RevealColoredHandSpec::SubtypeRevealTreasure { subtype } => {
+            if (ability.event.as_str(), ability.active_zone.as_str())
+                != ("permanent.enter.self", "battlefield")
+            {
+                return Err(err(format!(
+                    "reveal_colored_hand_then_effect v3 unsupported (event, active_zone)=({}, {})",
+                    ability.event, ability.active_zone
+                )));
+            }
+            for cap in [
+                CAP_REVEAL_OPTIONAL_BEHOLD_DRAGON,
+                CAP_TOKEN_FIXED_DEFINITION,
+                CAP_MANA_ACTIVATED_FIXED_OUTPUT,
+            ] {
+                if !ctx.has_capability(cap) {
+                    return Err(err(format!(
+                        "reveal_colored_hand_then_effect v3 lacks `{cap}`"
+                    )));
+                }
+            }
+            if !targets.is_empty() {
+                return Err(err(
+                    "reveal_colored_hand_then_effect v3 must be untargeted",
+                ));
+            }
+            let treasure_token =
+                crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
+            Operation::RevealColoredHandThenEffect {
+                color: None,
+                followup: ColoredHandFollowup::BeholdSubtypeTreasure {
+                    subtype,
+                    treasure_token,
+                },
+            }
+        }
+    };
+    op.validate()
+        .map_err(|e| err(format!("reveal_colored_hand_then_effect produced invalid operation: {e}")))?;
+    Ok(op)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -1222,6 +1607,208 @@ mod tests {
             RevealColoredHandSpec::SubtypeRevealTreasure {
                 subtype: "dragon".to_owned(),
             }
+        );
+    }
+
+    #[test]
+    fn lowers_reveal_colored_hand_then_effect_v1_v2_v3_and_rejects_bad_shapes() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+
+        let record = CardRecord {
+            oracle_id: "8d83d816-518c-4557-a3c4-0255f772c57a".to_owned(),
+            ..CardRecord::default()
+        };
+        let program = CardProgram::default();
+        let make_ab = |event: &str, active_zone: &str, caps: &[&str]| AbilityIR {
+            key: format!("ab:{event}"),
+            event: event.to_owned(),
+            active_zone: active_zone.to_owned(),
+            capability_dependencies: caps.iter().map(|c| (*c).to_owned()).collect(),
+            ..AbilityIR::default()
+        };
+
+        // v1: Scent of Jasmine (life, untargeted spell)
+        let jasmine = json!({
+            "op": "reveal_colored_hand_then_effect",
+            "player": "$controller",
+            "reveal": {
+                "schema_version": 1,
+                "color": "W",
+                "result": {
+                    "kind": "colored_hand_result_template",
+                    "schema_version": 1,
+                    "target_schema": null,
+                    "effect": {
+                        "op": "life",
+                        "player": "$controller",
+                        "delta": { "kind": "selected_hand_reveal_count", "coefficient": 2, "schema_version": 1 }
+                    }
+                }
+            }
+        });
+        let ab_spell = make_ab("resolve", "stack", &[CAP_REVEAL_COLORED_COUNT_RESULT]);
+        let mut ctx = LoweringContext {
+            current_ability: Some(&ab_spell),
+            current_instruction_index: Some(0),
+            ..LoweringContext::new(&record, &program, 6)
+        };
+        let mut derivatives = Vec::new();
+        assert_eq!(
+            lower_reveal_colored_hand_then_effect(&ctx, jasmine.as_object().unwrap(), &[], &mut derivatives).unwrap(),
+            Operation::RevealColoredHandThenEffect {
+                color: Some(ManaColor::White),
+                followup: ColoredHandFollowup::GainLife { coefficient: 2 },
+            }
+        );
+        assert!(derivatives.is_empty());
+
+        // v1: Brine Seer (counter_unless_pay, activated)
+        let brine = json!({
+            "op": "reveal_colored_hand_then_effect",
+            "player": "$controller",
+            "reveal": {
+                "schema_version": 1,
+                "color": "U",
+                "result": {
+                    "kind": "colored_hand_result_template",
+                    "schema_version": 1,
+                    "target_schema": { "categories": ["spell"], "count": 1, "source_exclusion": true, "zones": ["stack"] },
+                    "effect": {
+                        "op": "counter_unless_pay",
+                        "schema_version": 2,
+                        "player": "$target.current_controller.0",
+                        "stack": "$target.0",
+                        "cost": {
+                            "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+                            "GENERIC": { "kind": "selected_hand_reveal_count", "coefficient": 1, "schema_version": 1 }
+                        }
+                    }
+                }
+            }
+        });
+        let ab_act = make_ab(
+            "activate",
+            "battlefield",
+            &[CAP_REVEAL_COLORED_COUNT_RESULT, CAP_REVEAL_COLORED_COUNT_ACTIVATION],
+        );
+        ctx.current_ability = Some(&ab_act);
+        let spell_target = TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        };
+        assert_eq!(
+            lower_reveal_colored_hand_then_effect(
+                &ctx,
+                brine.as_object().unwrap(),
+                &[spell_target],
+                &mut derivatives,
+            )
+            .unwrap(),
+            Operation::RevealColoredHandThenEffect {
+                color: Some(ManaColor::Blue),
+                followup: ColoredHandFollowup::CounterUnlessPay {
+                    target: 0,
+                    generic_coefficient: 1,
+                },
+            }
+        );
+
+        // v2: Vault 21: House Gambit (emits canonical Treasure derivative)
+        let vault21 = json!({
+            "op": "reveal_colored_hand_then_effect",
+            "player": "$controller",
+            "reveal": {
+                "schema_version": 2,
+                "selection": "nonland",
+                "maximum": 5,
+                "result": "matching_mana_value_treasures"
+            }
+        });
+        let ab_saga = make_ab(
+            "saga.chapter.3",
+            "battlefield",
+            &[
+                CAP_REVEAL_MATCHING_NONLAND_MV,
+                CAP_TOKEN_FIXED_DEFINITION,
+                CAP_MANA_ACTIVATED_FIXED_OUTPUT,
+            ],
+        );
+        ctx.current_ability = Some(&ab_saga);
+        let v2_op = lower_reveal_colored_hand_then_effect(
+            &ctx,
+            vault21.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(derivatives.len(), 1);
+        assert_eq!(derivatives[0].name, "Treasure Token");
+        assert_eq!(derivatives[0].subtypes, vec!["treasure".to_string()]);
+        assert_eq!(derivatives[0].abilities.len(), 1);
+        assert_eq!(
+            v2_op,
+            Operation::RevealColoredHandThenEffect {
+                color: None,
+                followup: ColoredHandFollowup::MatchingManaValueTreasures {
+                    maximum: 5,
+                    treasure_token: derivatives[0].id.clone(),
+                },
+            }
+        );
+
+        // v3: Sarkhan, Dragon Ascendant (emits canonical Treasure derivative)
+        let sarkhan = json!({
+            "op": "reveal_colored_hand_then_effect",
+            "player": "$controller",
+            "reveal": {
+                "schema_version": 3,
+                "subtype": "dragon",
+                "result": "treasure"
+            }
+        });
+        let ab_etb = make_ab(
+            "permanent.enter.self",
+            "battlefield",
+            &[
+                CAP_REVEAL_OPTIONAL_BEHOLD_DRAGON,
+                CAP_TOKEN_FIXED_DEFINITION,
+                CAP_MANA_ACTIVATED_FIXED_OUTPUT,
+            ],
+        );
+        ctx.current_ability = Some(&ab_etb);
+        let mut s_derivatives = Vec::new();
+        let v3_op = lower_reveal_colored_hand_then_effect(
+            &ctx,
+            sarkhan.as_object().unwrap(),
+            &[],
+            &mut s_derivatives,
+        )
+        .unwrap();
+        assert_eq!(s_derivatives.len(), 1);
+        assert_eq!(s_derivatives[0].name, derivatives[0].name);
+        assert_eq!(s_derivatives[0].subtypes, derivatives[0].subtypes);
+        assert_eq!(
+            v3_op,
+            Operation::RevealColoredHandThenEffect {
+                color: None,
+                followup: ColoredHandFollowup::BeholdSubtypeTreasure {
+                    subtype: "dragon".to_owned(),
+                    treasure_token: s_derivatives[0].id.clone(),
+                },
+            }
+        );
+
+        // Missing activation capability fails closed.
+        let activated = make_ab("activate", "battlefield", &[CAP_REVEAL_COLORED_COUNT_RESULT]);
+        ctx.current_ability = Some(&activated);
+        assert!(
+            lower_reveal_colored_hand_then_effect(
+                &ctx,
+                brine.as_object().unwrap(),
+                &[TargetRequirement::StackSpell { exclude_self: true, predicate: None }],
+                &mut s_derivatives,
+            )
+            .is_err()
         );
     }
 }

@@ -12,8 +12,8 @@
 use _np_rules_native::game::artifacts::AbilityKind;
 use _np_rules_native::game::effects::action_permission_rules::{
     ActionPermissionRule, HANDLER_ACTIVATE_CONTROLLED_CREATURE_AS_HASTE,
-    HANDLER_CONTROLLED_PLANESWALKER_LOYALTY_TWICE, HANDLER_FOREST_PLAY_OWN_GRAVEYARD,
-    HANDLER_LIBRARY_TOP_ACTION_V2, HANDLER_SELF_LOYALTY_INSTANT,
+    HANDLER_CONTROLLED_PLANESWALKER_LOYALTY_TWICE, HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
+    HANDLER_FOREST_PLAY_OWN_GRAVEYARD, HANDLER_LIBRARY_TOP_ACTION_V2, HANDLER_SELF_LOYALTY_INSTANT,
 };
 use serde_json::Value;
 
@@ -283,6 +283,14 @@ pub fn lower_action_permission_rule(
             CAP_SELF_LOYALTY_INSTANT,
             "activate_source_loyalty_at_instant",
             ActionPermissionRule::ActivateSourceLoyaltyAtInstant,
+        )?,
+        HANDLER_ENTERED_SELF_LOYALTY_INSTANT => lower_simple_permission(
+            ability,
+            handler,
+            HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
+            CAP_SELF_LOYALTY_INSTANT,
+            "activate_entered_source_loyalty_at_instant",
+            ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant,
         )?,
         HANDLER_LIBRARY_TOP_ACTION_V2 => {
             let Some(matched) = lower_opponent_more_lands_library_top(ability, handler)? else {
@@ -579,6 +587,37 @@ mod tests {
                 Some(AbilityKind::ActionPermissionRule { rule: expected }),
             );
         }
+    }
+
+    #[test]
+    fn lowers_entered_self_loyalty_instant_v1_and_rejects_bad_permission() {
+        let (record, program) = dummy_fixture();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let ok = static_ability(
+            &[CAP_SELF_LOYALTY_INSTANT],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
+                "permission": "activate_entered_source_loyalty_at_instant",
+                "schema_version": 1,
+            }),
+        );
+        assert_eq!(
+            lower_action_permission_rule(&ctx, &ok).unwrap(),
+            Some(AbilityKind::ActionPermissionRule {
+                rule: ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant,
+            }),
+        );
+        let bad = static_ability(
+            &[CAP_SELF_LOYALTY_INSTANT],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
+                "permission": "activate_source_loyalty_at_instant",
+                "schema_version": 1,
+            }),
+        );
+        assert!(lower_action_permission_rule(&ctx, &bad).is_err());
     }
 
     #[test]

@@ -55,7 +55,9 @@ fn require_bound_scope(scope: ZoneScope) -> Result<(), Error> {
 
 fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
     match metric {
-        TurnMetric::OpponentsAttacked | TurnMetric::ControlsGreatestPowerCreature => None,
+        TurnMetric::OpponentsAttacked
+        | TurnMetric::ControlsGreatestPowerCreature
+        | TurnMetric::PlayersWhoDiscarded => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
         | TurnMetric::NoncreatureSpellsCast { scope }
@@ -513,6 +515,22 @@ fn read_turn_history(
             i64::try_from(discarded.len())
                 .map_err(|_| invalid_state("cards discarded count overflow"))?
         }
+        TurnMetric::PlayersWhoDiscarded => {
+            let mut players = BTreeSet::new();
+            for row in turn_rows {
+                match &row.kind {
+                    EventKind::EffectDiscarded { owner, .. } => {
+                        players.insert(*owner);
+                    }
+                    EventKind::Cycled { seat, .. } => {
+                        players.insert(*seat);
+                    }
+                    _ => {}
+                }
+            }
+            i64::try_from(players.len())
+                .map_err(|_| invalid_state("players who discarded count overflow"))?
+        }
         TurnMetric::CardsLeftGraveyard { scope } => {
             let mut count = 0i64;
             for row in turn_rows {
@@ -793,7 +811,20 @@ fn read_query_raw(
         | QueryDomain::OpponentPoisonCounters
         | QueryDomain::ControllerLifeTotal
         | QueryDomain::ControllerCommanderCastCount
-        | QueryDomain::PlayersAtOrBelowHalfStartingLife => {
+        | QueryDomain::PlayersAtOrBelowHalfStartingLife
+        | QueryDomain::OpponentsWithMoreLands
+        | QueryDomain::CreaturesAttackingController
+        | QueryDomain::PlayersControllingMoreLands
+        | QueryDomain::OpponentsBelowHalfStartingLife
+        | QueryDomain::ControllerTransformedPermanents
+        | QueryDomain::ControlledCreatureAuras
+        | QueryDomain::ControllerUnspentMana
+        | QueryDomain::AttachedObjectTotalCounters
+        | QueryDomain::AttachedObjectManaValue
+        | QueryDomain::OwnedCommandersMaxManaValue
+        | QueryDomain::SourceLinkedExile
+        | QueryDomain::LinkedOpponentHand
+        | QueryDomain::Sum { .. } => {
             layers::read_quantity(state, catalog, quantity, context, stage)
         }
     }
@@ -870,7 +901,8 @@ pub(super) fn contains_fraction_of_subject(expr: &AmountExpr) -> bool {
         AmountExpr::Fixed(_)
         | AmountExpr::SourceStat { .. }
         | AmountExpr::PublicQuery { .. }
-        | AmountExpr::Captured(_) => false,
+        | AmountExpr::Captured(_)
+        | AmountExpr::ContextPlayerQuery { .. } => false,
     }
 }
 
@@ -919,6 +951,22 @@ pub(super) fn magnitude_with_subject(
     Ok(value.max(0) as u32)
 }
 
+/// Count distinct colors of mana (W/U/B/R/G, excluding colorless per CR 105.4)
+/// spent to cast `entry` (converge / *Sweep the Skies*).
+///
+/// Copies of spells (CR 707.10) had no mana spent to cast them and return `0`.
+fn cast_mana_color_count(entry: &StackEntry) -> Result<u32, Error> {
+    if entry.is_copy {
+        return Ok(0);
+    }
+    let paid = entry
+        .paid_cost
+        .as_ref()
+        .ok_or_else(|| invalid_state("cast_mana_color_count lacks a paid cost receipt"))?;
+    u32::try_from(paid.mana_colors_spent().count())
+        .map_err(|_| invalid_state("cast_mana_color_count exceeds u32 range"))
+}
+
 /// Evaluate a non-negative effect magnitude (CR 107.1b: damage, life magnitude,
 /// draw counts, and token counts clamp negative signed results to zero).
 pub(super) fn magnitude(
@@ -932,13 +980,7 @@ pub(super) fn magnitude(
             return Ok(snapshot_public_query(state, catalog, entry, quantity, *read)?.magnitude);
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
-            let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            if costs.x_units == 0 && !costs.has_announced_x_life() {
-                return Err(invalid_state("X amount lacks its authored variable cost"));
-            }
-            return declaration
-                .announced_x
-                .ok_or_else(|| invalid_state("X quantity is missing its announced value"));
+            return super::bindings::paid_announced_x(catalog, entry);
         }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
             let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
@@ -953,6 +995,9 @@ pub(super) fn magnitude(
         }
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
             return committed_event_amount(state, entry);
+        }
+        AmountExpr::Captured(BoundAmountRef::CastManaColorCount) => {
+            return cast_mana_color_count(entry);
         }
         _ => signed_value(state, catalog, entry, expr)?,
     };
@@ -1041,7 +1086,7 @@ fn committed_cast_x_value(state: &State, entry: &StackEntry) -> Result<u32, Erro
     }
 }
 
-fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+pub(super) fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
     let TriggerContext::Cast { spell, caster } = entry.trigger_context else {
         return Err(invalid_state(
@@ -1352,21 +1397,37 @@ fn signed_value_with_subject(
             let object = paid
                 .object_for_slot(*slot)
                 .ok_or_else(|| invalid_state("paid quantity lacks its exact object slot"))?;
-            let receipt = events::paid_departure(
-                state,
-                object.object,
-                object.departure_event,
-                entry.object.controller,
-                entry
-                    .object
-                    .program
-                    .ability
-                    .as_deref()
-                    .ok_or_else(|| invalid_state("paid quantity lacks an ability"))?,
-                *slot,
-                PaidDepartureKind::Sacrifice,
-            )
-            .map_err(|error| effect_error(entry, error))?;
+            let ability = entry.object.program.ability.as_deref()
+                .ok_or_else(|| invalid_state("paid quantity lacks an ability"))?;
+            let receipt = if matches!(
+                events::departure(state, object.object).map(|receipt| &receipt.cause),
+                Some(events::DepartureCause::SelectedPaidCost { .. })
+            ) {
+                // Generalized one-creature sacrifice prices are authenticated
+                // by occurrence, not by the legacy PaidCost event shape.
+                let cost = super::resolution_ability(catalog, entry)?
+                    .and_then(|ab| ab.costs.as_ref())
+                    .and_then(|costs| costs.object(*slot));
+                if paid.payer != entry.object.controller || paid.ability != ability
+                    || object.tap_paid || object.occurrence != 0
+                    || !matches!(cost, Some(crate::game::artifacts::cost::ObjectCost::Selected { term })
+                        if term.is_sacrifice() && term.count == 1)
+                    || !paid.declaration.objects.iter().any(|choice|
+                        choice.slot == *slot && choice.occurrence == object.occurrence
+                            && choice.object == object.object)
+                {
+                    return Err(invalid_state("paid stat lacks its unique selected sacrifice"));
+                }
+                events::paid_selected_departure(
+                    state, object.object, object.departure_event, entry.object.controller,
+                    ability, *slot, object.occurrence, PaidDepartureKind::Sacrifice,
+                )
+            } else {
+                events::paid_departure(
+                    state, object.object, object.departure_event, entry.object.controller,
+                    ability, *slot, PaidDepartureKind::Sacrifice,
+                )
+            }.map_err(|error| effect_error(entry, error))?;
             match characteristic {
                 PaidObjectCharacteristic::Power | PaidObjectCharacteristic::Toughness => {
                     let stat = match characteristic {
@@ -1404,13 +1465,7 @@ fn signed_value_with_subject(
             }
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
-            let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            if costs.x_units == 0 && !costs.has_announced_x_life() {
-                return Err(invalid_state("X amount lacks its authored variable cost"));
-            }
-            let x = declaration
-                .announced_x
-                .ok_or_else(|| invalid_state("X quantity is missing its announced value"))?;
+            let x = super::bindings::paid_announced_x(catalog, entry)?;
             i32::try_from(x).map_err(|_| invalid_state("X amount exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
@@ -1466,6 +1521,100 @@ fn signed_value_with_subject(
             i32::try_from(state.objects_in(seat, Zone::Hand).len())
                 .map_err(|_| invalid_state("target player hand count exceeds signed i32 range"))
         }
+        AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot }) => {
+            let target = super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+                .ok_or_else(|| invalid_state("bound target is no longer available"))?;
+            let Target::Player { seat } = target else {
+                return Err(invalid_state(
+                    "target_player_graveyard_count requires a player target",
+                ));
+            };
+            i32::try_from(state.objects_in(seat, Zone::Graveyard).len()).map_err(|_|
+                invalid_state("target player graveyard count exceeds signed i32 range")
+            )
+        }
+        AmountExpr::Captured(BoundAmountRef::ContextPlayerHandCount) => {
+            let seat = super::bindings::context_player(state, entry)?;
+            i32::try_from(state.objects_in(seat, Zone::Hand).len())
+                .map_err(|_| invalid_state("context player hand count exceeds signed i32 range"))
+        }
+        AmountExpr::Captured(BoundAmountRef::ContextPlayerNoncreatureSpellsCastThisTurn) => {
+            let seat = super::bindings::context_player(state, entry)?;
+            let mut count = 0i32;
+            for row in current_turn_events(state)? {
+                if let EventKind::SpellCast {
+                    seat: cast_seat,
+                    facts,
+                    ..
+                } = &row.kind
+                    && *cast_seat == seat
+                {
+                    let facts = facts.as_ref().ok_or_else(|| {
+                        invalid_state(
+                            "context_player_noncreature_spells_cast_this_turn requires spell cast facts",
+                        )
+                    })?;
+                    if !facts.has_type(CardType::Creature) {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("noncreature spell cast count overflow")
+                        })?;
+                    }
+                }
+            }
+            Ok(count)
+        }
+        AmountExpr::Captured(BoundAmountRef::ContextPlayerNonattackingCreatures) => {
+            let seat = super::bindings::context_player(state, entry)?;
+            let mut attacked = BTreeSet::new();
+            for row in current_turn_events(state)? {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared { attackers, .. }) =
+                    &row.kind
+                {
+                    for assignment in attackers {
+                        attacked.insert(assignment.attacker);
+                    }
+                }
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut count = 0i32;
+            for card in state.battlefield() {
+                if card.phased_out || card.controller != seat {
+                    continue;
+                }
+                let obj_ref = card.reference();
+                if attacked.contains(&obj_ref) {
+                    continue;
+                }
+                let Some(facts) = frame.current(obj_ref)? else {
+                    continue;
+                };
+                if facts.has_type(CardType::Creature) {
+                    count = count.checked_add(1).ok_or_else(|| {
+                        invalid_state("nonattacking creature count overflow")
+                    })?;
+                }
+            }
+            Ok(count)
+        }
+        AmountExpr::ContextPlayerQuery { predicate } => {
+            let seat = super::bindings::context_player(state, entry)?;
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: predicate.clone(),
+                reduction: QueryReduction::Count,
+            };
+            let context = layers::MatchContext {
+                controller: seat,
+                source: entry.object.source,
+            };
+            let stage = if quantity.needs_completed_stats() {
+                ReadStage::Complete
+            } else {
+                ReadStage::StablePublic
+            };
+            read_query_raw(state, catalog, &quantity, context, stage)?
+                .ok_or_else(|| invalid_state("context player query lacks current facts"))
+        }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
             let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
             let paid = entry
@@ -1485,6 +1634,11 @@ fn signed_value_with_subject(
             let amount = committed_event_amount(state, entry)?;
             i32::try_from(amount)
                 .map_err(|_| invalid_state("committed_event_amount exceeds signed i32 range"))
+        }
+        AmountExpr::Captured(BoundAmountRef::CastManaColorCount) => {
+            let count = cast_mana_color_count(entry)?;
+            i32::try_from(count)
+                .map_err(|_| invalid_state("cast_mana_color_count exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue) => {
             let mv = committed_cast_mana_value(state, entry)?;
@@ -1970,6 +2124,124 @@ mod tests {
     }
 
     #[test]
+    fn announced_x_activation_reads_exact_receipt_and_rejects_mismatches() {
+        use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
+        use crate::game::scheduler::StackKind;
+
+        let (catalog, state, source) = target_char_fixture();
+        let mut card = catalog.card("99000000-0000-0000-0000-000000000002").unwrap().clone();
+        let id = format!("{}:ability:ab1", card.id);
+        card.abilities.push(serde_json::from_value(serde_json::json!({
+            "id":id, "kind":{"kind":"activated","activation":{
+                "timing":"priority", "cost":{"mana":{"generic":0,"colored":[0,0,0,0,0,0]},
+                    "tap_source":true,"sacrifice_source":false},"result":{"kind":"stack"}
+            }},
+            "targets":["player"],"instructions":[{"op":"library","instruction":{
+                "kind":"mill_amount","amount":{"captured":"announced_x"},"player":{"target":{"slot":0}}
+            }}],"costs":{"x_units":2}
+        })).unwrap());
+        let mut entry = target_char_entry(vec![Target::Player { seat: ALICE }]);
+        entry.object.kind = StackKind::ActivatedAbility;
+        entry.object.controller = BOB;
+        entry.object.source = Some(source);
+        entry.object.program.card = card.id.clone();
+        entry.object.program.ability = Some(id.clone());
+        let catalog = fixture_catalog_v6(vec![card]).unwrap();
+        let operand = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+        let read = |frame: &StackEntry| magnitude(&state, &catalog, frame, &operand);
+        assert!(read(&entry).is_err());
+        for x in [0u32, 2] {
+            entry.paid_cost = Some(PaidCostReceipt {
+                payer: BOB, announced_source: source, ability: id.clone(),
+                declaration: CostDeclaration { announced_x: Some(x), ..Default::default() },
+                mana_spent: [0, 0, 0, 0, 0, 2 * x], spent_sources: vec![],
+                default_destination: None, intrinsic_counter_prohibition: false,
+                objects: vec![], source_damage: None, source_payment: None, counter: None,
+                activation_price: None, granted_play: None,
+            });
+            assert_eq!(read(&entry).unwrap(), x);
+            assert_eq!(signed_value(&state, &catalog, &entry, &operand).unwrap(), x as i32);
+            assert!(super::super::bindings::paid_spell_declaration(&catalog, &entry).is_err());
+        }
+        let mut wrong = entry.clone();
+        wrong.paid_cost.as_mut().unwrap().payer = ALICE;
+        assert!(read(&wrong).is_err());
+        let mut wrong = entry.clone();
+        wrong.paid_cost.as_mut().unwrap().announced_source.incarnation += 1;
+        assert!(read(&wrong).is_err());
+        let mut wrong = entry.clone();
+        wrong.object.program.ability = Some("another-ability".into());
+        assert!(read(&wrong).is_err());
+        entry.paid_cost.as_mut().unwrap().declaration.announced_x = None;
+        assert!(read(&entry).is_err());
+    }
+
+    #[test]
+    fn selected_sacrifice_quantity_binds_both_stats_to_one_authenticated_occurrence() {
+        use crate::game::artifacts::cost::{
+            CostDeclaration, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice, PaidCostReceipt, PaidObjectCost,
+        };
+        use crate::game::artifacts::selected_cost::{SelectedCost, SourceRelation};
+
+        let (base, mut state, object) = target_char_fixture();
+        let mut entry = target_char_entry(vec![]);
+        entry.object.controller = BOB;
+        let mut spell = base.card(&entry.object.program.card).unwrap().clone();
+        let creature = base.card(&state.object(object).unwrap().definition).unwrap().clone();
+        let slot = CostSlotId(0);
+        let ability = entry.object.program.ability.clone().unwrap();
+        spell.abilities[0].costs = Some(CostSpec {
+            objects: vec![ObjectCost::Selected { term: SelectedCost::sacrifice(
+                1, SourceRelation::Another, Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                })
+            ) }], ..CostSpec::default()
+        });
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let announced = state.insert_card(crate::game::state::FixtureCard {
+            definition: entry.object.program.card.clone(), owner: BOB, controller: BOB,
+            zone: Zone::Hand, tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        entry.object.source = Some(state.move_object(announced, Zone::Stack, Some(BOB)).unwrap());
+        let proposal = events::ZoneProposal::for_object(&state, object, Zone::Graveyard, None).unwrap();
+        let arrival = events::move_zone_for_cost(
+            &mut state, &catalog, proposal,
+            events::DepartureCause::SelectedPaidCost {
+                payer: BOB, ability: ability.clone(), cost_slot: slot, occurrence: 0,
+                operation: PaidDepartureKind::Sacrifice,
+            },
+            events::DepartureDemand {
+                quantities: vec![QuantityDemand::SourceStat(EffectiveStat::Power),
+                    QuantityDemand::SourceStat(EffectiveStat::Toughness)],
+                ..Default::default()
+            },
+        ).unwrap();
+        entry.paid_cost = Some(PaidCostReceipt {
+            payer: BOB, announced_source: announced, ability,
+            declaration: CostDeclaration {
+                objects: vec![ObjectCostChoice { slot, occurrence: 0, object }], ..Default::default()
+            },
+            mana_spent: [0; 6], spent_sources: vec![], default_destination: None,
+            intrinsic_counter_prohibition: false, objects: vec![PaidObjectCost {
+                slot, occurrence: 0, object, departure_event: arrival.event, tap_paid: false,
+            }], source_damage: None, source_payment: None, counter: None,
+            activation_price: None, granted_play: None,
+        });
+        let read = |frame: &StackEntry, characteristic| magnitude(&state, &catalog, frame,
+            &AmountExpr::Captured(BoundAmountRef::PaidObject { slot, characteristic }));
+        let replay: StackEntry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+        assert_eq!(read(&replay, PaidObjectCharacteristic::Power).unwrap(), 3);
+        assert_eq!(read(&replay, PaidObjectCharacteristic::Toughness).unwrap(), 4);
+        let mut wrong = replay.clone();
+        wrong.paid_cost.as_mut().unwrap().objects[0].occurrence = 1;
+        assert!(read(&wrong, PaidObjectCharacteristic::Power).is_err());
+        let mut wrong = replay;
+        wrong.paid_cost.as_mut().unwrap().payer = ALICE;
+        assert!(read(&wrong, PaidObjectCharacteristic::Power).is_err());
+    }
+
+    #[test]
     fn target_characteristic_reads_power_toughness_and_mana_value_of_bound_object() {
         let (catalog, mut state, target_ref) = target_char_fixture();
         let entry = target_char_entry(vec![Target::Object { object: target_ref }]);
@@ -2234,6 +2506,86 @@ mod tests {
     }
 
     #[test]
+    fn target_player_graveyard_count_reads_player_graveyard_and_fails_closed() {
+        let (catalog, mut state, target_ref) = target_char_fixture();
+        let gy_count =
+            AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot: 0 });
+        let missing_slot =
+            AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot: 1 });
+
+        let bob_entry = target_char_entry(vec![Target::Player { seat: BOB }]);
+        let alice_entry = target_char_entry(vec![Target::Player { seat: ALICE }]);
+        assert_eq!(
+            signed_value(&state, &catalog, &bob_entry, &gy_count).unwrap(),
+            0
+        );
+
+        state
+            .move_object(target_ref, Zone::Graveyard, Some(BOB))
+            .unwrap();
+        assert_eq!(
+            signed_value(&state, &catalog, &bob_entry, &gy_count).unwrap(),
+            1
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &alice_entry, &gy_count).unwrap(),
+            0
+        );
+
+        let object_entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        assert!(signed_value(&state, &catalog, &object_entry, &gy_count).is_err());
+        assert!(signed_value(&state, &catalog, &bob_entry, &missing_slot).is_err());
+    }
+
+    #[test]
+    fn players_who_discarded_counts_distinct_seats() {
+        let mut state = turn_history_state();
+        assert_eq!(
+            read_turn_history(&state, ALICE, &TurnMetric::PlayersWhoDiscarded).unwrap(),
+            Some(0)
+        );
+        events::emit(
+            &mut state,
+            EventKind::EffectDiscarded {
+                actor: ALICE,
+                owner: ALICE,
+                members: vec![events::EventId(1)],
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::EffectDiscarded {
+                actor: ALICE,
+                owner: ALICE,
+                members: vec![events::EventId(2)],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read_turn_history(&state, ALICE, &TurnMetric::PlayersWhoDiscarded).unwrap(),
+            Some(1)
+        );
+        events::emit(
+            &mut state,
+            EventKind::Cycled {
+                seat: BOB,
+                source: ObjectRef {
+                    id: ObjectId(99),
+                    incarnation: 1,
+                },
+                ability: "cycle:99".into(),
+                discard_event: events::EventId(3),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read_turn_history(&state, ALICE, &TurnMetric::PlayersWhoDiscarded).unwrap(),
+            Some(2)
+        );
+    }
+
+    #[test]
     fn wave4_creature_spells_cast_and_unsupported_amounts_and_scopes() {
         let mut state = turn_history_state();
         emit_cast(
@@ -2378,5 +2730,73 @@ mod tests {
             magnitude_with_subject(&state, &catalog, &entry, &AmountExpr::Fixed(5), 11).unwrap(),
             5
         );
+    }
+
+    #[test]
+    fn cast_mana_color_count_counts_distinct_wubrg_colors_only() {
+        use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
+        use crate::game::state::ObjectId;
+
+        let (catalog, state, target_ref) = target_char_fixture();
+        let expr = AmountExpr::Captured(BoundAmountRef::CastManaColorCount);
+
+        let make_entry = |mana_spent: [u32; 6], is_copy: bool, has_receipt: bool| {
+            let mut e = target_char_entry(vec![Target::Object { object: target_ref }]);
+            e.is_copy = is_copy;
+            e.paid_cost = has_receipt.then(|| PaidCostReceipt {
+                payer: ALICE,
+                announced_source: ObjectRef {
+                    id: ObjectId(99),
+                    incarnation: 0,
+                },
+                ability: "99000000-0000-0000-0000-000000000001:spell".into(),
+                declaration: CostDeclaration::default(),
+                mana_spent,
+                spent_sources: Vec::new(),
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: Vec::new(),
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            });
+            e
+        };
+
+        // Cast without paying mana cost -> 0 colors.
+        assert_eq!(magnitude(&state, &catalog, &make_entry([0; 6], false, true), &expr).unwrap(), 0);
+        // {0}{U}{U} -> 1 color (Blue).
+        assert_eq!(
+            magnitude(&state, &catalog, &make_entry([0, 2, 0, 0, 0, 0], false, true), &expr).unwrap(),
+            1
+        );
+        // {C}{U}{U} -> colorless excluded per CR 105.4 -> 1 color.
+        assert_eq!(
+            magnitude(&state, &catalog, &make_entry([0, 2, 0, 0, 0, 1], false, true), &expr).unwrap(),
+            1
+        );
+        // {W}{U}{U} -> 2 colors.
+        assert_eq!(
+            magnitude(&state, &catalog, &make_entry([1, 2, 0, 0, 0, 0], false, true), &expr).unwrap(),
+            2
+        );
+        // {W}{U}{U}{B}{R}{G} + {C} -> 5 colors.
+        assert_eq!(
+            magnitude(&state, &catalog, &make_entry([1, 2, 1, 1, 1, 3], false, true), &expr).unwrap(),
+            5
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &make_entry([1, 2, 0, 1, 0, 0], false, true), &expr).unwrap(),
+            3
+        );
+        // Copy of a spell had no mana spent to cast it (CR 707.10) -> 0.
+        assert_eq!(
+            magnitude(&state, &catalog, &make_entry([1, 1, 1, 1, 1, 0], true, false), &expr).unwrap(),
+            0
+        );
+        // Non-copy without a paid cost receipt fails closed.
+        assert!(magnitude(&state, &catalog, &make_entry([0; 6], false, false), &expr).is_err());
     }
 }

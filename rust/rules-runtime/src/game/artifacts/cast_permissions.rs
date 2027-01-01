@@ -1547,6 +1547,7 @@ pub enum CastMethod {
     AlternativeFixedMana,
     WithoutManaCost,
     Overload,
+    Cleave,
 }
 
 impl CastMethod {
@@ -1557,7 +1558,7 @@ impl CastMethod {
 
     /// True for any printed fixed-mana alternate cost method.
     pub fn is_alternate_mana(&self) -> bool {
-        self.is_printed_permission_method() || *self == Self::Overload
+        self.is_printed_permission_method() || matches!(*self, Self::Overload | Self::Cleave)
     }
 
     /// True for alternate cast methods authorized strictly by a printed face

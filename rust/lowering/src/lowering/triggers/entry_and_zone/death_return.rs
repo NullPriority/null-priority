@@ -130,6 +130,7 @@ pub(crate) fn build_dies_observer_self_trigger_without_counter_guard() -> Trigge
             require_creature: true,
             ..DiesObserverFilter::default()
         },
+        intervening: None,
     }
 }
 

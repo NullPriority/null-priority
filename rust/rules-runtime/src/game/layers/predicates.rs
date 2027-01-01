@@ -690,7 +690,7 @@ impl<'a> PredicateFacts<'a> {
 /// Determine whether a permanent has live Equipment / Aura attachments, and whether
 /// any attached Aura is controlled by the permanent's controller (CR 700.9).
 /// Inspects printed attachment definitions directly to avoid recursing back into `early_facts`.
-fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool, bool) {
+pub(crate) fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool, bool) {
     let mut equipped = false;
     let mut enchanted = false;
     let mut enchanted_by_controller_aura = false;
@@ -1065,7 +1065,7 @@ pub fn matches_with_state(
     context: MatchContext,
 ) -> bool {
     if let Some(name) = query.literal_name.as_deref()
-        && catalog.card(&card.definition).map(|d| d.name.as_str()) != Some(name)
+        && facts.name != name
     {
         return false;
     }

@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::activation_requirements::{
     ActivationPriceOption, ActivationUseLimit, PriceOptionId, SourceCounterCost,
 };
+use _np_rules_native::game::artifacts::mana_combination::infer_combination_output;
 use _np_rules_native::game::artifacts::{
     ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
     ActivationTiming, CardType, ManaBundle, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
@@ -265,6 +266,12 @@ fn parse_w8_fixed_mana_outputs(value: &Value, label: &str) -> LoweringResult<Man
 
     let output = if bundles.len() == 1 {
         ManaOutput::FixedBundle(bundles[0])
+    } else if let Some((amount, domain, distinct_colors)) = infer_combination_output(&bundles) {
+        ManaOutput::Combination {
+            amount,
+            domain,
+            distinct_colors,
+        }
     } else {
         let mut uniform_amount: Option<u32> = None;
         let mut colors = BTreeSet::new();
@@ -547,11 +554,13 @@ pub(crate) fn try_lower_w8_mana_condition(
             spend_restriction,
             requirements,
         };
-        activation.validate(None).map_err(|reason| {
-            err(format!(
-                "mana condition activation rejected by ActivationSpec::validate: {reason}"
-            ))
-        })?;
+        activation
+            .validate_for_version(None, schema_version)
+            .map_err(|reason| {
+                err(format!(
+                    "mana condition activation rejected by ActivationSpec::validate: {reason}"
+                ))
+            })?;
         Ok(activation)
     })();
     Some(result)
@@ -779,6 +788,48 @@ mod tests {
             .expect("mana_cost_options should lower and validate");
         assert_eq!(options_spec.requirements.price_options.len(), 2);
         assert!(options_spec.validate(None).is_ok());
+
+        // 4b. Full filter-land combination output ({W}{W}, {W}{B}, or {B}{B}) lowers to
+        // schema-v6 ManaOutput::Combination; incomplete multi-color sets still fail closed.
+        let mut filter_raw = options_raw.clone();
+        filter_raw.insert(
+            "fixed_mana_outputs".to_string(),
+            json!([
+                { "bundle": { "W": 2, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 } },
+                { "bundle": { "W": 1, "U": 0, "B": 1, "R": 0, "G": 0, "C": 0 } },
+                { "bundle": { "W": 0, "U": 0, "B": 2, "R": 0, "G": 0, "C": 0 } }
+            ]),
+        );
+        let filter_spec = try_lower_w8_mana_condition(6, &filter_raw)
+            .unwrap()
+            .expect("filter-land combination output should lower and validate at schema-v6");
+        assert_eq!(
+            filter_spec.result,
+            ActivationResult::Mana(ManaOutput::Combination {
+                amount: 2,
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::White, ManaColor::Black]),
+                distinct_colors: false,
+            })
+        );
+        assert!(filter_spec.validate_for_version(None, 6).is_ok());
+        assert!(filter_spec.validate_for_version(None, 5).is_err());
+
+        let mut incomplete_filter_raw = options_raw.clone();
+        incomplete_filter_raw.insert(
+            "fixed_mana_outputs".to_string(),
+            json!([
+                { "bundle": { "W": 2, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 } },
+                { "bundle": { "W": 1, "U": 0, "B": 1, "R": 0, "G": 0, "C": 0 } }
+            ]),
+        );
+        let incomplete_err = try_lower_w8_mana_condition(6, &incomplete_filter_raw)
+            .unwrap()
+            .expect_err("incomplete multi-color combination must fail closed");
+        assert!(
+            incomplete_err
+                .message
+                .contains("multi-option output must contain exactly one color per bundle")
+        );
 
         // 6. Supported ManaSpendRestriction variants lower and validate.
         for (wire, expected) in [

@@ -1009,13 +1009,12 @@ fn ordered_visit(
     SearchOutcome::Infeasible
 }
 
-pub(super) fn includes_restricted(groups: &[&FundingGroup]) -> bool {
-    groups.iter().any(|group| {
-        group.modes.iter().any(|mode| {
-            mode.output_lots()
-                .any(|(_, restriction, _)| restriction.is_some())
+pub(super) fn includes_eligible_restricted(groups: &[&FundingGroup], scope: SpendScope) -> bool {
+    groups.iter().any(|group| group.modes.iter().any(|mode| {
+        mode.output_lots().any(|(_, rule, _)| {
+            rule.as_ref().is_some_and(|rule| scope.permits_restriction(rule))
         })
-    })
+    }))
 }
 
 fn requires_scoped_search(
@@ -1239,6 +1238,19 @@ mod tests {
             })
             .collect();
         FundingGroup { source, modes }
+    }
+
+    #[test]
+    fn restricted_auto_funding_uses_the_same_rule_as_explicit_lots() {
+        let mut source = group(5, &[ManaColor::Green]);
+        source.modes[0].restriction = Some(ManaSpendRestriction::AbilityAny);
+        let demand = SolverDemand { fixed: [0, 0, 0, 0, 1, 0], generic: 0, reserve: [0; 6] };
+        let activation = SpendScope::Context(super::super::resources::SpendContext::activated_ability([]));
+        for (scope, legal) in [(SpendScope::CreatureSpell, false), (activation, true)] {
+            let start = Funds::ordinary([0; 6]).bind_scope(scope, [0; 6]).unwrap();
+            assert_eq!(payable_scoped_with_snow(start, &[&source], demand, scope, 0), legal);
+            assert_eq!(automatic_scoped_with_snow(start, &[&source], demand, scope, 0, false).is_ok(), legal);
+        }
     }
 
     #[test]

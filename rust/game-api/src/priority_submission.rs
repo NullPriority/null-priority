@@ -400,6 +400,7 @@ mod tests {
     use super::*;
     use crate::checkpoint_io::sha256_hex;
     use crate::{GameRecordDirectory, PriorityIssue};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use serde_json::json;
     use std::fs;
 
@@ -501,11 +502,13 @@ mod tests {
     fn rejects_stale_decision_revision_game_capability_and_eliminated_actor() {
         let (cp, decisions, tok) = make_checkpoint("sub-game-1", true, Vec::new());
         let dec = decisions.pending().unwrap().id().to_owned();
+        let stale = format!("c_{}", URL_SAFE_NO_PAD.encode([51_u8; 32]));
+        assert!(stale != tok);
         for bad in [
             envelope("sub-game-1", "c1", "D999", &tok, 1),
             envelope("sub-game-1", "c2", &dec, &tok, 0),
             envelope("other-game", "c3", &dec, &tok, 1),
-            envelope("sub-game-1", "c4", &dec, "c_stale_token", 1),
+            envelope("sub-game-1", "c4", &dec, &stale, 1),
         ] {
             assert!(matches!(
                 PreparedPriorityPass::prepare(&cp, &decisions, "pilot:A", &bad, LIVE),

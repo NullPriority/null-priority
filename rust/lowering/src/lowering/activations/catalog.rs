@@ -52,6 +52,11 @@ pub(super) const RECONFIGURE_CAPABILITY: &str = "attachment.reconfigure.fixed_ma
 
 pub(super) const SELECTED_ZONE_CHANGE_CAPABILITY: &str = "activation.selected_zone_change.fixed";
 
+pub(super) const NAMED_CREATURE_SACRIFICE_CAPABILITY: &str =
+    "activation.selected_zone_change.named_creature_sacrifice";
+
+pub(super) const BLIGHT_ACTIVATION_CAPABILITY: &str = "activation.blight.fixed";
+
 pub(super) const SELECTED_TAP_CAPABILITY: &str = "activation.selected_tap.fixed";
 
 pub(super) const SELECTED_COUNTER_COST_CAPABILITY: &str = "activation.selected_counter_removal.fixed";
@@ -571,7 +576,10 @@ pub(super) fn extract_metadata(
         }
     }
 
-    if !identity && ctx.schema_version >= 4 && ctx.record.layout == "modal_dfc" {
+    if !identity
+        && ctx.schema_version >= 4
+        && matches!(ctx.record.layout.as_str(), "modal_dfc" | "transform")
+    {
         if let Some(face) = ctx.face {
             if ctx.is_current_face(ability) && is_ab_suffix {
                 let qualified = format!("ability:{suffix}:face:{}", face.face_id);

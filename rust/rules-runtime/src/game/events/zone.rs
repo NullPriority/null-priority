@@ -1050,6 +1050,8 @@ pub struct ZoneOptions {
     pub library_positions: Vec<LibraryPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<EventId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub milled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1083,6 +1085,7 @@ impl ZoneOptions {
             && self.cause.is_none()
             && self.entry_counters.is_empty()
             && self.library_positions.is_empty()
+            && !self.milled
     }
 
     fn validate(
@@ -1109,6 +1112,9 @@ impl ZoneOptions {
             .is_some_and(|id| super::event_at(state, id).is_none())
         {
             return Err(EventError::Invalid("zone options lack a committed cause"));
+        }
+        if self.milled && proposals.iter().any(|proposal| proposal.origin != Zone::Library) {
+            return Err(EventError::Invalid("milled zone options require library origin"));
         }
         let mut seen = BTreeSet::new();
         if self.enters_tapped.iter().any(|object| {
@@ -1419,6 +1425,7 @@ struct ZonePublication {
     kicked_entry: Option<EventId>,
     paid_entry_copy: Option<super::PaidEntryCopyReceipt>,
     sacrificed: bool,
+    milled: bool,
 }
 
 impl ZonePublication {
@@ -1445,6 +1452,7 @@ impl ZonePublication {
             kicked_entry: None,
             paid_entry_copy: None,
             sacrificed: false,
+            milled: false,
         })
     }
 
@@ -1541,6 +1549,9 @@ impl ZonePublication {
                 paid_entry_copy: self.paid_entry_copy,
                 commander,
                 sacrificed: self.sacrificed && public_object_zone(self.origin),
+                milled: self.milled
+                    && self.origin == Zone::Library
+                    && self.destination == Zone::Graveyard,
                 ..super::ZoneDetails::departure(participants, before, is_token, equipped)
             }),
         };
@@ -1752,12 +1763,20 @@ fn build_entry_counter_updates(
     Ok(updates)
 }
 
-fn has_counter_filtered_dies_observer(
+#[derive(Clone, Copy, Debug, Default)]
+struct DiesObserverDemands {
+    effective: bool,
+    counters: bool,
+    modified: bool,
+}
+
+fn dies_observer_demands(
     state: &State,
     catalog: &Catalog,
-) -> Result<bool, EventError> {
+) -> Result<DiesObserverDemands, EventError> {
+    let mut demands = DiesObserverDemands::default();
     if catalog.schema_version() < 6 {
-        return Ok(false);
+        return Ok(demands);
     }
     let read = crate::game::layers::CharacteristicRead::new(state, catalog);
     for seat in state.live_seats() {
@@ -1782,23 +1801,32 @@ fn has_counter_filtered_dies_observer(
                 }) else {
                     continue;
                 };
-                if programs.iter().any(|ability| {
-                    matches!(
-                        &ability.kind,
-                        crate::game::artifacts::AbilityKind::Triggered {
-                            event: crate::game::artifacts::TriggerEvent::DiesObserverFiltered {
-                                source: roster,
-                                filter,
-                            },
-                        } if roster.zone() == zone && (filter.required_counter.is_some() || filter.min_counter_kinds.is_some())
-                    )
-                }) {
-                    return Ok(true);
+                for ability in programs {
+                    if let crate::game::artifacts::AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::DiesObserverFiltered {
+                            source: roster,
+                            filter,
+                            ..
+                        },
+                    } = &ability.kind
+                        && roster.zone() == zone
+                    {
+                        demands.effective = true;
+                        if filter.required_counter.is_some() || filter.min_counter_kinds.is_some() {
+                            demands.counters = true;
+                        }
+                        if filter.require_modified {
+                            demands.modified = true;
+                        }
+                        if demands.effective && demands.counters && demands.modified {
+                            return Ok(demands);
+                        }
+                    }
                 }
             }
         }
     }
-    Ok(false)
+    Ok(demands)
 }
 
 fn commit_zone_transaction(
@@ -1902,6 +1930,16 @@ fn commit_zone_transaction(
                 }
             )
         );
+        publication.milled = draft.options.milled
+            && before.origin == Zone::Library
+            && destination == Zone::Graveyard;
+        // Discard publication verifies each arrival against its retained departure,
+        // including untimed cleanup. Preserve any existing paid-cost cause.
+        if before.origin == Zone::Hand && before.discard_actor.is_some() {
+            requests
+                .entry(before.object)
+                .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()));
+        }
         if super::has_event_time(state) {
             if before.origin == Zone::Battlefield {
                 publication.departing_controller = Some(before.controller);
@@ -1944,8 +1982,8 @@ fn commit_zone_transaction(
                 before.origin == Zone::Battlefield && movement.destination() == Zone::Graveyard
             })
     {
-        let observer_needs_counters = has_counter_filtered_dies_observer(state, catalog)?;
-        let read = if observer_needs_counters {
+        let observer_demands = dies_observer_demands(state, catalog)?;
+        let read = if observer_demands.counters {
             None
         } else {
             Some(crate::game::layers::CharacteristicRead::new(state, catalog))
@@ -1954,7 +1992,7 @@ fn commit_zone_transaction(
             if before.origin != Zone::Battlefield || movement.destination() != Zone::Graveyard {
                 continue;
             }
-            let self_needs_counters = if observer_needs_counters {
+            let self_needs_counters = if observer_demands.counters {
                 true
             } else if let (Some(read), Some(card)) = (read.as_ref(), state.object(before.object).ok()) {
                 super::occurrences::source_programs(read, catalog, card)?
@@ -1964,6 +2002,15 @@ fn commit_zone_transaction(
                                 matches!(
                                     op,
                                     crate::game::artifacts::instruction::Operation::DeathReturnWithCounter { .. }
+                                ) || matches!(
+                                    op,
+                                    crate::game::artifacts::instruction::Operation::CreateTokenDynamicPT {
+                                        power_expr, toughness_expr, ..
+                                    } if power_expr.iter().chain(toughness_expr.iter()).any(|expr| {
+                                        use crate::game::artifacts::quantity::{AmountExpr, QueryDomain};
+                                        matches!(expr, AmountExpr::PublicQuery { quantity, .. }
+                                            if matches!(quantity.domain, QueryDomain::SourceCounter { .. }))
+                                    })
                                 )
                             })
                         })
@@ -1971,12 +2018,20 @@ fn commit_zone_transaction(
             } else {
                 false
             };
-            if self_needs_counters {
-                requests
+            if observer_demands.effective || self_needs_counters || observer_demands.modified {
+                let demand = &mut requests
                     .entry(before.object)
                     .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-                    .1
-                    .counters = true;
+                    .1;
+                if observer_demands.effective {
+                    demand.effective = true;
+                }
+                if self_needs_counters {
+                    demand.counters = true;
+                }
+                if observer_demands.modified {
+                    demand.modified = true;
+                }
             }
         }
     }
@@ -2496,6 +2551,7 @@ pub(crate) fn commit_stack_spell_zone(
                         ability.kind,
                         crate::game::artifacts::AbilityKind::Spell
                             | crate::game::artifacts::AbilityKind::OverloadedSpell { .. }
+                            | crate::game::artifacts::AbilityKind::CleavedSpell { .. }
                     )
             })
             && let Some(cost) = spell_ability.costs.as_ref()

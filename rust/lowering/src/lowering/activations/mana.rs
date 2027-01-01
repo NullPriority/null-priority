@@ -13,7 +13,7 @@ use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::{lower_counter_kind, lower_public_query};
 use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
-use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction};
+use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction, checked_mana_bundle_sum};
 use _np_rules_native::game::artifacts::mana_combination::infer_combination_output;
 use _np_rules_native::game::artifacts::cost::ObjectCost;
 use _np_rules_native::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
@@ -33,6 +33,17 @@ pub(super) const STORAGE_SPLIT_CAPABILITY: &str = "mana.activated.storage_split"
 pub(super) const ANNOUNCED_NAMED_COUNTER_CAPABILITY: &str =
     "activation.source_counter_removal.announced_named";
 pub(super) const CHARGE_COUNTER_BONUS_CAPABILITY: &str = "mana.activated.charge_counter_bonus";
+pub(super) const TYPED_SPEND_RULES_CAPABILITY: &str = "mana.activated.typed_spend_rules";
+pub(super) const CHOSEN_MONOCOLORED_SPELL_CAPABILITY: &str = "mana.spend.chosen_monocolored_spell";
+pub(super) const CHOSEN_MONOCOLORED_SPELL_RESTRICTION: &str =
+    "mana-spend-rule-v2|chosen_monocolored_spell";
+const CHOSEN_COLOR_OUTPUT_KEYS: &[&str] = &[
+    "amount",
+    "fixed_alternative",
+    "kind",
+    "restriction",
+    "schema_version",
+];
 
 /// Parse a `storage_split:<colors>` descriptor tag into a sorted `ManaColorDomain::FixedColors`.
 ///
@@ -325,6 +336,25 @@ fn parse_subtypes_csv(raw: &str, subtypes_csv: &str) -> LoweringResult<Vec<Strin
     Ok(subtypes)
 }
 
+pub(super) fn has_mana_spend_restriction_proof(
+    schema_version: u16,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+) -> bool {
+    if ability.has_capability(RESTRICTED_MANA_CAPABILITY) {
+        return true;
+    }
+    if schema_version < 6 {
+        return false;
+    }
+    raw.get("dynamic_mana_output")
+        .and_then(Value::as_object)
+        .is_some_and(|obj| {
+            obj.get("kind").and_then(Value::as_str) == Some("public_quantity_mana")
+        })
+        && ability.has_capability(PUBLIC_QUANTITY_MANA_CAPABILITY)
+}
+
 pub(super) fn parse_mana_spend_restriction(
     schema_version: u16,
     value: &Value,
@@ -572,6 +602,7 @@ pub(super) fn skip_actor_untap_result(
     if ctx.schema_version < 6
         || !ability.has_capability(FIXED_MANA_RESULT_CAPABILITY)
         || !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY)
+        || !ability.has_capability("untap.step.exert_player")
     {
         return Err(LoweringError::native(
             "skip-actor-untap mana requires schema-v6 fixed-result v2 authority",
@@ -586,7 +617,10 @@ pub(super) fn skip_actor_untap_result(
                 "fixed mana result is outside the admitted skip_actor_untap shape",
             )
         })?;
-    if !is_version_one(result.get("schema_version").unwrap_or(&Value::Null))
+    // The fixed-result authority has exactly ten base fields plus the
+    // result. Every one is checked below; additional costs are not inert.
+    if spec.len() != 11 || result.len() != 3
+        || !is_version_one(result.get("schema_version").unwrap_or(&Value::Null))
         || result.get("kind").and_then(Value::as_str) != Some("skip_actor_untap")
         || exact_u32(
             result.get("amount").unwrap_or(&Value::Null),
@@ -617,9 +651,7 @@ pub(super) fn skip_actor_untap_result(
         || mana_is_nonzero(spec_mana_cost)
         || mana_is_nonzero(mana)
         || spec_mana_cost != mana
-        || raw
-            .get("fixed_mana_result")
-            .is_some_and(|value| Some(value) != spec.get("result"))
+        || raw.get("fixed_mana_result") != spec.get("result")
         || raw.get("life_payment") != Some(&json!(0))
         || raw.get("color_set_mana_output") != Some(&Value::Null)
         || raw.get("dynamic_mana_output") != Some(&Value::Null)
@@ -701,10 +733,29 @@ pub(super) fn lower_mana_result(
                         ..
                     } if colors.as_slice() == &ManaColor::ALL[..5]
                 ) || matches!(&output, ManaOutput::FixedBundle(_)));
+            let has_tap_free_source_counter_cost = if ctx.schema_version >= 6
+                && !tap_source
+                && !sacrifice_source
+                && !mana_is_nonzero(mana)
+                && life_payment == 0
+            {
+                match raw
+                    .get("source_counter_removal_cost")
+                    .filter(|v| !v.is_null())
+                {
+                    Some(raw_counter) => {
+                        super::requirements::source_counter_cost(ctx, ability, raw_counter)?
+                            .is_some_and(|cost| !cost.any_kind)
+                    }
+                    None => false,
+                }
+            } else {
+                false
+            };
             let is_tap_free_paid_admitted = ctx.schema_version >= 6
                 && !tap_source
                 && !sacrifice_source
-                && (mana_is_nonzero(mana) || life_payment > 0)
+                && (mana_is_nonzero(mana) || life_payment > 0 || has_tap_free_source_counter_cost)
                 && output.validate().is_ok();
             if (!tap_source
                 && !(ctx.schema_version >= 6
@@ -812,7 +863,83 @@ pub(super) fn lower_mana_result(
     }
 }
 
+fn parse_chosen_color_output_spec(
+    descriptor: &Value,
+) -> LoweringResult<(&Map<String, Value>, &Map<String, Value>, u32)> {
+    let spec = parse_handler_envelope(descriptor, CHOSEN_COLOR, 1, None, "chosen-color")?;
+    let output = spec
+        .get("output")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("chosen-color descriptor missing output"))?;
+    if output.len() != CHOSEN_COLOR_OUTPUT_KEYS.len()
+        || CHOSEN_COLOR_OUTPUT_KEYS
+            .iter()
+            .any(|key| !output.contains_key(*key))
+    {
+        return Err(LoweringError::native(
+            "chosen-color output has unexpected or missing keys",
+        ));
+    }
+    if output.get("kind").and_then(Value::as_str) != Some("source_chosen_color_mana") {
+        return Err(LoweringError::native(
+            "chosen-color output has unsupported kind",
+        ));
+    }
+    let output_version = exact_u32(
+        output.get("schema_version").unwrap_or(&Value::Null),
+        "chosen-color output schema_version",
+    )?;
+    if !matches!(output_version, 1 | 2) {
+        return Err(LoweringError::native(
+            "chosen-color output requires schema_version 1 or 2",
+        ));
+    }
+    Ok((spec, output, output_version))
+}
+
+pub(super) fn parse_chosen_color_spend_restriction(
+    schema_version: u16,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    value: &Value,
+) -> LoweringResult<ManaSpendRestriction> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "restricted chosen-color mana requires schema-v6 authority",
+        ));
+    }
+    if !ability.has_capability(CHOSEN_COLOR_CAPABILITY) {
+        return Err(LoweringError::native(
+            "chosen-color output has an unsupported stock authority",
+        ));
+    }
+    let (_spec, output, output_version) = parse_chosen_color_output_spec(descriptor)?;
+    if output.get("restriction").unwrap_or(&Value::Null) != value {
+        return Err(LoweringError::native(
+            "chosen-color output restriction and activation catalog disagree",
+        ));
+    }
+    match output_version {
+        1 => parse_mana_spend_restriction(schema_version, value, true, true),
+        2 => {
+            if value.as_str() != Some(CHOSEN_MONOCOLORED_SPELL_RESTRICTION)
+                || !ability.has_capability(TYPED_SPEND_RULES_CAPABILITY)
+                || !ability.has_capability(CHOSEN_MONOCOLORED_SPELL_CAPABILITY)
+            {
+                return Err(LoweringError::native(
+                    "chosen-color v2 spend restriction lacks exact typed chosen_monocolored_spell authority",
+                ));
+            }
+            Ok(ManaSpendRestriction::ChosenMonocoloredSpell)
+        }
+        _ => Err(LoweringError::native(
+            "chosen-color output requires schema_version 1 or 2",
+        )),
+    }
+}
+
 pub(super) fn source_chosen_color(
+    ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     descriptor: &Value,
     raw: &Map<String, Value>,
@@ -824,15 +951,8 @@ pub(super) fn source_chosen_color(
             "chosen-color output has an unsupported stock authority",
         ));
     }
-    let spec = parse_handler_envelope(descriptor, CHOSEN_COLOR, 1, None, "chosen-color")?;
-    let expected_output = json!({
-        "kind": "source_chosen_color_mana",
-        "schema_version": 1,
-        "amount": 1,
-        "fixed_alternative": null,
-        "restriction": null,
-    });
-    let output = spec.get("output").unwrap_or(&Value::Null);
+    let (spec, output, output_version) = parse_chosen_color_output_spec(descriptor)?;
+    let output_value = spec.get("output").unwrap_or(&Value::Null);
     let costs = spec
         .get("costs")
         .and_then(Value::as_object)
@@ -841,11 +961,11 @@ pub(super) fn source_chosen_color(
         .get("mana_cost")
         .ok_or_else(|| LoweringError::native("chosen-color costs missing mana_cost"))?;
     let cost_mana_parsed = checked_mana_vector(cost_mana, true, "chosen-color mana_cost")?;
-    if output != &expected_output
-        || raw.get("dynamic_mana_output") != Some(&expected_output)
+    let raw_restriction = raw.get("mana_spend_restriction").unwrap_or(&Value::Null);
+    if output_value != raw.get("dynamic_mana_output").unwrap_or(&Value::Null)
         || raw.get("fixed_mana_outputs") != Some(&json!([]))
         || raw.get("color_set_mana_output") != Some(&Value::Null)
-        || raw.get("mana_spend_restriction") != Some(&Value::Null)
+        || output.get("restriction").unwrap_or(&Value::Null) != raw_restriction
         || meta.cost_text != "{T}"
         || raw.get("tap_source") != Some(&json!(true))
         || mana_is_nonzero(mana)
@@ -865,7 +985,57 @@ pub(super) fn source_chosen_color(
             "chosen-color output falls outside the bound single-unit ordinary tap",
         ));
     }
-    Ok(ManaOutput::ChosenColor)
+    let amount = exact_u32(
+        output.get("amount").unwrap_or(&Value::Null),
+        "chosen-color amount",
+    )?;
+    if amount == 0 {
+        return Err(LoweringError::native(
+            "chosen-color mana amount must be positive",
+        ));
+    }
+    let fixed_alternative = match output.get("fixed_alternative").unwrap_or(&Value::Null) {
+        Value::Null => None,
+        value => {
+            let bundle = parse_color_bundle(value)?;
+            if checked_mana_bundle_sum(bundle).map_err(LoweringError::native)? == 0 {
+                return Err(LoweringError::native(
+                    "chosen-color fixed_alternative bundle must be positive",
+                ));
+            }
+            Some(bundle)
+        }
+    };
+    if !raw_restriction.is_null() {
+        parse_chosen_color_spend_restriction(
+            ctx.schema_version,
+            ability,
+            descriptor,
+            raw_restriction,
+        )?;
+    } else if output_version == 2 {
+        return Err(LoweringError::native(
+            "chosen-color v2 output requires chosen_monocolored_spell restriction",
+        ));
+    }
+    if output_version == 1
+        && amount == 1
+        && fixed_alternative.is_none()
+        && raw_restriction.is_null()
+    {
+        return Ok(ManaOutput::ChosenColor);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "extended chosen-color mana output requires schema-v6 authority",
+        ));
+    }
+    let out = ManaOutput::ChosenColorOption {
+        amount,
+        fixed_alternative,
+    };
+    out.validate().map_err(LoweringError::native)?;
+    Ok(out)
 }
 
 fn parse_single_fixed_color(output: &Map<String, Value>, label: &str) -> LoweringResult<ManaColor> {
@@ -949,7 +1119,8 @@ pub(super) fn public_quantity_mana(
             ctx.schema_version,
             restriction,
             true,
-            ability.has_capability(RESTRICTED_MANA_CAPABILITY),
+            ability.has_capability(RESTRICTED_MANA_CAPABILITY)
+                || ability.has_capability(PUBLIC_QUANTITY_MANA_CAPABILITY),
         )?;
     }
     if output.get("selection").and_then(Value::as_str) == Some("combination") {
@@ -3076,6 +3247,12 @@ mod selected_cost_v3_tests {
             }
         );
 
+        // The output descriptor cannot establish independent restricted-spend authority.
+        assert!(has_mana_spend_restriction_proof(6, &ab_crucible, &raw));
+        assert!(!has_mana_spend_restriction_proof(6, &ab_storage, &raw));
+        assert!(!has_mana_spend_restriction_proof(5, &ab_storage, &raw));
+        assert!(lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &raw, &meta, mana).is_err());
+
         // Positive: single-color mana battery (Blue Mana Battery shape, base_amount = 1).
         let (meta, mana, raw, desc) = make_entry("storage_split:U", "charge", 0, 0, true, Value::Null);
         let ab_battery = make_ability(&[
@@ -3112,5 +3289,219 @@ mod selected_cost_v3_tests {
         let (meta, mana, mut bad_raw, desc) = make_entry("storage_split:GW", "storage", 0, 1, false, Value::Null);
         bad_raw.insert("tap_source".into(), json!(true));
         assert!(lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &bad_raw, &meta, mana).is_err());
+    }
+
+    #[test]
+    fn source_chosen_color_lowers_gates_citadel_throne_and_fails_closed() {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let make_ability = |caps: &[&str]| AbilityIR {
+            key: "k:ab".into(),
+            event: "activate".into(),
+            capability_dependencies: caps.iter().map(|s| (*s).to_string()).collect(),
+            ..Default::default()
+        };
+        let make_entry = |output_sv: u32,
+                          amount: u32,
+                          fixed_alt: Value,
+                          restriction: Value,
+                          cost_text: &str| {
+            let output = json!({
+                "kind": "source_chosen_color_mana",
+                "schema_version": output_sv,
+                "amount": amount,
+                "fixed_alternative": fixed_alt,
+                "restriction": restriction,
+            });
+            let meta = SourceMeta {
+                ability_id: "ab3".into(),
+                line_index: 2,
+                oracle_line: format!("{cost_text}: Add mana."),
+                cost_text: cost_text.into(),
+                effect_text: "Add mana.".into(),
+            };
+            let mut raw = Map::new();
+            raw.insert("dynamic_mana_output".into(), output.clone());
+            raw.insert("fixed_mana_outputs".into(), json!([]));
+            raw.insert("color_set_mana_output".into(), Value::Null);
+            raw.insert("mana_spend_restriction".into(), restriction);
+            raw.insert("tap_source".into(), json!(true));
+            raw.insert("sacrifice_source".into(), json!(false));
+            raw.insert("life_payment".into(), json!(0));
+            let desc = json!({
+                "handler_id": CHOSEN_COLOR,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": {
+                    "costs": {
+                        "ability_id": meta.ability_id,
+                        "line_index": meta.line_index,
+                        "cost_text": meta.cost_text,
+                        "effect_text": meta.effect_text,
+                        "oracle_line": meta.oracle_line,
+                        "mana_cost": mana_cost_to_json(zero),
+                        "tap_source": true,
+                        "sacrifice_source": false,
+                        "life_payment": 0,
+                        "modes": [{"bundle": {"B": 0, "C": 0, "G": 1, "R": 0, "U": 0, "W": 0}}],
+                    },
+                    "output": output,
+                },
+            });
+            (meta, raw, desc)
+        };
+
+        let ab_basic = make_ability(&[CHOSEN_COLOR_CAPABILITY]);
+        let ab_throne = make_ability(&[
+            CHOSEN_COLOR_CAPABILITY,
+            TYPED_SPEND_RULES_CAPABILITY,
+            CHOSEN_MONOCOLORED_SPELL_CAPABILITY,
+        ]);
+
+        // Ordinary v5/v6 single-unit chosen-color tap (Sunken Citadel ab2).
+        let (meta, raw, desc) = make_entry(1, 1, Value::Null, Value::Null, "{T}");
+        assert_eq!(
+            source_chosen_color(&ctx_v5, &ab_basic, &desc, &raw, &meta, zero).unwrap(),
+            ManaOutput::ChosenColor
+        );
+        assert_eq!(
+            source_chosen_color(&ctx_v6, &ab_basic, &desc, &raw, &meta, zero).unwrap(),
+            ManaOutput::ChosenColor
+        );
+
+        // Gate / Thriving land (Citadel Gate shape): {T}: Add {W} or one mana of chosen color.
+        let (meta, raw, desc) = make_entry(
+            1,
+            1,
+            json!({"B": 0, "C": 0, "G": 0, "R": 0, "U": 0, "W": 1}),
+            Value::Null,
+            "{T}",
+        );
+        assert_eq!(
+            source_chosen_color(&ctx_v6, &ab_basic, &desc, &raw, &meta, zero).unwrap(),
+            ManaOutput::ChosenColorOption {
+                amount: 1,
+                fixed_alternative: Some([1, 0, 0, 0, 0, 0]),
+            }
+        );
+        assert!(source_chosen_color(&ctx_v5, &ab_basic, &desc, &raw, &meta, zero).is_err());
+
+        // Sunken Citadel ab3: two mana of chosen color restricted to land abilities.
+        let (meta, raw, desc) = make_entry(
+            1,
+            2,
+            Value::Null,
+            json!("mana-restriction-v1|ability.types_any=land"),
+            "{T}",
+        );
+        assert_eq!(
+            source_chosen_color(&ctx_v6, &ab_basic, &desc, &raw, &meta, zero).unwrap(),
+            ManaOutput::ChosenColorOption {
+                amount: 2,
+                fixed_alternative: None,
+            }
+        );
+        assert_eq!(
+            parse_chosen_color_spend_restriction(
+                6,
+                &ab_basic,
+                &desc,
+                &json!("mana-restriction-v1|ability.types_any=land"),
+            )
+            .unwrap(),
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Land])
+        );
+
+        // Throne of Eldraine ab2: four mana of chosen color restricted to monocolored spells.
+        let (meta, raw, desc) = make_entry(
+            2,
+            4,
+            Value::Null,
+            json!(CHOSEN_MONOCOLORED_SPELL_RESTRICTION),
+            "{T}",
+        );
+        assert_eq!(
+            source_chosen_color(&ctx_v6, &ab_throne, &desc, &raw, &meta, zero).unwrap(),
+            ManaOutput::ChosenColorOption {
+                amount: 4,
+                fixed_alternative: None,
+            }
+        );
+        assert_eq!(
+            parse_chosen_color_spend_restriction(
+                6,
+                &ab_throne,
+                &desc,
+                &json!(CHOSEN_MONOCOLORED_SPELL_RESTRICTION),
+            )
+            .unwrap(),
+            ManaSpendRestriction::ChosenMonocoloredSpell
+        );
+        // Fails closed without typed_spend_rules / chosen_monocolored_spell capabilities.
+        assert!(source_chosen_color(&ctx_v6, &ab_basic, &desc, &raw, &meta, zero).is_err());
+        // Fails closed on v1 envelope smuggling v2 restriction.
+        let (meta_smug, raw_smug, desc_smug) = make_entry(
+            1,
+            4,
+            Value::Null,
+            json!(CHOSEN_MONOCOLORED_SPELL_RESTRICTION),
+            "{T}",
+        );
+        assert!(
+            source_chosen_color(&ctx_v6, &ab_throne, &desc_smug, &raw_smug, &meta_smug, zero)
+                .is_err()
+        );
+        // Fails closed on v2 envelope without restriction.
+        let (meta_norestr, raw_norestr, desc_norestr) =
+            make_entry(2, 4, Value::Null, Value::Null, "{T}");
+        assert!(
+            source_chosen_color(
+                &ctx_v6,
+                &ab_throne,
+                &desc_norestr,
+                &raw_norestr,
+                &meta_norestr,
+                zero
+            )
+            .is_err()
+        );
+        // Fails closed on zero amount and empty fixed alternative.
+        let (meta_zero, raw_zero, desc_zero) =
+            make_entry(1, 0, Value::Null, Value::Null, "{T}");
+        assert!(
+            source_chosen_color(&ctx_v6, &ab_basic, &desc_zero, &raw_zero, &meta_zero, zero)
+                .is_err()
+        );
+        let (meta_empty, raw_empty, desc_empty) = make_entry(
+            1,
+            1,
+            json!({"B": 0, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}),
+            Value::Null,
+            "{T}",
+        );
+        assert!(
+            source_chosen_color(&ctx_v6, &ab_basic, &desc_empty, &raw_empty, &meta_empty, zero)
+                .is_err()
+        );
+        // Fails closed on non-{T} cost text.
+        let (meta_bad_cost, raw_bad_cost, desc_bad_cost) =
+            make_entry(1, 1, Value::Null, Value::Null, "{1}, {T}");
+        assert!(
+            source_chosen_color(
+                &ctx_v6,
+                &ab_basic,
+                &desc_bad_cost,
+                &raw_bad_cost,
+                &meta_bad_cost,
+                zero
+            )
+            .is_err()
+        );
     }
 }

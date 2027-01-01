@@ -102,6 +102,8 @@ pub(super) fn validate_damage_outcomes(state: &State) -> Result<(), EventError> 
 pub struct CombatDamageSourceFacts {
     pub creature: bool,
     pub subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_creature_types: bool,
 }
 
 /// Full V6 protection facts captured for a damage source so extended
@@ -795,7 +797,8 @@ impl DamageBasis {
                 let facts = read.current(object).map_err(EventError::Dependency)
                     ?.ok_or(EventError::Invalid("combat damage has no current exact source"))?;
                 let creature = facts.has_type(CardType::Creature);
-                Ok((object, CombatDamageSourceFacts { creature, subtypes: facts.subtypes }))
+                let all_creature_types = facts.all_creature_types;
+                Ok((object, CombatDamageSourceFacts { creature, subtypes: facts.subtypes, all_creature_types }))
             }).collect::<Result<Vec<_>, EventError>>()?
         } else {
             Vec::new()
@@ -4209,6 +4212,7 @@ fn commit_damage_transaction(
                                     subject,
                                     counter: change.counter.name().into(),
                                     amount: change.amount,
+                                    actor: Some(row.proposal.source.controller),
                                 }
                             } else {
                                 EventKind::CounterRemoved {
@@ -4523,6 +4527,7 @@ fn execute_pending_aftermaths(
                             subject,
                             counter: counter.name().into(),
                             amount,
+                            actor: None,
                         },
                     )?;
                 }

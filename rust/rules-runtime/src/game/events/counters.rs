@@ -65,6 +65,7 @@ struct CounterResult {
     update: CounterAmountUpdate,
     cause: Option<EventId>,
     payment: Option<CounterPaymentCause>,
+    actor: Option<SeatId>,
 }
 
 pub struct PreparedCounters {
@@ -101,6 +102,18 @@ fn current_count(state: &State, object: ObjectRef, kind: CounterKind) -> Result<
 pub fn prepare_resolved_counters(
     state: &State,
     legs: Vec<ResolvedCounterLeg>,
+) -> Result<PreparedCounters, EventError> {
+    prepare_resolved_counters_with_actor(state, legs, None)
+}
+
+/// Prepare resolved counter changes while attributing any placed counters to
+/// the exact player who put them there (CR 122.6 / 603.10a). Callers without
+/// an authoritative placing player should use `prepare_resolved_counters`,
+/// which records `actor: None` and fails closed for `actor_controller` triggers.
+pub fn prepare_resolved_counters_with_actor(
+    state: &State,
+    legs: Vec<ResolvedCounterLeg>,
+    actor: Option<SeatId>,
 ) -> Result<PreparedCounters, EventError> {
     let mut updates: Vec<CounterAmountUpdate> = Vec::new();
     let mut results = Vec::new();
@@ -143,6 +156,11 @@ pub fn prepare_resolved_counters(
             update,
             cause: leg.cause,
             payment: None,
+            actor: if leg.direction == CounterDirection::Place {
+                actor
+            } else {
+                None
+            },
         });
     }
     Ok(PreparedCounters { updates, results })
@@ -229,6 +247,7 @@ pub fn commit_counters(
                 subject: update.object,
                 counter,
                 amount: update.after - update.before,
+                actor: result.actor,
             }
         } else {
             EventKind::CounterRemoved {

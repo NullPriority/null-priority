@@ -135,9 +135,6 @@ fn spell_ability(
         min_modes: None,
         max_modes: None,
         allow_repeat_modes: false,
-        min_modes: None,
-        max_modes: None,
-        allow_repeat_modes: false,
         target_groups: Vec::new(),
     }
 }

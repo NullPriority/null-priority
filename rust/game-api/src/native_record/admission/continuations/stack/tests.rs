@@ -545,6 +545,7 @@ fn alternate_cast_routes_payment_keywords_multikicker_and_allocations() {
         ("normal", Some(CastMethod::Printed)),
         ("printed", Some(CastMethod::Printed)),
         ("overload", Some(CastMethod::Overload)),
+        ("cleave", Some(CastMethod::Cleave)),
         ("flashback", Some(CastMethod::Flashback)),
         ("escape", Some(CastMethod::Escape)),
         ("evoke", Some(CastMethod::Evoke)),

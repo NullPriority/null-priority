@@ -972,6 +972,54 @@ fn dependent_quote_uses_distinct_sources_and_counterspell_resolves_in_response()
 }
 
 #[test]
+fn cleave_offer_quote_and_spell_cast_agree_with_an_ambient_increase() {
+    use crate::game::artifacts::fixture_ability;
+    let mut tax = card(CLAW, "Tax source", CardType::Creature, ManaColor::Green);
+    tax.abilities.push(fixture_ability(
+        format!("{CLAW}:increase"),
+        AbilityKind::CastCost {
+            modifier: CastCostModifier {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Stack], types_all: vec![CardType::Instant],
+                    ..Default::default()
+                },
+                generic_reduction: 0, generic_increase: 2,
+                affected_controller: AffectedSpellController::SourceController,
+                quantity: None, applies_to_self: false,
+                condition: None, target_condition: None,
+            },
+        }, vec![], vec![],
+    ));
+    let mut spell = card(BOLT, "Alternate spell", CardType::Instant, ManaColor::Green);
+    spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    let alternate = format!("{BOLT}:spell:cleave");
+    spell.abilities.push(fixture_ability(
+        alternate.clone(),
+        AbilityKind::CleavedSpell { mana: ManaCost { generic: 1, colored: [0, 0, 0, 0, 1, 0] } },
+        vec![], vec![Operation::GainLife { amount: 3 }],
+    ));
+    let forest = card(FOREST, "Forest", CardType::Land, ManaColor::Green);
+    let game_with = |count: usize| {
+        let mut cards = vec![fixture_card(CLAW, A, Zone::Battlefield), fixture_card(BOLT, A, Zone::Hand)];
+        cards.extend((0..count).map(|_| fixture_card(FOREST, A, Zone::Battlefield)));
+        v6_game(vec![tax.clone(), spell.clone(), forest.clone()], cards)
+    };
+    let cast = |action: &Action| matches!(action, Action::Cast { ability, .. } if *ability == alternate);
+    let short = game_with(3);
+    assert!(!decision(&short, A).offers.iter().any(|offer| cast(&offer.action)));
+    let mut funded = game_with(4);
+    let offers = decision(&funded, A);
+    let offer = offers.offers.iter().find(|offer| cast(&offer.action)).unwrap();
+    assert_eq!(offered_cast_route(offer), Some(OfferedCastRoute::Cleave));
+    let quote = current_quote(&funded, A, offer, vec![]).unwrap();
+    assert_eq!(quote.price.unwrap().generic, 3);
+    let action = command(&funded, A, cast, vec![]);
+    let transition = funded.submit(&action).unwrap();
+    assert!(transition.events.iter().any(|event| matches!(event.kind,
+        EventKind::SpellCast { spent: [0, 0, 0, 0, 4, 0], .. })));
+}
+
+#[test]
 fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost() {
     let mut claw = card(
         CLAW,
@@ -1336,6 +1384,45 @@ fn face_up_game(mountains: usize) -> Game {
         vec![source, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)],
         cards,
     )
+}
+
+#[test]
+fn terminal_library_spell_moves_once_and_replays_the_same_shuffle() {
+    use crate::game::state::LibraryPosition;
+    for position in [LibraryPosition::Bottom, LibraryPosition::Shuffle] {
+        let run = || {
+            let mut spell = v6_card(BOLT, "Return", CardType::Instant, ManaColor::Red, Some(fixed_cost(0)));
+            spell.abilities[0].instructions = vec![
+                Operation::GainLife { amount: 1 },
+                Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Library, position: Some(position),
+                },
+            ];
+            let mut game = v6_game(
+                vec![spell, card(FOREST, "Forest", CardType::Land, ManaColor::Green)],
+                vec![fixture_card(BOLT, A, Zone::Hand), fixture_card(FOREST, A, Zone::Library)],
+            );
+            let source = stable_object(&game, BOLT);
+            let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+            game.submit(&cast).unwrap();
+            pass(&mut game, A);
+            let result = pass(&mut game, B);
+            assert!(crate::game::scheduler::stack(&game.state).is_empty());
+            assert_eq!(game.state.player(A).unwrap().life, 41);
+            assert_eq!(game.state.card(source.id).unwrap().zone, Zone::Library);
+            assert_eq!(result.events.iter().filter(|e| matches!(e.kind, EventKind::ZoneChanged {
+                origin: Zone::Stack, destination: Zone::Library, ..
+            })).count(), 1);
+            assert_eq!(result.events.iter().filter(|e| matches!(e.kind,
+                EventKind::LibraryShuffled { owner: A }
+            )).count(), usize::from(position == LibraryPosition::Shuffle));
+            if position == LibraryPosition::Bottom {
+                assert_eq!(game.state.objects_in(A, Zone::Library)[0], source.id);
+            }
+            snapshot(&game)
+        };
+        assert_eq!(run(), run());
+    }
 }
 
 fn turn_witness_cast(game: &Game, printed: bool) -> Command {
@@ -1769,6 +1856,64 @@ fn payment_window_for_player_respects_schema_version_for_restricted_mana() {
     assert!(v3_window.payable());
     assert!(!v6_other.payable());
     assert!(v6_creature.payable());
+}
+
+#[test]
+fn mixed_restricted_pool_quotes_and_debits_only_eligible_same_color_lots() {
+    use super::resources::SpendContext;
+    use crate::game::artifacts::{ManaSpendRestriction, fixture_catalog_v6};
+    use crate::game::state::ManaSourceLot;
+    let catalog = fixture_catalog_v6(vec![
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+    ]).unwrap();
+    let mut state = State::from_fixture(&catalog, Fixture {
+        game_id: "restricted-pool".into(), seed: 62, first_player: A,
+        config: GameConfig::default(),
+        players: [A, B].map(|seat| FixturePlayer {
+            label: format!("P{}", seat.0), life: 40,
+        }).to_vec(),
+        cards: vec![fixture_card(FOREST, A, Zone::Battlefield),
+            fixture_card(FOREST, A, Zone::Battlefield)],
+    }).unwrap();
+    let green = [0, 0, 0, 0, 1, 0];
+    let make_lot = |index: usize, restriction| ManaSourceLot {
+        source: state.card(state.objects_in(A, Zone::Battlefield)[index]).unwrap().reference(),
+        bundle: green, snow: false, production_event: None,
+        restriction: Some(restriction), retain_until: None, reversible: None,
+    };
+    let dragon = make_lot(0, ManaSpendRestriction::AnyOf(vec![
+        ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()]),
+        ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".into()]),
+    ]));
+    let ability = make_lot(1, ManaSpendRestriction::AbilityAny);
+    let eligible_source = ability.source;
+    state.commit_mana_production(A, None, &[dragon.clone(), ability]).unwrap();
+    let price = Price::new(&ManaCost { generic: 0, colored: [0, 0, 0, 0, 1, 0] }, 0);
+    let scope = SpendScope::Context(SpendContext::activated_ability([CardType::Artifact]));
+    let plan = {
+        let window = |scope| PaymentWindow::for_player(
+            &state, state.player(A).unwrap(), &catalog, scope, price, &[], None, false,
+        ).unwrap();
+        assert!(!window(SpendScope::CreatureSpell).payable());
+        assert!(!window(SpendScope::Context(SpendContext::RESOLUTION)).payable());
+        assert!(window(SpendScope::Context(SpendContext::spell(
+            [CardType::Creature], [ManaColor::Green], Zone::Hand, false,
+        ).with_subtypes(["dragon"]))).payable());
+        window(scope).plan(&Selection { choices: vec![] }).unwrap()
+    };
+    assert_eq!(plan.restricted_spent, green);
+    let reject = SpendScope::CreatureSpell;
+    assert!(state.debit_mana(A, green, green, [0; 6], [0; 6], true,
+        &|rule| reject.permits_restriction(rule)).is_err());
+    assert_eq!(state.mana_source_lots(A).unwrap().len(), 2);
+    let portions = state.debit_mana(A, plan.spent, plan.restricted_spent,
+        plan.snow_unrestricted, plan.snow_creature_only, true,
+        &|rule| plan.scope.permits_restriction(rule)).unwrap();
+    assert_eq!(portions.len(), 1);
+    assert_eq!(portions[0].source, eligible_source);
+    assert_eq!(portions[0].amounts, green);
+    assert_eq!(state.mana_source_lots(A).unwrap(), &[dragon]);
+    assert_eq!(state.player(A).unwrap().mana, green);
 }
 
 #[test]
@@ -2407,12 +2552,14 @@ fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
             targets: Vec::new(),
             instructions: vec![Operation::Draw { amount: 1 }],
             target_groups: Vec::new(),
+            distinct_this_turn: false,
         },
         ModeDefinition {
             id: ModeId(1),
             targets: Vec::new(),
             instructions: vec![Operation::GainLife { amount: 3 }],
             target_groups: Vec::new(),
+            distinct_this_turn: false,
         },
         ModeDefinition {
             id: ModeId(2),
@@ -2422,6 +2569,7 @@ fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
                 target: 0,
             }],
             target_groups: Vec::new(),
+            distinct_this_turn: false,
         },
     ];
     let mut game = v6_game(
@@ -2474,6 +2622,46 @@ fn modal_spell_with_mode_count_greater_than_one_resolves_selected_modes() {
     assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 1);
     assert_eq!(game.state.player(A).unwrap().life, 43);
     assert_eq!(game.state.player(B).unwrap().life, 40);
+}
+
+#[test]
+fn opponent_choice_requires_a_legal_linked_creature_across_all_seats() {
+    use crate::game::artifacts::action_targets::{
+        ActivationOpponentComparison, TargetCount, TargetGroup, TargetGroupId,
+    };
+    let mut game = setup(3, vec![
+        fixture_card(ELVES, A, Zone::Battlefield),
+        fixture_card(ELVES, A, Zone::Graveyard),
+        fixture_card(ELVES, A, Zone::Graveyard),
+        fixture_card(ISAMARU, B, Zone::Battlefield),
+    ]);
+    let source = game.state.card(game.state.objects_in(A, Zone::Battlefield)[0]).unwrap().reference();
+    let context = TargetContext::announcing(A, source);
+    let mut groups = [
+        TargetGroup {
+            activation_opponent_comparison: Some(ActivationOpponentComparison::TwoFewerCreatureCards),
+            ..TargetGroup::new(TargetGroupId(0), TargetRequirement::OpponentPlayer, TargetCount::Fixed(1))
+        },
+        TargetGroup {
+            same_player_group: Some(TargetGroupId(0)),
+            ..TargetGroup::new(TargetGroupId(1), TargetRequirement::Creature, TargetCount::Fixed(1))
+        },
+    ];
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    let offered = grouped_targets::group_slots(&frame, context, None, &groups).unwrap().unwrap();
+    assert_eq!(offered[0].options, vec![ChoiceValue::Target { target: Target::Player { seat: B } }]);
+    let missing = Selection { choices: vec![choice("target_group_0", vec![
+        ChoiceValue::Target { target: Target::Player { seat: SeatId(2) } }
+    ])] };
+    assert!(grouped_targets::quote_groups(&frame, context, None, &groups, &[], &missing).is_err());
+    groups[1].count = TargetCount::up_to(1);
+    let optional = grouped_targets::group_slots(&frame, context, None, &groups).unwrap().unwrap();
+    assert_eq!(optional[0].options.len(), 2);
+    groups[1].count = TargetCount::Fixed(1);
+    let only = game.state.card(game.state.objects_in(B, Zone::Battlefield)[0]).unwrap().reference();
+    game.state.object_mut(only).unwrap().phased_out = true;
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    assert!(grouped_targets::group_slots(&frame, context, None, &groups).unwrap().is_none());
 }
 
 #[test]

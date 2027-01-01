@@ -5,25 +5,16 @@
 //! `end_of_turn`), `ManaSpendRestriction`, and both `$controller` and
 //! `$context.player` recipients.
 //!
-//! Note on persistence/emission hooks kept out of this standalone module:
-//! - `state::mana::ManaSourceLot` does not yet carry `retain_until`; this
-//!   module validates and returns the retention value in `ManaEffectOutcome`
-//!   and supplies `retention_survives` for boundary clearing in
-//!   `state/mana.rs` + `scheduler/execution.rs`.
-//! - `events::mana_production` currently keeps `emit_caused` private to
-//!   `events`; wiring `produce_fixed_effect_mana` there will also emit
-//!   `EventKind::ManaProduced` and bind `lot.production_event` for V6 snow
-//!   provenance.
+//! The mana production event owner commits each lot and its receipt together.
 
 use super::{EffectProgress, completed, effect_error, invalid_state};
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{
-    AbilityId, CardType, Catalog, ManaBundle, ManaColor, ManaRetention, ManaSpendRestriction,
+    AbilityId, Catalog, ManaBundle, ManaColor, ManaRetention, ManaSpendRestriction,
 };
 use crate::game::events::{self, EventId, EventKind};
-use crate::game::layers::current_characteristics;
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{ManaSourceLot, ObjectRef, SeatId, State};
+use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{Error, ErrorCode};
 
 /// Target player binding for `Operation::AddMana`.
@@ -37,10 +28,6 @@ pub(super) enum ManaRecipient {
 }
 
 /// Distilled record of a committed `Operation::AddMana` execution.
-///
-/// The caller (or `events::mana_production::produce_fixed_effect_mana` once
-/// wired) can use `retain_until` and `cause` to stamp retention metadata and
-/// emit/bind `EventKind::ManaProduced`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ManaEffectOutcome {
     pub(super) seat: SeatId,
@@ -129,35 +116,16 @@ pub(super) fn execute_for_recipient(
         .object
         .source
         .ok_or_else(|| invalid_state("add mana effect lacks its exact source object"))?;
-    let (snow, treasure) = source_provenance(state, catalog, source)?;
     let bundle = mana_bundle(color, units);
-    let lot = ManaSourceLot {
-        source,
-        bundle,
-        snow,
-        production_event: None,
-        restriction: spend_restriction.clone(),
-        reversible: None,
-        retain_until: match retain_until {
-            ManaRetention::EndOfStep => None,
-            ManaRetention::EndOfCombat => Some(crate::game::state::ManaRetention::EndOfCombat),
-            ManaRetention::EndOfTurn => Some(crate::game::state::ManaRetention::EndOfTurn),
-        },
+    let event = events::produce_fixed_effect_mana(
+        state, catalog, entry, seat, bundle, retain_until, spend_restriction.clone(),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    let receipt = events::event_at(state, event)
+        .ok_or_else(|| invalid_state("missing committed effect mana event"))?;
+    let EventKind::ManaProduced { snow, treasure, .. } = &receipt.kind else {
+        return Err(invalid_state("unexpected effect mana receipt kind"));
     };
-
-    // Reuse `state::mana`: increase pool balance first so `record_mana_lot`'s
-    // pool >= sum(mana_lots) invariant holds on every commit.
-    state
-        .add_mana(seat, bundle)
-        .map_err(|error| effect_error(entry, error))?;
-    state
-        .record_mana_lot(seat, lot)
-        .map_err(|error| effect_error(entry, error))?;
-
-    let cause = entry
-        .trigger_occurrence
-        .map(|receipt| receipt.discovery.unwrap_or(receipt.cause))
-        .filter(|id| events::event_at(state, *id).is_some());
 
     Ok(Some(ManaEffectOutcome {
         seat,
@@ -166,9 +134,9 @@ pub(super) fn execute_for_recipient(
         bundle,
         retain_until,
         spend_restriction,
-        snow,
-        treasure,
-        cause,
+        snow: *snow,
+        treasure: *treasure,
+        cause: receipt.cause,
     }))
 }
 
@@ -255,28 +223,6 @@ pub(super) const fn retention_survives(
         (ManaRetention::EndOfTurn, ManaRetention::EndOfStep | ManaRetention::EndOfCombat) => true,
         (ManaRetention::EndOfTurn, ManaRetention::EndOfTurn) => false,
     }
-}
-
-/// Read snow/treasure provenance from the live object or its departure receipt.
-fn source_provenance(
-    state: &State,
-    catalog: &Catalog,
-    source: ObjectRef,
-) -> Result<(bool, bool), Error> {
-    let current = current_characteristics(state, catalog, source)?;
-    let facts = current
-        .as_ref()
-        .or_else(|| events::departure(state, source).and_then(|receipt| receipt.effective()))
-        .ok_or_else(|| invalid_state("add mana source lacks its exact characteristic receipt"))?;
-    let snow = facts.snow;
-    let treasure = crate::game::actions::uses_native_mana_receipts(state)
-        && facts.zone == crate::game::state::Zone::Battlefield
-        && facts.has_type(CardType::Artifact)
-        && facts
-            .subtypes
-            .iter()
-            .any(|kind| kind.eq_ignore_ascii_case("treasure"));
-    Ok((snow, treasure))
 }
 
 #[cfg(test)]
@@ -478,6 +424,13 @@ mod tests {
         assert_eq!(lots.len(), 1);
         assert_eq!(lots[0].bundle, [0, 0, 3, 0, 0, 0]);
         assert_eq!(lots[0].restriction, None);
+        let event = lots[0].production_event.expect("mana must carry its production event");
+        assert!(matches!(
+            &events::event_at(&state, event).unwrap().kind,
+            EventKind::ManaProduced { seat, source, ability, bundle, restriction: None, .. }
+                if *seat == A && *source == outcome.source
+                    && Some(ability) == outcome.ability.as_ref() && *bundle == outcome.bundle
+        ));
 
         // Verify all 6 WUBRGC bundle slots map cleanly.
         assert_eq!(mana_bundle(ManaColor::White, 1), [1, 0, 0, 0, 0, 0]);
@@ -486,6 +439,39 @@ mod tests {
         assert_eq!(mana_bundle(ManaColor::Red, 4), [0, 0, 0, 4, 0, 0]);
         assert_eq!(mana_bundle(ManaColor::Green, 5), [0, 0, 0, 0, 5, 0]);
         assert_eq!(mana_bundle(ManaColor::Colorless, 6), [0, 0, 0, 0, 0, 6]);
+    }
+
+    #[test]
+    fn fixed_triggered_mana_requires_an_occurrence_before_credit() {
+        let op = Operation::AddMana {
+            color: ManaColor::Red,
+            amount: AmountExpr::Fixed(2),
+            retain_until: ManaRetention::EndOfCombat,
+            spend_restriction: None,
+            recipient: None,
+        };
+        let (catalog, mut state, mut entry) = setup_state(op);
+        entry.object.kind = StackKind::TriggeredAbility;
+        let execute = |state: &mut State, entry: &StackEntry| {
+            execute_for_recipient(
+                state, &catalog, entry, ManaColor::Red, &AmountExpr::Fixed(2),
+                ManaRetention::EndOfCombat, None, ManaRecipient::Controller,
+            )
+        };
+        assert!(execute(&mut state, &entry).is_err());
+        assert_eq!(state.player(A).unwrap().mana, [0; 6]);
+        assert!(state.mana_source_lots(A).unwrap().is_empty());
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = A;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let cause = events::publish_step(&mut state, &catalog, 1, A, Step::PrecombatMain).unwrap();
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause, discovery: None });
+        let outcome = execute(&mut state, &entry).unwrap().unwrap();
+        let lot = &state.mana_source_lots(A).unwrap()[0];
+        assert_eq!(lot.retain_until, Some(crate::game::state::ManaRetention::EndOfCombat));
+        assert_eq!(outcome.cause, Some(cause));
+        assert_eq!(events::event_at(&state, lot.production_event.unwrap()).unwrap().cause, Some(cause));
     }
 
     #[test]

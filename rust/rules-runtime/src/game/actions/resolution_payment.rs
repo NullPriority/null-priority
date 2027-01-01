@@ -366,7 +366,13 @@ fn authenticated_optional_mana_payer(
             .as_ref()
             .map_or(&[][..], |paid| paid.declaration.modes())
     };
-    let bodies = if selected_modes.len() <= 1 && top.triggered_modes.is_empty() {
+    let bodies = if ability.has_mode_shape()
+        && top.triggered_modes.is_empty()
+        && top.paid_cost.is_none()
+        && ability.effective_mode_bounds().is_some_and(|(min, _)| min == 0)
+    {
+        Vec::new()
+    } else if selected_modes.len() <= 1 && top.triggered_modes.is_empty() {
         vec![bound_ability_body(ability, top.paid_cost.as_ref())?]
     } else {
         bound_mode_parts_for_entry(ability, top)?

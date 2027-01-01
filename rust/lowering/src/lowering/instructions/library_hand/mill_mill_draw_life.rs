@@ -751,7 +751,7 @@ fn resolve_direct_mill_player(
         MillTargetSpec::Target0 if is_single_player_target(targets) => {
             Some(MillPlayer::Target { slot: 0 })
         }
-        MillTargetSpec::TargetCurrentController0 if targets.len() == 1 => {
+        MillTargetSpec::TargetCurrentController0 if super::is_non_player_target_slot0(targets) => {
             Some(MillPlayer::TargetCurrentController { slot: 0 })
         }
         MillTargetSpec::ContextDefendingPlayer if targets.is_empty() => {
@@ -785,6 +785,33 @@ pub(crate) fn lower_mill_w8(
                             player,
                         },
                     }));
+                }
+                MillCountSpec::Dynamic(
+                    DynamicAmountSpec::MillSelectedPlayerGraveyardCount {
+                        schema_version: desc_sv,
+                    },
+                ) => {
+                    if *desc_sv != 1 {
+                        return Ok(MillDrawLifeOutcome::NeedsRuntimeVariant(
+                            "mill_selected_player_graveyard_count requires schema_version 1"
+                                .to_owned(),
+                        ));
+                    }
+                    if let MillPlayer::Target { slot } = player {
+                        return Ok(MillDrawLifeOutcome::Lowered(Operation::Library {
+                            instruction: LibraryInstruction::MillAmount {
+                                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
+                                    _np_rules_native::game::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
+                                        slot,
+                                    },
+                                ),
+                                player,
+                            },
+                        }));
+                    }
+                    return Ok(MillDrawLifeOutcome::NeedsRuntimeVariant(format!(
+                        "mill_selected_player_graveyard_count requires a targeted player, got {player:?}"
+                    )));
                 }
                 MillCountSpec::Dynamic(_) => {
                     if let Some(count_val) = map.get("count") {
@@ -1067,6 +1094,10 @@ mod tests {
             "player": "$target.current_controller.0",
             "count": 2
         }));
+        assert!(matches!(
+            lower_mill_w8(6, &cur_ctrl, &[TargetRequirement::Player]).unwrap(),
+            MillDrawLifeOutcome::NeedsRuntimeVariant(reason) if reason.contains("TargetCurrentController0")
+        ));
         let lowered_ctrl = lower_mill_w8(6, &cur_ctrl, &[TargetRequirement::Creature])
             .expect("target current controller fixed mill lowers");
         assert_eq!(
@@ -1157,14 +1188,79 @@ mod tests {
         match lower_mill_w8(6, &life_amt, &[TargetRequirement::Player])
             .expect("life mill outcome")
         {
-            MillDrawLifeOutcome::NeedsRuntimeVariant(diag) => {
-                assert!(
-                    diag.contains("unrepresented effect amount descriptor"),
-                    "expected real lower_amount error, got: {diag}"
+            MillDrawLifeOutcome::Lowered(Operation::Library {
+                instruction: LibraryInstruction::MillAmount { amount, player },
+            }) => {
+                assert_eq!(
+                    amount,
+                    _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery {
+                        quantity: _np_rules_native::game::artifacts::quantity::QueryQuantity {
+                            domain: _np_rules_native::game::artifacts::quantity::QueryDomain::ControllerLifeTotal,
+                            predicate: _np_rules_native::game::artifacts::object_predicate::ObjectPredicate::default(),
+                            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                        },
+                        read: _np_rules_native::game::artifacts::quantity::ObjectRead::Current,
+                    }
                 );
+                assert_eq!(player, MillPlayer::Target { slot: 0 });
             }
-            other => panic!("expected NeedsRuntimeVariant, got: {other:?}"),
+            other => panic!("expected Lowered MillAmount, got: {other:?}"),
         }
+    }
+
+    #[test]
+    fn lowers_mill_selected_player_graveyard_count_and_rejects_invalid_shapes() {
+        let keening = as_map(json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "mill_selected_player_graveyard_count", "schema_version": 1 }
+        }));
+        match lower_mill_w8(6, &keening, &[TargetRequirement::Player])
+            .expect("keening mill outcome")
+        {
+            MillDrawLifeOutcome::Lowered(Operation::Library {
+                instruction: LibraryInstruction::MillAmount { amount, player },
+            }) => {
+                assert_eq!(
+                    amount,
+                    _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
+                        _np_rules_native::game::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
+                            slot: 0,
+                        },
+                    )
+                );
+                assert_eq!(player, MillPlayer::Target { slot: 0 });
+            }
+            other => panic!("expected Lowered MillAmount, got: {other:?}"),
+        }
+
+        // The schema gate runs before descriptor parsing or runtime selection.
+        assert_eq!(
+            lower_mill_w8(5, &keening, &[TargetRequirement::Player])
+                .unwrap_err()
+                .message,
+            "mill requires schema version 6+, got 5"
+        );
+        // Wrong descriptor version fails closed.
+        let bad_sv = as_map(json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "mill_selected_player_graveyard_count", "schema_version": 2 }
+        }));
+        assert!(matches!(
+            lower_mill_w8(6, &bad_sv, &[TargetRequirement::Player]).expect("bad sv outcome"),
+            MillDrawLifeOutcome::NeedsRuntimeVariant(_)
+        ));
+        // Non-target player fails closed.
+        let all_players = as_map(json!({
+            "op": "mill",
+            "scope": "all_active_players",
+            "count": { "kind": "mill_selected_player_graveyard_count", "schema_version": 1 }
+        }));
+        assert!(matches!(
+            lower_mill_w8(6, &all_players, &[]).expect("all_active outcome"),
+            MillDrawLifeOutcome::NeedsRuntimeVariant(_)
+        ));
     }
 
 }

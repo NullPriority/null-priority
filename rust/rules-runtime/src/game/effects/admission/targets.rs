@@ -207,6 +207,10 @@ pub(super) fn operation_target_is_supported(
             requirement,
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
         ),
+        Operation::GainLifeAmount {
+            recipient: RecipientRef::TargetController { .. },
+            ..
+        } if schema_version >= 6 => permanent,
         Operation::DrawFor { recipient, .. } => {
             if matches!(recipient, RecipientRef::ContextPlayer) {
                 false
@@ -415,7 +419,10 @@ pub(super) fn operation_target_is_supported(
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
         ),
         Operation::LifeBatch { batch } => {
-            if matches!(batch.losers, RecipientRef::ContextPlayer) {
+            if matches!(
+                batch.losers,
+                RecipientRef::ContextPlayer | RecipientRef::OccurrenceController
+            ) {
                 false
             } else if matches!(batch.losers, RecipientRef::TargetController { .. }) {
                 schema_version >= 6
@@ -732,6 +739,9 @@ pub(super) fn operation_target_is_supported(
             ),
         },
         Operation::ControlledAttachmentSet { .. } => matches!(requirement, TargetRequirement::PermanentOrPlayer),
+        Operation::AttachSource { target: 0 } if schema_version >= 6
+            && !is_spell
+            && crate::game::artifacts::validation::opponent_attachment_target(requirement) => true,
         Operation::AttachSource { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
             if (battlefield_creature(predicate)
@@ -821,6 +831,13 @@ pub(super) fn operation_target_is_supported(
                 permanent
             }
         }
+        Operation::GrantCastPermission {
+            grant: crate::game::artifacts::instruction::CastPermissionGrant::OwnedGraveyardCard { .. },
+        } if schema_version >= 6 => {
+            matches!(requirement, TargetRequirement::OwnGraveyard { .. })
+                || matches!(requirement, TargetRequirement::Object { predicate }
+                    if predicate.zones == [Zone::Graveyard])
+        }
         Operation::CastTargetedGraveyardSpell {
             source: crate::game::artifacts::instruction::GraveyardSpellSource::Target { .. },
             ..
@@ -830,6 +847,43 @@ pub(super) fn operation_target_is_supported(
                 TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
             ) || matches!(requirement, TargetRequirement::Object { predicate }
                 if predicate.zones == [Zone::Graveyard])
+        }
+        Operation::RevealColoredHandThenEffect { followup, .. } if schema_version >= 6 => {
+            match followup {
+                crate::game::artifacts::ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn {
+                    ..
+                } => creature,
+                crate::game::artifacts::ColoredHandFollowup::DealDamage { target, .. } => {
+                    operation_target_is_supported(
+                        &Operation::Damage {
+                            amount: 0,
+                            target: *target,
+                        },
+                        requirement,
+                        schema_version,
+                        is_spell,
+                    )
+                }
+                crate::game::artifacts::ColoredHandFollowup::CounterUnlessPay {
+                    target, ..
+                } => operation_target_is_supported(
+                    &Operation::CounterUnlessPaid {
+                        target: *target,
+                        price: crate::game::artifacts::ManaCost {
+                            generic: 1,
+                            colored: [0; 6],
+                        },
+                    },
+                    requirement,
+                    schema_version,
+                    is_spell,
+                ),
+                crate::game::artifacts::ColoredHandFollowup::GainLife { .. }
+                | crate::game::artifacts::ColoredHandFollowup::MatchingManaValueTreasures { .. }
+                | crate::game::artifacts::ColoredHandFollowup::BeholdSubtypeTreasure { .. } => {
+                    false
+                }
+            }
         }
         Operation::SetLifeTotal { .. }
         | Operation::ExchangeLifeTotals { .. }

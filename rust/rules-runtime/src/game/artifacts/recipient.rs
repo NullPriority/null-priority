@@ -29,6 +29,9 @@ pub enum RecipientRef {
     TargetOwner { slot: u8 },
     DeclaredAttack,
     ContextPlayer,
+    OccurrenceController,
+    ContextPlayerOpponents,
+    BattlefieldControllers { predicate: ObjectPredicate },
     Opponents,
     AllPlayers,
     AnnouncedPlayerSet { group: u16 },
@@ -102,6 +105,8 @@ impl RecipientRef {
                 | Self::AnnouncedPlayerSet { .. }
                 | Self::OpponentGroup { .. }
                 | Self::TargetControllers { .. }
+                | Self::ContextPlayerOpponents
+                | Self::BattlefieldControllers { .. }
         )
     }
 
@@ -128,6 +133,9 @@ impl RecipientRef {
                 | Self::SharedTargetSet { .. }
                 | Self::BattlefieldRelativePower { .. }
                 | Self::ContextPlayer
+                | Self::OccurrenceController
+                | Self::ContextPlayerOpponents
+                | Self::BattlefieldControllers { .. }
         )
     }
 
@@ -142,6 +150,10 @@ impl RecipientRef {
         } = self
         {
             validate_predicate_in_zone(predicate, None)
+                .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
+        }
+        if let Self::BattlefieldControllers { predicate } = self {
+            validate_predicate_in_zone(predicate, Some(crate::game::state::Zone::Battlefield))
                 .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
         }
         Ok(())
@@ -211,6 +223,7 @@ impl LifeBatch {
                     | RecipientRef::TargetController { .. }
                     | RecipientRef::DeclaredAttack
                     | RecipientRef::ContextPlayer
+                    | RecipientRef::OccurrenceController
             ))
             && match &self.gain {
                 CompanionGain::None => true,
@@ -250,6 +263,54 @@ pub struct OptionalControlled {
 }
 
 impl OptionalControlled {
+    /// These V6 branches resolve under one controller approval. A later
+    /// instruction outside the branch still runs when the player declines.
+    pub(crate) fn has_controller_trigger_body(&self) -> bool {
+        use super::instruction::SetLifeTotalValue;
+        use super::private_selection::HandSelection;
+        use super::{CounterKind, Keyword};
+        use crate::game::layers::{Duration, Modifier};
+
+        if self.actor != RecipientRef::Controller {
+            return false;
+        }
+        match self.body.as_slice() {
+            [Operation::SelectFromHand {
+                instruction: HandSelection::Discard { count: 1 },
+            }] => true,
+            [Operation::SetLifeTotal {
+                recipient: RecipientRef::Controller,
+                value: SetLifeTotalValue::ControlledCreatureTotalToughness,
+            }] => true,
+            [
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                        amount: AmountExpr::Fixed(3),
+                        gain: CompanionGain::None,
+                    },
+                },
+                Operation::AddSourceCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 3,
+                },
+            ] => true,
+            [
+                Operation::GainControl {
+                    target: 0,
+                    duration: Duration::UntilEndOfTurn,
+                    source_bound: false,
+                },
+                Operation::UntapTarget { target: 0 },
+                Operation::ModifyTarget { target: 0, condition: None, modifier },
+            ] => modifier == &Modifier {
+                keywords: vec![Keyword::Haste],
+                ..Modifier::default()
+            },
+            _ => false,
+        }
+    }
+
     pub fn has_closed_body(&self) -> bool {
         use super::instruction::{
             CopySpecOrigin, LinkedExileSubject, LinkedReturnDestination, StackCopySource,
@@ -274,6 +335,7 @@ impl OptionalControlled {
             };
 
         self.has_legacy_closed_body()
+            || self.has_controller_trigger_body()
             || matches!(
                 (&self.actor, self.body.as_slice()),
                 (
@@ -309,6 +371,7 @@ impl OptionalControlled {
                     [Operation::Library {
                         instruction: LibraryInstruction::SearchBasicLand { .. }
                             | LibraryInstruction::Selection { .. }
+                            | LibraryInstruction::RevealUntil { .. }
                             | LibraryInstruction::Shuffle
                     }]
                 )
@@ -379,6 +442,7 @@ impl OptionalControlled {
                         | [Operation::MoveEventCardToOwnerZone { .. }]
                         | [Operation::ExileDiscardedCardForPlay { .. }]
                         | [Operation::ExileTopAndChooseForPlay { .. }]
+                        | [Operation::GrantCastPermission { .. }]
                         | [Operation::Transform { .. }]
                         | [Operation::UntapSource]
                         | [Operation::UntapTarget { target: 0 }]
@@ -585,6 +649,63 @@ mod tests {
     use crate::game::state::Zone;
 
     #[test]
+    fn optional_trigger_bodies_require_exact_actor_order_and_operands() {
+        use crate::game::artifacts::instruction::SetLifeTotalValue;
+        use crate::game::artifacts::private_selection::HandSelection;
+        use crate::game::artifacts::{CounterKind, Keyword};
+        use crate::game::layers::{Duration, Modifier};
+        let body = |body| OptionalControlled { actor: RecipientRef::Controller, body };
+        let discard = Operation::SelectFromHand {
+            instruction: HandSelection::Discard { count: 1 },
+        };
+        let set = Operation::SetLifeTotal {
+            recipient: RecipientRef::Controller,
+            value: SetLifeTotalValue::ControlledCreatureTotalToughness,
+        };
+        let lose = Operation::LifeBatch { batch: LifeBatch {
+            losers: RecipientRef::AnnouncedTarget { slot: 0 },
+            amount: AmountExpr::Fixed(3),
+            gain: CompanionGain::None,
+        }};
+        let counters = Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 3 };
+        let gain = Operation::GainControl {
+            target: 0, duration: Duration::UntilEndOfTurn, source_bound: false,
+        };
+        let untap = Operation::UntapTarget { target: 0 };
+        let haste = Operation::ModifyTarget {
+            target: 0, condition: None,
+            modifier: Modifier { keywords: vec![Keyword::Haste], ..Modifier::default() },
+        };
+        for mut optional in [
+            body(vec![discard.clone()]),
+            body(vec![set]),
+            body(vec![lose.clone(), counters.clone()]),
+            body(vec![gain.clone(), untap.clone(), haste.clone()]),
+        ] {
+            assert!(optional.has_closed_body());
+            assert!(Operation::OptionalControlled { optional: optional.clone() }.requires_v6());
+            optional.actor = RecipientRef::ContextPlayer;
+            assert!(!optional.has_closed_body());
+            optional.actor = RecipientRef::Controller;
+            optional.body.push(discard.clone());
+            assert!(!optional.has_closed_body());
+        }
+        for invalid in [
+            vec![Operation::SelectFromHand { instruction: HandSelection::Discard { count: 2 } }],
+            vec![Operation::SetLifeTotal {
+                recipient: RecipientRef::Controller,
+                value: SetLifeTotalValue::ControlledCreatureMaxToughness,
+            }],
+            vec![counters, lose.clone()],
+            vec![lose, Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 2 }],
+            vec![gain.clone(), haste.clone(), untap],
+            vec![gain, Operation::UntapTarget { target: 1 }, haste],
+        ] {
+            assert!(!body(invalid).has_closed_body());
+        }
+    }
+
+    #[test]
     fn optional_context_player_draw_is_closed_and_positive() {
         let valid = OptionalControlled {
             actor: RecipientRef::ContextPlayer,
@@ -735,11 +856,19 @@ mod tests {
     fn expanded_recipient_refs_classify_and_round_trip() {
         let cases = [
             RecipientRef::AllPlayers,
+            RecipientRef::ContextPlayerOpponents,
+            RecipientRef::BattlefieldControllers {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+            },
             RecipientRef::AnnouncedPlayerSet { group: 0 },
             RecipientRef::OpponentGroup { group: 1 },
             RecipientRef::TargetControllers { group: 2 },
             RecipientRef::HandOfTarget { slot: 0 },
             RecipientRef::SharedTargetSet { group: 3 },
+            RecipientRef::OccurrenceController,
         ];
         for recipient in &cases {
             assert!(recipient.requires_v6());
@@ -754,12 +883,35 @@ mod tests {
         assert!(RecipientRef::AnnouncedPlayerSet { group: 0 }.is_multi_player());
         assert!(RecipientRef::OpponentGroup { group: 1 }.is_multi_player());
         assert!(RecipientRef::TargetControllers { group: 2 }.is_multi_player());
+        assert!(RecipientRef::ContextPlayerOpponents.is_multi_player());
+        assert!(
+            RecipientRef::BattlefieldControllers {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+            }
+            .is_multi_player()
+        );
         assert!(!RecipientRef::OpponentGroup { group: 1 }.is_opponent_group());
+        let bad_controllers = RecipientRef::BattlefieldControllers {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(bad_controllers.validate().is_err());
 
         assert!(RecipientRef::HandOfTarget { slot: 1 }.is_hand_inspection());
         assert_eq!(RecipientRef::HandOfTarget { slot: 1 }.announced_slot(), Some(1));
         assert!(RecipientRef::SharedTargetSet { group: 3 }.is_shared_target_set());
         assert_eq!(RecipientRef::SharedTargetSet { group: 3 }.group_id(), Some(3));
+        assert!(LifeBatch {
+            amount: AmountExpr::Fixed(2),
+            losers: RecipientRef::OccurrenceController,
+            gain: CompanionGain::None,
+        }
+        .has_closed_recipients());
 
         let invalid = RecipientRef::Battlefield {
             predicate: ObjectPredicate {
@@ -926,6 +1078,7 @@ mod tests {
             predicate: hand_predicate.clone(),
             count: 1,
             count_expr: None,
+            alternative_discard: None,
             minimum: None,
             hidden: true,
             action: ApnapAction::Discard,
@@ -936,6 +1089,7 @@ mod tests {
             predicate: hand_predicate,
             count: 1,
             count_expr: None,
+            alternative_discard: None,
             minimum: None,
             hidden: true,
             action: ApnapAction::Discard,
@@ -1604,5 +1758,43 @@ mod tests {
             body: vec![Operation::Exile { target: 0 }],
         };
         assert!(!wrong_actor.has_closed_body());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_allows_reveal_until() {
+        use crate::game::artifacts::library::{
+            LibraryInstruction, RemainderOrder, RevealUntilSelectedDestination,
+            RevealUntilSelection,
+        };
+        use crate::game::artifacts::private_selection::LibraryRestDestination;
+        use crate::game::artifacts::{CardType, ObjectPredicate};
+        use crate::game::state::Zone;
+
+        let reveal = Operation::Library {
+            instruction: LibraryInstruction::RevealUntil {
+                predicate_groups: vec![vec![ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }]],
+                selection: RevealUntilSelection::Matching,
+                stop_count: 1,
+                stop_count_expr: None,
+                selected_destination: RevealUntilSelectedDestination::Hand,
+                entry_tapped: false,
+                remainder_destination: LibraryRestDestination::Bottom,
+                remainder_order: RemainderOrder::Random,
+            },
+        };
+        assert!(OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![reveal.clone()],
+        }
+        .has_closed_body());
+        assert!(!OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![reveal],
+        }
+        .has_closed_body());
     }
 }

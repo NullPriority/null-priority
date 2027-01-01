@@ -15,9 +15,11 @@ use _np_rules_native::game::{
     Game, Observation, Transition,
     artifacts::{
         AbilityKind, ArtifactAdmissionReport, ArtifactError, CapabilityProfile, CardDefinition,
-        CardType, Catalog, CommanderPairingKind, CommanderPermission, DeckEntry, Keyword,
-        ManaColor, RegisteredDeckEntry, RegistrationRole, RegistrationScope,
+        CardType, Catalog, CommanderPairingKind, CommanderPermission, ConstructionGrant,
+        DeckEntry, Keyword, ManaColor, RecipientBinding, RegisteredDeckEntry, RegistrationRole,
+        RegistrationScope,
     },
+    layers::printed_mana_value,
     policy::{DecisionCounts, PilotError, Policy, PolicyVersion},
     state::{
         DeckSetup, GameConfig, GameFormat, GameResult, ObjectKind, PlayerSetup,
@@ -2880,6 +2882,27 @@ fn validate_card_schema_features(
     }
 }
 
+fn card_has_changeling(card: &CardDefinition) -> bool {
+    card.keywords.contains(&Keyword::Changeling)
+        || card.abilities.iter().any(|ability| match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                modifier.all_creature_types
+                    && matches!(
+                        modifier.base.recipients,
+                        RecipientBinding::SourceAllZones { .. }
+                    )
+            }
+            AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.iter().any(|modifier| {
+                modifier.all_creature_types
+                    && matches!(
+                        modifier.base.recipients,
+                        RecipientBinding::SourceAllZones { .. }
+                    )
+            }),
+            _ => false,
+        })
+}
+
 fn validate_admitted_deck(catalog: &Catalog, spec: &DeckSpec) -> DeckAdmissionRow {
     let mut missing_cards = Vec::new();
     let mut blocked_cards = Vec::new();
@@ -2974,8 +2997,27 @@ fn validate_admitted_deck(catalog: &Catalog, spec: &DeckSpec) -> DeckAdmissionRo
         commander_issues.push("traditional/constructed deck cannot designate commanders".to_owned());
     }
 
-    let mut copy_counts: BTreeMap<String, (usize, bool)> = BTreeMap::new();
-    let commander_id_set: BTreeSet<&str> = spec.commanders.iter().map(String::as_str).collect();
+    let designated_grants: Vec<ConstructionGrant> =
+        if spec.commander_mode && resolved_commanders.len() == 1 {
+            resolved_commanders[0]
+                .designated_construction_grants()
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let unbounded_maximum = designated_grants.contains(&ConstructionGrant::UnboundedMaximum);
+    let allows_shared_spell_color =
+        designated_grants.contains(&ConstructionGrant::SharedSpellColor);
+    let mut shared_spell_extra_colors: BTreeSet<ManaColor> = BTreeSet::new();
+    let mut shared_spell_off_color_cards: Vec<DeckCardIssue> = Vec::new();
+
+    let mut copy_counts = BTreeMap::new();
+    let default_copy_limit = if spec.commander_mode { 1 } else { 4 };
+    if spec.commander_mode {
+        for commander in &resolved_commanders {
+            commander.record_deck_copies(&mut copy_counts, 1, 1);
+        }
+    }
 
     for (card_id, qty) in &spec.main {
         if *qty == 0 {
@@ -2983,9 +3025,6 @@ fn validate_admitted_deck(catalog: &Catalog, spec: &DeckSpec) -> DeckAdmissionRo
             continue;
         }
         total_cards += *qty;
-        if spec.commander_mode && commander_id_set.contains(card_id.as_str()) {
-            issues.push(format!("commander {card_id} also listed in main deck"));
-        }
         match catalog.card(card_id) {
             None => {
                 missing_count += *qty;
@@ -3025,49 +3064,68 @@ fn validate_admitted_deck(catalog: &Catalog, spec: &DeckSpec) -> DeckAdmissionRo
                     });
                 }
                 if spec.commander_mode && !resolved_commanders.is_empty() {
-                    if card
+                    let extra_colors: Vec<ManaColor> = card
                         .color_identity
                         .iter()
-                        .any(|color| !allowed_colors.contains(color))
-                    {
-                        off_color_cards.push(DeckCardIssue {
-                            card: card_id.clone(),
-                            name: Some(card.name.clone()),
-                            quantity: *qty,
-                            reason: "card color identity exceeds commander color identity".to_owned(),
+                        .copied()
+                        .filter(|color| !allowed_colors.contains(color))
+                        .collect();
+                    if !extra_colors.is_empty() {
+                        let mv = printed_mana_value(card);
+                        let permitted_by_grant = designated_grants.iter().copied().any(|grant| {
+                            grant.permits_off_color(card, mv)
+                                || (grant.allows_changeling_off_color() && card_has_changeling(card))
                         });
+                        if permitted_by_grant {
+                            // Authorized by designated commander's construction rule (CR 903.5e).
+                        } else if allows_shared_spell_color
+                            && (card.has_type(CardType::Instant)
+                                || card.has_type(CardType::Sorcery))
+                        {
+                            shared_spell_extra_colors.extend(extra_colors);
+                            shared_spell_off_color_cards.push(DeckCardIssue {
+                                card: card_id.clone(),
+                                name: Some(card.name.clone()),
+                                quantity: *qty,
+                                reason: "instant/sorcery color identity uses more than one extra color".to_owned(),
+                            });
+                        } else {
+                            off_color_cards.push(DeckCardIssue {
+                                card: card_id.clone(),
+                                name: Some(card.name.clone()),
+                                quantity: *qty,
+                                reason: "card color identity exceeds commander color identity".to_owned(),
+                            });
+                        }
                     }
                 }
-                let is_basic_land = card.basic && card.has_type(CardType::Land);
-                let key = if spec.commander_mode {
-                    card.id.clone()
-                } else {
-                    card.name.clone()
-                };
-                let entry = copy_counts.entry(key).or_insert((0, true));
-                entry.0 += *qty;
-                entry.1 &= is_basic_land;
+                card.record_deck_copies(&mut copy_counts, *qty, default_copy_limit);
             }
         }
     }
 
-    let copy_limit = if spec.commander_mode { 1 } else { 4 };
-    for (card_key, (count, basic_only)) in copy_counts {
-        if count > copy_limit && !basic_only {
-            let name = catalog
-                .card(&card_key)
-                .map(|c| c.name.clone())
-                .unwrap_or(card_key);
+    if shared_spell_extra_colors.len() > 1 {
+        off_color_cards.extend(shared_spell_off_color_cards);
+    }
+
+    for (name, (count, limit)) in copy_counts {
+        if count > limit {
             duplicate_violations.push(DuplicateViolation {
                 card_name: name,
                 count,
-                limit: copy_limit,
+                limit,
             });
         }
     }
 
     if spec.commander_mode {
-        if total_cards != 100 {
+        if unbounded_maximum {
+            if total_cards < 100 {
+                issues.push(format!(
+                    "Commander deck must contain at least 100 cards, got {total_cards}"
+                ));
+            }
+        } else if total_cards != 100 {
             issues.push(format!(
                 "Commander deck must contain exactly 100 cards, got {total_cards}"
             ));
@@ -3094,7 +3152,11 @@ fn validate_admitted_deck(catalog: &Catalog, spec: &DeckSpec) -> DeckAdmissionRo
         },
         admitted,
         total_cards,
-        expected_cards: if spec.commander_mode { "100" } else { ">=60" },
+        expected_cards: if spec.commander_mode {
+            if unbounded_maximum { ">=100" } else { "100" }
+        } else {
+            ">=60"
+        },
         commander_count: spec.commanders.len(),
         missing_count,
         blocked_count,
@@ -4483,5 +4545,402 @@ mod subcommand_tests {
         assert!(!trow.admitted);
         assert_eq!(trow.duplicate_violations.len(), 1);
         assert_eq!(trow.duplicate_violations[0].limit, 4);
+    }
+
+    #[test]
+    fn validate_admitted_deck_enforces_deck_construction_rules() {
+        use _np_rules_native::game::artifacts::projection::{
+            ProjectionSlotRepresentation, ProjectionSourceSlot, assemble_verified_pack_json,
+            build_card_source_slots, build_source_slot_receipt,
+        };
+        let fp = "0".repeat(64);
+        let make_card = |id: &str, name: &str, types: Value, subtypes: Value, legendary: bool, basic: bool, keywords: Value, colors: Value, mana_cost: Value, extra_abilities: Vec<Value>| {
+            let mut abilities = Vec::new();
+            let is_land = types.as_array().is_some_and(|ts| ts.iter().any(|t| t == "land"));
+            let is_creature = types.as_array().is_some_and(|ts| ts.iter().any(|t| t == "creature"));
+            let is_spell = types.as_array().is_some_and(|ts| ts.iter().any(|t| t == "instant" || t == "sorcery"));
+            if !is_land {
+                abilities.push(json!({
+                    "id": format!("{id}:spell"),
+                    "kind": { "kind": "spell" },
+                    "targets": [],
+                    "instructions": if is_spell {
+                        json!([{ "op": "draw", "amount": 1 }])
+                    } else { json!([]) }
+                }));
+            } else {
+                abilities.push(json!({
+                    "id": format!("{id}:mana"),
+                    "kind": {
+                        "kind": "activated",
+                        "activation": {
+                            "timing": "priority",
+                            "cost": {
+                                "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+                                "tap_source": true,
+                                "sacrifice_source": false
+                            },
+                            "result": {
+                                "kind": "mana",
+                                "value": {
+                                    "kind": "fixed_bundle",
+                                    "value": [0, 0, 0, 0, 0, 1]
+                                }
+                            }
+                        }
+                    },
+                    "targets": [],
+                    "instructions": []
+                }));
+            }
+            abilities.extend(extra_abilities);
+            json!({
+                "id": id,
+                "name": name,
+                "card_types": types,
+                "legendary": legendary,
+                "basic": basic,
+                "token": false,
+                "subtypes": subtypes,
+                "power": if is_creature { json!(2) } else { Value::Null },
+                "toughness": if is_creature { json!(2) } else { Value::Null },
+                "keywords": keywords,
+                "colors": colors,
+                "color_identity": colors,
+                "mana_cost": mana_cost,
+                "abilities": abilities,
+                "source": {
+                    "oracle_source_hash": fp,
+                    "rulings_source_hash": fp,
+                    "card_program_fingerprint": fp,
+                    "commander_legal": true
+                }
+            })
+        };
+
+        let cmd_seluma = "00000000-0000-0000-0000-000000000001";
+        let cmd_whtz = "00000000-0000-0000-0000-000000000002";
+        let cmd_tolabow = "00000000-0000-0000-0000-000000000003";
+        let id_petitioners = "00000000-0000-0000-0000-000000000010";
+        let id_dwarves = "00000000-0000-0000-0000-000000000011";
+        let id_wastes = "00000000-0000-0000-0000-000000000020";
+        let id_black_angel = "00000000-0000-0000-0000-000000000021";
+        let id_blue_changeling = "00000000-0000-0000-0000-000000000022";
+        let id_green_instant = "00000000-0000-0000-0000-000000000023";
+        let id_black_sorcery = "00000000-0000-0000-0000-000000000024";
+        let id_green_sorcery = "00000000-0000-0000-0000-000000000025";
+
+        let cards = vec![
+            make_card(
+                cmd_seluma,
+                "Seluma, Light of Aysen",
+                json!(["creature"]),
+                json!(["angel"]),
+                true,
+                false,
+                json!([]),
+                json!(["white"]),
+                json!({ "generic": 3, "colored": [1, 0, 0, 0, 0, 0] }),
+                vec![json!({
+                    "id": format!("{cmd_seluma}:dc"),
+                    "kind": {
+                        "kind": "deck_construction_rule",
+                        "rule": { "schema_version": 1, "rule": { "kind": "designated", "grant": "angel" } }
+                    },
+                    "targets": [],
+                    "instructions": []
+                })],
+            ),
+            make_card(
+                cmd_whtz,
+                "Whtz, the Bibliophile",
+                json!(["creature"]),
+                json!(["homunculus"]),
+                true,
+                false,
+                json!([]),
+                json!(["blue"]),
+                json!({ "generic": 2, "colored": [0, 1, 0, 0, 0, 0] }),
+                vec![json!({
+                    "id": format!("{cmd_whtz}:dc"),
+                    "kind": {
+                        "kind": "deck_construction_rule",
+                        "rule": { "schema_version": 1, "rule": { "kind": "designated", "grant": "unbounded_maximum" } }
+                    },
+                    "targets": [],
+                    "instructions": []
+                })],
+            ),
+            make_card(
+                cmd_tolabow,
+                "Tolabow, Loch Rascal",
+                json!(["creature"]),
+                json!(["otter"]),
+                true,
+                false,
+                json!([]),
+                json!(["blue", "red"]),
+                json!({ "generic": 1, "colored": [0, 1, 0, 1, 0, 0] }),
+                vec![json!({
+                    "id": format!("{cmd_tolabow}:dc"),
+                    "kind": {
+                        "kind": "deck_construction_rule",
+                        "rule": { "schema_version": 1, "rule": { "kind": "designated", "grant": "shared_spell_color" } }
+                    },
+                    "targets": [],
+                    "instructions": []
+                })],
+            ),
+            make_card(
+                id_petitioners,
+                "Persistent Petitioners",
+                json!(["creature"]),
+                json!(["advisor"]),
+                false,
+                false,
+                json!([]),
+                json!(["blue"]),
+                json!({ "generic": 1, "colored": [0, 1, 0, 0, 0, 0] }),
+                vec![json!({
+                    "id": format!("{id_petitioners}:dc"),
+                    "kind": {
+                        "kind": "deck_construction_rule",
+                        "rule": { "schema_version": 1, "rule": { "kind": "copy_limit", "card_name": "Persistent Petitioners" } }
+                    },
+                    "targets": [],
+                    "instructions": []
+                })],
+            ),
+            make_card(
+                id_dwarves,
+                "Seven Dwarves",
+                json!(["creature"]),
+                json!(["dwarf"]),
+                false,
+                false,
+                json!([]),
+                json!(["red"]),
+                json!({ "generic": 1, "colored": [0, 0, 0, 1, 0, 0] }),
+                vec![json!({
+                    "id": format!("{id_dwarves}:dc"),
+                    "kind": {
+                        "kind": "deck_construction_rule",
+                        "rule": { "schema_version": 1, "rule": { "kind": "copy_limit", "card_name": "Seven Dwarves", "maximum": 7 } }
+                    },
+                    "targets": [],
+                    "instructions": []
+                })],
+            ),
+            make_card(
+                id_wastes,
+                "Wastes",
+                json!(["land"]),
+                json!([]),
+                false,
+                true,
+                json!([]),
+                json!([]),
+                Value::Null,
+                vec![],
+            ),
+            make_card(
+                id_black_angel,
+                "Fallen Angel",
+                json!(["creature"]),
+                json!(["angel"]),
+                false,
+                false,
+                json!([]),
+                json!(["black"]),
+                json!({ "generic": 3, "colored": [0, 0, 2, 0, 0, 0] }),
+                vec![],
+            ),
+            make_card(
+                id_blue_changeling,
+                "Amoeboid Changeling",
+                json!(["creature"]),
+                json!(["shapeshifter"]),
+                false,
+                false,
+                json!(["changeling"]),
+                json!(["blue"]),
+                json!({ "generic": 1, "colored": [0, 1, 0, 0, 0, 0] }),
+                vec![],
+            ),
+            make_card(
+                id_green_instant,
+                "Giant Growth",
+                json!(["instant"]),
+                json!([]),
+                false,
+                false,
+                json!([]),
+                json!(["green"]),
+                json!({ "generic": 0, "colored": [0, 0, 0, 0, 1, 0] }),
+                vec![],
+            ),
+            make_card(
+                id_black_sorcery,
+                "Duress",
+                json!(["sorcery"]),
+                json!([]),
+                false,
+                false,
+                json!([]),
+                json!(["black"]),
+                json!({ "generic": 0, "colored": [0, 0, 1, 0, 0, 0] }),
+                vec![],
+            ),
+            make_card(
+                id_green_sorcery,
+                "Rampant Growth",
+                json!(["sorcery"]),
+                json!([]),
+                false,
+                false,
+                json!([]),
+                json!(["green"]),
+                json!({ "generic": 1, "colored": [0, 0, 0, 0, 1, 0] }),
+                vec![],
+            ),
+        ];
+
+        let cards = cards.into_iter()
+            .map(|card| serde_json::from_value::<CardDefinition>(card).expect("typed test card"))
+            .collect::<Vec<_>>();
+        let profile = CapabilityProfile::CommanderReview;
+        let slots = cards.iter().map(|card| {
+            let abilities = card.abilities.iter().enumerate().map(|(index, ability)| {
+                ProjectionSourceSlot {
+                    key: ability.id.clone(),
+                    face_id: "front".into(),
+                    source_line: Some((index + 1) as u32),
+                    representation: ProjectionSlotRepresentation::Ability {
+                        keywords: if index == 0 { card.keywords.clone() } else { Vec::new() },
+                        equip: false,
+                        scry: false,
+                        cycling: false,
+                        wire_sha256: hash_serializable(ability).unwrap(),
+                    },
+                }
+            }).collect();
+            build_card_source_slots(card, fp.clone(), false, abilities, 6).unwrap()
+        }).collect();
+        let receipt = build_source_slot_receipt(profile, slots).unwrap();
+        let provenance = serde_json::from_value(json!({
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v0-test-fixture",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": fp,
+            "oracle_source_sha256": fp,
+            "rulings_source_sha256": fp,
+            "capability_registry_fingerprint": fp,
+            "capability_evidence_fingerprint": fp,
+            "authoring_inputs_sha256": fp,
+            "producer_extension_sha256": fp,
+        })).unwrap();
+        let (bytes, _) = assemble_verified_pack_json(
+            6, profile, provenance, cards, vec![], vec![], Some(receipt),
+        ).expect("verified v6 pack");
+        let catalog = Catalog::from_json(&bytes).expect("synthetic v6 pack must load");
+
+        // Seluma admits off-color Angel and Changeling.
+        let seluma_row = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "Seluma".to_owned(),
+                commander_mode: true,
+                commanders: vec![cmd_seluma.to_owned()],
+                pairing: None,
+                main: vec![
+                    (id_black_angel.to_owned(), 1),
+                    (id_blue_changeling.to_owned(), 1),
+                    (id_wastes.to_owned(), 97),
+                ],
+            },
+        );
+        assert!(seluma_row.admitted, "{seluma_row:?}");
+
+        // Whtz admits >100 cards and unlimited Persistent Petitioners.
+        let whtz_row = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "Whtz".to_owned(),
+                commander_mode: true,
+                commanders: vec![cmd_whtz.to_owned()],
+                pairing: None,
+                main: vec![
+                    (id_petitioners.to_owned(), 30),
+                    (id_wastes.to_owned(), 74),
+                ],
+            },
+        );
+        assert!(whtz_row.admitted, "{whtz_row:?}");
+        assert_eq!(whtz_row.expected_cards, ">=100");
+
+        // Seven Dwarves allows 7 and rejects 8 with limit 7.
+        let dwarfs_ok = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "DwarfsAtLimit".to_owned(),
+                commander_mode: false,
+                commanders: Vec::new(),
+                pairing: None,
+                main: vec![(id_dwarves.to_owned(), 7), (id_wastes.to_owned(), 53)],
+            },
+        );
+        assert!(dwarfs_ok.admitted, "{dwarfs_ok:?}");
+        let dwarfs_bad = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "DwarfsBad".to_owned(),
+                commander_mode: false,
+                commanders: Vec::new(),
+                pairing: None,
+                main: vec![
+                    (id_dwarves.to_owned(), 8),
+                    (id_wastes.to_owned(), 52),
+                ],
+            },
+        );
+        assert!(!dwarfs_bad.admitted);
+        assert_eq!(dwarfs_bad.duplicate_violations.len(), 1);
+        assert_eq!(dwarfs_bad.duplicate_violations[0].limit, 7);
+
+        // Tolabow allows multiple off-color spells sharing one extra color.
+        let tolabow_ok = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "TolabowOk".to_owned(),
+                commander_mode: true,
+                commanders: vec![cmd_tolabow.to_owned()],
+                pairing: None,
+                main: vec![
+                    (id_green_instant.to_owned(), 1),
+                    (id_green_sorcery.to_owned(), 1),
+                    (id_wastes.to_owned(), 97),
+                ],
+            },
+        );
+        assert!(tolabow_ok.admitted, "{tolabow_ok:?}");
+
+        // Tolabow rejects off-color spells spanning two extra colors.
+        let tolabow_bad = validate_admitted_deck(
+            &catalog,
+            &DeckSpec {
+                name: "TolabowBad".to_owned(),
+                commander_mode: true,
+                commanders: vec![cmd_tolabow.to_owned()],
+                pairing: None,
+                main: vec![
+                    (id_green_instant.to_owned(), 1),
+                    (id_black_sorcery.to_owned(), 1),
+                    (id_wastes.to_owned(), 97),
+                ],
+            },
+        );
+        assert!(!tolabow_bad.admitted);
+        assert_eq!(tolabow_bad.off_color_cards.len(), 2);
     }
 }

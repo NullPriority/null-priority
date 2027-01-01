@@ -300,31 +300,37 @@ fn accepted_private_objects(
     offer: &Offer,
     selection: &super::wire::Selection,
 ) -> Vec<super::state::ObjectRef> {
-    if !matches!(pending.kind, PendingKind::Effect(_))
-        || !offer
-            .choices
-            .iter()
-            .any(|slot| slot.id == replies::SELECTION_CARDS)
-    {
+    if !matches!(pending.kind, PendingKind::Effect(_)) {
         return Vec::new();
     }
-    selection
-        .choices
-        .iter()
-        .find(|input| input.slot == replies::SELECTION_CARDS)
-        .and_then(|input| {
-            input
-                .values
-                .iter()
-                .map(|value| match value {
-                    super::wire::ChoiceValue::Target {
-                        target: super::wire::Target::Object { object },
-                    } => Some(*object),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()
-        })
-        .unwrap_or_default()
+    for slot_id in [
+        replies::SELECTION_CARDS,
+        replies::ALTERNATIVE_DISCARD_QUALIFYING,
+    ] {
+        if !offer.choices.iter().any(|slot| slot.id == slot_id) {
+            continue;
+        }
+        if let Some(objects) = selection
+            .choices
+            .iter()
+            .find(|input| input.slot == slot_id && !input.values.is_empty())
+            .and_then(|input| {
+                input
+                    .values
+                    .iter()
+                    .map(|value| match value {
+                        super::wire::ChoiceValue::Target {
+                            target: super::wire::Target::Object { object },
+                        } => Some(*object),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+        {
+            return objects;
+        }
+    }
+    Vec::new()
 }
 
 pub(crate) fn entry_prompt<'a>(

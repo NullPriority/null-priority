@@ -5,11 +5,13 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
 use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
 use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::AbilityKind;
 use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
@@ -141,21 +143,224 @@ pub(crate) fn lower_draw_each_player_w9(
 
     if map.contains_key("scope") {
         let scope = req_str(map, "scope", "draw_each_player")?;
+        if let Some(private_val) = map.get("private") {
+            if private_val.as_bool() != Some(true) {
+                return Err(err(
+                    "draw_each_player requires `private: true` when specified",
+                ));
+            }
+        }
         return match scope {
-            "controller_opponents" | "controller_and_opponents" => Err(err(format!(
-                "draw_each_player scope `{scope}` requires Operation::DrawFor with RecipientRef::Opponents admission in effects/admission.rs"
-            ))),
+            "controller_opponents" => {
+                if !targets.is_empty() {
+                    return Err(err(
+                        "draw_each_player scope `controller_opponents` does not accept targets",
+                    ));
+                }
+                for key in map.keys() {
+                    if !matches!(key.as_str(), "op" | "count" | "scope" | "private") {
+                        return Err(err(format!(
+                            "draw_each_player field `{key}` is not supported with scope `controller_opponents`"
+                        )));
+                    }
+                }
+                let count_val = req_field(map, "count", "draw_each_player")?;
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("draw_each_player scope `controller_opponents` requires a positive fixed integer `count`")
+                })?;
+                Ok(Operation::DrawFor {
+                    amount,
+                    recipient: RecipientRef::Opponents,
+                })
+            }
+            "controller_and_opponents" => {
+                if !targets.is_empty() {
+                    return Err(err(
+                        "draw_each_player scope `controller_and_opponents` does not accept targets",
+                    ));
+                }
+                for key in map.keys() {
+                    if !matches!(
+                        key.as_str(),
+                        "op" | "count" | "controller_count" | "scope" | "private"
+                    ) {
+                        return Err(err(format!(
+                            "draw_each_player field `{key}` is not supported with scope `controller_and_opponents`"
+                        )));
+                    }
+                }
+                let opponent_amount = as_positive_u32(req_field(map, "count", "draw_each_player")?)
+                    .ok_or_else(|| {
+                        err("draw_each_player scope `controller_and_opponents` requires a positive fixed integer `count`")
+                    })?;
+                let controller_amount =
+                    as_positive_u32(req_field(map, "controller_count", "draw_each_player")?)
+                        .ok_or_else(|| {
+                            err("draw_each_player scope `controller_and_opponents` requires a positive fixed integer `controller_count`")
+                        })?;
+                Ok(Operation::DrawControllerAndOpponents {
+                    controller_amount,
+                    opponent_amount,
+                })
+            }
             _ => Err(err(format!(
                 "draw_each_player scope `{scope}` is not yet representable on Operation::DrawEachPlayer"
             ))),
         };
     }
-    if map.contains_key("creature_control_draw_query")
-        || map.contains_key("controls_permanent_named")
-    {
-        return Err(err(
-            "conditional draw_each_player predicate is not yet supported",
-        ));
+    if map.contains_key("creature_control_draw_query") {
+        if !targets.is_empty() {
+            return Err(err(
+                "creature_control_draw_query draw_each_player does not accept targets",
+            ));
+        }
+        if let Some(private_val) = map.get("private") {
+            if private_val.as_bool() != Some(true) {
+                return Err(err(
+                    "draw_each_player requires `private: true` when specified",
+                ));
+            }
+        }
+        for key in map.keys() {
+            if !matches!(
+                key.as_str(),
+                "op" | "count" | "creature_control_draw_query" | "private"
+            ) {
+                return Err(err(format!(
+                    "draw_each_player field `{key}` is not supported with `creature_control_draw_query`"
+                )));
+            }
+        }
+        let amount = as_positive_u32(req_field(map, "count", "draw_each_player")?).ok_or_else(
+            || err("creature_control_draw_query draw_each_player requires a positive fixed integer `count`"),
+        )?;
+        let query_val = req_field(map, "creature_control_draw_query", "draw_each_player")?;
+        let predicate = crate::lowering::predicates::lower_object_predicate(
+            query_val,
+            &[Zone::Battlefield],
+            ControllerRelation::Any,
+            false,
+            ctx.schema_version,
+            true,
+            false,
+        )?;
+        // Match the two qualified creature queries emitted by creature_control_draw_wipe.
+        // The generic object parser supplies battlefield defaults even for an empty map.
+        use _np_rules_native::game::artifacts::{CardType, object_predicate::PowerBound};
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            power: predicate.power,
+            minimum_color_count: predicate.minimum_color_count,
+            ..ObjectPredicate::default()
+        };
+        if amount != 1
+            || map.get("private").and_then(Value::as_bool) != Some(true)
+            || query_val.get("zones") != Some(&serde_json::json!(["battlefield"]))
+            || predicate != expected
+            || !matches!(
+                (predicate.power, predicate.minimum_color_count),
+                (Some(PowerBound::AtLeast(_)), None) | (None, Some(2))
+            )
+        {
+            return Err(err(
+                "creature_control_draw_query requires one private draw and a battlefield creature power or multicolor threshold",
+            ));
+        }
+        predicate.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(Operation::DrawFor {
+            amount,
+            recipient: RecipientRef::BattlefieldControllers { predicate },
+        });
+    }
+    if map.contains_key("controls_permanent_named") {
+        if !targets.is_empty() {
+            return Err(err(
+                "controls_permanent_named draw_each_player does not accept targets",
+            ));
+        }
+        if let Some(private_val) = map.get("private") {
+            if private_val.as_bool() != Some(true) {
+                return Err(err(
+                    "draw_each_player requires `private: true` when specified",
+                ));
+            }
+        }
+        for key in map.keys() {
+            if !matches!(
+                key.as_str(),
+                "op" | "count" | "controls_permanent_named" | "private"
+            ) {
+                return Err(err(format!(
+                    "draw_each_player field `{key}` is not supported with `controls_permanent_named`"
+                )));
+            }
+        }
+        let name = req_str(map, "controls_permanent_named", "draw_each_player")?;
+        if name.is_empty() || name.trim() != name || name.contains('\n') || name.contains('\r') {
+            return Err(err(
+                "draw_each_player.controls_permanent_named must be a nonempty trimmed single-line string",
+            ));
+        }
+        let amount = as_positive_u32(req_field(map, "count", "draw_each_player")?).ok_or_else(
+            || err("controls_permanent_named draw_each_player requires a positive fixed integer `count`"),
+        )?;
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            literal_name: Some(name.to_string()),
+            ..ObjectPredicate::default()
+        };
+        predicate.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(Operation::DrawFor {
+            amount,
+            recipient: RecipientRef::BattlefieldControllers { predicate },
+        });
+    }
+    if map.contains_key("first_multicolored_cast_other_draw") {
+        if !targets.is_empty() {
+            return Err(err(
+                "first_multicolored_cast_other_draw draw_each_player does not accept targets",
+            ));
+        }
+        if !ctx
+            .current_ability
+            .is_some_and(|ab| ab.event == "spell.cast")
+        {
+            return Err(err(
+                "first_multicolored_cast_other_draw requires a `spell.cast` trigger",
+            ));
+        }
+        if let Some(private_val) = map.get("private") {
+            if private_val.as_bool() != Some(true) {
+                return Err(err(
+                    "draw_each_player requires `private: true` when specified",
+                ));
+            }
+        }
+        for key in map.keys() {
+            if !matches!(
+                key.as_str(),
+                "op" | "count" | "first_multicolored_cast_other_draw" | "private"
+            ) {
+                return Err(err(format!(
+                    "draw_each_player field `{key}` is not supported with `first_multicolored_cast_other_draw`"
+                )));
+            }
+        }
+        if req_field(map, "first_multicolored_cast_other_draw", "draw_each_player")?.as_u64()
+            != Some(1)
+        {
+            return Err(err(
+                "draw_each_player.first_multicolored_cast_other_draw must be 1",
+            ));
+        }
+        let amount = as_positive_u32(req_field(map, "count", "draw_each_player")?).ok_or_else(
+            || err("first_multicolored_cast_other_draw requires a positive fixed integer `count`"),
+        )?;
+        return Ok(Operation::DrawFor {
+            amount,
+            recipient: RecipientRef::ContextPlayerOpponents,
+        });
     }
 
     if let Some(private_val) = map.get("private") {
@@ -187,6 +392,33 @@ pub(crate) fn lower_draw_each_player_w9(
 
     if has_players {
         let players = req_field(map, "players", "draw_each_player")?;
+        if let Some(players_obj) = players.as_object() {
+            if targets.is_empty()
+                && players_obj.len() == 2
+                && players_obj.get("kind").and_then(Value::as_str)
+                    == Some("death_controller_opponents")
+                && players_obj.get("schema_version").and_then(Value::as_u64) == Some(1)
+            {
+                if !ctx
+                    .current_ability
+                    .is_some_and(|ab| ab.event == "creature.dies")
+                {
+                    return Err(err(
+                        "draw_each_player `death_controller_opponents` requires a `creature.dies` trigger",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("death_controller_opponents draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::DrawFor {
+                    amount,
+                    recipient: RecipientRef::ContextPlayerOpponents,
+                });
+            }
+            return Err(err(
+                "draw_each_player uses an unrepresented object `players` descriptor",
+            ));
+        }
         if let Some(player_str) = players.as_str() {
             if player_str == "$targets" {
                 return Err(err(
@@ -279,6 +511,99 @@ pub(crate) fn lower_draw_each_player_w9(
     Err(err(
         "draw_each_player uses an unrepresented player scope or target binding",
     ))
+}
+
+/// Group-aware `draw_each_player` lowering for `$target_group.target_<N>` and
+/// single-group `$targets` player target sets (e.g. *Huddle Up*,
+/// *Gleaming Splendor*, *Jace, Memory Adept*).
+pub(crate) fn lower_draw_each_player_with_groups(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("draw_each_player requires schema version 6+"));
+    }
+    if req_str(map, "op", "draw_each_player")? != "draw_each_player" {
+        return Err(err("draw_each_player op mismatch"));
+    }
+    if targets.is_empty() && !target_groups.is_empty() {
+        if let Some(private_val) = map.get("private") {
+            if private_val.as_bool() != Some(true) {
+                return Err(err(
+                    "draw_each_player requires `private: true` when specified",
+                ));
+            }
+        }
+        if let Some(players_str) = map.get("players").and_then(Value::as_str) {
+            if players_str == "$targets" || players_str.starts_with("$target_group.") {
+                for key in map.keys() {
+                    if !matches!(key.as_str(), "op" | "count" | "players" | "private") {
+                        return Err(err(format!(
+                            "draw_each_player field `{key}` is not supported"
+                        )));
+                    }
+                }
+                let count_val = req_field(map, "count", "draw_each_player")?;
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic grouped draw_each_player requires a DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("grouped draw_each_player requires a positive fixed integer `count`")
+                })?;
+                let group_id = if players_str == "$targets" {
+                    if target_groups.len() != 1 {
+                        return Err(err(
+                            "draw_each_player `players: $targets` requires exactly one target group",
+                        ));
+                    }
+                    target_groups[0].id.0
+                } else {
+                    let suffix = players_str
+                        .strip_prefix("$target_group.target_")
+                        .ok_or_else(|| {
+                            err(format!(
+                                "unsupported draw_each_player target group binding `{players_str}`"
+                            ))
+                        })?;
+                    let parsed: u16 = suffix.parse().map_err(|_| {
+                        err(format!(
+                            "invalid draw_each_player target group id `{players_str}`"
+                        ))
+                    })?;
+                    if suffix != parsed.to_string() {
+                        return Err(err(format!(
+                            "non-canonical draw_each_player target group id `{players_str}`"
+                        )));
+                    }
+                    parsed
+                };
+                let Some(group) = target_groups.iter().find(|g| g.id.0 == group_id) else {
+                    return Err(err(format!(
+                        "draw_each_player references missing target group {group_id}"
+                    )));
+                };
+                if !matches!(
+                    group.requirement,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                ) {
+                    return Err(err(format!(
+                        "draw_each_player target group {group_id} must target players"
+                    )));
+                }
+                return Ok(Operation::DrawFor {
+                    amount,
+                    recipient: RecipientRef::AnnouncedPlayerSet { group: group_id },
+                });
+            }
+        }
+    }
+    lower_draw_each_player_w9(ctx, map, targets, derivatives)
 }
 
 // ============================================================================
@@ -774,8 +1099,8 @@ mod tests {
             }
         ));
 
-        // Reject: Master of the Feast / Deadpool / Words of Wisdom (scope: controller_opponents)
-        let opp_err = lower_draw_each_player_w9(
+        // Accept: Master of the Feast / Words of Wisdom (scope: controller_opponents)
+        let opp_op = lower_draw_each_player_w9(
             &ctx,
             &obj(json!({
                 "op": "draw_each_player",
@@ -785,12 +1110,17 @@ mod tests {
             &[],
             &mut derivs,
         )
-        .unwrap_err()
-        .message;
-        assert!(opp_err.contains("RecipientRef::Opponents"));
+        .unwrap();
+        assert_eq!(
+            opp_op,
+            Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::Opponents,
+            }
+        );
 
-        // Reject: Clockwork Fox (scope: controller_and_opponents, controller_count: 2)
-        let fox_err = lower_draw_each_player_w9(
+        // Accept: Clockwork Fox (scope: controller_and_opponents, controller_count: 2)
+        let fox_op = lower_draw_each_player_w9(
             &ctx,
             &obj(json!({
                 "op": "draw_each_player",
@@ -801,11 +1131,125 @@ mod tests {
             &[],
             &mut derivs,
         )
-        .unwrap_err()
-        .message;
-        assert!(fox_err.contains("RecipientRef::Opponents"));
+        .unwrap();
+        assert_eq!(
+            fox_op,
+            Operation::DrawControllerAndOpponents {
+                controller_amount: 2,
+                opponent_amount: 1,
+            }
+        );
 
-        // Reject: Huddle Up / Gleaming Splendor (players: $target_group.target_0)
+        // Accept: Bonder's Ornament (controls_permanent_named)
+        let ornament_op = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": 1,
+                "controls_permanent_named": "Bonder's Ornament"
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            ornament_op,
+            Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::BattlefieldControllers {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        literal_name: Some("Bonder's Ornament".to_string()),
+                        ..ObjectPredicate::default()
+                    },
+                },
+            }
+        );
+
+        // Accept: Shatter the Sky (creature_control_draw_query power >= 4)
+        let shatter_op = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": 1,
+                "private": true,
+                "creature_control_draw_query": {
+                    "types_all": ["creature"],
+                    "zones": ["battlefield"],
+                    "numeric_characteristic": {"characteristic": "power", "comparison": "at_least", "value": 4}
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            shatter_op,
+            Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::BattlefieldControllers { .. },
+            }
+        ));
+
+        // Accept: Huddle Up / Gleaming Splendor ($target_group.target_0) & Jace ($targets)
+        let player_group = _np_rules_native::game::artifacts::action_targets::TargetGroup::new(
+            _np_rules_native::game::artifacts::action_targets::TargetGroupId(0),
+            TargetRequirement::Player,
+            _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(2),
+        );
+        let grp_op = lower_draw_each_player_with_groups(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": "$target_group.target_0",
+                "count": 1
+            })),
+            &[],
+            &[player_group.clone()],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            grp_op,
+            Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::AnnouncedPlayerSet { group: 0 },
+            }
+        );
+
+        let mut other_group = player_group.clone();
+        other_group.id.0 = 1;
+        let ambiguous = lower_draw_each_player_with_groups(
+            &ctx,
+            &obj(json!({"op": "draw_each_player", "players": "$targets", "count": 1})),
+            &[],
+            &[player_group.clone(), other_group],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(ambiguous.message.contains("exactly one target group"));
+
+        let jace_op = lower_draw_each_player_with_groups(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": "$targets",
+                "count": 20
+            })),
+            &[],
+            &[player_group],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            jace_op,
+            Operation::DrawFor {
+                amount: 20,
+                recipient: RecipientRef::AnnouncedPlayerSet { group: 0 },
+            }
+        );
+
+        // Reject: untargeted/missing-group $target_group.target_0 and $targets
         let grp_err = lower_draw_each_player_w9(
             &ctx,
             &obj(json!({
@@ -819,40 +1263,57 @@ mod tests {
         .unwrap_err()
         .message;
         assert!(grp_err.contains("AnnouncedPlayerSet"));
+        let targets_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": 20,
+                "players": "$targets"
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(targets_err.contains("$targets"));
 
-        // Reject: Shatter the Sky / Depopulate, Bonder's Ornament, Jace Memory Adept
-        for (instr, needle) in [
-            (
-                json!({
+        let mut qualified = obj(json!({
+            "op": "draw_each_player", "count": 1, "private": true,
+            "creature_control_draw_query": {
+                "zones": ["battlefield"], "types_all": ["creature"], "minimum_color_count": 2
+            }
+        }));
+        assert!(matches!(
+            lower_draw_each_player_w9(&ctx, &qualified, &[], &mut derivs).unwrap(),
+            Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::BattlefieldControllers { predicate },
+            } if predicate.minimum_color_count == Some(2)
+        ));
+        for query in [
+            json!({"zones": ["battlefield"], "types_all": ["creature"]}),
+            json!({"zones": ["battlefield"], "types_all": ["artifact"], "minimum_color_count": 2}),
+            json!({"zones": ["battlefield"], "types_all": ["creature"], "minimum_color_count": 1}),
+        ] {
+            qualified.insert("creature_control_draw_query".into(), query);
+            assert!(lower_draw_each_player_w9(&ctx, &qualified, &[], &mut derivs).is_err());
+        }
+
+        // Reject: invalid/empty creature_control_draw_query
+        assert!(
+            lower_draw_each_player_w9(
+                &ctx,
+                &obj(json!({
                     "op": "draw_each_player",
                     "count": 1,
                     "private": true,
                     "creature_control_draw_query": {}
-                }),
-                "conditional",
-            ),
-            (
-                json!({
-                    "op": "draw_each_player",
-                    "count": 1,
-                    "controls_permanent_named": "Bonder's Ornament"
-                }),
-                "conditional",
-            ),
-            (
-                json!({
-                    "op": "draw_each_player",
-                    "count": 20,
-                    "players": "$targets"
-                }),
-                "$targets",
-            ),
-        ] {
-            let msg = lower_draw_each_player_w9(&ctx, &obj(instr), &[], &mut derivs)
-                .unwrap_err()
-                .message;
-            assert!(msg.contains(needle), "expected `{needle}` in `{msg}`");
-        }
+                })),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
 
         // Reject: remaining 6 all_active_players lose_life cards (3 unrepresented AmountExpr kinds)
         for kind in [

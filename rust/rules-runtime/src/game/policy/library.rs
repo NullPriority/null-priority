@@ -42,6 +42,7 @@ pub(super) fn selection(
                         | "explore_graveyard"
                         | "search_cards"
                         | "reveal_until_bottom"
+                        | "reveal_until_graveyard"
                 )
             })
             .then_some(None);
@@ -123,11 +124,17 @@ pub(super) fn selection(
                 };
                 vec![basic_search(slot, value)?]
             }
+            LibraryInstruction::MillAndFollowup { .. }
+            | LibraryInstruction::MillAmountAndFollowup { .. } => {
+                let [slot] = offer.choices.as_slice() else { return None };
+                if slot.options.len() != advice.options.len() { return None; }
+                vec![mill_followup(slot, score_candidate)?]
+            }
             LibraryInstruction::RevealUntil { .. } => {
                 let [slot] = offer.choices.as_slice() else {
                     return None;
                 };
-                if slot.id != "reveal_until_bottom"
+                if !matches!(slot.id.as_str(), "reveal_until_bottom" | "reveal_until_graveyard")
                     || slot.min != slot.max
                     || usize::from(slot.min) != slot.options.len()
                 {
@@ -403,6 +410,29 @@ fn partition_library_choice(
     ])
 }
 
+fn mill_followup(
+    slot: &ChoiceSlot,
+    value: impl Fn(ObjectRef) -> Option<i32>,
+) -> Option<ChoiceInput> {
+    if slot.id != "mill_followup_cards" || slot.min > slot.max
+        || usize::from(slot.max) > slot.options.len()
+    {
+        return None;
+    }
+    let mut seen = BTreeSet::new();
+    let mut ranked = Vec::new();
+    for choice in &slot.options {
+        let object = super::choice_object(choice)?;
+        if !seen.insert(object) { return None; }
+        ranked.push((value(object)?, choice));
+    }
+    ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    let values = ranked.into_iter().take(usize::from(slot.max)).enumerate()
+        .filter(|(i, (score, _))| *i < usize::from(slot.min) || *score > 0)
+        .map(|(_, (_, choice))| choice.clone()).collect();
+    Some(ChoiceInput { slot: slot.id.clone(), values })
+}
+
 /// A find is optional only when the current issued target domain permits none.
 pub(super) fn basic_search(
     slot: &ChoiceSlot,
@@ -478,6 +508,19 @@ mod tests {
             vec![choice(17), choice(2), choice(87), choice(6)],
         );
         assert!(scry(&top, &invalid, evaluate).is_none());
+    }
+
+    #[test]
+    fn mill_followup_policy_honors_mandatory_and_scoped_graveyard_values() {
+        let mut offered = slot("mill_followup_cards", vec![choice(1), choice(2)]);
+        offered.min = 1;
+        offered.max = 1;
+        assert_eq!(mill_followup(&offered, |_| Some(-1)).unwrap().values, vec![choice(1)]);
+        offered.min = 0;
+        assert!(mill_followup(&offered, |_| Some(-1)).unwrap().values.is_empty());
+        assert!(mill_followup(&offered, |_| None).is_none());
+        offered.options[1] = choice(1);
+        assert!(mill_followup(&offered, |_| Some(1)).is_none());
     }
 
     #[test]

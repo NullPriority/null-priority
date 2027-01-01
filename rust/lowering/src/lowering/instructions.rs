@@ -14,7 +14,7 @@
 
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetRequirement};
 use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::TokenDefinition;
 use super::context::{LoweringContext, LoweringResult, err, str_field};
@@ -258,6 +258,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     (
         "variable_library_selection",
         library_hand::selection::lower_variable_library_selection,
+    ),
+    (
+        "reveal_until_library_selection",
+        library_hand::selection::lower_reveal_until,
     ),
     (
         "shuffle_controller_library",
@@ -573,6 +577,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::library_hand::selection_hand_inspection::lower_inspect_target_library,
     ),
     (
+        "reveal_colored_hand_then_effect",
+        crate::lowering::instructions::library_hand::selection_hand_inspection::lower_reveal_colored_hand_then_effect,
+    ),
+    (
         "choose_champion_exile",
         crate::lowering::linked_exile::hideaway::lower_choose_champion_exile,
     ),
@@ -777,6 +785,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "exile_top_library_card",
         library_hand::selection::lower_exile_top,
     ),
+    (
+        "exile_each_opponent_library_top",
+        library_hand::selection::lower_exile_each_opponent_library_top,
+    ),
 ];
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`.
@@ -818,10 +830,8 @@ pub fn lower_instruction_with_derivatives(
 }
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`,
-/// passing through enclosing `target_groups` for V6+ ranged multi-target ops
-/// (`return_permanent_targets_to_owner_hand`,
-/// `apply_source_characteristics_until_end_of_turn`, and
-/// `place_counters_on_targets`).
+/// passing the enclosing groups to handlers that consume a target set.
+/// Positional damage and destruction can also use fixed, undivided groups.
 ///
 /// When `target_groups` is empty or the opcode is not one of the group-aware
 /// handlers, delegates identically to [`lower_instruction_with_derivatives`].
@@ -869,6 +879,18 @@ pub fn lower_instruction_with_groups(
                     derivatives,
                 );
             }
+            "draw_each_player" => {
+                return library_hand::draw::lower_draw_each_player_with_groups(
+                    ctx,
+                    map,
+                    targets,
+                    target_groups,
+                    derivatives,
+                );
+            }
+            "mill" if str_field(map, "players") == Some("$targets") => {
+                return library_hand::mill::lower_mill_target_group(ctx, map, target_groups);
+            }
             "apply_if_public_condition" => {
                 return control_stack_turns::lower_conditional_with_groups(
                     ctx,
@@ -877,6 +899,27 @@ pub fn lower_instruction_with_groups(
                     target_groups,
                     derivatives,
                 );
+            }
+            "damage" | "destroy" if targets.is_empty() => {
+                let mut expanded = Vec::new();
+                for group in target_groups {
+                    let TargetCount::Fixed(count) = group.count else {
+                        // Non-positional effects can still use the original handler.
+                        return lower_instruction_with_derivatives(ctx, effect, targets, derivatives);
+                    };
+                    if count == 0
+                        || group.division.is_some()
+                        || group.division_spec.is_some()
+                        || expanded.len() + usize::from(count) > usize::from(u8::MAX) + 1
+                    {
+                        return Err(err("positional targets require fixed, undivided u8 slots"));
+                    }
+                    expanded.extend(std::iter::repeat_n(
+                        group.requirement.clone(),
+                        usize::from(count),
+                    ));
+                }
+                return lower_instruction_with_derivatives(ctx, effect, &expanded, derivatives);
             }
             _ => {}
         }

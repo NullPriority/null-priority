@@ -153,6 +153,7 @@ enum Occurrence<'a> {
         counter: &'a str,
         amount: u32,
         counter_range: Option<(u32, u32)>,
+        actor: Option<SeatId>,
     },
     CounterRemoved {
         subject: &'a CharacteristicFacts,
@@ -365,6 +366,7 @@ impl Occurrence<'_> {
                     counter,
                     amount,
                     counter_range,
+                    ..
                 },
                 TriggerEvent::SagaChapter { chapter },
             ) => {
@@ -594,6 +596,18 @@ impl Occurrence<'_> {
             (
                 Self::Attack(attack, _, _),
                 Timing::Attack {
+                    subject: AttackSubject::DefendingPlayerOrPlaneswalker,
+                },
+            ) => match attack.recipient {
+                AttackRecipient::Player(player) => player == controller,
+                AttackRecipient::Object(object) => {
+                    object.permanent.kind == crate::game::combat::AttackedPermanentKind::Planeswalker
+                        && object.defending_player == controller
+                }
+            },
+            (
+                Self::Attack(attack, _, _),
+                Timing::Attack {
                     subject: AttackSubject::DefendingRecipient { opponent_only },
                 },
             ) => {
@@ -623,9 +637,9 @@ impl Occurrence<'_> {
                     subject: AttackSubject::SourceSaddled,
                 },
             ) => {
-                // Attack declarations do not yet carry `saddled: bool`; fail closed.
-                let _is_source = attack.facts.reference == source;
-                false
+                catalog.is_none_or(|c| c.schema_version() >= 6)
+                    && attack.facts.reference == source
+                    && attack.saddled
             }
             (
                 Self::Attack(attack, _, attacker_count),
@@ -679,7 +693,8 @@ impl Occurrence<'_> {
                         | AttackSubject::SelfWithLegendaryCoAttacker
                         | AttackSubject::SourceOrControlledCommanderAlone
                         | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
-                        | AttackSubject::PlayerAttacked { .. },
+                        | AttackSubject::PlayerAttacked { .. }
+                        | AttackSubject::PlayerAttacks { .. },
                 },
             ) => false,
             (
@@ -778,6 +793,7 @@ impl Occurrence<'_> {
                     counter,
                     amount,
                     counter_range,
+                    actor,
                 },
                 timing @ Timing::CounterPlaced { threshold, .. },
             ) => {
@@ -787,7 +803,9 @@ impl Occurrence<'_> {
                             .is_some_and(|(before, after)| before < k && after >= k)
                 });
                 threshold_ok
-                    && matches_counter_placed(timing, source, controller, subject, counter, amount)
+                    && matches_counter_placed(
+                        timing, source, controller, subject, counter, amount, actor,
+                    )
             }
             (
                 Self::CounterRemoved {
@@ -1039,6 +1057,43 @@ fn matches_attack_subject_in_state(
         });
         return Ok(!prior_duplicate);
     }
+    if let AttackSubject::PlayerAttacks {
+        attacker: attacker_filter,
+        min_attackers,
+    } = subject
+    {
+        let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+            return Ok(false);
+        };
+        let Some(row) = decl.members.get(member as usize) else {
+            return Err(EventError::Invalid("attack member index out of bounds"));
+        };
+        let matches_member = |candidate: &DeclaredAttack| -> bool {
+            let attacker_ok = match attacker_filter {
+                PlayerAttackedAttacker::Any => true,
+                PlayerAttackedAttacker::Controller => candidate.facts.controller == controller,
+                PlayerAttackedAttacker::Opponent => candidate.facts.controller != controller,
+            };
+            if !attacker_ok {
+                return false;
+            }
+            let attacking_count = decl
+                .members
+                .iter()
+                .filter(|other| other.facts.controller == candidate.facts.controller)
+                .count();
+            attacking_count >= *min_attackers as usize
+        };
+        if !matches_member(row) {
+            return Ok(false);
+        }
+        // CR 508.3c / CR 508.3d: fire exactly once per declaration for the
+        // attacking player regardless of recipient kind (player/planeswalker/battle).
+        let prior_duplicate = decl.members[..member as usize]
+            .iter()
+            .any(|prior| prior.facts.controller == row.facts.controller && matches_member(prior));
+        return Ok(!prior_duplicate);
+    }
     if let AttackSubject::ControlledFirstCombat { minimum } = subject {
         let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
             return Ok(false);
@@ -1245,7 +1300,8 @@ fn state_attack_subscription<'e>(
                 | AttackSubject::SelfWithLegendaryCoAttacker
                 | AttackSubject::SourceOrControlledCommanderAlone
                 | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
-                | AttackSubject::PlayerAttacked { .. }),
+                | AttackSubject::PlayerAttacked { .. }
+                | AttackSubject::PlayerAttacks { .. }),
         } = &subscription.timing
             && matches_attack_subject_in_state(
                 state,
@@ -1870,6 +1926,15 @@ fn is_first_matching_attack_member(
         })
 }
 
+/// A blocker that blocks multiple creatures has still blocked only once.
+/// Source-specific "becomes blocked" triggers remain keyed by the source.
+fn block_occurrence_member(subject: BlockSubject, source: ObjectRef, row: &DeclaredBlockPair) -> ObjectRef {
+    match subject {
+        BlockSubject::Any | BlockSubject::Controlled | BlockSubject::ControlledWithKeyword { .. } => row.blocker,
+        _ => source,
+    }
+}
+
 fn matches_block_subject_row(
     subject: BlockSubject,
     observer: ObjectRef,
@@ -1894,6 +1959,13 @@ fn matches_block_subject_row(
             .is_some_and(|facts| {
                 facts.controller == observer_controller && facts.has_keyword(keyword)
             }),
+        BlockSubject::AttachedBlocker => {
+            row.equipment.iter().any(|link| {
+                link.equipment == observer
+                    && link.controller == observer_controller
+                    && link.wearer == row.blocker
+            }) || matches!(attached_to, Some(AttachmentTarget::Object(target)) if target == row.blocker)
+        }
         BlockSubject::AttachedCreature => {
             let equipment_match = row.equipment.iter().any(|link| {
                 link.equipment == observer
@@ -2264,11 +2336,15 @@ fn discover(
                 {
                     if !is_granted
                         && let Some((definition, _)) = printed
-                        && !crate::game::layers::station_ability_active(
+                        && (!crate::game::layers::station_ability_active(
                             card,
                             definition,
                             &ability.id,
-                        )
+                        ) || !crate::game::layers::class_level_ability_active(
+                            card,
+                            definition,
+                            &ability.id,
+                        ))
                     {
                         continue;
                     }
@@ -2813,10 +2889,13 @@ fn trigger_multiplier_additional_count(
             continue;
         }
         let mult_ref = card.reference();
-        let Some((_definition, programs)) = active_programs(&read, catalog, card)? else {
+        let Some((definition, programs)) = active_programs(&read, catalog, card)? else {
             continue;
         };
         for ability in programs {
+            if !crate::game::layers::class_level_ability_active(card, definition, &ability.id) {
+                continue;
+            }
             let (additional_count, exclude_self, predicate) = match &ability.kind {
                 AbilityKind::TriggerMultiplier {
                     additional_count,
@@ -3576,10 +3655,17 @@ fn trigger_is_prohibited(
             if card.zone != Zone::Battlefield || card.face_down || card.phased_out {
                 continue;
             }
-            let Some((_definition, programs)) = active_programs(&read, catalog, card)? else {
+            let Some((definition, programs)) = active_programs(&read, catalog, card)? else {
                 continue;
             };
             for ability in programs {
+                if !crate::game::layers::class_level_ability_active(
+                    card,
+                    definition,
+                    &ability.id,
+                ) {
+                    continue;
+                }
                 if let AbilityKind::TriggerProhibition { rule } = &ability.kind {
                     active_rules.push((card.reference(), rule));
                 }
@@ -3782,6 +3868,16 @@ fn publish_timing_subscribers_with_read(
                         else {
                             continue;
                         };
+                        // Class children must be active at discovery, before
+                        // testing subscriptions or consuming turn limits.
+                        if !is_granted && zone == Zone::Battlefield
+                            && let Some((definition, _)) = printed
+                            && !crate::game::layers::class_level_ability_active(
+                                card, definition, &ability.id,
+                            )
+                        {
+                            continue;
+                        }
                         for subscription in trigger_event.subscriptions() {
                             let Some(context) = resolve(state, &read, subscription, observer)?
                             else {
@@ -4159,6 +4255,10 @@ pub fn intervening_condition_holds(
             matched
         }
         TriggerEvent::DamageDealtFiltered {
+            intervening: Some(condition),
+            ..
+        }
+        | TriggerEvent::DiesObserverFiltered {
             intervening: Some(condition),
             ..
         } => {
@@ -4696,13 +4796,15 @@ fn bound_timing_subscription(
         return Ok(pairs.get(index).is_some_and(|row| {
             matches_block_subject_row(subject, source, trigger.controller, attached_to, row)
                 && pairs[..index].iter().all(|prior| {
-                    !matches_block_subject_row(
-                        subject,
-                        source,
-                        trigger.controller,
-                        attached_to,
-                        prior,
-                    )
+                    block_occurrence_member(subject, source, prior)
+                        != block_occurrence_member(subject, source, row)
+                        || !matches_block_subject_row(
+                            subject,
+                            source,
+                            trigger.controller,
+                            attached_to,
+                            prior,
+                        )
                 })
         }));
     }
@@ -4834,7 +4936,8 @@ fn bound_timing_subscription(
             | AttackSubject::SelfWithLegendaryCoAttacker
             | AttackSubject::SourceOrControlledCommanderAlone
             | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
-            | AttackSubject::PlayerAttacked { .. }),
+            | AttackSubject::PlayerAttacked { .. }
+            | AttackSubject::PlayerAttacks { .. }),
     } = &subscription.timing
     {
         if catalog.schema_version() < 6 {
@@ -4844,12 +4947,12 @@ fn bound_timing_subscription(
             declaration,
             member,
             attacker,
-            ..
+            recipient,
         } = trigger.context
         else {
             return Ok(false);
         };
-        if declaration != event {
+        if declaration != event || !declared_member(state, declaration, member, attacker, recipient) {
             return Ok(false);
         }
         return matches_attack_subject_in_state(
@@ -5016,6 +5119,7 @@ fn bound_timing_subscription(
             subject: actual,
             counter,
             amount,
+            actor,
         }) = event_kind_at(state, event)
         else {
             return Ok(false);
@@ -5033,6 +5137,7 @@ fn bound_timing_subscription(
             &facts,
             counter,
             *amount,
+            *actor,
         ));
     }
     if let TriggerContext::CounterRemoved {
@@ -5553,7 +5658,12 @@ fn zone_observers(
         {
             if !is_granted
                 && let Some((definition, _)) = printed
-                && !crate::game::layers::station_ability_active(card, definition, &ability.id)
+                && (!crate::game::layers::station_ability_active(card, definition, &ability.id)
+                    || !crate::game::layers::class_level_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
+                    ))
             {
                 continue;
             }
@@ -5698,6 +5808,8 @@ struct DiesObserver {
     card: String,
     ability: String,
     filter: crate::game::events::death_observers::DiesObserverFilter,
+    intervening: Option<super::InterveningCondition>,
+    chosen_creature_type: Option<String>,
     source_damage: Option<DamageSource>,
 }
 
@@ -5730,6 +5842,7 @@ fn dies_observers(
                             TriggerEvent::DiesObserverFiltered {
                                 source: roster,
                                 filter,
+                                intervening,
                             },
                     } = &ability.kind
                     else {
@@ -5756,6 +5869,10 @@ fn dies_observers(
                         card: definition.id.clone(),
                         ability: ability.id.clone(),
                         filter: filter.clone(),
+                        intervening: intervening.clone(),
+                        chosen_creature_type: state
+                            .chosen_creature_type(reference)
+                            .map(str::to_owned),
                         source_damage: damage_source_for_object(state, catalog, reference)?,
                     });
                 }
@@ -7288,7 +7405,13 @@ fn publish_land_played_subscribers(
                 zone: Zone::Battlefield,
             };
             for ability in programs {
-                if !crate::game::layers::station_ability_active(card, definition, &ability.id) {
+                if !crate::game::layers::station_ability_active(card, definition, &ability.id)
+                    || !crate::game::layers::class_level_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
+                    )
+                {
                     continue;
                 }
                 let AbilityKind::Triggered { event } = &ability.kind else {
@@ -7400,6 +7523,10 @@ fn publish_card_discarded_legacy(
                 let mut matched = Vec::new();
                 for ability in programs {
                     if !crate::game::layers::station_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
+                    ) || !crate::game::layers::class_level_ability_active(
                         card,
                         definition,
                         &ability.id,
@@ -7579,16 +7706,34 @@ fn publish_zone_windows(
                     continue;
                 }
                 for observer in &before.dies_observers {
-                    if crate::game::events::death_observers::matches_dies_observer(
-                        receipt,
-                        observer.source,
-                        &observer.filter,
-                        receipt.counters_before(),
-                    ) && observer.filter.matches_damage_history(
-                        &state.damage_pairs_this_turn,
-                        observer.source.source,
-                        *prior,
-                    ) {
+                    let intervening_ok = match &observer.intervening {
+                        Some(condition) => match catalog {
+                            Some(catalog) => condition.holds(
+                                state,
+                                catalog,
+                                MatchContext {
+                                    controller: observer.source.controller,
+                                    source: Some(observer.source.source),
+                                },
+                            )?,
+                            None => false,
+                        },
+                        None => true,
+                    };
+                    if intervening_ok
+                        && crate::game::events::death_observers::matches_dies_observer_with_chosen_type(
+                            receipt,
+                            observer.source,
+                            &observer.filter,
+                            receipt.counters_before(),
+                            observer.chosen_creature_type.as_deref(),
+                        )
+                        && observer.filter.matches_damage_history(
+                            &state.damage_pairs_this_turn,
+                            observer.source.source,
+                            *prior,
+                        )
+                    {
                         dies_pending.push((
                             observer.source,
                             observer.card.clone(),
@@ -7775,6 +7920,11 @@ pub fn publish_attack_declaration(
         ));
     }
     for member in &mut declaration.members {
+        if member.saddled != state.is_saddled(member.facts.reference) {
+            return Err(EventError::Invalid(
+                "attack saddled fact does not match the committed permanent state",
+            ));
+        }
         if !member.equipment.is_empty() {
             return Err(EventError::Invalid(
                 "attack producer supplied untrusted equipment facts",
@@ -7904,7 +8054,7 @@ fn publish_block_subject_observers(
                 "block observers need an actual block-pair event",
             ));
         };
-        let mut seen = std::collections::BTreeSet::<(ObjectRef, AbilityId)>::new();
+        let mut seen = std::collections::BTreeSet::<(ObjectRef, AbilityId, ObjectRef)>::new();
         let mut seen_becomes_blocked = std::collections::BTreeSet::<(ObjectRef, AbilityId, ObjectRef)>::new();
         let read = crate::game::layers::CharacteristicRead::new(state, catalog);
         if !is_v6 {
@@ -7931,6 +8081,10 @@ fn publish_block_subject_observers(
                         card,
                         definition,
                         &ability.id,
+                    ) || !crate::game::layers::class_level_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
                     ) {
                         continue;
                     }
@@ -7953,7 +8107,7 @@ fn publish_block_subject_observers(
                     if !condition_holds(state, catalog, sub, card.controller, Some(row.blocker))? {
                         continue;
                     }
-                    if !seen.insert((row.blocker, ability.id.clone())) {
+                    if !seen.insert((row.blocker, ability.id.clone(), row.blocker)) {
                         continue;
                     }
                     pending.push((
@@ -7982,7 +8136,11 @@ fn publish_block_subject_observers(
                         continue;
                     };
                     let has_block_sub = programs.iter().any(|ability| {
-                        matches!(
+                        crate::game::layers::class_level_ability_active(
+                            card,
+                            definition,
+                            &ability.id,
+                        ) && matches!(
                             &ability.kind,
                             AbilityKind::Triggered { event: trigger_event }
                                 if trigger_event.subscriptions().iter().any(|sub| matches!(
@@ -8044,7 +8202,8 @@ fn publish_block_subject_observers(
                                     )? {
                                         continue;
                                     }
-                                    if !seen.insert((observer.source, ability.id.clone())) {
+                                    let member = block_occurrence_member(*subject, observer.source, row);
+                                    if !seen.insert((observer.source, ability.id.clone(), member)) {
                                         continue;
                                     }
                                     pending.push((
@@ -8438,20 +8597,24 @@ pub(super) fn discover_counter_placed(
     if amount == 0 {
         return Ok(());
     }
-    match event_kind(state, event) {
+    let actor = match event_kind(state, event) {
         Some(EventKind::CounterPlaced {
             subject: actual,
             counter: actual_counter,
             amount: actual_amount,
+            actor,
         }) if *actual == subject
             && actual_counter.as_str() == counter
-            && *actual_amount == amount => {}
+            && *actual_amount == amount =>
+        {
+            *actor
+        }
         _ => {
             return Err(EventError::Invalid(
                 "counter trigger lacks actual committed counter placement event",
             ));
         }
-    }
+    };
     let Some(facts) = current_or_departed_facts(state, catalog, subject)? else {
         return Ok(());
     };
@@ -8470,6 +8633,7 @@ pub(super) fn discover_counter_placed(
                 subject: later_subject,
                 counter: later_counter,
                 amount: later_amount,
+                ..
             } if *later_subject == subject && later_counter.as_str() == counter => {
                 new_count = new_count.saturating_sub(*later_amount);
             }
@@ -8494,6 +8658,7 @@ pub(super) fn discover_counter_placed(
             counter,
             amount,
             counter_range: Some((prev_count, new_count)),
+            actor,
         },
     )
 }
@@ -8516,6 +8681,7 @@ fn rewind_counter_removed_range<'a>(
                 subject: later_subject,
                 counter: later_counter,
                 amount: later_amount,
+                ..
             } if *later_subject == subject && later_counter.as_str() == counter => {
                 after = after.checked_sub(*later_amount)?;
             }
@@ -9100,6 +9266,7 @@ pub fn validate_trigger_receipt(
                 let TriggerEvent::DiesObserverFiltered {
                     source: roster,
                     filter,
+                    ..
                 } = event
                 else {
                     unreachable!();
@@ -9178,11 +9345,12 @@ fn validate_dies_observer_filtered(
         controller: observer_controller,
         zone: observer_zone,
     };
-    crate::game::events::death_observers::matches_dies_observer(
+    crate::game::events::death_observers::matches_dies_observer_with_chosen_type(
         receipt,
         observer,
         filter,
         receipt.counters_before(),
+        state.chosen_creature_type(observer_source),
     ) && filter.matches_damage_history(&state.damage_pairs_this_turn, observer.source, *prior)
 }
 
@@ -9301,6 +9469,7 @@ fn validate_counter_placed_legacy(
         subject: actual,
         counter,
         amount,
+        actor,
     }) = event_kind_at(state, bound)
     else {
         return Ok(false);
@@ -9319,6 +9488,7 @@ fn validate_counter_placed_legacy(
         counter,
         amount: *amount,
         counter_range: None,
+        actor: *actor,
     }
     .matches_legacy(event, source, trigger.controller))
 }
@@ -9961,6 +10131,34 @@ mod tests {
     }
 
     #[test]
+    fn player_or_planeswalker_observer_excludes_a_protected_battle() {
+        use crate::game::combat::{AttackedObject, AttackedPermanent, AttackedPermanentKind};
+        let defender = SeatId(1);
+        let filter = sub(Timing::Attack { subject: AttackSubject::DefendingPlayerOrPlaneswalker });
+        let object = |kind| AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent { object: obj(2, 1), kind },
+            defending_player: defender,
+        });
+        for (recipient, expected) in [
+            (AttackRecipient::Player(defender), true),
+            (AttackRecipient::Player(SeatId(2)), false),
+            (object(AttackedPermanentKind::Planeswalker), true),
+            (object(AttackedPermanentKind::Battle), false),
+        ] {
+            let attack = DeclaredAttack {
+                facts: facts(1, SeatId(0), Zone::Battlefield, vec![CardType::Creature]),
+                recipient,
+                commander: None,
+                token: None,
+                equipment: Vec::new(),
+                saddled: false,
+            };
+            assert_eq!(Occurrence::Attack(&attack, 0, 1)
+                .matches_subscription(&filter, obj(9, 1), defender), expected);
+        }
+    }
+
+    #[test]
     fn attack_occurrence_supports_battalion_exalted_and_controlled() {
         let controller = SeatId(0);
         let attacker = DeclaredAttack {
@@ -9969,6 +10167,7 @@ mod tests {
             commander: None,
             token: None,
             equipment: Vec::new(),
+            saddled: false,
         };
         let battalion = sub(Timing::Attack {
             subject: AttackSubject::SelfWithMinAttackers { minimum: 3 },
@@ -10141,6 +10340,7 @@ mod tests {
             commander: None,
             token: None,
             equipment: Vec::new(),
+            saddled: false,
         };
         assert!(Occurrence::Attack(&creature_attacker, 0, 3).matches_legacy(
             &TriggerEvent::Battalion,
@@ -10158,6 +10358,7 @@ mod tests {
                 counter: "lore",
                 amount: 1,
                 counter_range: Some((0, 1)),
+                actor: None,
             }
             .matches_legacy(
                 &TriggerEvent::CounterPlaced {
@@ -10258,6 +10459,7 @@ mod tests {
                 counter: "lore",
                 amount: 1,
                 counter_range: Some((0, 1)),
+                actor: None,
             }
             .matches_subscription(&lore_sub, obj(99, 1), controller)
         );
@@ -10267,6 +10469,7 @@ mod tests {
                 counter: "defense",
                 amount: 4,
                 counter_range: Some((0, 4)),
+                actor: None,
             }
             .matches_legacy(
                 &TriggerEvent::CounterPlaced {
@@ -10283,6 +10486,7 @@ mod tests {
                 counter: "loyalty",
                 amount: 3,
                 counter_range: Some((0, 3)),
+                actor: None,
             }
             .matches_legacy(
                 &TriggerEvent::CounterPlaced {
@@ -10359,6 +10563,23 @@ mod tests {
             }],
         };
 
+        let another_blocker = DeclaredBlockPair { blocker: obj(6, 1), ..row.clone() };
+        let same_blocker = DeclaredBlockPair { attacker: obj(7, 1), ..row.clone() };
+        for subject in [BlockSubject::Any, BlockSubject::Controlled] {
+            assert_ne!(
+                block_occurrence_member(subject, bystander, &row),
+                block_occurrence_member(subject, bystander, &another_blocker),
+            );
+            assert_eq!(
+                block_occurrence_member(subject, bystander, &row),
+                block_occurrence_member(subject, bystander, &same_blocker),
+            );
+        }
+        assert_eq!(
+            block_occurrence_member(BlockSubject::SourceBecomesBlocked, attacker, &row),
+            block_occurrence_member(BlockSubject::SourceBecomesBlocked, attacker, &another_blocker),
+        );
+
         assert!(matches_block_subject_row(
             BlockSubject::Source,
             blocker,
@@ -10429,6 +10650,23 @@ mod tests {
             None,
             &row,
         ));
+        assert!(!matches_block_subject_row(
+            BlockSubject::AttachedBlocker,
+            aura,
+            controller,
+            Some(AttachmentTarget::Object(attacker)),
+            &row,
+        ));
+        assert!(matches_block_subject_row(
+            BlockSubject::AttachedBlocker,
+            aura,
+            controller,
+            Some(AttachmentTarget::Object(blocker)),
+            &row,
+        ));
+        assert!(!matches_block_subject_row(
+            BlockSubject::AttachedBlocker, equipment, controller, None, &row,
+        ));
         assert!(matches_block_subject_row(
             BlockSubject::AttachedCreature,
             aura,
@@ -10491,6 +10729,7 @@ mod tests {
             commander: None,
             token: None,
             equipment: Vec::new(),
+            saddled: false,
         };
         let attack_occ = Occurrence::Attack(&attacker, 0, 2);
 
@@ -10803,6 +11042,7 @@ mod tests {
             counter: "lore",
             amount: 2,
             counter_range: Some((1, 3)),
+            actor: None,
         };
         assert!(!jump.matches_legacy(&TriggerEvent::SagaChapter { chapter: 1 }, obj(20, 1), controller));
         assert!(jump.matches_legacy(&TriggerEvent::SagaChapter { chapter: 2 }, obj(20, 1), controller));
@@ -10814,6 +11054,7 @@ mod tests {
             counter: "lore",
             amount: 1,
             counter_range: None,
+            actor: None,
         };
         assert!(replay.matches_legacy(&TriggerEvent::SagaChapter { chapter: 1 }, obj(20, 1), controller));
         assert!(!replay.matches_legacy(&TriggerEvent::SagaChapter { chapter: 0 }, obj(20, 1), controller));
@@ -11150,6 +11391,7 @@ mod tests {
                 subject,
                 counter: "time".into(),
                 amount: 1,
+                actor: None,
             },
         };
         // Batched removals (10 then 11) with final live count 0:
@@ -11202,6 +11444,7 @@ mod tests {
                 subject,
                 counter: "time".into(),
                 amount: 2,
+                actor: None,
             },
         };
         let range_departed = rewind_counter_removed_range(
@@ -12060,6 +12303,7 @@ mod tests {
                     paid_entry_copy: None,
                     equipped: None,
                     sacrificed: false,
+                    milled: false,
                     participants: None,
                 }),
             },
@@ -12237,6 +12481,7 @@ mod tests {
                         commander: None,
                         token: None,
                         equipment: Vec::new(),
+                        saddled: false,
                     }],
                 }),
             }),
@@ -12407,6 +12652,7 @@ mod tests {
                         commander: None,
                         token: None,
                         equipment: Vec::new(),
+                        saddled: false,
                     }],
                 }),
             }),
@@ -12926,6 +13172,50 @@ mod tests {
         assert_eq!(count_for(&state, cast_gy), 1);
         assert_eq!(count_for(&state, cast_hand), 0);
         assert_eq!(count_for(&state, cast_lib), 0);
+    }
+
+    #[test]
+    fn class_timing_subscribers_wait_for_their_required_level() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::trigger::PlayerRelation;
+        use crate::game::events::StepPlayer;
+        use crate::game::layers::PermanentStatusChange;
+        let id = "00000000-0000-0000-0000-000000000779";
+        let seat = SeatId(0);
+        let mut class = w8_base_card(
+            id, "End step Class", vec![CardType::Enchantment], vec!["class"], vec![], false, None,
+        );
+        let child = format!("{id}:end");
+        class.abilities.push(fixture_ability(
+            format!("{id}:scope"), AbilityKind::ClassLevelScope {
+                minimum_level: 3, child_ability_ids: vec![child.clone()],
+            }, vec![], vec![],
+        ));
+        class.abilities.push(fixture_ability(
+            child, AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::Step {
+                    step: Step::End, player: StepPlayer::Controller(PlayerRelation::Controller),
+                    only_first_postcombat_main: false,
+                })),
+            }, vec![], vec![Operation::Draw { amount: 1 }],
+        ));
+        let catalog = fixture_catalog_v6(vec![class]).unwrap();
+        for level in 1..=3 {
+            let mut state = w8_state(&catalog, vec![(id, seat, Zone::Battlefield)]);
+            state.scheduler.turn.number = 1;
+            state.scheduler.turn.active = seat;
+            state.scheduler.turn.step = Step::End;
+            let source = state.battlefield().next().unwrap().reference();
+            for next in 2..=level {
+                state.commit_permanent_status_change(
+                    source, PermanentStatusChange::SetClassLevel {
+                        expected: (next > 2).then_some(next - 1), level: next,
+                    },
+                ).unwrap();
+            }
+            publish_step(&mut state, &catalog, 1, seat, Step::End).unwrap();
+            assert_eq!(state.events.triggers.waiting().count(), usize::from(level == 3));
+        }
     }
 
     #[test]
@@ -14024,6 +14314,7 @@ mod tests {
                             commander: None,
                             token: None,
                             equipment: Vec::new(),
+                            saddled: false,
                         },
                         DeclaredAttack {
                             facts: legend_facts.clone(),
@@ -14031,6 +14322,7 @@ mod tests {
                             commander: None,
                             token: None,
                             equipment: Vec::new(),
+                            saddled: false,
                         },
                     ],
                 }),
@@ -14038,9 +14330,47 @@ mod tests {
         )
         .unwrap();
 
+        // A matching first member cannot authorize a different attacker or recipient.
+        let mut subscription = sub(Timing::Attack {
+            subject: AttackSubject::PlayerAttacks {
+                attacker: PlayerAttackedAttacker::Any,
+                min_attackers: 1,
+            },
+        });
+        subscription.cardinality = Cardinality::OneOrMore;
+        subscription.validate().unwrap();
+        let verify = |attacker, recipient| {
+            let trigger = Trigger {
+                id: crate::game::events::TriggerId(1),
+                source: Some(src),
+                controller: A,
+                card: SRC.into(),
+                ability: format!("{SRC}:watch"),
+                cause: decl1,
+                context: TriggerContext::Attack {
+                    declaration: decl1, member: 0, attacker, recipient,
+                },
+                source_damage: None,
+                discovery: None,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
+                granted: false,
+            };
+            bound_timing_subscription(&state, &catalog, &trigger, &subscription, src).unwrap()
+        };
+        assert!(verify(src, AttackRecipient::Player(B)));
+        assert!(!verify(legend, AttackRecipient::Player(B)));
+        assert!(!verify(src, AttackRecipient::Player(A)));
+
         // Karlach: fires once (member 0), deduplicated on member 1 during combat 1
         assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
         assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 1, legend, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
+        // PlayerAttacks (CR 508.3c/d): fires once per declaration regardless of recipient count/kind.
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::PlayerAttacks { attacker: PlayerAttackedAttacker::Controller, min_attackers: 1 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 1, legend, src, A, &AttackSubject::PlayerAttacks { attacker: PlayerAttackedAttacker::Controller, min_attackers: 1 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::PlayerAttacks { attacker: PlayerAttackedAttacker::Opponent, min_attackers: 1 }).unwrap());
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::PlayerAttacks { attacker: PlayerAttackedAttacker::Any, min_attackers: 2 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::PlayerAttacks { attacker: PlayerAttackedAttacker::Any, min_attackers: 3 }).unwrap());
         // Aurelia/Godo: fires on first declared attack this turn
         assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SourceFirstDeclaredAttackThisTurn).unwrap());
         // Merry: legendary co-attacker present
@@ -14072,6 +14402,7 @@ mod tests {
                         commander: None,
                         token: None,
                         equipment: Vec::new(),
+                        saddled: false,
                     }],
                 }),
             }),
@@ -14108,6 +14439,7 @@ mod tests {
                         commander: None,
                         token: None,
                         equipment: Vec::new(),
+                        saddled: false,
                     }],
                 }),
             }),
@@ -14399,5 +14731,336 @@ mod tests {
             .unwrap();
         assert_eq!(prune_stale_modifiers(&mut state), 1);
         assert!(state.continuous_effects.is_empty());
+    }
+
+    #[test]
+    fn w9_counter_put_actor_controller_triggers_and_rejects_unknown_or_opponent() {
+        use crate::game::events::{
+            CounterDirection, ResolvedCounterLeg, commit_counters_with_catalog,
+            prepare_resolved_counters, prepare_resolved_counters_with_actor,
+        };
+
+        let controller = SeatId(0);
+        let opponent = SeatId(1);
+        let watcher_id = "00000000-0000-4000-8000-000000000901";
+        let creature_id = "00000000-0000-4000-8000-000000000902";
+
+        let mut watcher = w8_base_card(
+            watcher_id,
+            "Stocking Watcher Fixture",
+            vec![CardType::Enchantment],
+            vec![],
+            vec![],
+            false,
+            None,
+        );
+        let trigger_id = format!("{watcher_id}:trigger:front:n1");
+        watcher.abilities.push(AbilityDefinition {
+            id: trigger_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::CounterPlaced {
+                    subject: super::super::SubjectRelation::Any,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    },
+                    counter: Some("+1/+1".into()),
+                    per_counter: false,
+                    threshold: None,
+                    actor_controller: true,
+                })),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let creature = w8_base_card(
+            creature_id,
+            "Counter Host Bear",
+            vec![CardType::Creature],
+            vec![],
+            vec![],
+            false,
+            Some(2),
+        );
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![watcher, creature]).unwrap();
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (watcher_id, controller, Zone::Battlefield),
+                (creature_id, controller, Zone::Battlefield),
+            ],
+        );
+        let watcher_ref = state
+            .battlefield()
+            .find(|c| c.definition == watcher_id)
+            .unwrap()
+            .reference();
+        let host_ref = state
+            .battlefield()
+            .find(|c| c.definition == creature_id)
+            .unwrap()
+            .reference();
+
+        let leg = || {
+            vec![ResolvedCounterLeg {
+                object: host_ref,
+                counter: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                direction: CounterDirection::Place,
+                amount: 1,
+                cause: None,
+            }]
+        };
+
+        // Unknown actor must fail closed.
+        let prep_none = prepare_resolved_counters(&state, leg()).unwrap();
+        commit_counters_with_catalog(&mut state, &catalog, prep_none).unwrap();
+        assert!(super::super::triggers::waiting_triggers_for_source(&state, watcher_ref).is_empty());
+
+        // Opponent placing a counter on controller's creature must not trigger.
+        let prep_opp = prepare_resolved_counters_with_actor(&state, leg(), Some(opponent)).unwrap();
+        commit_counters_with_catalog(&mut state, &catalog, prep_opp).unwrap();
+        assert!(super::super::triggers::waiting_triggers_for_source(&state, watcher_ref).is_empty());
+
+        // Controller placing a counter triggers once and validates against catalog.
+        let prep_self =
+            prepare_resolved_counters_with_actor(&state, leg(), Some(controller)).unwrap();
+        commit_counters_with_catalog(&mut state, &catalog, prep_self).unwrap();
+        let waiting = super::super::triggers::waiting_triggers_for_source(&state, watcher_ref);
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].ability, trigger_id);
+        validate_trigger_receipt(&state, &catalog, &waiting[0]).unwrap();
+    }
+
+    #[test]
+    fn source_saddled_attack_triggers_only_when_declared_saddled() {
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mount_id = "28673657-f05f-4b0a-b80c-939773abdefb";
+        let other_id = "00000000-0000-0000-0000-000000000099";
+        let trig_id = format!("{mount_id}:trigger:front:n2");
+        let saddled_sub = sub(Timing::Attack {
+            subject: AttackSubject::SourceSaddled,
+        });
+
+        let mut mount_def = w8_base_card(
+            mount_id,
+            "Gloryheath Lynx",
+            vec![CardType::Creature],
+            vec!["cat", "mount"],
+            vec![crate::game::artifacts::ManaColor::White],
+            false,
+            Some(2),
+        );
+        mount_def.abilities.push(AbilityDefinition {
+            id: trig_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(saddled_sub.clone()),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let other_def = w8_base_card(
+            other_id,
+            "Plain Mount",
+            vec![CardType::Creature],
+            vec!["mount"],
+            vec![],
+            false,
+            Some(2),
+        );
+
+        // Serde omission when false, round-trip when true.
+        let sample_unsaddled = DeclaredAttack {
+            facts: facts(1, a, Zone::Battlefield, vec![CardType::Creature]),
+            recipient: AttackRecipient::Player(b),
+            commander: None,
+            token: None,
+            equipment: Vec::new(),
+            saddled: false,
+        };
+        let unsaddled_json = serde_json::to_value(&sample_unsaddled).unwrap();
+        assert!(unsaddled_json.get("saddled").is_none());
+        assert_eq!(
+            serde_json::from_value::<DeclaredAttack>(unsaddled_json).unwrap(),
+            sample_unsaddled
+        );
+        let mut sample_saddled = sample_unsaddled.clone();
+        sample_saddled.saddled = true;
+        let saddled_json = serde_json::to_value(&sample_saddled).unwrap();
+        assert_eq!(saddled_json.get("saddled"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            serde_json::from_value::<DeclaredAttack>(saddled_json).unwrap(),
+            sample_saddled
+        );
+
+        // Occurrence matching: strictly source && saddled.
+        assert!(!Occurrence::Attack(&sample_unsaddled, 0, 1).matches_subscription(
+            &saddled_sub,
+            obj(1, 1),
+            a
+        ));
+        assert!(!Occurrence::Attack(&sample_saddled, 0, 1).matches_subscription(
+            &saddled_sub,
+            obj(2, 1),
+            a
+        ));
+        assert!(Occurrence::Attack(&sample_saddled, 0, 1).matches_subscription(
+            &saddled_sub,
+            obj(1, 1),
+            a
+        ));
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![mount_def, other_def]).unwrap();
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (mount_id, a, Zone::Battlefield),
+                (other_id, a, Zone::Battlefield),
+            ],
+        );
+        let mount = state
+            .battlefield()
+            .find(|c| c.definition == mount_id)
+            .unwrap()
+            .reference();
+        let other = state
+            .battlefield()
+            .find(|c| c.definition == other_id)
+            .unwrap()
+            .reference();
+        let mount_facts = current_characteristics(&state, &catalog, mount).unwrap().unwrap();
+        let other_facts = current_characteristics(&state, &catalog, other).unwrap().unwrap();
+
+        // Forged saddled: true on an unsaddled permanent fails closed.
+        let forged_err = publish_attack_declaration(
+            &mut state,
+            &catalog,
+            AttackDeclaration {
+                active: a,
+                members: vec![DeclaredAttack {
+                    facts: mount_facts.clone(),
+                    recipient: AttackRecipient::Player(b),
+                    commander: None,
+                    token: None,
+                    equipment: Vec::new(),
+                    saddled: true,
+                }],
+            },
+            vec![AttackAssignment {
+                attacker: mount,
+                defender: b,
+                permanent: None,
+            }],
+        )
+        .unwrap_err();
+        assert!(forged_err.to_string().contains("saddled"));
+
+        // Attacking while unsaddled discovers zero triggers.
+        publish_attack_declaration(
+            &mut state,
+            &catalog,
+            AttackDeclaration {
+                active: a,
+                members: vec![DeclaredAttack {
+                    facts: mount_facts.clone(),
+                    recipient: AttackRecipient::Player(b),
+                    commander: None,
+                    token: None,
+                    equipment: Vec::new(),
+                    saddled: false,
+                }],
+            },
+            vec![AttackAssignment {
+                attacker: mount,
+                defender: b,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+        assert!(super::super::triggers::waiting_triggers_for_source(&state, mount).is_empty());
+
+        // Commit BecomeSaddled on mount, then attack alongside unsaddled other.
+        state
+            .commit_permanent_status_change(
+                mount,
+                crate::game::layers::PermanentStatusChange::BecomeSaddled,
+            )
+            .unwrap();
+        assert!(state.is_saddled(mount));
+        assert!(!state.is_saddled(other));
+
+        publish_attack_declaration(
+            &mut state,
+            &catalog,
+            AttackDeclaration {
+                active: a,
+                members: vec![
+                    DeclaredAttack {
+                        facts: mount_facts,
+                        recipient: AttackRecipient::Player(b),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                        saddled: true,
+                    },
+                    DeclaredAttack {
+                        facts: other_facts,
+                        recipient: AttackRecipient::Player(b),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                        saddled: false,
+                    },
+                ],
+            },
+            vec![
+                AttackAssignment {
+                    attacker: mount,
+                    defender: b,
+                    permanent: None,
+                },
+                AttackAssignment {
+                    attacker: other,
+                    defender: b,
+                    permanent: None,
+                },
+            ],
+        )
+        .unwrap();
+
+        let waiting = super::super::triggers::waiting_triggers_for_source(&state, mount);
+        assert_eq!(waiting.len(), 1);
+        assert!(super::super::triggers::waiting_triggers_for_source(&state, other).is_empty());
+        let trig = waiting[0].clone();
+        assert_eq!(trig.ability, trig_id);
+        assert_eq!(trig.controller, a);
+        state.events.triggers.validate_catalog(&catalog).unwrap();
+        validate_trigger_receipt(&state, &catalog, &trig).unwrap();
+        assert!(bound_timing_subscription(&state, &catalog, &trig, &saddled_sub, mount).unwrap());
+        assert!(!bound_timing_subscription(&state, &catalog, &trig, &saddled_sub, other).unwrap());
+
+        // CR 702.171b: clearing saddled at cleanup or changing control after declaration
+        // does not retroactively invalidate the sealed declaration fact.
+        state.clear_saddled_at_cleanup();
+        assert!(!state.is_saddled(mount));
+        state.change_control(mount, b).unwrap();
+        assert!(bound_timing_subscription(&state, &catalog, &trig, &saddled_sub, mount).unwrap());
     }
 }

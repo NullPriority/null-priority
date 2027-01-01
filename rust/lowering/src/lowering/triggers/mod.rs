@@ -179,6 +179,17 @@ pub fn lower_trigger(
 
     // V6 entry / soulbond / widened event subscriptions.
     if schema_version >= 6 {
+        if ability.event == "creature.dies"
+            && condition_opt(ability)
+                .and_then(Value::as_object)
+                .is_some_and(|map| map.contains_key("event_subscriptions"))
+        {
+            // The graveyard hook builds per-event subscriptions without a shared guard.
+            if ability.has_coverage(COVERAGE_BATCH) || ability.has_coverage(COVERAGE_INTERVENING) {
+                return Ok(None);
+            }
+            return entry_and_zone::arrivals::lower_graveyard_transition_hook(schema_version, ability);
+        }
         if let Some(kind) = lower_soulbond_timing(ability)? {
             return Ok(Some(kind));
         }
@@ -401,14 +412,17 @@ pub fn lower_trigger(
         let event = TriggerEvent::DiesObserverFiltered {
             source: lowered.source,
             filter: lowered.filter,
+            intervening: lowered.intervening,
         };
         if event.is_closed() {
             return Ok(Some(AbilityKind::Triggered { event }));
         }
     }
 
-    // Wave 7 extended creature.dies observer fallback (covers Arnyn, Village Pillagers,
-    // Caldaia Guardian, Wilhelt, and Hawkeye; fails closed on all other shapes).
+    // Wave 7/9 extended creature.dies observer fallback (covers Arnyn, Village Pillagers,
+    // Caldaia Guardian, Wilhelt, Hawkeye, Grakmaw, Garna, Buzzard-Wasp Colony,
+    // Guardian of the Forgotten, Ondu Knotmaster, Species Specialist, Bridge from Below,
+    // and Lurking Skirge; fails closed on all other shapes).
     if schema_version >= 6
         && ability.event == "creature.dies"
         && !ability.has_coverage(COVERAGE_BATCH)
@@ -418,6 +432,7 @@ pub fn lower_trigger(
         let event = TriggerEvent::DiesObserverFiltered {
             source: lowered.source,
             filter: lowered.filter,
+            intervening: lowered.intervening,
         };
         if event.is_closed() {
             return Ok(Some(AbilityKind::Triggered { event }));

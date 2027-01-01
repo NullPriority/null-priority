@@ -115,6 +115,7 @@ pub(crate) fn admit_ability_body(
                     "effect operand requires artifact schema 4",
                 ));
             }
+            amounts_and_damage::validate_mill_count_binding(operation, targets)?;
             if catalog.schema_version() < 6 && operation.requires_v6() {
                 return Err(invalid_artifact(
                     "effect operand requires artifact schema 6",
@@ -164,6 +165,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::RevealColoredHandThenEffect { .. }
                     | Operation::ChooseUntapLands { .. }
                     | Operation::PlaceCountersOnSet { .. }
+                    | Operation::DoubleCountersOnSet { .. }
                     | Operation::GainControlSet { .. }
                     | Operation::PlacePlayerCounters { .. }
                     | Operation::AddCountersAmount { .. }
@@ -198,6 +200,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::Suspect { .. }
                     | Operation::ManifestTop
                     | Operation::ManifestDread
+                    | Operation::ManifestTopAttachSourceAsAura
                     | Operation::KinshipReveal { .. }
                     | Operation::Discover { .. }
                     | Operation::ReturnOwnCommanderToHand
@@ -241,7 +244,9 @@ pub(crate) fn admit_ability_body(
                     | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
                     | Operation::ReanimateGraveyardTargetsWithSelfDamage
                     | Operation::ExileDiscardedCardForPlay { .. }
+                    | Operation::BoundedHandCast { .. }
                     | Operation::CastTargetedGraveyardSpell { .. }
+                    | Operation::GrantCastPermission { .. }
                     | Operation::ExileTopAndChooseForPlay { .. }
                     | Operation::GrantSetDeclarationRestriction { .. }
                     | Operation::DestroyAllWithFollowup { .. }
@@ -249,6 +254,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::AttachTargetToEntry { .. }
                     | Operation::ReflexiveTrigger { .. }
                     | Operation::RemoveFromCombat { .. }
+                    | Operation::GrantNextSpellCostReduction { .. }
             ) {
                 operation.validate()?;
             }

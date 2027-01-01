@@ -172,6 +172,13 @@ pub(super) fn options<'a>(
             ChoiceValue::Number { value } => (value.to_string(), value.to_string()),
             ChoiceValue::Option { id } => {
                 let caption = match id.as_str() {
+                    _ if slot.id.starts_with("exert:") => {
+                        if slot.options.len() == 1 {
+                            "Exert".into()
+                        } else {
+                            format!("Exert ability {}", index + 1)
+                        }
+                    }
                     "command" => "Move to command zone".into(),
                     "remain" => "Leave in this zone".into(),
                     "decline" => "Decline".into(),
@@ -347,6 +354,14 @@ fn slot_ref(observation: &Observation, index: usize, slot: &ChoiceSlot) -> Strin
     }
     // Rewrite object-addressed combat slots to viewer-scoped `public_ref` aliases
     // so raw physical `ObjectRef`s are never serialized to clients.
+    if let Some(rest) = slot.id.strip_prefix("exert:") {
+        if let Some((source, "")) = parse_object_ref_pair(rest)
+            && let Some(card) = observation.visible_card(source)
+        {
+            return format!("exert:{}", card.public_ref);
+        }
+        return format!("slot-{}", index + 1);
+    }
     if let Some(rest) = slot.id.strip_prefix("band:")
         && let Some((source, tail)) = parse_object_ref_pair(rest)
     {
@@ -541,6 +556,17 @@ fn quoted_field(
             || matches!(actions::declaration_slot(&slot.id), Some(DeclarationSlot::TargetGroup(_))),
         "native_payment_role": payment_role(&slot.id),
     });
+    if let Some(rest) = slot.id.strip_prefix("exert:") {
+        let subject = parse_object_ref_pair(rest)
+            .and_then(|(source, _)| observation.visible_card(source))
+            .map(|card| if card.face_down {
+                card.public_ref.as_str()
+            } else {
+                card.name.as_deref().unwrap_or(card.public_ref.as_str())
+            })
+            .unwrap_or("attacker");
+        field["label"] = json!(format!("Exert {subject}"));
+    }
     if slot.id == "mode" && quoted.max > 1 {
         field["mode_count"] = json!(quoted.max);
         field["label"] = json!(if quoted.min == quoted.max {
@@ -819,6 +845,18 @@ mod tests {
             options: Vec::new(),
         };
         assert_eq!(slot_ref(&observation, 2, &unseen_slot), "slot-3");
+        let exert_slot = |object| ChoiceSlot {
+            id: format!("exert:{}", crate::game::combat::declaration_slot_id(object)),
+            min: 0,
+            max: 1,
+            options: vec![ChoiceValue::Option { id: "exert:0".into() }],
+        };
+        let exert = choice_field(&observation, &exert_slot(target), 0).unwrap();
+        assert_eq!(exert["name"], json!(format!("exert:{target_public_ref}")));
+        assert_eq!(exert["options"][0]["label"], json!("Exert"));
+        assert_eq!(slot_ref(&observation, 2, &exert_slot(unseen)), "slot-3");
+        let hidden = choice_field(&hidden_obs, &exert_slot(hidden_target), 0).unwrap();
+        assert!(!hidden.to_string().contains("SENTINEL_AIM_SECRET"));
 
         for (id, expected_label) in [
             ("siege_mode", "Siege mode"),

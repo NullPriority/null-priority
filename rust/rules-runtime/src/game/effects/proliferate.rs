@@ -164,7 +164,7 @@ impl ProliferateChoice {
             None
         } else {
             Some(
-                events::prepare_resolved_counters(state, permanent_legs)
+                events::prepare_resolved_counters_with_actor(state, permanent_legs, Some(actor))
                     .map_err(|error| effect_error(entry, error))?,
             )
         };

@@ -78,6 +78,10 @@ pub enum AttachmentPurpose<'a> {
         activator: SeatId,
         requirement: &'a TargetRequirement,
     },
+    OpponentCreature {
+        activator: SeatId,
+        requirement: &'a TargetRequirement,
+    },
     ReconfigureAttach {
         activator: SeatId,
         requirement: &'a TargetRequirement,
@@ -528,14 +532,20 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     }
     if has_subtype(facts, "aura") {
         let source = state.object(link.source)?;
-        let spec = aura_enchant(characteristics.catalog(), source).ok_or_else(|| {
-            Error::new(
+        let granted_predicate;
+        let predicate = if let Some(spec) = aura_enchant(characteristics.catalog(), source) {
+            let Some(pred) = &spec.predicate else {
+                return Ok(false);
+            };
+            pred
+        } else if crate::game::layers::has_granted_enchant_creature(state, link.source) {
+            granted_predicate = creature_predicate(ControllerRelation::Any, false);
+            &granted_predicate
+        } else {
+            return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "An attached Aura has no admitted Enchant restriction",
-            )
-        })?;
-        let Some(predicate) = &spec.predicate else {
-            return Ok(false);
+            ));
         };
         return Ok(aura_can_attach(facts)?
             && matches_with_state(
@@ -592,19 +602,32 @@ pub(crate) fn prepare_controlled_attachments(
         let Some(facts) = read.current(reference)? else { continue; };
         let mut effect = None;
         let legal = if has_subtype(&facts, "aura") {
-            let enchant = aura_enchant(catalog, source)
-                .ok_or_else(|| unsupported("A controlled Aura needs its admitted Enchant restriction"))?;
-            aura_can_attach(&facts)? && match recipient {
-                AttachmentTarget::Object(object) => {
-                    if let Some(predicate) = &enchant.predicate {
-                        eligible_attachment_recipient(&read, &facts, actor, object, predicate)?
-                    } else {
-                        false
+            if let Some(enchant) = aura_enchant(catalog, source) {
+                aura_can_attach(&facts)? && match recipient {
+                    AttachmentTarget::Object(object) => {
+                        if let Some(predicate) = &enchant.predicate {
+                            eligible_attachment_recipient(&read, &facts, actor, object, predicate)?
+                        } else {
+                            false
+                        }
+                    }
+                    AttachmentTarget::Player(seat) => {
+                        enchant.player.is_some() && live_player(state, seat)
                     }
                 }
-                AttachmentTarget::Player(seat) => {
-                    enchant.player.is_some() && live_player(state, seat)
+            } else if crate::game::layers::has_granted_enchant_creature(state, reference) {
+                aura_can_attach(&facts)? && match recipient {
+                    AttachmentTarget::Object(object) => eligible_attachment_recipient(
+                        &read,
+                        &facts,
+                        actor,
+                        object,
+                        &creature_predicate(ControllerRelation::Any, false),
+                    )?,
+                    AttachmentTarget::Player(_) => false,
                 }
+            } else {
+                return Err(unsupported("A controlled Aura needs its admitted Enchant restriction"));
             }
         } else if has_subtype(&facts, "equipment") {
             let AttachmentTarget::Object(object) = recipient else { continue; };
@@ -651,12 +674,22 @@ pub fn prepare_equipment_attachment(
             activator,
             requirement,
         }
+        | AttachmentPurpose::OpponentCreature {
+            activator,
+            requirement,
+        }
         | AttachmentPurpose::ReconfigureAttach {
             activator,
             requirement,
         } => {
             if matches!(purpose, AttachmentPurpose::ReconfigureAttach { .. }) {
                 validate_reconfigure_requirement(catalog, requirement)?;
+            } else if matches!(purpose, AttachmentPurpose::OpponentCreature { .. }) {
+                if catalog.schema_version() < 6
+                    || !crate::game::artifacts::validation::opponent_attachment_target(requirement)
+                {
+                    return Err(invalid_state("Opponent attachment lost its target restriction"));
+                }
             } else {
                 validate_equip_requirement(catalog, requirement)?;
             }
@@ -1094,6 +1127,20 @@ mod tests {
             prepare_equipment_attachment(&state, &catalog, equip, morph, AttachmentPurpose::Effect)
                 .unwrap()
                 .expect("equipment effect can attach to public face-down creature");
+        let opponent = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::Opponent,
+            types_any: vec![CardType::Creature],
+            ..Default::default()
+        }};
+        assert!(validate_equip_requirement(&catalog, &opponent).is_err());
+        let purpose = |activator| AttachmentPurpose::OpponentCreature {
+            activator, requirement: &opponent,
+        };
+        assert!(prepare_equipment_attachment(&state, &catalog, equip, morph, purpose(owner))
+            .unwrap().is_none());
+        assert!(prepare_equipment_attachment(&state, &catalog, equip, morph, purpose(SeatId(1)))
+            .unwrap().is_some());
         assert_eq!(equip_prepared.recipient, morph);
     }
 }

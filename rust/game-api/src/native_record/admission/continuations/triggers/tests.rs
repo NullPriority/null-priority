@@ -167,6 +167,25 @@ fn one_shot_expiry_and_inactive_queue_removal() {
     let verified = test_verified_from_json(&base_state_json(delayed, "[]"));
     let mut input = read_triggers(&verified).expect("should decode");
 
+    // Spell-cast watchers carry a turn bound but never fire on step boundaries.
+    let mut watcher = input.clone();
+    watcher.delayed_triggers.truncate(1);
+    let delay = &mut watcher.delayed_triggers[0];
+    delay.clock = super::read::DelayedTriggerClock::Native(DelayClock::SameTurnSpellCast {
+        turn: 4,
+        caster: SeatId(0),
+        scope: _np_rules_native::game::artifacts::instruction::NextCastSpellScope::InstantOrSorcery,
+        maximum_mana_value: Some(4),
+    });
+    assert_eq!(delay.clock_turn(), Some(4));
+    delay.expires_turn_sequence = Some(3);
+    assert_eq!(check_registered_delay_support(delay).unwrap_err().kind(), ErrorKind::InvalidData);
+    delay.expires_turn_sequence = Some(4);
+    check_registered_delay_support(delay).expect("inclusive watcher expiry");
+    assert!(fire_due_delays(&mut watcher, DelayClock::EndStep { turn: 4 }, 4, &p1_p2_seats()).is_empty());
+    assert_eq!(watcher.delayed_triggers.len(), 1);
+    assert_eq!(prune_inactive_and_expired(&mut watcher, 5, &p1_p2_seats()), 1);
+
     let fired = fire_due_delays(&mut input, DelayClock::EndStep { turn: 4 }, 4, &p1_p2_seats());
     assert_eq!(fired.len(), 2, "only live, unexpired due EndStep delays fire");
     assert_eq!(fired[0].trigger_id, "1");

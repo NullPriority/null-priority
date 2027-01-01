@@ -32,6 +32,8 @@ pub struct DeclaredAttack {
     pub token: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equipment: Vec<crate::game::attachments::AttachedCombatObserver>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saddled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -81,6 +83,7 @@ pub(super) fn publish(
                         .records_exact_token_history()
                         .then_some(card.kind == crate::game::state::ObjectKind::Token),
                     equipment: Vec::new(),
+                    saddled: state.is_saddled(assignment.attacker),
                 })
             })
             .collect::<Result<Vec<_>, CombatError>>()?

@@ -213,6 +213,14 @@ pub struct DiesObserverFilter {
     /// (e.g. `Village Pillagers`: "with a counter on it").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_counter_kinds: Option<u32>,
+    /// CR 700.9: requires the dying creature to have been modified on the battlefield
+    /// immediately before departure (e.g. `Guardian of the Forgotten`, `Ondu Knotmaster`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_modified: bool,
+    /// Requires the dying creature to have the creature type chosen for `observer.source`
+    /// (e.g. `Species Specialist`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub matches_source_chosen_creature_type: bool,
 }
 
 impl DiesObserverFilter {
@@ -254,7 +262,9 @@ impl DiesObserverFilter {
             || self.exclude_self
             || self.mana_value_min.is_some()
             || self.power_or_toughness_at_most.is_some()
-            || self.min_counter_kinds.is_some();
+            || self.min_counter_kinds.is_some()
+            || self.require_modified
+            || self.matches_source_chosen_creature_type;
         if !has_narrowing {
             return Err("DiesObserverFilter requires at least one narrowing predicate");
         }
@@ -311,6 +321,8 @@ impl Default for DiesObserverFilter {
             mana_value_min: None,
             power_or_toughness_at_most: None,
             min_counter_kinds: None,
+            require_modified: false,
+            matches_source_chosen_creature_type: false,
         }
     }
 }
@@ -455,6 +467,18 @@ pub fn matches_dies_observer(
     filter: &DiesObserverFilter,
     counters_before: Option<&BTreeMap<String, u32>>,
 ) -> bool {
+    matches_dies_observer_with_chosen_type(receipt, observer, filter, counters_before, None)
+}
+
+/// Unified pure evaluator for `#20 creature.dies` including pre-departure CR 700.9
+/// `modified` state and `observer.source`'s chosen creature type annotation.
+pub fn matches_dies_observer_with_chosen_type(
+    receipt: &DepartureReceipt,
+    observer: Observer,
+    filter: &DiesObserverFilter,
+    counters_before: Option<&BTreeMap<String, u32>>,
+    chosen_creature_type: Option<&str>,
+) -> bool {
     if !is_creature_death(receipt, filter.require_creature) {
         return false;
     }
@@ -552,6 +576,25 @@ pub fn matches_dies_observer(
         let count = counters_before
             .map_or(0, |map| map.values().filter(|&&c| c > 0).count());
         if count < min_kinds as usize {
+            return false;
+        }
+    }
+    if filter.require_modified && receipt.modified_before() != Some(true) {
+        return false;
+    }
+    if filter.matches_source_chosen_creature_type {
+        let Some(chosen) = chosen_creature_type else {
+            return false;
+        };
+        let Some(facts) = receipt.effective() else {
+            return false;
+        };
+        if !facts.all_creature_types
+            && !facts
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case(chosen))
+        {
             return false;
         }
     }
@@ -1726,5 +1769,74 @@ mod tests {
         assert!(encoded.get("mana_value_min").is_none());
         assert!(encoded.get("power_or_toughness_at_most").is_none());
         assert!(encoded.get("min_counter_kinds").is_none());
+        assert!(encoded.get("require_modified").is_none());
+        assert!(encoded.get("matches_source_chosen_creature_type").is_none());
+    }
+
+    #[test]
+    fn w9_modified_and_chosen_creature_type_filters() {
+        let obs = observer(obj(10, 1), 1, 1);
+        let mut modified_receipt = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(20),
+            &["creature"],
+            &["elf", "warrior"],
+            Some(2),
+            None,
+        );
+        modified_receipt.facts.modified_before = Some(true);
+        let unmodified_receipt = make_receipt(
+            obj(21, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(21),
+            &["creature"],
+            &["goblin"],
+            Some(1),
+            None,
+        );
+
+        let mod_filter = DiesObserverFilter {
+            controller: DiesControllerRelation::SourceController,
+            exclude_self: true,
+            require_modified: true,
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(mod_filter.validate(), Ok(()));
+        assert!(matches_dies_observer_with_chosen_type(&modified_receipt, obs, &mod_filter, None, None));
+        assert!(!matches_dies_observer_with_chosen_type(&unmodified_receipt, obs, &mod_filter, None, None));
+
+        let chosen_filter = DiesObserverFilter {
+            matches_source_chosen_creature_type: true,
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(chosen_filter.validate(), Ok(()));
+        assert!(matches_dies_observer_with_chosen_type(
+            &modified_receipt,
+            obs,
+            &chosen_filter,
+            None,
+            Some("Elf"),
+        ));
+        assert!(!matches_dies_observer_with_chosen_type(
+            &modified_receipt,
+            obs,
+            &chosen_filter,
+            None,
+            Some("Goblin"),
+        ));
+        assert!(!matches_dies_observer_with_chosen_type(
+            &modified_receipt,
+            obs,
+            &chosen_filter,
+            None,
+            None,
+        ));
     }
 }

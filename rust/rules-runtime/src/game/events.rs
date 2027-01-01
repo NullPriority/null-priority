@@ -41,7 +41,8 @@ mod zone;
 pub use counters::{
     CounterAmountUpdate, CounterDirection, CounterPaymentCause, CounterReceipt, PaidCounterRemoval,
     PreparedCounters, ResolvedCounterLeg, commit_counters, commit_counters_with_catalog,
-    counter_name, prepare_counter_payment, prepare_resolved_counters, validate_paid_counter_removal,
+    counter_name, prepare_counter_payment, prepare_resolved_counters,
+    prepare_resolved_counters_with_actor, validate_paid_counter_removal,
 };
 pub use damage::{
     CombatDamageSourceFacts, DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
@@ -67,7 +68,7 @@ pub use destruction_regeneration::{
     prepare_destructions, prune_death_exile_marks,
     resume_destruction, validate_destruction_continuation,
 };
-pub(crate) use draw_progress::drawn_card_matches;
+pub(crate) use draw_progress::{drawn_card_matches, effective_draw_amount_before_attempts};
 pub use draw_progress::{
     DrawProgress, DrawReason, DrawReplacementKind, DrawReplacementOutcome,
     DrawReplacementProgress, DrawReplacementSpec, DrawResult, DrawWithReplacementResult,
@@ -88,7 +89,7 @@ pub use library_disclosure::{
     validate_held_public_library_reveal, validate_owner_library_shuffle,
 };
 pub(crate) use library_disclosure::{
-    publish_hand_disclosure, reveal_public_library_top_caused,
+    publish_hand_disclosure, reveal_public_library_top_caused, shuffle_library_below_selection,
     validate_held_public_library_reveal_caused,
 };
 pub use library_results::{
@@ -112,7 +113,7 @@ pub use replacement_order::{
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
 pub(crate) use mana_production::{
-    produce_chosen_effect_mana, produce_effect_mana,
+    produce_chosen_effect_mana, produce_effect_mana, produce_fixed_effect_mana,
     publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
 };
 pub(crate) use modifiers::{
@@ -513,6 +514,8 @@ pub enum EventKind {
         subject: ObjectRef,
         counter: String,
         amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actor: Option<SeatId>,
     },
     Damage {
         source: DamageSource,

@@ -146,7 +146,20 @@ pub(super) fn lower_offer_optional_effect(
     if ctx.schema_version < 3 {
         return Err(err("offer_optional_effect requires schema version 3+"));
     }
-    require_exact_keys(map, &["op", "player", "effects"])?;
+    let has_schema_version = map.contains_key("schema_version");
+    if has_schema_version {
+        require_exact_keys(map, &["op", "player", "effects", "schema_version"])?;
+        match as_u16(&map["schema_version"]) {
+            Some(v) if v >= 1 => {}
+            other => {
+                return Err(err(format!(
+                    "offer_optional_effect has unsupported schema_version {other:?}"
+                )));
+            }
+        }
+    } else {
+        require_exact_keys(map, &["op", "player", "effects"])?;
+    }
     let children = req_array(map, "effects")?;
     if children.is_empty() {
         return Err(err(
@@ -156,7 +169,8 @@ pub(super) fn lower_offer_optional_effect(
 
     // Affected target-controller optional basic-land search (V6, e.g. Path to Exile).
     if let Some(player_obj) = map["player"].as_object() {
-        if ctx.schema_version < 6
+        if has_schema_version
+            || ctx.schema_version < 6
             || !is_spell_source(ctx)
             || targets.len() != 1
             || !is_target_info_ref(player_obj, "target_controller_information")

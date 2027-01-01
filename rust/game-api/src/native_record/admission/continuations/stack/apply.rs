@@ -286,6 +286,7 @@ pub(crate) fn classify_unsupported_stack_features(
         {
             reasons.push(match method {
                 CastMethod::Overload => "overload",
+                CastMethod::Cleave => "cleave",
                 CastMethod::Flashback => "flashback",
                 CastMethod::Escape => "escape",
                 CastMethod::Evoke => "evoke",

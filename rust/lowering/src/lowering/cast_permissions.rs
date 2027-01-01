@@ -206,6 +206,7 @@ const INTRINSIC_COUNTER_PROHIBITION_TEMPLATE: &str = "intrinsic-spell-counter-pr
 const INTRINSIC_COUNTER_PROHIBITION_CAPABILITY: &str = "stack.counter.prohibition.intrinsic";
 
 const OVERLOAD_CAPABILITY: &str = "casting.alternative_cost.overload_fixed_mana";
+const CLEAVE_CAPABILITY: &str = "casting.alternative_cost.cleave_fixed_mana";
 
 const ACTION_PERMISSION_EVENT: &str = "action.permission";
 const LIBRARY_TOP_VISIBILITY_CAPABILITY: &str = "library.visibility.top.static";
@@ -4737,6 +4738,135 @@ pub fn overload_mana(
         return Ok(None);
     }
     overload_price(ctx, ability)
+}
+
+/// Verify the shared Cleave price envelope and both actual authored spell bodies.
+pub(crate) fn cleave_price(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<ManaCost>> {
+    let Some(raw) = ability.cost_schema.as_ref().and_then(Value::as_object) else {
+        return Ok(None);
+    };
+    if ctx.schema_version < 6 || !raw.contains_key("cleave") {
+        return Ok(None);
+    }
+    let face = ctx.face.ok_or_else(|| {
+        LoweringError::native("Cleave needs its exact fixed single-face price envelope")
+    })?;
+    if !has_exact_keys(raw, &["cleave"])
+        || face.face_id != "front"
+        || ctx.record.layout != "normal"
+        || !ctx.record.faces.is_empty()
+    {
+        return Err(LoweringError::native(
+            "Cleave needs its exact fixed single-face price envelope",
+        ));
+    }
+    let proof = raw["cleave"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("Cleave declaration fields are closed"))?;
+    if !has_exact_keys(
+        proof,
+        &[
+            "schema_version",
+            "instance_id",
+            "requirements",
+            "normal_fingerprint",
+            "cleaved_fingerprint",
+        ],
+    ) || !is_version_one(&proof["schema_version"])
+    {
+        return Err(LoweringError::native(
+            "Cleave declaration fields are closed",
+        ));
+    }
+    let instance_id = exact_str(&proof["instance_id"], "Cleave instance_id")?;
+    let normal_fp = exact_str(&proof["normal_fingerprint"], "Cleave normal_fingerprint")?;
+    let cleaved_fp = exact_str(&proof["cleaved_fingerprint"], "Cleave cleaved_fingerprint")?;
+    if !is_valid_instance_id(instance_id)
+        || !is_lower_hex_64(normal_fp)
+        || !is_lower_hex_64(cleaved_fp)
+        || normal_fp == cleaved_fp
+    {
+        return Err(LoweringError::native(
+            "A paid text variant requires a fixed price and two distinct correlated spell bodies",
+        ));
+    }
+    let mana = checked_mana_vector(&proof["requirements"], true, "Cleave")?;
+
+    let normal_id = format!("spell:{}", face.face_id);
+    let alternate_id = format!("{normal_id}:cleave");
+    let mut normal: Option<&AbilityIR> = None;
+    let mut alternate: Option<&AbilityIR> = None;
+    for candidate in &ctx.program.abilities {
+        if !ctx.is_current_face(candidate) {
+            continue;
+        }
+        if candidate.ability_id == normal_id {
+            normal = Some(candidate);
+        } else if candidate.ability_id == alternate_id {
+            alternate = Some(candidate);
+        }
+    }
+    let (Some(normal), Some(alternate)) = (normal, alternate) else {
+        return Err(LoweringError::native(
+            "Cleave lost its exact normal or alternate spell source slot",
+        ));
+    };
+    if ability.ability_id != normal_id && ability.ability_id != alternate_id {
+        return Err(LoweringError::native(
+            "Cleave lost its exact normal or alternate spell source slot",
+        ));
+    }
+    for candidate in [normal, alternate] {
+        let expected_key = format!("{}:{}", ctx.record.oracle_id, candidate.ability_id);
+        if candidate.key != expected_key
+            || candidate.cost_schema.as_ref() != ability.cost_schema.as_ref()
+            || candidate.event != "resolve"
+            || candidate.active_zone != "stack"
+            || candidate.destination.as_deref() != Some("graveyard")
+            || !candidate.handlers.is_empty()
+            || candidate.effects.is_empty()
+            || candidate.trust_level != "trusted"
+            || candidate.requires_arbiter
+            || !candidate.has_capability(CLEAVE_CAPABILITY)
+        {
+            return Err(LoweringError::native(
+                "Cleave source slots have different authored price or scope",
+            ));
+        }
+    }
+
+    let is_non_modal = |cand: &AbilityIR| {
+        cand.target_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_none_or(|obj| !obj.contains_key("modes"))
+    };
+    if !is_non_modal(normal)
+        || !is_non_modal(alternate)
+        || normal.target_schema.is_some() != alternate.target_schema.is_some()
+        || overload_body_fingerprint(&normal.effects, normal.target_schema.as_ref())? != normal_fp
+        || overload_body_fingerprint(&alternate.effects, alternate.target_schema.as_ref())?
+            != cleaved_fp
+    {
+        return Err(LoweringError::native(
+            "Cleave requires two correlated non-modal native bodies with matching targetedness",
+        ));
+    }
+    Ok(Some(mana))
+}
+
+/// Return the verified Cleave alternate mana cost for a `:cleave` spell slot.
+pub fn cleave_mana(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<ManaCost>> {
+    if !ability.ability_id.ends_with(":cleave") {
+        return Ok(None);
+    }
+    cleave_price(ctx, ability)
 }
 
 // ---------------------------------------------------------------------------
@@ -10042,5 +10172,108 @@ mod tests {
                 BuybackAdditionalCost::RandomDiscard { count: 1 },
             ]
         ));
+    }
+
+    #[test]
+    fn cleave_price_accepts_targeted_and_untargeted_pairs_and_rejects_mismatches() {
+        let oid = "83094dd2-b8e9-4753-a8a0-657b446def60";
+        let normal_effects = vec![json!({ "op": "destroy", "card": "$target.0" })];
+        let normal_target = Some(json!({
+            "categories": ["permanent"],
+            "combat_state": "attacking",
+            "count": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"],
+        }));
+        let cleaved_target = Some(json!({
+            "categories": ["permanent"],
+            "count": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"],
+        }));
+        let normal_fp = overload_body_fingerprint(&normal_effects, normal_target.as_ref()).unwrap();
+        let cleaved_fp =
+            overload_body_fingerprint(&normal_effects, cleaved_target.as_ref()).unwrap();
+        let cost_schema = Some(json!({
+            "cleave": {
+                "schema_version": 1,
+                "instance_id": "front:cleave:line:1",
+                "requirements": mana_json(5, 1, 0, 0, 0, 0, 0),
+                "normal_fingerprint": normal_fp,
+                "cleaved_fingerprint": cleaved_fp,
+            }
+        }));
+        let make_spell = |id: &str, effects: Vec<Value>, target_schema: Option<Value>, cs: Option<Value>| {
+            AbilityIR {
+                key: format!("{oid}:{id}"),
+                ability_id: id.to_string(),
+                face_id: Some("front".to_string()),
+                event: "resolve".to_string(),
+                active_zone: "stack".to_string(),
+                destination: Some("graveyard".to_string()),
+                trust_level: "trusted".to_string(),
+                requires_arbiter: false,
+                coverage: vec![],
+                capability_dependencies: vec![CLEAVE_CAPABILITY.to_string()],
+                effects,
+                modes: vec![],
+                handlers: vec![],
+                target_schema,
+                cost_schema: cs,
+                event_condition: None,
+                trigger_limit: None,
+                provenance: json!({}),
+            }
+        };
+        let n_ab = make_spell("spell:front", normal_effects.clone(), normal_target, cost_schema.clone());
+        let c_ab = make_spell("spell:front:cleave", normal_effects.clone(), cleaved_target, cost_schema);
+        let rec = base_record(oid, "Cleave {5}{W}");
+        let prog = base_program(oid, "Cleave {5}{W}", vec![n_ab.clone(), c_ab.clone()]);
+        let face = prog.faces[0].clone();
+        let ctx = LoweringContext::new(&rec, &prog, 6).with_face(&face);
+        let expected = ManaCost { generic: 5, colored: [1, 0, 0, 0, 0, 0] };
+        assert_eq!(cleave_price(&ctx, &n_ab).unwrap(), Some(expected));
+        assert_eq!(cleave_mana(&ctx, &n_ab).unwrap(), None);
+        assert_eq!(cleave_mana(&ctx, &c_ab).unwrap(), Some(expected));
+
+        // Reject pre-v6 schema.
+        let v5_ctx = LoweringContext::new(&rec, &prog, 5).with_face(&face);
+        assert_eq!(cleave_price(&v5_ctx, &n_ab).unwrap(), None);
+
+        // Reject mismatched targetedness.
+        let bad_c_ab = make_spell(
+            "spell:front:cleave",
+            normal_effects,
+            None,
+            c_ab.cost_schema.clone(),
+        );
+        let bad_prog = base_program(oid, "Cleave {5}{W}", vec![n_ab.clone(), bad_c_ab]);
+        let bad_face = bad_prog.faces[0].clone();
+        let bad_ctx = LoweringContext::new(&rec, &bad_prog, 6).with_face(&bad_face);
+        assert!(cleave_price(&bad_ctx, &n_ab).is_err());
+
+        // Accept untargeted pair (Path of Peril / Winged Portent / Dig Up shape).
+        let u_normal = vec![json!({ "op": "draw", "count": 1, "player": "$controller" })];
+        let u_cleaved = vec![json!({ "op": "draw", "count": 2, "player": "$controller" })];
+        let u_nfp = overload_body_fingerprint(&u_normal, None).unwrap();
+        let u_cfp = overload_body_fingerprint(&u_cleaved, None).unwrap();
+        let u_cs = Some(json!({
+            "cleave": {
+                "schema_version": 1,
+                "instance_id": "front:cleave:line:1",
+                "requirements": mana_json(4, 0, 1, 0, 0, 1, 0),
+                "normal_fingerprint": u_nfp,
+                "cleaved_fingerprint": u_cfp,
+            }
+        }));
+        let u_n = make_spell("spell:front", u_normal, None, u_cs.clone());
+        let u_c = make_spell("spell:front:cleave", u_cleaved, None, u_cs);
+        let u_prog = base_program(oid, "Cleave {4}{G}{U}", vec![u_n.clone(), u_c.clone()]);
+        let u_face = u_prog.faces[0].clone();
+        let u_ctx = LoweringContext::new(&rec, &u_prog, 6).with_face(&u_face);
+        assert_eq!(
+            cleave_mana(&u_ctx, &u_c).unwrap(),
+            Some(ManaCost { generic: 4, colored: [0, 1, 0, 0, 1, 0] })
+        );
     }
 }

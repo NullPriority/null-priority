@@ -335,10 +335,19 @@ pub(super) fn lower_batch_amount(
     let amount = lower_verified_paid_object_amount(ctx, val)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
-        AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
-            if !is_v6_damage_trigger(ctx) {
+        AmountExpr::Captured(BoundAmountRef::CastManaColorCount) => {
+            if ctx.schema_version < 6 || !is_spell_source(ctx) {
                 return Err(err(
-                    "batch committed_event_amount requires a V6+ battlefield damage trigger",
+                    "batch cast_mana_color_count requires a schema-v6 resolving spell",
+                ));
+            }
+        }
+        AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
+            let is_v6_counter_put = ctx.schema_version >= 6
+                && is_event_zone(ctx, "counter.put", "battlefield");
+            if !is_v6_damage_trigger(ctx) && !is_v6_counter_put {
+                return Err(err(
+                    "batch committed_event_amount requires a V6+ battlefield damage or counter.put trigger",
                 ));
             }
         }
@@ -365,7 +374,7 @@ pub(super) fn lower_batch_amount(
         AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
         _ => {
             return Err(err(
-                "batch requires a source stat, public query, committed event amount, event object characteristic, paid activation stat, or announced X",
+                "batch requires a source stat, public query, cast mana color count, committed event amount, event object characteristic, paid activation stat, or announced X",
             ));
         }
     }

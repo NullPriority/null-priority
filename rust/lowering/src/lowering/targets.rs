@@ -13,13 +13,14 @@ use super::predicates::{
     parse_keyword,
 };
 use _np_rules_native::game::artifacts::action_targets::{
+    ActivationOpponentComparison, SharedPermanentTypeLink, SharedPermanentTypeScope,
     StackAbilityKind, TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
     TargetGroup, TargetGroupId, TargetRequirement,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
     DamageHistoryFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
-    ObjectStatePredicate, SeatRelation,
+    ObjectStatePredicate, SeatRelation, TargetPredicateFilter,
 };
 use _np_rules_native::game::artifacts::cost::{CastModeLimitCondition, CastModeLimitSpec};
 use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
@@ -40,6 +41,7 @@ pub struct ModeSchema {
     pub min_modes: u16,
     pub max_modes: u16,
     pub allow_repeat_modes: bool,
+    pub distinct_trigger_modes_this_turn: bool,
     pub cast_mode_limit: Option<CastModeLimitSpec>,
     pub branches: Vec<ModeBranch>,
 }
@@ -2475,14 +2477,160 @@ fn validate_object_domain(
     }
 
     let mut exclude_attached_object = false;
+    let mut target_predicate: Option<TargetPredicateFilter> = None;
     let mut preset_alternatives: Option<Vec<ObjectPredicate>> = None;
     if let Some(value) = map.get("predicate") {
         let pred_name = exact_str(value, "target.predicate")?;
+        let no_extra_qualifiers = subtypes_any.is_empty()
+            && subtypes_none.is_empty()
+            && supertypes_all.is_empty()
+            && supertypes_none.is_empty()
+            && colors_any.is_empty()
+            && colors_none.is_empty()
+            && colorless.is_none()
+            && minimum_color_count.is_none()
+            && keywords_all.is_empty()
+            && keywords_none.is_empty()
+            && legendary.is_none()
+            && token.is_none()
+            && commander.is_none()
+            && tapped.is_none()
+            && combat_state.is_none()
+            && damage_history.is_none()
+            && power.is_none()
+            && toughness.is_none()
+            && !equal_power_toughness
+            && mana_value_filter.is_none()
+            && state_predicate.is_none()
+            && !exclude_source
+            && !map.contains_key("characteristic_forms_any");
         match pred_name {
             "not_source_attachment"
                 if version >= 6 && !is_multi_zone && zone == Zone::Battlefield =>
             {
                 exclude_attached_object = true;
+            }
+            "target_player_graveyard_cards_v1"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Graveyard
+                    && same_owner
+                    && !distinct_controllers
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any.is_empty()
+                    && types_none.is_empty() => {}
+            "creature_controller_controls_island"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Battlefield
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any == [CardType::Creature]
+                    && types_none.is_empty() =>
+            {
+                target_predicate = Some(TargetPredicateFilter::ControllerControlsIsland);
+            }
+            "controller_three_pirate_damage_v1"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Battlefield
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any.is_empty()
+                    && types_none == [CardType::Land] =>
+            {
+                target_predicate =
+                    Some(TargetPredicateFilter::ControllerThreePirateDamageThisTurn);
+            }
+            "current_turn_milled_land"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Graveyard
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any == [CardType::Land]
+                    && types_none.is_empty() =>
+            {
+                target_predicate = Some(TargetPredicateFilter::CurrentTurnMilled);
+            }
+            "current_turn_library_arrival"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Graveyard
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && matches!(owner, "opponent" | "any" | "you")
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && !types_any.is_empty()
+                    && types_any.iter().all(|card_type| {
+                        matches!(
+                            card_type,
+                            CardType::Artifact
+                                | CardType::Battle
+                                | CardType::Creature
+                                | CardType::Enchantment
+                                | CardType::Land
+                                | CardType::Planeswalker
+                        )
+                    })
+                    && types_none.is_empty() =>
+            {
+                target_predicate = Some(TargetPredicateFilter::CurrentTurnLibraryArrival);
+            }
+            "creature_with_activated_tap_cost"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Battlefield
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any == [CardType::Creature]
+                    && types_none.is_empty() =>
+            {
+                target_predicate = Some(TargetPredicateFilter::HasActivatedTapCost);
+            }
+            "creature_power_at_most_controlled_islands"
+                if version >= 6
+                    && !is_multi_zone
+                    && zone == Zone::Battlefield
+                    && !same_owner
+                    && controller == ControllerRelation::Any
+                    && controller_seat.is_none()
+                    && owner == "any"
+                    && owner_seat_filter.is_none()
+                    && no_extra_qualifiers
+                    && types_all.is_empty()
+                    && types_any == [CardType::Creature]
+                    && types_none.is_empty() =>
+            {
+                target_predicate = Some(TargetPredicateFilter::PowerAtMostActorIslands);
             }
             "opponent_artifact_enchantment_or_tapped_creature"
                 if version >= 6
@@ -2591,6 +2739,7 @@ fn validate_object_domain(
         tapped,
         combat_state,
         damage_history,
+        target_predicate,
         subtypes_any,
         subtypes_none,
         supertypes_all,
@@ -2924,6 +3073,8 @@ pub fn lower_target_groups(
             "groups",
             "globally_distinct",
             "same_player_groups",
+            "shared_permanent_type_pair",
+            "activation_opponent_comparison",
             "damage_allocation",
             "counter_allocation",
             "target_counter_allocation",
@@ -3015,7 +3166,136 @@ pub fn lower_target_groups(
                 .map_err(LoweringError::native)?;
         }
     }
+    if let Some(raw_pair) = map.get("shared_permanent_type_pair") {
+        let (left_label, right_label, scope) = parse_shared_permanent_type_pair(raw_pair)?;
+        let left_idx = prior_ids
+            .iter()
+            .position(|(known, _)| known == &left_label)
+            .ok_or_else(|| {
+                LoweringError::native(format!(
+                    "unknown group id `{left_label}` in shared_permanent_type_pair"
+                ))
+            })?;
+        let right_idx = prior_ids
+            .iter()
+            .position(|(known, _)| known == &right_label)
+            .ok_or_else(|| {
+                LoweringError::native(format!(
+                    "unknown group id `{right_label}` in shared_permanent_type_pair"
+                ))
+            })?;
+        if left_idx >= right_idx {
+            return Err(LoweringError::native(
+                "shared_permanent_type_pair must reference an earlier target group",
+            ));
+        }
+        if !groups[left_idx].requirement.is_battlefield_object()
+            || !groups[right_idx].requirement.is_battlefield_object()
+        {
+            return Err(LoweringError::native(
+                "shared_permanent_type_pair requires battlefield object target groups",
+            ));
+        }
+        if groups[right_idx].shared_permanent_type_group.is_some() {
+            return Err(LoweringError::native(format!(
+                "duplicate shared_permanent_type_pair binding for group `{right_label}`"
+            )));
+        }
+        if groups[right_idx].same_owner {
+            return Err(LoweringError::native(
+                "shared_permanent_type_pair cannot be combined with same_owner",
+            ));
+        }
+        groups[right_idx].shared_permanent_type_group = Some(SharedPermanentTypeLink {
+            group: groups[left_idx].id,
+            scope,
+        });
+        groups[right_idx]
+            .validate()
+            .map_err(LoweringError::native)?;
+    }
+    if let Some(raw_comparison) = map.get("activation_opponent_comparison") {
+        let comparison = parse_activation_opponent_comparison(raw_comparison)?;
+        let mut opponent_indices = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| matches!(group.requirement, TargetRequirement::OpponentPlayer))
+            .map(|(index, _)| index);
+        let target_idx = opponent_indices.next().ok_or_else(|| {
+            LoweringError::native(
+                "activation_opponent_comparison requires one opponent player target group",
+            )
+        })?;
+        if opponent_indices.next().is_some() {
+            return Err(LoweringError::native(
+                "activation_opponent_comparison requires exactly one opponent player target group",
+            ));
+        }
+        groups[target_idx].activation_opponent_comparison = Some(comparison);
+        groups[target_idx]
+            .validate()
+            .map_err(LoweringError::native)?;
+    }
     Ok(groups)
+}
+
+fn parse_shared_permanent_type_pair(
+    raw: &Value,
+) -> LoweringResult<(String, String, SharedPermanentTypeScope)> {
+    let obj = raw.as_object().ok_or_else(|| {
+        LoweringError::native("shared_permanent_type_pair must be an object")
+    })?;
+    reject_unknown_keys(
+        obj,
+        &["left", "right", "schema_version", "scope"],
+        "unsupported grouped target schema envelope",
+    )?;
+    if obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err(LoweringError::native(
+            "shared_permanent_type_pair requires schema_version 1",
+        ));
+    }
+    let left = exact_str(
+        obj.get("left").ok_or_else(|| {
+            LoweringError::native("shared_permanent_type_pair missing `left`")
+        })?,
+        "shared_permanent_type_pair.left",
+    )?
+    .to_string();
+    let right = exact_str(
+        obj.get("right").ok_or_else(|| {
+            LoweringError::native("shared_permanent_type_pair missing `right`")
+        })?,
+        "shared_permanent_type_pair.right",
+    )?
+    .to_string();
+    let scope = match exact_str(
+        obj.get("scope").ok_or_else(|| {
+            LoweringError::native("shared_permanent_type_pair missing `scope`")
+        })?,
+        "shared_permanent_type_pair.scope",
+    )? {
+        "permanent" => SharedPermanentTypeScope::Permanent,
+        "artifact_or_creature" => SharedPermanentTypeScope::ArtifactOrCreature,
+        _ => {
+            return Err(LoweringError::native(
+                "unsupported grouped target schema envelope",
+            ));
+        }
+    };
+    Ok((left, right, scope))
+}
+
+fn parse_activation_opponent_comparison(raw: &Value) -> LoweringResult<ActivationOpponentComparison> {
+    match exact_str(raw, "target.activation_opponent_comparison")? {
+        "two_more_cards_in_hand" => Ok(ActivationOpponentComparison::TwoMoreCardsInHand),
+        "two_fewer_creature_cards" => Ok(ActivationOpponentComparison::TwoFewerCreatureCards),
+        "more_life" => Ok(ActivationOpponentComparison::MoreLife),
+        "more_creatures" => Ok(ActivationOpponentComparison::MoreCreatures),
+        _ => Err(LoweringError::native(
+            "unsupported grouped target schema envelope",
+        )),
+    }
 }
 
 /// Lower a single `multikicker_target_cost` target schema into a distinct
@@ -3242,9 +3522,51 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
             "max_modes",
             "allow_repeat_modes",
             "cast_mode_limit",
+            "distinct_trigger_modes_this_turn_version",
+            "optional_saga_death_modes_version",
         ],
         "native mode entry requires one declared mode from a bounded domain",
     )?;
+
+    let distinct_trigger_modes_this_turn =
+        match map.get("distinct_trigger_modes_this_turn_version") {
+            None => false,
+            Some(value) => {
+                if ctx.schema_version < 6 {
+                    return Err(LoweringError::native(
+                        "distinct_trigger_modes_this_turn_version requires schema version 6+",
+                    ));
+                }
+                let version = exact_u32(
+                    value,
+                    "modes.distinct_trigger_modes_this_turn_version",
+                )?;
+                if !(1..=4).contains(&version) {
+                    return Err(LoweringError::native(
+                        "unsupported distinct_trigger_modes_this_turn_version",
+                    ));
+                }
+                true
+            }
+        };
+
+    let optional_saga_death_modes = match map.get("optional_saga_death_modes_version") {
+        None => false,
+        Some(value) => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "optional_saga_death_modes_version requires schema version 6+",
+                ));
+            }
+            let version = exact_u32(value, "modes.optional_saga_death_modes_version")?;
+            if version != 1 {
+                return Err(LoweringError::native(
+                    "unsupported optional_saga_death_modes_version",
+                ));
+            }
+            true
+        }
+    };
 
     let cast_mode_limit = match map.get("cast_mode_limit") {
         None => None,
@@ -3314,8 +3636,10 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
     } else {
         total
     };
+    let optional_zero_min_allowed = ctx.schema_version >= 6 && !allow_repeat_modes;
     if !(2..=MAX_MODES_LIMIT).contains(&total)
-        || min_modes < 1
+        || (min_modes == 0 && !optional_zero_min_allowed)
+        || max_modes < 1
         || max_modes > upper_limit
         || min_modes > max_modes
         || count < min_modes
@@ -3324,6 +3648,29 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
     {
         return Err(LoweringError::native(
             "native mode entry requires one declared mode from a bounded domain",
+        ));
+    }
+    if distinct_trigger_modes_this_turn
+        && (allow_repeat_modes
+            || optional_saga_death_modes
+            || cast_mode_limit.is_some()
+            || count != 1
+            || min_modes != 1
+            || max_modes != 1)
+    {
+        return Err(LoweringError::native(
+            "distinct_trigger_modes_this_turn_version requires non-repeating bounds mode_count=1, min_modes=1, max_modes=1",
+        ));
+    }
+    if optional_saga_death_modes
+        && (allow_repeat_modes
+            || cast_mode_limit.is_some()
+            || count != 0
+            || min_modes != 0
+            || max_modes != 1)
+    {
+        return Err(LoweringError::native(
+            "optional_saga_death_modes_version requires non-repeating bounds mode_count=0, min_modes=0, max_modes=1",
         ));
     }
     if cast_mode_limit.is_some()
@@ -3354,6 +3701,7 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         min_modes: min_modes as u16,
         max_modes: max_modes as u16,
         allow_repeat_modes,
+        distinct_trigger_modes_this_turn,
         cast_mode_limit,
         branches,
     })
@@ -5819,24 +6167,25 @@ mod tests {
                     "attacking": true,
                     "count": 1
                 }),
-                // Item 1 grouped envelopes (no existing TargetGroup field)
+                // Malformed target_player_graveyard_cards_v1 without same_owner still fails closed.
                 json!({
                     "groups": [
                         { "categories": ["player"], "count": 1, "id": "player", "zones": ["player"] },
-                        { "categories": ["card"], "id": "cards", "max": 4, "min": 0, "predicate": "target_player_graveyard_cards_v1", "same_owner": true, "zones": ["graveyard"] }
+                        { "categories": ["card"], "id": "cards", "max": 4, "min": 0, "predicate": "target_player_graveyard_cards_v1", "zones": ["graveyard"] }
                     ],
                     "same_player_groups": [["player", "cards"]]
                 }),
+                // Item 1 grouped envelopes (no existing TargetGroup field)
                 json!({
                     "globally_distinct": true,
                     "groups": [
                         { "categories": ["permanent"], "count": 1, "id": "first", "types_any": ["artifact", "creature"], "zones": ["battlefield"] },
                         { "categories": ["permanent"], "count": 1, "id": "second", "zones": ["battlefield"] }
                     ],
-                    "shared_permanent_type_pair": { "left": "first", "right": "second", "schema_version": 1, "scope": "artifact_or_creature" }
+                    "shared_permanent_type_pair": { "left": "first", "right": "second", "schema_version": 1, "scope": "unsupported_scope" }
                 }),
                 json!({
-                    "activation_opponent_comparison": "two_more_cards_in_hand",
+                    "activation_opponent_comparison": "unsupported_comparison",
                     "groups": [{ "categories": ["player"], "count": 1, "id": "opponent", "player_relation": "opponent", "zones": ["player"] }]
                 }),
                 json!({
@@ -6821,39 +7170,16 @@ mod tests {
                         "max": 1
                     }]
                 }),
-                // P37 / Ma25f4cf395c5ea: Keeper of the Dead (`activation-relative-opponent-v1`)
+                // Deferred: Witch Hunt (`random_target`)
                 json!({
-                    "activation_opponent_comparison": "two_fewer_creature_cards",
-                    "groups": [
-                        {
-                            "id": "opponent",
-                            "zones": ["player"],
-                            "categories": ["player"],
-                            "player_relation": "opponent",
-                            "count": 1
-                        },
-                        {
-                            "id": "creature",
-                            "zones": ["battlefield"],
-                            "categories": ["permanent"],
-                            "count": 1,
-                            "types_any": ["creature"],
-                            "colors_none": ["B"],
-                            "retain_controller": true
-                        }
-                    ],
-                    "same_player_groups": [["opponent", "creature"]]
-                }),
-                // P37 / Ma25f4cf395c5ea: Keeper of the Light (`activation-relative-opponent-v1`)
-                json!({
-                    "activation_opponent_comparison": "more_life",
                     "groups": [{
-                        "id": "opponent",
+                        "id": "recipient",
                         "zones": ["player"],
                         "categories": ["player"],
                         "player_relation": "opponent",
                         "count": 1
-                    }]
+                    }],
+                    "random_target": true
                 }),
             ];
             for schema in unsupported_envelopes {
@@ -6864,6 +7190,70 @@ mod tests {
                     "unexpected error for {schema}"
                 );
             }
+
+            // W9B: Legerdemain & Role Reversal (`shared_permanent_type_pair`)
+            let legerdemain = json!({
+                "globally_distinct": true,
+                "groups": [
+                    { "categories": ["permanent"], "count": 1, "id": "first", "types_any": ["artifact", "creature"], "zones": ["battlefield"] },
+                    { "categories": ["permanent"], "count": 1, "id": "second", "zones": ["battlefield"] }
+                ],
+                "shared_permanent_type_pair": { "left": "first", "right": "second", "schema_version": 1, "scope": "artifact_or_creature" }
+            });
+            let leg_groups = lower_target_groups(ctx, &legerdemain).expect("Legerdemain");
+            assert_eq!(leg_groups.len(), 2);
+            assert!(leg_groups[0].globally_distinct && leg_groups[1].globally_distinct);
+            assert_eq!(
+                leg_groups[1].shared_permanent_type_group,
+                Some(SharedPermanentTypeLink {
+                    group: TargetGroupId(0),
+                    scope: SharedPermanentTypeScope::ArtifactOrCreature,
+                })
+            );
+
+            let role_reversal = json!({
+                "globally_distinct": true,
+                "groups": [
+                    { "categories": ["permanent"], "count": 1, "id": "first", "zones": ["battlefield"] },
+                    { "categories": ["permanent"], "count": 1, "id": "second", "zones": ["battlefield"] }
+                ],
+                "shared_permanent_type_pair": { "left": "first", "right": "second", "schema_version": 1, "scope": "permanent" }
+            });
+            let rr_groups = lower_target_groups(ctx, &role_reversal).expect("Role Reversal");
+            assert_eq!(
+                rr_groups[1].shared_permanent_type_group,
+                Some(SharedPermanentTypeLink {
+                    group: TargetGroupId(0),
+                    scope: SharedPermanentTypeScope::Permanent,
+                })
+            );
+
+            // W9B: Keeper cycle (`activation_opponent_comparison`)
+            let keeper_dead = json!({
+                "activation_opponent_comparison": "two_fewer_creature_cards",
+                "groups": [
+                    { "id": "opponent", "zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1 },
+                    { "id": "creature", "zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["creature"], "colors_none": ["B"], "retain_controller": true }
+                ],
+                "same_player_groups": [["opponent", "creature"]]
+            });
+            let kd_groups = lower_target_groups(ctx, &keeper_dead).expect("Keeper of the Dead");
+            assert_eq!(
+                kd_groups[0].activation_opponent_comparison,
+                Some(ActivationOpponentComparison::TwoFewerCreatureCards)
+            );
+            assert_eq!(kd_groups[1].same_player_group, Some(TargetGroupId(0)));
+            assert_eq!(kd_groups[1].activation_opponent_comparison, None);
+
+            let keeper_light = json!({
+                "activation_opponent_comparison": "more_life",
+                "groups": [{ "id": "opponent", "zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1 }]
+            });
+            let kl_groups = lower_target_groups(ctx, &keeper_light).expect("Keeper of the Light");
+            assert_eq!(
+                kl_groups[0].activation_opponent_comparison,
+                Some(ActivationOpponentComparison::MoreLife)
+            );
         });
     }
 
@@ -6990,6 +7380,114 @@ mod tests {
     }
 
     #[test]
+    fn lowers_distinct_trigger_modes_and_optional_zero_min_modes() {
+        let mode_body = json!({
+            "effects": [{"op": "draw", "count": 1}],
+            "mechanics": ["cr-121-drawing"]
+        });
+        with_ctx(6, |ctx| {
+            for v in 1..=4 {
+                let distinct = json!({
+                    "mode_count": 1,
+                    "min_modes": 1,
+                    "max_modes": 1,
+                    "distinct_trigger_modes_this_turn_version": v,
+                    "modes": {
+                        "mode_1": mode_body,
+                        "mode_2": mode_body,
+                        "mode_3": mode_body
+                    }
+                });
+                let lowered = lower_mode_schema(ctx, &distinct).expect("distinct trigger modes");
+                assert!(lowered.distinct_trigger_modes_this_turn);
+                assert_eq!((lowered.mode_count, lowered.min_modes, lowered.max_modes), (1, 1, 1));
+            }
+            for bad in [
+                json!({
+                    "mode_count": 1, "min_modes": 1, "max_modes": 1,
+                    "distinct_trigger_modes_this_turn_version": 5,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 0, "min_modes": 0, "max_modes": 1,
+                    "distinct_trigger_modes_this_turn_version": 1,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 1, "min_modes": 1, "max_modes": 1,
+                    "allow_repeat_modes": true,
+                    "distinct_trigger_modes_this_turn_version": 1,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+            ] {
+                assert!(lower_mode_schema(ctx, &bad).is_err(), "expected error for {bad}");
+            }
+
+            // Optional zero-min: choose up to one / choose any number / Satsuki marker.
+            let up_to_one = json!({
+                "mode_count": 0, "min_modes": 0, "max_modes": 1,
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            let lowered = lower_mode_schema(ctx, &up_to_one).expect("up to one");
+            assert_eq!((lowered.mode_count, lowered.min_modes, lowered.max_modes), (0, 0, 1));
+            assert!(!lowered.distinct_trigger_modes_this_turn);
+
+            let any_num = json!({
+                "mode_count": 0, "min_modes": 0, "max_modes": 3,
+                "modes": {"mode_1": mode_body, "mode_2": mode_body, "mode_3": mode_body}
+            });
+            let lowered = lower_mode_schema(ctx, &any_num).expect("any number");
+            assert_eq!((lowered.mode_count, lowered.min_modes, lowered.max_modes), (0, 0, 3));
+
+            let satsuki = json!({
+                "mode_count": 0, "min_modes": 0, "max_modes": 1,
+                "optional_saga_death_modes_version": 1,
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            assert!(lower_mode_schema(ctx, &satsuki).is_ok());
+
+            // Reject globally_distinct, legal_mode_counts, and zero-min with repeat.
+            for bad in [
+                json!({
+                    "mode_count": 1, "min_modes": 1, "max_modes": 3,
+                    "globally_distinct": true,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body, "mode_3": mode_body}
+                }),
+                json!({
+                    "mode_count": 0, "min_modes": 0, "max_modes": 2,
+                    "legal_mode_counts": [0, 2],
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body, "mode_3": mode_body}
+                }),
+                json!({
+                    "mode_count": 0, "min_modes": 0, "max_modes": 2,
+                    "allow_repeat_modes": true,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+                json!({
+                    "mode_count": 0, "min_modes": 0, "max_modes": 2,
+                    "optional_saga_death_modes_version": 1,
+                    "modes": {"mode_1": mode_body, "mode_2": mode_body}
+                }),
+            ] {
+                assert!(lower_mode_schema(ctx, &bad).is_err(), "expected error for {bad}");
+            }
+        });
+        with_ctx(5, |ctx| {
+            let distinct = json!({
+                "mode_count": 1, "min_modes": 1, "max_modes": 1,
+                "distinct_trigger_modes_this_turn_version": 1,
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            assert!(lower_mode_schema(ctx, &distinct).is_err());
+            let up_to_one = json!({
+                "mode_count": 0, "min_modes": 0, "max_modes": 1,
+                "modes": {"mode_1": mode_body, "mode_2": mode_body}
+            });
+            assert!(lower_mode_schema(ctx, &up_to_one).is_err());
+        });
+    }
+
+    #[test]
     fn lowers_same_player_groups_envelope_and_rejects_malformed_pairs() {
         with_ctx(6, |ctx| {
             // Yosei, the Morning Star
@@ -7044,7 +7542,7 @@ mod tests {
             assert_eq!(welder_groups[1].same_player_group, Some(TargetGroupId(0)));
             assert_eq!(welder_groups[1].count, TargetCount::Fixed(1));
 
-            // Dwell on the Past passes envelope validation and fails closed on inner predicate/same_owner.
+            // Dwell on the Past lowers cleanly with same_owner + same_player_group binding.
             let dwell = json!({
                 "groups": [
                     {"id": "player", "zones": ["player"], "categories": ["player"], "count": 1},
@@ -7060,12 +7558,54 @@ mod tests {
                 ],
                 "same_player_groups": [["player", "cards"]]
             });
-            let dwell_err = lower_target_groups(ctx, &dwell).unwrap_err();
-            assert_ne!(
-                dwell_err.message,
-                "unsupported grouped target schema envelope",
-                "dwell envelope should be accepted; got {dwell_err}"
-            );
+            let dwell_groups = lower_target_groups(ctx, &dwell).expect("dwell target groups");
+            assert_eq!(dwell_groups.len(), 2);
+            assert_eq!(dwell_groups[0].requirement, TargetRequirement::Player);
+            assert!(dwell_groups[1].same_owner);
+            assert_eq!(dwell_groups[1].same_player_group, Some(TargetGroupId(0)));
+            assert_eq!(dwell_groups[1].count, TargetCount::Range { minimum: 0, maximum: 4 });
+            assert!(matches!(
+                &dwell_groups[1].requirement,
+                TargetRequirement::Object { predicate }
+                    if predicate.zones == vec![Zone::Graveyard] && predicate.target_predicate.is_none()
+            ));
+
+            // w9_target_predicate single-target v6 schemas lower to typed TargetPredicateFilter variants.
+            for (schema, expected_filter) in [
+                (
+                    json!({"categories": ["permanent"], "count": 1, "predicate": "creature_controller_controls_island", "types_any": ["creature"], "zones": ["battlefield"]}),
+                    TargetPredicateFilter::ControllerControlsIsland,
+                ),
+                (
+                    json!({"categories": ["permanent"], "count": 1, "predicate": "controller_three_pirate_damage_v1", "types_none": ["land"], "zones": ["battlefield"]}),
+                    TargetPredicateFilter::ControllerThreePirateDamageThisTurn,
+                ),
+                (
+                    json!({"categories": ["card"], "count": 1, "owner_relation": "any", "predicate": "current_turn_milled_land", "types_any": ["land"], "zones": ["graveyard"]}),
+                    TargetPredicateFilter::CurrentTurnMilled,
+                ),
+                (
+                    json!({"categories": ["card"], "count": 1, "owner_relation": "opponent", "predicate": "current_turn_library_arrival", "types_any": ["artifact", "creature"], "zones": ["graveyard"]}),
+                    TargetPredicateFilter::CurrentTurnLibraryArrival,
+                ),
+                (
+                    json!({"categories": ["permanent"], "count": 1, "predicate": "creature_with_activated_tap_cost", "types_any": ["creature"], "zones": ["battlefield"]}),
+                    TargetPredicateFilter::HasActivatedTapCost,
+                ),
+                (
+                    json!({"categories": ["permanent"], "count": 1, "predicate": "creature_power_at_most_controlled_islands", "types_any": ["creature"], "zones": ["battlefield"]}),
+                    TargetPredicateFilter::PowerAtMostActorIslands,
+                ),
+            ] {
+                let reqs = lower_targets(ctx, &schema).expect("w9 target predicate should lower");
+                assert_eq!(reqs.len(), 1);
+                let pred = match &reqs[0] {
+                    TargetRequirement::Object { predicate }
+                    | TargetRequirement::AnyGraveyard { predicate, .. } => predicate,
+                    other => panic!("unexpected requirement: {other:?}"),
+                };
+                assert_eq!(pred.target_predicate, Some(expected_filter));
+            }
 
             // Malformed same_player_groups fail closed.
             let base_groups = json!([

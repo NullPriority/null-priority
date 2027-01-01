@@ -431,6 +431,7 @@ impl State {
             entered_on: self.turn_sequence(),
             tapped: input.tapped,
             next_untap_skip_steps: 0,
+            skip_untap_for: BTreeSet::new(),
             untap_locks_while_source_tapped: Vec::new(),
             marked_damage: 0,
             deathtouch_damage: false,
@@ -935,6 +936,7 @@ impl State {
         card.public_ref = alias;
         card.tapped = false;
         card.next_untap_skip_steps = 0;
+        card.skip_untap_for.clear();
         card.untap_locks_while_source_tapped.clear();
         card.marked_damage = 0;
         card.deathtouch_damage = false;
@@ -1211,11 +1213,35 @@ impl State {
         Ok(())
     }
 
-    /// CR 701.39a: Exert a phased-in battlefield permanent so it skips its
-    /// controller's next untap step and records this turn for
+    pub(crate) fn prohibit_actor_untap(
+        &mut self,
+        reference: ObjectRef,
+        actor: SeatId,
+    ) -> Result<(), StateError> {
+        self.require_live_seat(actor, "untap prohibition needs a live actor")?;
+        self.require_present_permanent(reference, "untap prohibition needs a present source")?;
+        self.object_mut(reference)?.skip_untap_for.insert(actor);
+        Ok(())
+    }
+
+    pub(crate) fn expire_actor_untap(&mut self, actor: SeatId) -> BTreeSet<ObjectRef> {
+        let prohibited: BTreeSet<_> = self.battlefield()
+            .filter(|card| card.skip_untap_for.contains(&actor))
+            .map(Card::reference)
+            .collect();
+        for &reference in &prohibited {
+            self.object_mut(reference).expect("current battlefield object")
+                .skip_untap_for.remove(&actor);
+        }
+        prohibited
+    }
+
+    /// CR 701.39a: Exert a phased-in battlefield permanent so it skips the
+    /// acting player's next untap step and records this turn for
     /// "if this creature hasn't been exerted this turn" checks.
     pub(crate) fn exert_permanent(&mut self, reference: ObjectRef) -> Result<(), StateError> {
-        self.prohibit_next_untap(reference, 1)?;
+        let actor = self.object(reference)?.controller;
+        self.prohibit_actor_untap(reference, actor)?;
         let turn = self.turn_sequence();
         let card = self.object_mut(reference).expect("checked permanent");
         card.last_exerted_turn = Some(turn);
@@ -1929,6 +1955,9 @@ impl State {
                     "invalid recorded activation use",
                 ));
             }
+            if card.skip_untap_for.iter().any(|&seat| self.player(seat).is_err()) {
+                return Err(StateError::InvalidSnapshot("untap prohibition references unknown seat"));
+            }
             if card
                 .last_exerted_turn
                 .is_some_and(|turn| turn > self.turn_sequence())
@@ -1938,6 +1967,7 @@ impl State {
             if card.zone != Zone::Battlefield
                 && (card.tapped
                     || card.next_untap_skip_steps != 0
+                    || !card.skip_untap_for.is_empty()
                     || card.last_exerted_turn.is_some()
                     || !card.untap_locks_while_source_tapped.is_empty()
                     || card.marked_damage != 0

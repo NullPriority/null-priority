@@ -116,6 +116,8 @@ pub enum ManaSpendRestriction {
     KickedSpellOnly,
     SpellSubtypesAny(Vec<String>),
     AbilitySubtypesAny(Vec<String>),
+    ChosenMonocoloredSpell,
+    MonocoloredSpellOfColor(ManaColor),
     AnyOf(Vec<ManaSpendRestriction>),
 }
 
@@ -130,6 +132,8 @@ impl ManaSpendRestriction {
                 | Self::KickedSpellOnly
                 | Self::SpellSubtypesAny(_)
                 | Self::AbilitySubtypesAny(_)
+                | Self::ChosenMonocoloredSpell
+                | Self::MonocoloredSpellOfColor(_)
                 | Self::AnyOf(_)
         )
     }
@@ -139,7 +143,14 @@ impl ManaSpendRestriction {
             Self::CreatureSpellOnly
             | Self::NonartifactSpellProhibited
             | Self::AbilityAny
-            | Self::KickedSpellOnly => Ok(()),
+            | Self::KickedSpellOnly
+            | Self::ChosenMonocoloredSpell => Ok(()),
+            Self::MonocoloredSpellOfColor(color) => {
+                if *color == ManaColor::Colorless {
+                    return Err("MonocoloredSpellOfColor restriction requires a color, not colorless");
+                }
+                Ok(())
+            }
             Self::SpellTypesAny(types) => {
                 if types.is_empty() {
                     return Err("SpellTypesAny mana restriction requires at least one card type");
@@ -300,6 +311,11 @@ pub enum ManaOutput {
         distinct_colors: bool,
     },
     ChosenColor,
+    ChosenColorOption {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fixed_alternative: Option<ManaBundle>,
+    },
     Quantity {
         quantity: QueryQuantity,
     },
@@ -643,6 +659,8 @@ impl ActivationSpec {
                 || self.timing == ActivationTiming::Sorcery)
                 && (self.cost.costs_mana()
                     || (self.cost.exile_source && allows_exile_source)
+                    || (self.access == ActivationAccess::OwnGraveyard
+                        && !self.requirements.price_options.is_empty())
                     || supplemental.is_some())
                 && !self.cost.has_non_mana_payment()
         };
@@ -899,7 +917,9 @@ impl ActivationSpec {
                     ActivationResult::Mana(output)
                         if matches!(
                             output,
-                            ManaOutput::OneEachFromDomain { .. } | ManaOutput::Combination { .. }
+                            ManaOutput::OneEachFromDomain { .. }
+                                | ManaOutput::Combination { .. }
+                                | ManaOutput::ChosenColorOption { .. }
                         )
                             || output
                                 .bound_color_domain()
@@ -909,6 +929,13 @@ impl ActivationSpec {
             return Err(
                 "wave 5A activation timing, access, cost or color-domain mana requires schema-v6",
             );
+        }
+        // A restricted allocation needs both authenticated X payment and
+        // per-lot spending eligibility. A zero-output fallback proves neither.
+        if self.spend_restriction.is_some()
+            && matches!(self.result, ActivationResult::Mana(ManaOutput::StorageSplit { .. }))
+        {
+            return Err("restricted storage split has no exact payment and spending authority");
         }
         if self.cost.loyalty_delta.is_some()
             && (self.access != ActivationAccess::BattlefieldController
@@ -1047,6 +1074,7 @@ impl ManaOutput {
             Self::OneEachFromDomain { .. }
             | Self::MultipleOfOneColor { .. }
             | Self::Combination { .. }
+            | Self::ChosenColorOption { .. }
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
@@ -1081,6 +1109,7 @@ impl ManaOutput {
             | Self::MultipleOfOneColor { .. }
             | Self::Combination { .. }
             | Self::ChosenColor
+            | Self::ChosenColorOption { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
             | Self::OpponentsAttackedThisTurn { .. }
@@ -1107,6 +1136,7 @@ impl ManaOutput {
             }
             Self::FixedBundle(_)
             | Self::ChosenColor
+            | Self::ChosenColorOption { .. }
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
@@ -1125,6 +1155,7 @@ impl ManaOutput {
             | Self::MultipleOfOneColor { .. }
             | Self::Combination { .. }
             | Self::ChosenColor
+            | Self::ChosenColorOption { .. }
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
@@ -1232,6 +1263,20 @@ impl ManaOutput {
                 distinct_colors,
             } => super::mana_combination::validate_combination(*amount, domain, *distinct_colors),
             Self::ChosenColor => Ok(()),
+            Self::ChosenColorOption {
+                amount,
+                fixed_alternative,
+            } => {
+                if *amount == 0 {
+                    return Err("chosen color mana amount must be positive");
+                }
+                if let Some(bundle) = fixed_alternative {
+                    if checked_mana_bundle_sum(*bundle)? == 0 {
+                        return Err("chosen color fixed alternative bundle must be positive");
+                    }
+                }
+                Ok(())
+            }
             Self::Quantity { quantity } => quantity
                 .validate()
                 .map_err(|_| "invalid dynamic mana quantity"),
@@ -1340,6 +1385,14 @@ impl ManaOutput {
         match self {
             Self::FixedBundle(bundle) => checked_mana_bundle_sum(*bundle) == Ok(1),
             Self::OneFrom(_) | Self::ChosenColor => true,
+            Self::ChosenColorOption {
+                amount,
+                fixed_alternative,
+            } => {
+                *amount == 1
+                    && fixed_alternative
+                        .is_none_or(|bundle| checked_mana_bundle_sum(bundle) == Ok(1))
+            }
             Self::MultipleOfOneColor { .. }
             | Self::Combination { .. }
             | Self::OneEachFromDomain { .. }
@@ -1383,6 +1436,33 @@ mod tests {
             selected_cost: None,
             station: None,
         }
+    }
+
+    #[test]
+    fn restricted_storage_cannot_substitute_zero_output_for_announced_removal() {
+        let mut spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost { tap_source: true, ..base_cost() },
+            result: ActivationResult::Mana(ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                counter: CounterKind::Storage,
+                base_amount: 0,
+            }),
+            spend_restriction: Some(ManaSpendRestriction::AnyOf(vec![
+                ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".into()]),
+                ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()]),
+            ])),
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(spec.validate_for_version(None, 6).is_err());
+        spec.result = ActivationResult::Mana(ManaOutput::StorageSplit {
+            domain: ManaColorDomain::FixedColors(vec![ManaColor::Blue]),
+            counter: CounterKind::Charge,
+            base_amount: 1,
+        });
+        spec.spend_restriction = None;
+        spec.validate_for_version(None, 6).unwrap();
     }
 
     #[test]
@@ -2280,7 +2360,9 @@ mod tests {
 
     #[test]
     fn graveyard_exile_source_validates_on_v6_and_rejects_adjacent_and_prev6_shapes() {
-        use crate::game::artifacts::activation_requirements::ActivationUseLimit;
+        use crate::game::artifacts::activation_requirements::{
+            ActivationPriceOption, ActivationUseLimit, PriceOptionId,
+        };
         use crate::game::artifacts::cost::ObjectCost;
 
         let mana_4g = ManaCost {
@@ -2401,6 +2483,25 @@ mod tests {
         };
         assert!(own_gy_sorcery.validate(None).is_ok());
         assert!(own_gy_sorcery.requires_v6());
+
+        let own_gy_snow_opts = ActivationSpec {
+            cost: base_cost(),
+            requirements: ActivationRequirements {
+                price_options: vec![ActivationPriceOption {
+                    id: PriceOptionId(0),
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    life: 0,
+                    snow: 3,
+                }],
+                ..ActivationRequirements::default()
+            },
+            ..own_gy_v5.clone()
+        };
+        assert!(own_gy_snow_opts.validate(None).is_ok());
+        assert!(own_gy_snow_opts.requires_v6());
 
         let own_gy_life = ActivationSpec {
             cost: ActivationCost {
@@ -3041,5 +3142,68 @@ mod tests {
         ] {
             assert!(bad_ninjutsu.validate_for_version(None, 6).is_err());
         }
+    }
+
+    #[test]
+    fn chosen_color_option_and_monocolored_restriction_validate_and_gate_v6() {
+        let gate = ManaOutput::ChosenColorOption {
+            amount: 1,
+            fixed_alternative: Some([1, 0, 0, 0, 0, 0]),
+        };
+        assert!(gate.requires_v6());
+        assert!(gate.validate().is_ok());
+        assert!(gate.unit_alternatives());
+
+        let citadel = ManaOutput::ChosenColorOption {
+            amount: 2,
+            fixed_alternative: None,
+        };
+        assert!(citadel.requires_v6());
+        assert!(citadel.validate().is_ok());
+        assert!(!citadel.unit_alternatives());
+
+        assert!(
+            ManaOutput::ChosenColorOption {
+                amount: 0,
+                fixed_alternative: None,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ManaOutput::ChosenColorOption {
+                amount: 1,
+                fixed_alternative: Some([0; 6]),
+            }
+            .validate()
+            .is_err()
+        );
+
+        let unbound = ManaSpendRestriction::ChosenMonocoloredSpell;
+        let bound_red = ManaSpendRestriction::MonocoloredSpellOfColor(ManaColor::Red);
+        let bound_colorless = ManaSpendRestriction::MonocoloredSpellOfColor(ManaColor::Colorless);
+        assert!(unbound.requires_v6());
+        assert!(bound_red.requires_v6());
+        assert!(unbound.validate().is_ok());
+        assert!(bound_red.validate().is_ok());
+        assert!(bound_colorless.validate().is_err());
+
+        let throne = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::ChosenColorOption {
+                amount: 4,
+                fixed_alternative: None,
+            }),
+            spend_restriction: Some(unbound),
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(throne.requires_v6());
+        assert!(throne.validate_for_version(None, 5).is_err());
+        assert!(throne.validate_for_version(None, 6).is_ok());
     }
 }

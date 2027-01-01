@@ -43,7 +43,7 @@ use super::super::predicates::{
     parse_card_type, parse_color, parse_keyword, parse_seat_relation, parse_zone,
 };
 use super::super::quantities::lower_amount_with_bindings;
-use super::super::targets::is_creature_target_list;
+use super::super::targets::{is_creature_target_list, is_permanent_target_list};
 use crate::lowering::choose_option::damage_source::{ChooseDamageSourceOutcomeSpec, DamageShieldModeSpec, DamageSourceFilterPredicateSpec, DamageSourcePredicateSpec, parse_choose_damage_source_v6};
 
 use super::helpers::*;
@@ -924,6 +924,71 @@ pub(super) fn lower_life(
     }
 }
 
+fn is_valid_library_position(val: &Value) -> bool {
+    match val {
+        Value::String(s) => matches!(s.as_str(), "top" | "bottom"),
+        Value::Number(n) => n.as_u64().is_some_and(|p| p >= 1),
+        _ => false,
+    }
+}
+
+fn is_target_controller_preceding_departure_v6(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+) -> bool {
+    let Some(e0) = effect.as_object() else {
+        return false;
+    };
+    if str_field(e0, "card") != Some("$target.0") {
+        return false;
+    }
+    match str_field(e0, "op") {
+        Some("exile_permanent") => {
+            exact_keys(e0, &["op", "card"]) && ctx.has_capability("permanent.exile.effect")
+        }
+        Some("destroy") => {
+            exact_keys(e0, &["op", "card"]) && ctx.has_capability("permanent.destroy.effect")
+        }
+        Some("move") => {
+            exact_keys(e0, &["op", "card", "destination", "position"])
+                && str_field(e0, "destination") == Some("library")
+                && e0.get("position").is_some_and(is_valid_library_position)
+                && ctx.has_capability("zone.single_owner_move.fixed_destination")
+        }
+        _ => false,
+    }
+}
+
+fn lower_target_controller_stat_delta(
+    ctx: &LoweringContext<'_>,
+    delta: &Map<String, Value>,
+) -> Option<EffectiveStat> {
+    if !ctx.has_capability("quantity_expression.scalar_effect_amount")
+        || str_field(delta, "kind") != Some("scalar_effect_amount")
+        || str_field(delta, "origin") != Some("target_characteristic")
+        || delta.get("coefficient").and_then(as_u16) != Some(1)
+        || delta.get("schema_version").and_then(as_u16) != Some(1)
+    {
+        return None;
+    }
+    for key in delta.keys() {
+        match key.as_str() {
+            "kind" | "origin" | "characteristic" | "coefficient" | "schema_version" => {}
+            "binding_id" | "history_fact" => {
+                if !delta[key].is_null() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    match str_field(delta, "characteristic") {
+        Some("power") => Some(EffectiveStat::Power),
+        Some("toughness") => Some(EffectiveStat::Toughness),
+        _ => None,
+    }
+}
+
 fn lower_life_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -962,6 +1027,52 @@ fn lower_life_base(
         return Ok(Operation::GainLifeAmount {
             amount: AmountExpr::Fixed(amount),
             recipient: RecipientRef::TargetOwner { slot: 0 },
+        });
+    }
+    // Retained target-controller life gain following exile/destroy/library-move on $target.0 (V6+).
+    if let Some(player_obj) = map.get("player").and_then(Value::as_object)
+        && ctx.schema_version >= 6
+        && (is_spell_source(ctx)
+            || ctx
+                .current_ability
+                .is_some_and(|ab| ab.event == "activate" && ab.active_zone == "battlefield"))
+        && is_permanent_target_list(targets)
+        && ctx.current_instruction_index == Some(1)
+        && map.len() == 3
+        && is_target_info_ref(player_obj, "target_controller_information")
+        && has_all_caps(
+            ctx,
+            &[
+                "life.change.effect",
+                "resolution.target_controller_information",
+                "target.revalidate_resolution",
+            ],
+        )
+        && require_ability(ctx).is_ok_and(|ab| {
+            ab.effects.len() == 2
+                && is_target_controller_preceding_departure_v6(ctx, &ab.effects[0])
+        })
+        && let Some(amount) = map.get("delta").and_then(|delta| {
+            if let Some(delta_num) = delta.as_u64() {
+                i32::try_from(delta_num)
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .map(AmountExpr::Fixed)
+            } else if let Some(delta_obj) = delta.as_object() {
+                lower_target_controller_stat_delta(ctx, delta_obj).map(|characteristic| {
+                    AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+                        slot: 0,
+                        characteristic,
+                    })
+                })
+            } else {
+                None
+            }
+        })
+    {
+        return Ok(Operation::GainLifeAmount {
+            amount,
+            recipient: RecipientRef::TargetController { slot: 0 },
         });
     }
     // Retained target-controller life gain following exile (V4+).

@@ -89,78 +89,205 @@ fn lower_extra_combat_after_untap(
         .and_then(Value::as_u64)
         .ok_or_else(|| err("extra_combat_after_untap.schema_version must be an integer"))?;
 
-    let (field, plan) = match schema_version {
-        1 => (
-            "controlled_creatures",
+    let require_true_flag = |field: &str| -> LoweringResult<()> {
+        require_exact_keys(
+            followup,
+            &["schema_version", field],
+            "extra_combat_after_untap",
+        )?;
+        if !req_bool(followup, field, "extra_combat_after_untap")? {
+            return Err(err(format!("extra_combat_after_untap.{field} must be true")));
+        }
+        Ok(())
+    };
+
+    let plan = match schema_version {
+        1 => {
+            require_true_flag("controlled_creatures")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::ControlledCreatures,
                 phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
                 rider: ExtraCombatRider::None,
-            },
-        ),
-        3 => (
-            "own_combat_only",
+            }
+        }
+        2 => {
+            require_exact_keys(
+                followup,
+                &["schema_version", "exclude_source_card"],
+                "extra_combat_after_untap",
+            )?;
+            if req_str(followup, "exclude_source_card", "extra_combat_after_untap")?
+                != "$source.zone_object"
+            {
+                return Err(err(
+                    "extra_combat_after_untap.exclude_source_card must be \"$source.zone_object\"",
+                ));
+            }
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::ControlledCreaturesExcludingSource,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::None,
+            }
+        }
+        3 => {
+            require_true_flag("own_combat_only")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::ControlledCreatures,
                 phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrentOwnTurn,
                 rider: ExtraCombatRider::None,
-            },
-        ),
-        5 => (
-            "controlled_creatures_main_pair",
+            }
+        }
+        5 => {
+            require_true_flag("controlled_creatures_main_pair")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::ControlledCreatures,
                 phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterMain,
                 rider: ExtraCombatRider::None,
-            },
-        ),
-        7 => (
-            "attacking_creatures_with_keywords",
+            }
+        }
+        7 => {
+            require_true_flag("attacking_creatures_with_keywords")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::AttackingCreatures,
                 phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
                 rider: ExtraCombatRider::GrantTrampleLifelinkHasteUntilEndOfTurn,
-            },
-        ),
-        10 => (
-            "power_damage_controlled_untap_and_first_own_combat",
+            }
+        }
+        9 => {
+            require_true_flag("first_combat_attacking_creatures_first_strike")?;
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                rider: ExtraCombatRider::GrantFirstStrikeUntilEndOfTurn,
+            }
+        }
+        10 => {
+            require_true_flag("power_damage_controlled_untap_and_first_own_combat")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::ControlledCreatures,
                 phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
                 rider: ExtraCombatRider::None,
-            },
-        ),
-        14 => (
-            "goad_attackers",
+            }
+        }
+        11 => {
+            require_exact_keys(
+                followup,
+                &["schema_version", "controlled_samurai", "source_card"],
+                "extra_combat_after_untap",
+            )?;
+            if !req_bool(followup, "controlled_samurai", "extra_combat_after_untap")? {
+                return Err(err(
+                    "extra_combat_after_untap.controlled_samurai must be true",
+                ));
+            }
+            if req_str(followup, "source_card", "extra_combat_after_untap")?
+                != "$source.zone_object"
+            {
+                return Err(err(
+                    "extra_combat_after_untap.source_card must be \"$source.zone_object\"",
+                ));
+            }
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::SourceAndControlledSamurai,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                rider: ExtraCombatRider::None,
+            }
+        }
+        12 => {
+            require_true_flag("first_combat_equipped_all_attackers")?;
+            ExtraCombatPlan {
+                untap: ExtraCombatUntapScope::AttackingCreatures,
+                phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                rider: ExtraCombatRider::None,
+            }
+        }
+        14 => {
+            require_true_flag("goad_attackers")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::AttackingCreatures,
                 phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
                 rider: ExtraCombatRider::GoadAttackingCreatures,
-            },
-        ),
-        15 => (
-            "controlled_keywords_main_pair",
+            }
+        }
+        15 => {
+            require_true_flag("controlled_keywords_main_pair")?;
             ExtraCombatPlan {
                 untap: ExtraCombatUntapScope::None,
                 phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
                 rider: ExtraCombatRider::GrantFirstStrikeVigilanceUntilEndOfTurn,
-            },
-        ),
+            }
+        }
         other => {
             return Err(err(format!(
                 "set_public_tap_state extra_combat_after_untap schema_version {other} is not supported"
             )));
         }
     };
-    require_exact_keys(
-        followup,
-        &["schema_version", field],
-        "extra_combat_after_untap",
-    )?;
-    if !req_bool(followup, field, "extra_combat_after_untap")? {
-        return Err(err(format!("extra_combat_after_untap.{field} must be true")));
-    }
     Ok(Operation::ScheduleExtraCombat { plan })
+}
+
+/// Lower closed `untap` `extra_combat_after_untap` riders (schema-v8: Genji Glove)
+/// into `Operation::ScheduleExtraCombat`.
+pub(crate) fn lower_untap_extra_combat_after_untap(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::attachments::source_source_attachment::{
+        AttachmentRelation, AttachmentRequiredCardType, parse_source_attachment_ref,
+    };
+
+    require_exact_keys(
+        map,
+        &["op", "extra_combat_after_untap"],
+        "untap(extra_combat_after_untap)",
+    )?;
+    if req_str(map, "op", "untap")? != "untap" {
+        return Err(err("untap op mismatch"));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "untap with extra_combat_after_untap requires empty targets",
+        ));
+    }
+    let followup = map
+        .get("extra_combat_after_untap")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("extra_combat_after_untap must be an object"))?;
+    let schema_version = followup
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("extra_combat_after_untap.schema_version must be an integer"))?;
+
+    match schema_version {
+        8 => {
+            require_exact_keys(
+                followup,
+                &["schema_version", "first_combat_equipped_attacker"],
+                "extra_combat_after_untap",
+            )?;
+            let attached =
+                parse_source_attachment_ref(&followup["first_combat_equipped_attacker"])?;
+            if attached.envelope_version != 1
+                || attached.relation != AttachmentRelation::EquippedObject
+                || attached.required_card_type != AttachmentRequiredCardType::Creature
+                || attached.required_color.is_some()
+            {
+                return Err(err(
+                    "extra_combat_after_untap.first_combat_equipped_attacker must be a v1 equipped creature source_attachment",
+                ));
+            }
+            Ok(Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::EquippedCreature,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                    rider: ExtraCombatRider::None,
+                },
+            })
+        }
+        other => Err(err(format!(
+            "untap extra_combat_after_untap schema_version {other} is not supported"
+        ))),
+    }
 }
 
 /// Lower a plain closed 4-key `set_public_tap_state` effect node into
@@ -626,6 +753,167 @@ mod tests {
             "extra_combat_after_untap": { "schema_version": 99, "controlled_creatures": true }
         });
         assert!(lower(6, unknown, &[]).is_err());
+    }
+
+    #[test]
+    fn lowers_w9_extra_combat_after_untap_variants_and_fails_closed() {
+        // v2: Combat Celebrant
+        let v2 = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 2,
+                "exclude_source_card": "$source.zone_object"
+            }
+        });
+        assert_eq!(
+            lower(6, v2, &[]).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::ControlledCreaturesExcludingSource,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                    rider: ExtraCombatRider::None,
+                }
+            }
+        );
+
+        // v9: Karlach, Fury of Avernus
+        let v9 = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 9,
+                "first_combat_attacking_creatures_first_strike": true
+            }
+        });
+        assert_eq!(
+            lower(6, v9, &[]).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::AttackingCreatures,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                    rider: ExtraCombatRider::GrantFirstStrikeUntilEndOfTurn,
+                }
+            }
+        );
+
+        // v11: Godo, Bandit Warlord
+        let v11 = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 11,
+                "controlled_samurai": true,
+                "source_card": "$source.zone_object"
+            }
+        });
+        assert_eq!(
+            lower(6, v11, &[]).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::SourceAndControlledSamurai,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                    rider: ExtraCombatRider::None,
+                }
+            }
+        );
+
+        // v12: Hexplate Wallbreaker
+        let v12 = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 12,
+                "first_combat_equipped_all_attackers": true
+            }
+        });
+        assert_eq!(
+            lower(6, v12, &[]).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::AttackingCreatures,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                    rider: ExtraCombatRider::None,
+                }
+            }
+        );
+
+        // v8: Genji Glove (op: "untap")
+        let v8 = json!({
+            "op": "untap",
+            "extra_combat_after_untap": {
+                "schema_version": 8,
+                "first_combat_equipped_attacker": {
+                    "kind": "source_attachment",
+                    "relation": "equipped_object",
+                    "required_card_type": "creature",
+                    "schema_version": 1
+                }
+            }
+        });
+        assert_eq!(
+            lower_untap_extra_combat_after_untap(v8.as_object().unwrap(), &[]).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::EquippedCreature,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                    rider: ExtraCombatRider::None,
+                }
+            }
+        );
+
+        // Fail-closed checks: v8 rejected under set_public_tap_state, bad refs/flags/targets rejected.
+        assert!(lower(6, v8.clone(), &[]).is_err());
+        assert!(
+            lower_untap_extra_combat_after_untap(
+                v8.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+        let mut v8_enchanted = v8.clone();
+        v8_enchanted["extra_combat_after_untap"]["first_combat_equipped_attacker"]["relation"] =
+            json!("enchanted_object");
+        assert!(
+            lower_untap_extra_combat_after_untap(v8_enchanted.as_object().unwrap(), &[]).is_err()
+        );
+        let mut v8_extra_key = v8;
+        v8_extra_key
+            .as_object_mut()
+            .unwrap()
+            .insert("tapped".into(), json!(false));
+        assert!(
+            lower_untap_extra_combat_after_untap(v8_extra_key.as_object().unwrap(), &[]).is_err()
+        );
+        let bad_v2_source = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 2,
+                "exclude_source_card": "$target.0"
+            }
+        });
+        assert!(lower(6, bad_v2_source, &[]).is_err());
+        let bad_v11_flag = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 11,
+                "controlled_samurai": false,
+                "source_card": "$source.zone_object"
+            }
+        });
+        assert!(lower(6, bad_v11_flag, &[]).is_err());
+        let bad_v11_source = json!({
+            "op": "set_public_tap_state",
+            "tapped": false,
+            "extra_combat_after_untap": {
+                "schema_version": 11,
+                "controlled_samurai": true,
+                "source_card": "$source.ref"
+            }
+        });
+        assert!(lower(6, bad_v11_source, &[]).is_err());
     }
 
     #[test]

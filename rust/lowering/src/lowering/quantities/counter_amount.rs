@@ -713,6 +713,7 @@ pub(crate) fn contains_announced_x(expr: &AmountExpr) -> bool {
         | AmountExpr::SourceStat { .. }
         | AmountExpr::PublicQuery { .. }
         | AmountExpr::FractionOfSubject { .. }
+        | AmountExpr::ContextPlayerQuery { .. }
         | AmountExpr::Captured(BoundAmountRef::SourceEntryX)
         | AmountExpr::Captured(_) => false,
     }

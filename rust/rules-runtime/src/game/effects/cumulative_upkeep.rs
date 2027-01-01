@@ -100,14 +100,14 @@ fn is_exact_positive_multiple(total: &ManaCost, unit: &ManaCost) -> bool {
 
 pub(super) fn begin(
     state: &mut State,
-    _catalog: &Catalog,
+    catalog: &Catalog,
     entry: &StackEntry,
     cost_per_counter: &ManaCost,
 ) -> Result<EffectProgress, Error> {
     let Some(object) = source(state, entry)? else {
         return Ok(completed(false));
     };
-    super::place_counters(state, entry, object, CounterKind::Age, 1)?;
+    super::place_counters(state, catalog, entry, object, CounterKind::Age, 1)?;
     let age = state
         .counter_kind_count(object, CounterKind::Age)
         .map_err(|error| effect_error(entry, error))?;
@@ -428,7 +428,7 @@ mod tests {
             colored: [0, 1, 0, 0, 0, 0],
         };
         // Simulate 1 existing age counter from turn 1.
-        super::super::place_counters(&mut state, &entry, permanent, CounterKind::Age, 1).unwrap();
+        super::super::place_counters(&mut state, &catalog, &entry, permanent, CounterKind::Age, 1).unwrap();
         state.set_mana(CONTROLLER, [0, 2, 0, 0, 0, 2]).unwrap();
 
         let request = extract_request(begin(&mut state, &catalog, &entry, &cost).unwrap());

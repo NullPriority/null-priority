@@ -16,10 +16,11 @@ use crate::game::artifacts::{
     ObjectPredicate, RecipientBinding,
 };
 use crate::game::events::{
-    DepartureCause, DepartureDemand, EventId, PaidCounterRemoval, PaidDepartureKind,
-    QuantityDemand, ZoneProposal, can_pay_life_with_catalog, commit_counters_with_catalog,
-    move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
-    prepare_counter_payment, publish_effect_discard,
+    CounterDirection, DepartureCause, DepartureDemand, EventId, PaidCounterRemoval,
+    PaidDepartureKind, QuantityDemand, ResolvedCounterLeg, ZoneProposal,
+    can_pay_life_with_catalog, commit_counters_with_catalog, move_zones_for_cost,
+    pay_activation_life, pay_life_with_event, pay_selected_tap, prepare_counter_payment,
+    prepare_resolved_counters_with_actor, publish_effect_discard,
 };
 use crate::game::layers::predicates::matches_with_state;
 use crate::game::layers::{
@@ -112,7 +113,8 @@ fn origin(cost: &ObjectCost) -> Zone {
         ObjectCost::LifePayment { .. }
         | ObjectCost::AnnouncedXLife
         | ObjectCost::Alternative { .. }
-        | ObjectCost::RemoveCounter { .. } => Zone::Battlefield,
+        | ObjectCost::RemoveCounter { .. }
+        | ObjectCost::Blight { .. } => Zone::Battlefield,
     }
 }
 
@@ -379,6 +381,16 @@ fn available(
                 predicate.as_ref(),
                 chosen,
             )
+        }
+        ObjectCost::Blight { amount, predicate } => {
+            if *amount == 0
+                || predicate.types_any != [CardType::Creature]
+                || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
+                || card.face_down
+            {
+                return Ok(false);
+            }
+            matches_object_predicate(frame, actor, source, chosen, predicate)
         }
         ObjectCost::LifePayment { .. }
         | ObjectCost::AnnouncedXLife
@@ -1709,6 +1721,41 @@ pub(super) fn commit(
             }
             continue;
         }
+        if let ObjectCost::Blight { amount, .. } = cost {
+            verify_chosen_object(
+                &CharacteristicRead::new(state, catalog),
+                actor,
+                source,
+                cost,
+                selected.object,
+                "Additional blight cost creature changed before payment",
+            )?;
+            let prepared = prepare_resolved_counters_with_actor(
+                state,
+                vec![ResolvedCounterLeg {
+                    object: selected.object,
+                    counter: CounterKind::MinusOneMinusOne,
+                    direction: CounterDirection::Place,
+                    amount: *amount,
+                    cause: None,
+                }],
+                Some(actor),
+            )?;
+            let receipts = commit_counters_with_catalog(state, catalog, prepared)?;
+            let [receipt] = receipts.as_slice() else {
+                return Err(reject(
+                    "Paid blight cost did not commit an exact single counter placement receipt",
+                ));
+            };
+            objects.push(PaidObjectCost {
+                slot: selected.slot,
+                occurrence: selected.occurrence,
+                object: selected.object,
+                departure_event: receipt.event,
+                tap_paid: false,
+            });
+            continue;
+        }
         verify_chosen_object(
             &CharacteristicRead::new(state, catalog),
             actor,
@@ -1780,7 +1827,8 @@ pub(super) fn commit(
             }
             ObjectCost::LifePayment { .. }
             | ObjectCost::AnnouncedXLife
-            | ObjectCost::RemoveCounter { .. } => {
+            | ObjectCost::RemoveCounter { .. }
+            | ObjectCost::Blight { .. } => {
                 return Err(reject(
                     "Life payment additional costs are not executed here",
                 ));
@@ -3715,5 +3763,286 @@ mod tests {
             state.object(c1).unwrap().counters.get("+1/+1").copied().unwrap_or(0),
             0
         );
+    }
+
+    #[test]
+    fn blight_and_any_of_and_literal_name_activation_costs_enforce_cr_rules() {
+        let pin = "3".repeat(64);
+        let mk_def = |id: &str,
+                      name: &str,
+                      types: Vec<CardType>,
+                      colors: Vec<ManaColor>,
+                      cost_spec: Option<CostSpec>| {
+            let mut abilities = vec![crate::game::artifacts::fixture_ability(
+                &format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )];
+            if let Some(spec) = cost_spec {
+                abilities.push(AbilityDefinition {
+                    id: format!("{id}:act"),
+                    kind: AbilityKind::Activated {
+                        activation: crate::game::artifacts::ActivationSpec {
+                            access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                            timing: crate::game::artifacts::ActivationTiming::Priority,
+                            cost: crate::game::artifacts::ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: false,
+                                untap_source: false,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                discard_source: false,
+                                life_payment: 0,
+                                energy_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                                selected_cost: None,
+                                station: None,
+                            },
+                            result: crate::game::artifacts::ActivationResult::Stack,
+                            spend_restriction: None,
+                            requirements: Default::default(),
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![crate::game::artifacts::instruction::Operation::Draw {
+                        amount: 1,
+                    }],
+                    costs: Some(spec),
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                });
+            }
+            let is_creature = types.contains(&CardType::Creature);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types: types,
+                legendary: false,
+                basic: false,
+                token: false,
+                snow: false,
+                world: false,
+                subtypes: Vec::new(),
+                power: is_creature.then_some(3),
+                toughness: is_creature.then_some(3),
+                keywords: Vec::new(),
+                colors: colors.clone(),
+                color_identity: colors,
+                mana_cost: None,
+                aura_enchant: None,
+                abilities,
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+
+        let blight_spec = CostSpec {
+            objects: vec![ObjectCost::Blight {
+                amount: 2,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: crate::game::artifacts::ControllerRelation::Any,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }],
+            ..CostSpec::default()
+        };
+        let union_spec = CostSpec {
+            objects: vec![ObjectCost::Selected {
+                term: crate::game::artifacts::selected_cost::SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: crate::game::artifacts::ControllerRelation::Any,
+                        any_of: vec![
+                            ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: crate::game::artifacts::ControllerRelation::Any,
+                                types_all: vec![CardType::Creature],
+                                exclude_source: true,
+                                ..ObjectPredicate::default()
+                            },
+                            ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: crate::game::artifacts::ControllerRelation::Any,
+                                types_all: vec![CardType::Artifact],
+                                ..ObjectPredicate::default()
+                            },
+                        ],
+                        ..ObjectPredicate::default()
+                    }),
+                },
+            }],
+            ..CostSpec::default()
+        };
+        let named_spec = CostSpec {
+            objects: vec![ObjectCost::Selected {
+                term: crate::game::artifacts::selected_cost::SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: crate::game::artifacts::ControllerRelation::Any,
+                        types_all: vec![CardType::Creature],
+                        literal_name: Some("Festering Newt".into()),
+                        ..ObjectPredicate::default()
+                    }),
+                },
+            }],
+            ..CostSpec::default()
+        };
+
+        let blight_id = "00000000-0000-0000-0000-000000000301";
+        let union_id = "00000000-0000-0000-0000-000000000302";
+        let art_id = "00000000-0000-0000-0000-000000000303";
+        let named_id = "00000000-0000-0000-0000-000000000304";
+        let newt_id = "00000000-0000-0000-0000-000000000305";
+
+        let catalog = fixture_catalog_v6(vec![
+            mk_def(blight_id, "Blight Source", vec![CardType::Creature], vec![ManaColor::White], Some(blight_spec)),
+            mk_def(union_id, "Headhunter Fixture", vec![CardType::Creature], vec![ManaColor::Black], Some(union_spec)),
+            mk_def(art_id, "Artifact Relic", vec![CardType::Artifact], vec![], None),
+            mk_def(named_id, "Cauldron Fixture", vec![CardType::Artifact], vec![], Some(named_spec)),
+            mk_def(newt_id, "Festering Newt", vec![CardType::Creature], vec![ManaColor::Black], None),
+        ])
+        .expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-selected-act-cost-test".into(),
+                seed: 19,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "P0".into(), life: 20 },
+                    FixturePlayer { label: "P1".into(), life: 20 },
+                ],
+                cards: vec![
+                    FixtureCard { definition: blight_id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield, tapped: false, commander: false },
+                    FixtureCard { definition: union_id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield, tapped: false, commander: false },
+                    FixtureCard { definition: art_id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield, tapped: false, commander: false },
+                    FixtureCard { definition: named_id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield, tapped: false, commander: false },
+                    FixtureCard { definition: newt_id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield, tapped: false, commander: false },
+                    FixtureCard { definition: newt_id.into(), owner: SeatId(1), controller: SeatId(1), zone: Zone::Battlefield, tapped: false, commander: false },
+                ],
+            },
+        )
+        .expect("fixture state");
+
+        let p0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap().reference())
+            .collect();
+        let p1_newt = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let (blight_src, union_src, art_ref, named_src, p0_newt) =
+            (p0_bf[0], p0_bf[1], p0_bf[2], p0_bf[3], p0_bf[4]);
+
+        let blight_ab = catalog.card(blight_id).unwrap().abilities[1].clone();
+        let union_ab = catalog.card(union_id).unwrap().abilities[1].clone();
+        let named_ab = catalog.card(named_id).unwrap().abilities[1].clone();
+
+        // 1. Blight 2 allows controlled creature (including self) and rejects opponent creature and non-creature.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            assert!(available(&frame, SeatId(0), blight_src, &blight_ab.costs.as_ref().unwrap().objects[0], blight_src).unwrap());
+            assert!(available(&frame, SeatId(0), blight_src, &blight_ab.costs.as_ref().unwrap().objects[0], p0_newt).unwrap());
+            assert!(!available(&frame, SeatId(0), blight_src, &blight_ab.costs.as_ref().unwrap().objects[0], art_ref).unwrap());
+            assert!(!available(&frame, SeatId(0), blight_src, &blight_ab.costs.as_ref().unwrap().objects[0], p1_newt).unwrap());
+        }
+        let blight_decl = CostDeclaration {
+            objects: vec![ObjectCostChoice {
+                slot: CostSlotId(0),
+                occurrence: 0,
+                object: blight_src,
+            }],
+            ..CostDeclaration::default()
+        };
+        let blight_paid = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            blight_src,
+            &blight_ab,
+            &blight_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert_eq!(blight_paid.len(), 1);
+        assert!(!blight_paid[0].tap_paid);
+        assert!(matches!(
+            event_at(&state, blight_paid[0].departure_event).map(|row| &row.kind),
+            Some(EventKind::CounterPlaced {
+                subject,
+                counter,
+                amount: 2,
+                actor: Some(SeatId(0)),
+            }) if *subject == blight_src && counter == "-1/-1"
+        ));
+        assert_eq!(state.object(blight_src).unwrap().counters.get("-1/-1"), Some(&2));
+
+        // 2. predicate_union ("another creature or an artifact") excludes source non-artifact creature, accepts artifact and other creature.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            let ucost = &union_ab.costs.as_ref().unwrap().objects[0];
+            assert!(!available(&frame, SeatId(0), union_src, ucost, union_src).unwrap());
+            assert!(available(&frame, SeatId(0), union_src, ucost, art_ref).unwrap());
+            assert!(available(&frame, SeatId(0), union_src, ucost, p0_newt).unwrap());
+            assert!(!available(&frame, SeatId(0), union_src, ucost, p1_newt).unwrap());
+        }
+
+        // 3. literal_name ("creature named Festering Newt") accepts only exact-named controlled creature.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            let ncost = &named_ab.costs.as_ref().unwrap().objects[0];
+            assert!(available(&frame, SeatId(0), named_src, ncost, p0_newt).unwrap());
+            assert!(!available(&frame, SeatId(0), named_src, ncost, blight_src).unwrap());
+            assert!(!available(&frame, SeatId(0), named_src, ncost, p1_newt).unwrap());
+        }
+        let named_decl = CostDeclaration {
+            objects: vec![ObjectCostChoice {
+                slot: CostSlotId(0),
+                occurrence: 0,
+                object: p0_newt,
+            }],
+            ..CostDeclaration::default()
+        };
+        let named_paid = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            named_src,
+            &named_ab,
+            &named_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert_eq!(named_paid.len(), 1);
+        assert_eq!(state.card(p0_newt.id).unwrap().zone, Zone::Graveyard);
     }
 }

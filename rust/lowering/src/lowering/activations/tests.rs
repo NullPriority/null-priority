@@ -5,7 +5,7 @@ use _np_rules_native::game::artifacts::cost::ObjectCost;
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
 use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use _np_rules_native::game::artifacts::{CardType, CounterKind, ManaCost, ObjectPredicate};
-use super::catalog::{ActivationFlags, COUNTER_KEYWORD_CAPABILITY, CREW_CAPABILITY, ENCORE, ENCORE_CAPABILITY, EQUIP_CAPABILITY, EXHAUST_ONCE_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, MANA_COST_OPTIONS_CAPABILITY, ONCE_PER_OBJECT_CAPABILITY, ONCE_PER_TURN_CAPABILITY, PLANESWALKER_EQUIP_CAPABILITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_EQUIP_CAPABILITY, SELECTED_TAP_CAPABILITY, SELECTED_ZONE_CHANGE_CAPABILITY, SOURCE_COUNTER_CAPABILITY, TWICE_PER_TURN_CAPABILITY, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, expected_catalog_map, extract_metadata};
+use super::catalog::{ActivationFlags, COUNTER_KEYWORD_CAPABILITY, CREW_CAPABILITY, ENCORE, ENCORE_CAPABILITY, EQUIP_CAPABILITY, EXHAUST_ONCE_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, MANA_COST_OPTIONS_CAPABILITY, ONCE_PER_OBJECT_CAPABILITY, ONCE_PER_TURN_CAPABILITY, PLANESWALKER_EQUIP_CAPABILITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_EQUIP_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SELECTED_TAP_CAPABILITY, SELECTED_ZONE_CHANGE_CAPABILITY, SOURCE_COUNTER_CAPABILITY, TWICE_PER_TURN_CAPABILITY, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, expected_catalog_map, extract_metadata};
 use super::equipment::{attach_source_effect, restricted_equip_requirement, restricted_equip_target_schema, unattach_source_effect};
 use super::keywords::crew_effect;
 use super::mana::lower_fixed_modes;
@@ -2929,6 +2929,55 @@ fn extract_metadata_accepts_granted_ab_with_matching_key() {
 }
 
 #[test]
+fn extract_metadata_accepts_transform_face_qualified_ab_and_fails_closed() {
+    let mut ab = catalog_ability(
+        zero_mana(),
+        "{T}",
+        ActivationFlags {
+            tap_source: true,
+            sacrifice_source: false,
+            mana_ability: false,
+            sorcery_speed: false,
+        },
+        &[],
+        &[],
+        vec![],
+        &[],
+        vec![],
+        "battlefield",
+    );
+    ab.ability_id = "ability:ab1:face:front".to_string();
+    ab.key = "00000000-0000-0000-0000-000000000001:ability:ab1:face:front".to_string();
+    if let Some(body) = ab.handlers[0]
+        .get_mut("ability")
+        .and_then(Value::as_object_mut)
+    {
+        body.insert("builtin_semantic_key".into(), json!(ab.key));
+    }
+    let (mut record, program) = base_ctx("Creature", vec![ab]);
+    record.layout = "transform".to_string();
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let raw = program.abilities[0].handlers[0]
+        .get("ability")
+        .and_then(Value::as_object)
+        .unwrap();
+    let meta = extract_metadata(&ctx, &program.abilities[0], raw).unwrap();
+    assert_eq!(meta.ability_id, "ab1");
+
+    let mut normal_record = record.clone();
+    normal_record.layout = "normal".to_string();
+    let normal_ctx = LoweringContext::new(&normal_record, &program, 6);
+    assert!(extract_metadata(&normal_ctx, &program.abilities[0], raw).is_err());
+
+    let mut bad_raw = raw.clone();
+    bad_raw.insert(
+        "builtin_semantic_key".into(),
+        json!("00000000-0000-0000-0000-000000000001:ability:ab9:face:front"),
+    );
+    assert!(extract_metadata(&ctx, &program.abilities[0], &bad_raw).is_err());
+}
+
+#[test]
 fn lowers_typecycling_and_rejects_mismatched_selector() {
     let mana = ManaCost {
         generic: 2,
@@ -3687,6 +3736,92 @@ fn lowers_snow_payment_options_and_rejects_mismatch_or_pre_v6() {
         panic!("expected Activated pure snow option");
     };
     assert_eq!(activation.requirements.price_options[0].snow, 1);
+
+    // Pure {S}{S}{S} own-graveyard return with zero ordinary mana must also lower.
+    let gy_snow_opts = json!([{
+        "id": "complex",
+        "life_payment": 0,
+        "requirements": {
+            "B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 0, "W": 0
+        },
+        "schema_version": 1,
+        "snow_payment": 3
+    }]);
+    let return_text = "Return this card from your graveyard to the battlefield tapped.";
+    let mut gy_snow = catalog_ability(
+        zero_mana(),
+        "{S}{S}{S}",
+        ActivationFlags {
+            tap_source: false,
+            sacrifice_source: false,
+            mana_ability: false,
+            sorcery_speed: false,
+        },
+        &[
+            ("complex_symbols", json!([])),
+            ("zones", json!(["graveyard"])),
+            ("effect_text", json!(return_text)),
+            ("oracle_line", json!(format!("{{S}}{{S}}{{S}}: {return_text}"))),
+            ("mana_cost_options", gy_snow_opts.clone()),
+        ],
+        &[
+            ("complex_symbols", json!([])),
+            ("mana_cost_options", gy_snow_opts),
+        ],
+        vec![],
+        &[MANA_COST_OPTIONS_CAPABILITY, "zone.self_move.activated"],
+        vec![json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "battlefield",
+            "source_form": "card",
+            "tapped": true,
+        })],
+        "graveyard",
+    );
+    gy_snow.provenance = json!({"template_id": "activated-self-zone-move-v1"});
+    let mut gy_shadow = gy_snow.handlers[0]["ability"]
+        .as_object()
+        .expect("catalog payload")
+        .clone();
+    gy_shadow.insert("builtin_semantic_key".into(), Value::Null);
+    gy_snow.handlers.push(json!({
+        "event": "activate",
+        "handler_id": SELF_ZONE_MOVE,
+        "requires_complete_card_program": true,
+        "schema_version": 1,
+        "move": {
+            "ability": gy_shadow,
+            "origin": "graveyard",
+            "destination": "battlefield",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "source_form": "card",
+            "tapped": true,
+        },
+    }));
+    let (gy_rec, gy_prog) = base_ctx("Legendary Snow Creature — Zombie Wizard", vec![gy_snow]);
+    let gy_ctx = LoweringContext::new(&gy_rec, &gy_prog, 6);
+    let AbilityKind::Activated { activation: gy_activation } =
+        lower_activation(&gy_ctx, &gy_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated pure snow graveyard return");
+    };
+    assert_eq!(gy_activation.access, ActivationAccess::OwnGraveyard);
+    assert_eq!(gy_activation.requirements.price_options[0].snow, 3);
+
+    let mut wrong_template = gy_prog.abilities[0].clone();
+    wrong_template.provenance = json!({});
+    assert!(lower_activation(&gy_ctx, &wrong_template).is_err());
+    let mut wrong_zone = gy_prog.abilities[0].clone();
+    wrong_zone.handlers[0]["ability"]["zones"] = json!(["battlefield"]);
+    wrong_zone.handlers[1]["move"]["ability"]["zones"] = json!(["battlefield"]);
+    assert!(lower_activation(&gy_ctx, &wrong_zone).is_err());
+    let mut wrong_snow = gy_prog.abilities[0].clone();
+    wrong_snow.handlers[1]["move"]["ability"]["mana_cost_options"][0]["snow_payment"] = json!(2);
+    assert!(lower_activation(&gy_ctx, &wrong_snow).is_err());
 }
 
 #[test]
@@ -4581,6 +4716,287 @@ fn surfaces_w8_mana_diagnostics_for_blocked_tap_free_and_conditional_mana() {
 }
 
 #[test]
+fn lowers_v6_tap_free_source_counter_removal_fixed_mana_activations() {
+    let make_counter_mana = |type_line: &str,
+                             cost_text: &str,
+                             effect_text: &str,
+                             counter_name: &str,
+                             amount: u32,
+                             modes: Value,
+                             activation_limit: Option<&str>,
+                             spend_restriction: Option<&str>,
+                             caps: &[&str]| {
+        let counter_cost = json!({
+            "amount": amount,
+            "counter_name": counter_name,
+            "schema_version": 1
+        });
+        let mut handler_body = json!({
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": format!("{cost_text}: {effect_text}"),
+            "cost_text": cost_text,
+            "effect_text": effect_text,
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": false,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": modes.clone(),
+            "source_counter_removal_cost": counter_cost.clone(),
+        });
+        let mut raw_overrides = vec![
+            ("oracle_line", json!(format!("{cost_text}: {effect_text}"))),
+            ("effect_text", json!(effect_text)),
+            ("fixed_mana_outputs", modes),
+            ("source_counter_removal_cost", counter_cost),
+        ];
+        let mut cost_overrides = Vec::new();
+        if let Some(limit) = activation_limit {
+            handler_body
+                .as_object_mut()
+                .unwrap()
+                .insert("activation_limit".into(), json!(limit));
+            raw_overrides.push(("activation_limit", json!(limit)));
+            cost_overrides.push(("activation_limit", json!(limit)));
+        }
+        if let Some(restriction) = spend_restriction {
+            handler_body
+                .as_object_mut()
+                .unwrap()
+                .insert("spend_restriction".into(), json!(restriction));
+            raw_overrides.push(("mana_spend_restriction", json!(restriction)));
+        }
+        let handler = json!({
+            "handler_id": FIXED,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": handler_body,
+        });
+        let ab = catalog_ability(
+            zero_mana(),
+            cost_text,
+            ActivationFlags {
+                tap_source: false,
+                sacrifice_source: false,
+                mana_ability: true,
+                sorcery_speed: false,
+            },
+            &raw_overrides,
+            &cost_overrides,
+            vec![handler],
+            caps,
+            vec![],
+            "battlefield",
+        );
+        base_ctx(type_line, vec![ab])
+    };
+
+    // 1. Cryptic Trilobite shape: remove +1/+1, add {C}{C}, ability-only spend restriction.
+    let cc_modes = json!([{ "bundle": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 2 } }]);
+    let (rec, prog) = make_counter_mana(
+        "Creature — Trilobite",
+        "Remove a +1/+1 counter from this creature",
+        "Add {C}{C}. Spend this mana only to activate abilities.",
+        "+1/+1",
+        1,
+        cc_modes,
+        None,
+        Some("mana-restriction-v1|ability.any=*"),
+        &[
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            RESTRICTED_MANA_CAPABILITY,
+            SOURCE_COUNTER_CAPABILITY,
+        ],
+    );
+    let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx_v6, &prog.abilities[0])
+        .expect("tap-free +1/+1 counter removal mana with ability-only restriction should lower")
+        .expect("expected Activated mana ability")
+    else {
+        panic!("expected Activated mana ability");
+    };
+    assert!(!activation.cost.tap_source);
+    assert!(!activation.cost.sacrifice_source);
+    assert_eq!(
+        activation.result,
+        ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2]))
+    );
+    assert_eq!(
+        activation.spend_restriction,
+        Some(ManaSpendRestriction::AbilityAny)
+    );
+    assert_eq!(
+        activation.requirements.source_counter,
+        Some(SourceCounterCost {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: 1,
+            any_kind: false,
+        })
+    );
+    assert!(activation.validate(None).is_ok());
+
+    // The fixed-output authority and the catalog must agree on both text and payment.
+    let mut wrong_text = prog.abilities[0].clone();
+    wrong_text.handlers[1]["ability"]["effect_text"] = json!("Add {C}.");
+    assert!(lower_activation(&ctx_v6, &wrong_text).is_err());
+    let mut wrong_amount = prog.abilities[0].clone();
+    wrong_amount.handlers[1]["ability"]["source_counter_removal_cost"]["amount"] = json!(2);
+    assert!(lower_activation(&ctx_v6, &wrong_amount).is_err());
+
+    // Pre-v6 schema must fail closed.
+    let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+    assert!(lower_activation(&ctx_v5, &prog.abilities[0]).is_err());
+
+    // 2. Ramos, Dragon Engine shape: remove 5 +1/+1, add WWUUBBRRGG, once_per_turn.
+    let w2u2b2r2g2 =
+        json!([{ "bundle": { "W": 2, "U": 2, "B": 2, "R": 2, "G": 2, "C": 0 } }]);
+    let (rec, prog) = make_counter_mana(
+        "Legendary Artifact Creature — Dragon",
+        "Remove five +1/+1 counters from Ramos",
+        "Add {W}{W}{U}{U}{B}{B}{R}{R}{G}{G}. Activate only once each turn.",
+        "+1/+1",
+        5,
+        w2u2b2r2g2,
+        Some("once_per_turn"),
+        None,
+        &[
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            ONCE_PER_TURN_CAPABILITY,
+            SOURCE_COUNTER_CAPABILITY,
+        ],
+    );
+    let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx_v6, &prog.abilities[0])
+        .expect("tap-free 5-counter once-per-turn mana should lower")
+        .expect("expected Activated mana ability")
+    else {
+        panic!("expected Activated mana ability");
+    };
+    assert_eq!(
+        activation.result,
+        ActivationResult::Mana(ManaOutput::FixedBundle([2, 2, 2, 2, 2, 0]))
+    );
+    assert_eq!(
+        activation.requirements.limit,
+        Some(ActivationUseLimit::OncePerTurn)
+    );
+    assert_eq!(
+        activation.requirements.source_counter,
+        Some(SourceCounterCost {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: 5,
+            any_kind: false,
+        })
+    );
+    assert!(activation.validate(None).is_ok());
+
+    // 3. Pentad Prism / Crystalline Crawler shape: remove charge counter, any color.
+    let five_modes = json!([
+        { "bundle": { "W": 1, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 } },
+        { "bundle": { "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0 } },
+        { "bundle": { "W": 0, "U": 0, "B": 1, "R": 0, "G": 0, "C": 0 } },
+        { "bundle": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0 } },
+        { "bundle": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 1, "C": 0 } },
+    ]);
+    let (rec, prog) = make_counter_mana(
+        "Artifact",
+        "Remove a charge counter from this artifact",
+        "Add one mana of any color.",
+        "charge",
+        1,
+        five_modes.clone(),
+        None,
+        None,
+        &[FIXED_MANA_OUTPUT_CAPABILITY, SOURCE_COUNTER_CAPABILITY],
+    );
+    let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx_v6, &prog.abilities[0])
+        .expect("tap-free charge-counter any-color mana should lower")
+        .expect("expected Activated mana ability")
+    else {
+        panic!("expected Activated mana ability");
+    };
+    assert_eq!(
+        activation.result,
+        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+            ManaColor::ALL[..5].to_vec()
+        )))
+    );
+    assert_eq!(
+        activation.requirements.source_counter,
+        Some(SourceCounterCost {
+            counter: CounterKind::Charge,
+            amount: 1,
+            any_kind: false,
+        })
+    );
+
+    // 4. Negative: missing SOURCE_COUNTER_CAPABILITY fails closed.
+    let (rec, prog) = make_counter_mana(
+        "Artifact",
+        "Remove a charge counter from this artifact",
+        "Add one mana of any color.",
+        "charge",
+        1,
+        five_modes.clone(),
+        None,
+        None,
+        &[FIXED_MANA_OUTPUT_CAPABILITY],
+    );
+    let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+    assert!(lower_activation(&ctx_v6, &prog.abilities[0]).is_err());
+
+    // 5. Negative: zero counter removal amount fails closed.
+    let (rec, prog) = make_counter_mana(
+        "Artifact",
+        "Remove a charge counter from this artifact",
+        "Add one mana of any color.",
+        "charge",
+        0,
+        five_modes,
+        None,
+        None,
+        &[FIXED_MANA_OUTPUT_CAPABILITY, SOURCE_COUNTER_CAPABILITY],
+    );
+    let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+    assert!(lower_activation(&ctx_v6, &prog.abilities[0]).is_err());
+
+    // 6. Morselhoarder shape (-1/-1 counter) and Iceberg shape (ice counter).
+    let c_mode = json!([{ "bundle": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 1 } }]);
+    for (type_line, counter_name, expected_kind) in [
+        ("Creature — Elemental", "-1/-1", CounterKind::MinusOneMinusOne),
+        ("Enchantment", "ice", CounterKind::Ice),
+    ] {
+        let (rec, prog) = make_counter_mana(
+            type_line,
+            "Remove a counter",
+            "Add {C}.",
+            counter_name,
+            1,
+            c_mode.clone(),
+            None,
+            None,
+            &[FIXED_MANA_OUTPUT_CAPABILITY, SOURCE_COUNTER_CAPABILITY],
+        );
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx_v6, &prog.abilities[0])
+            .expect("tap-free -1/-1 and ice counter mana should lower")
+            .expect("expected Activated mana ability")
+        else {
+            panic!("expected Activated mana ability");
+        };
+        assert_eq!(
+            activation.requirements.source_counter,
+            Some(SourceCounterCost {
+                counter: expected_kind,
+                amount: 1,
+                any_kind: false,
+            })
+        );
+    }
+}
+
+#[test]
 fn lowers_v6_modal_stack_activation_with_empty_effects() {
     let mana = ManaCost {
         generic: 2,
@@ -5046,6 +5462,59 @@ fn pending_graveyard_hand_and_command_owner_carriers_validate() {
         command_owner_battlefield_return_carrier(&cmd_ab, &cmd_handler, &cmd_raw, zero_mana())
             .is_err()
     );
+}
+
+#[test]
+fn announced_x_payment_preserves_minimum_and_selected_cost() {
+    let choice = json!([{
+        "kind": "return_one_to_owner_hand", "count": 2, "zone": "battlefield",
+        "card_type": null, "another": false, "return_schema_version": 7,
+        "predicate": {
+            "colors_all": [], "colors_any": [], "controller": "$actor",
+            "exclude_ref": null, "excluded_types": [], "include_phased_out": false,
+            "keywords_all": [], "known_to_actor": true, "owner": null,
+            "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null,
+            "types_all": ["land"], "types_any": [], "zones": ["battlefield"],
+        },
+    }]);
+    let compact = expected_compact_choice(choice[0].as_object().unwrap());
+    let ability = catalog_ability(
+        zero_mana(),
+        "{X}, Return two lands you control to their owner's hand",
+        ActivationFlags {
+            tap_source: false,
+            sacrifice_source: false,
+            mana_ability: false,
+            sorcery_speed: false,
+        },
+        &[
+            ("choices", choice),
+            ("announced_x_symbols", json!(1)),
+            ("announced_x_minimum", json!(1)),
+        ],
+        &[
+            ("choices", json!([compact])),
+            ("announced_x_symbols", json!(1)),
+            ("announced_x_minimum", json!(1)),
+        ],
+        vec![],
+        &[SELECTED_ZONE_CHANGE_CAPABILITY],
+        vec![json!({"op": "draw", "count": 1, "player": "$controller", "private": true})],
+        "battlefield",
+    );
+    let (record, program) = base_ctx("Artifact", vec![ability]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let ability = &program.abilities[0];
+    assert!(lower_activation(&ctx, ability).unwrap().is_some());
+    let cost = lower_object_costs(&ctx, ability).unwrap().unwrap();
+    assert_eq!((cost.x_units, cost.x_min, cost.objects.len()), (1, 1, 1));
+
+    let mut mismatch = ability.clone();
+    mismatch.handlers[0]["ability"]["announced_x_minimum"] = json!(2);
+    assert!(lower_activation(&ctx, &mismatch).is_err());
+    assert!(lower_object_costs(&ctx, &mismatch).is_err());
+    let v5 = LoweringContext::new(&record, &program, 5);
+    assert!(lower_object_costs(&v5, ability).is_err());
 }
 
 #[test]
@@ -5705,7 +6174,7 @@ fn lowers_fixed_mana_result_skip_actor_untap_and_rejects_mismatch() {
         ],
         &[],
         vec![handler],
-        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, "untap.step.exert_player"],
         vec![],
         "battlefield",
     );
@@ -5730,6 +6199,21 @@ fn lowers_fixed_mana_result_skip_actor_untap_and_rejects_mismatch() {
     // Schema v5 must reject skip_actor_untap.
     let ctx_v5 = LoweringContext::new(&record, &program, 5);
     assert!(lower_activation(&ctx_v5, &program.abilities[0]).is_err());
+
+    let mut missing_proof = program.abilities[0].clone();
+    missing_proof.capability_dependencies.retain(|cap| cap != "untap.step.exert_player");
+    let mut extra_cost = program.abilities[0].clone();
+    extra_cost.handlers[1]["ability"]["energy_payment"] = json!(1);
+    let mut unbound = program.abilities[0].clone();
+    unbound.handlers[0]["ability"].as_object_mut().unwrap().remove("fixed_mana_result");
+    let mut extra_result = program.abilities[0].clone();
+    extra_result.handlers[0]["ability"]["fixed_mana_result"]["unexpected"] = json!(true);
+    extra_result.handlers[1]["ability"]["result"]["unexpected"] = json!(true);
+    for bad in [missing_proof, extra_cost, unbound, extra_result] {
+        let (record, program) = base_ctx("Land", vec![bad]);
+        let context = LoweringContext::new(&record, &program, 6);
+        assert!(lower_activation(&context, &program.abilities[0]).is_err());
+    }
 
     // Non-zero amount fails closed.
     let bad_result = json!({
@@ -5765,7 +6249,7 @@ fn lowers_fixed_mana_result_skip_actor_untap_and_rejects_mismatch() {
         ],
         &[],
         vec![bad_handler],
-        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, "untap.step.exert_player"],
         vec![],
         "battlefield",
     );
@@ -5986,4 +6470,409 @@ fn lowers_station_activation_and_fails_closed_on_bad_shapes() {
     let (self_rec, self_prog) = base_ctx("Artifact — Spacecraft", vec![self_ab]);
     let self_ctx = LoweringContext::new(&self_rec, &self_prog, 6);
     assert!(lower_activation(&self_ctx, &self_prog.abilities[0]).is_err());
+}
+
+#[test]
+fn lowers_v6_combination_mana_shapes_and_rejects_pre_v6() {
+    use _np_rules_native::game::artifacts::mana_combination::expand_combination_bundles;
+
+    let modes_for = |amount: u32, colors: &[ManaColor], distinct_colors: bool| -> Value {
+        let bundles = expand_combination_bundles(amount, colors, distinct_colors)
+            .expect("combination bundles should expand");
+        Value::Array(
+            bundles
+                .into_iter()
+                .map(|b| {
+                    json!({
+                        "bundle": {
+                            "W": b[0], "U": b[1], "B": b[2], "R": b[3], "G": b[4], "C": b[5]
+                        }
+                    })
+                })
+                .collect(),
+        )
+    };
+    let five = ManaColor::ALL[..5].to_vec();
+    let tap_flags = ActivationFlags {
+        tap_source: true,
+        sacrifice_source: false,
+        mana_ability: true,
+        sorcery_speed: false,
+    };
+    let sac_flags = ActivationFlags {
+        tap_source: true,
+        sacrifice_source: true,
+        mana_ability: true,
+        sorcery_speed: false,
+    };
+
+    // 1. Interplanar Beacon: priced tap, distinct 2-of-5 colors, planeswalker restriction.
+    let beacon_mana = ManaCost {
+        generic: 1,
+        colored: [0; 6],
+    };
+    let beacon_modes = modes_for(2, &five, true);
+    let beacon_restr = "mana-restriction-v1|spell.types_any=planeswalker";
+    let beacon_handler = json!({
+        "handler_id": FIXED,
+        "schema_version": 1,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{1}, {T}: Effect.",
+            "cost_text": "{1}, {T}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(beacon_mana),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": beacon_modes,
+            "spend_restriction": beacon_restr,
+        }
+    });
+    let beacon_ab = catalog_ability(
+        beacon_mana,
+        "{1}, {T}",
+        tap_flags,
+        &[
+            ("fixed_mana_outputs", beacon_modes),
+            ("mana_spend_restriction", json!(beacon_restr)),
+        ],
+        &[],
+        vec![beacon_handler],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, RESTRICTED_MANA_CAPABILITY],
+        vec![],
+        "battlefield",
+    );
+    let (beacon_rec, beacon_prog) = base_ctx("Land", vec![beacon_ab]);
+    let beacon_v6 = LoweringContext::new(&beacon_rec, &beacon_prog, 6);
+    let AbilityKind::Activated { activation: beacon } =
+        lower_activation(&beacon_v6, &beacon_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated for Interplanar Beacon");
+    };
+    assert_eq!(beacon.cost.mana.generic, 1);
+    assert_eq!(
+        beacon.result,
+        ActivationResult::Mana(ManaOutput::Combination {
+            amount: 2,
+            domain: ManaColorDomain::FixedColors(five.clone()),
+            distinct_colors: true,
+        })
+    );
+    assert_eq!(
+        beacon.spend_restriction,
+        Some(ManaSpendRestriction::SpellTypesAny(vec![
+            CardType::Planeswalker
+        ]))
+    );
+    let beacon_v5 = LoweringContext::new(&beacon_rec, &beacon_prog, 5);
+    assert!(lower_activation(&beacon_v5, &beacon_prog.abilities[0]).is_err());
+
+    // 2. Terrarion / Guild Globe: priced tap + sacrifice_source, 2-of-5 (repeat and distinct).
+    for (distinct_colors, name) in [(false, "Terrarion"), (true, "Guild Globe")] {
+        let sac_mana = ManaCost {
+            generic: 2,
+            colored: [0; 6],
+        };
+        let sac_modes = modes_for(2, &five, distinct_colors);
+        let sac_handler = json!({
+            "handler_id": FIXED,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": "{2}, {T}, Sacrifice this artifact: Effect.",
+                "cost_text": "{2}, {T}, Sacrifice this artifact",
+                "effect_text": "Effect.",
+                "mana_cost": mana_cost_to_json(sac_mana),
+                "tap_source": true,
+                "sacrifice_source": true,
+                "life_payment": 0,
+                "modes": sac_modes,
+            }
+        });
+        let sac_ab = catalog_ability(
+            sac_mana,
+            "{2}, {T}, Sacrifice this artifact",
+            sac_flags,
+            &[("fixed_mana_outputs", sac_modes)],
+            &[],
+            vec![sac_handler],
+            &[FIXED_MANA_OUTPUT_CAPABILITY],
+            vec![],
+            "battlefield",
+        );
+        let (rec, prog) = base_ctx("Artifact", vec![sac_ab]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let AbilityKind::Activated { activation } =
+            lower_activation(&ctx_v6, &prog.abilities[0])
+                .unwrap()
+                .unwrap()
+        else {
+            panic!("expected Activated for {name}");
+        };
+        assert!(activation.is_tap_sacrifice_mana());
+        assert_eq!(
+            activation.result,
+            ActivationResult::Mana(ManaOutput::Combination {
+                amount: 2,
+                domain: ManaColorDomain::FixedColors(five.clone()),
+                distinct_colors,
+            })
+        );
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(lower_activation(&ctx_v5, &prog.abilities[0]).is_err());
+    }
+
+    // 3. Conversion Apparatus: tap + pay {E}{E}{E}, 3-of-5 combination.
+    let conv_modes = modes_for(3, &five, false);
+    let conv_handler = json!({
+        "handler_id": FIXED,
+        "schema_version": 1,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}, Pay {E}{E}{E}: Effect.",
+            "cost_text": "{T}, Pay {E}{E}{E}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "energy_payment": 3,
+            "modes": conv_modes,
+        }
+    });
+    let conv_ab = catalog_ability(
+        zero_mana(),
+        "{T}, Pay {E}{E}{E}",
+        tap_flags,
+        &[
+            ("fixed_mana_outputs", conv_modes),
+            ("energy_payment", json!(3)),
+        ],
+        &[("energy_payment", json!(3))],
+        vec![conv_handler],
+        &[
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            "activation.energy.fixed_payment",
+        ],
+        vec![],
+        "battlefield",
+    );
+    let (conv_rec, conv_prog) = base_ctx("Artifact", vec![conv_ab]);
+    let conv_v6 = LoweringContext::new(&conv_rec, &conv_prog, 6);
+    let AbilityKind::Activated { activation: conv } =
+        lower_activation(&conv_v6, &conv_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated for Conversion Apparatus");
+    };
+    assert_eq!(conv.cost.energy_payment, 3);
+    assert_eq!(
+        conv.result,
+        ActivationResult::Mana(ManaOutput::Combination {
+            amount: 3,
+            domain: ManaColorDomain::FixedColors(five.clone()),
+            distinct_colors: false,
+        })
+    );
+    let conv_v5 = LoweringContext::new(&conv_rec, &conv_prog, 5);
+    assert!(lower_activation(&conv_v5, &conv_prog.abilities[0]).is_err());
+
+    // 4. Goblin Clearcutter / Orcish Lumberjack: selected-cost sacrifice Forest, 3-of-{R,G}.
+    let rg = vec![ManaColor::Red, ManaColor::Green];
+    let forest_choice = json!({
+        "another": false,
+        "card_type": null,
+        "count": 1,
+        "kind": "sacrifice_one",
+        "predicate": {
+            "colors_all": [],
+            "colors_any": [],
+            "controller": "$actor",
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": true,
+            "owner": null,
+            "subtypes_all": ["forest"],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": ["battlefield"],
+        },
+        "zone": "battlefield",
+    });
+    let compact_forest = expected_compact_choice(forest_choice.as_object().unwrap());
+    let rg_modes = modes_for(3, &rg, false);
+    let rg_handler = json!({
+        "handler_id": super::mana::SELECTED_COST_V3,
+        "schema_version": 3,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}, Sacrifice a Forest: Effect.",
+            "cost_text": "{T}, Sacrifice a Forest",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "choices": [forest_choice],
+            "modes": rg_modes,
+        }
+    });
+    let rg_ab = catalog_ability(
+        zero_mana(),
+        "{T}, Sacrifice a Forest",
+        tap_flags,
+        &[
+            ("fixed_mana_outputs", rg_modes),
+            ("choices", json!([forest_choice])),
+        ],
+        &[("choices", json!([compact_forest]))],
+        vec![rg_handler],
+        &[
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            SELECTED_ZONE_CHANGE_CAPABILITY,
+        ],
+        vec![],
+        "battlefield",
+    );
+    let (rg_rec, rg_prog) = base_ctx("Creature", vec![rg_ab]);
+    let rg_v6 = LoweringContext::new(&rg_rec, &rg_prog, 6);
+    let AbilityKind::Activated { activation: rg_act } =
+        lower_activation(&rg_v6, &rg_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated for Goblin Clearcutter");
+    };
+    assert_eq!(
+        rg_act.result,
+        ActivationResult::Mana(ManaOutput::Combination {
+            amount: 3,
+            domain: ManaColorDomain::FixedColors(rg),
+            distinct_colors: false,
+        })
+    );
+    let rg_v5 = LoweringContext::new(&rg_rec, &rg_prog, 5);
+    assert!(lower_activation(&rg_v5, &rg_prog.abilities[0]).is_err());
+
+    // 5. Relic of Sauron: tap-only 2-of-{U,B,R} combination.
+    let ubr = vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red];
+    let ubr_modes = modes_for(2, &ubr, false);
+    let ubr_handler = json!({
+        "handler_id": FIXED,
+        "schema_version": 1,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}: Effect.",
+            "cost_text": "{T}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": ubr_modes,
+        }
+    });
+    let ubr_ab = catalog_ability(
+        zero_mana(),
+        "{T}",
+        tap_flags,
+        &[("fixed_mana_outputs", ubr_modes)],
+        &[],
+        vec![ubr_handler],
+        &[FIXED_MANA_OUTPUT_CAPABILITY],
+        vec![],
+        "battlefield",
+    );
+    let (ubr_rec, ubr_prog) = base_ctx("Artifact", vec![ubr_ab]);
+    let ubr_v6 = LoweringContext::new(&ubr_rec, &ubr_prog, 6);
+    let AbilityKind::Activated { activation: ubr_act } =
+        lower_activation(&ubr_v6, &ubr_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated for Relic of Sauron");
+    };
+    assert_eq!(
+        ubr_act.result,
+        ActivationResult::Mana(ManaOutput::Combination {
+            amount: 2,
+            domain: ManaColorDomain::FixedColors(ubr),
+            distinct_colors: false,
+        })
+    );
+    let ubr_v5 = LoweringContext::new(&ubr_rec, &ubr_prog, 5);
+    assert!(lower_activation(&ubr_v5, &ubr_prog.abilities[0]).is_err());
+
+    // 6. Flamebraider / Smokebraider: tap-only 2-of-5 with elemental spell/ability restriction.
+    let elem_modes = modes_for(2, &five, false);
+    let elem_restr = "mana-restriction-v1|ability.subtypes_any=elemental|spell.subtypes_any=elemental";
+    let elem_handler = json!({
+        "handler_id": FIXED,
+        "schema_version": 1,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "{T}: Effect.",
+            "cost_text": "{T}",
+            "effect_text": "Effect.",
+            "mana_cost": mana_cost_to_json(zero_mana()),
+            "tap_source": true,
+            "sacrifice_source": false,
+            "life_payment": 0,
+            "modes": elem_modes,
+            "spend_restriction": elem_restr,
+        }
+    });
+    let elem_ab = catalog_ability(
+        zero_mana(),
+        "{T}",
+        tap_flags,
+        &[
+            ("fixed_mana_outputs", elem_modes),
+            ("mana_spend_restriction", json!(elem_restr)),
+        ],
+        &[],
+        vec![elem_handler],
+        &[FIXED_MANA_OUTPUT_CAPABILITY, RESTRICTED_MANA_CAPABILITY],
+        vec![],
+        "battlefield",
+    );
+    let (elem_rec, elem_prog) = base_ctx("Creature", vec![elem_ab]);
+    let elem_v6 = LoweringContext::new(&elem_rec, &elem_prog, 6);
+    let AbilityKind::Activated { activation: elem_act } =
+        lower_activation(&elem_v6, &elem_prog.abilities[0])
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected Activated for Flamebraider");
+    };
+    assert_eq!(
+        elem_act.spend_restriction,
+        Some(ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::AbilitySubtypesAny(vec!["elemental".to_string()]),
+            ManaSpendRestriction::SpellSubtypesAny(vec!["elemental".to_string()]),
+        ]))
+    );
+    let elem_v5 = LoweringContext::new(&elem_rec, &elem_prog, 5);
+    assert!(lower_activation(&elem_v5, &elem_prog.abilities[0]).is_err());
 }

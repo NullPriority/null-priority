@@ -2386,7 +2386,7 @@ fn b5d_damage_trigger_allowlists_committed_amount_and_offer_draw() {
         );
     }
 
-    // Non-damage trigger rejects committed_event_amount in lower_batch_amount.
+    // Attack trigger rejects committed_event_amount in lower_batch_amount.
     let (atk_rec, atk_prog) = make_ctx_data(
         "creature.attacks",
         "battlefield",
@@ -2793,4 +2793,164 @@ fn offer_draw_v6_attack_defending_player_lowers_to_context_player_optional_draw(
         "event_optional_draw_version": 5,
     });
     assert!(lower_instruction(&v6_ctx, &mismatched, &[]).is_err());
+}
+
+#[test]
+fn offer_optional_effect_accepts_positive_schema_version_and_fails_closed() {
+    let child = json!({
+        "op": "draw",
+        "player": "$controller",
+        "count": 1,
+        "private": true,
+    });
+    let valid = json!({
+        "op": "offer_optional_effect",
+        "player": "$controller",
+        "effects": [child.clone()],
+        "schema_version": 9,
+    });
+    let (rec, prog) = make_ctx_data(
+        "creature.enter",
+        "battlefield",
+        None,
+        vec!["effect.choice.optional_fixed", "zone.draw.library_to_hand"],
+        vec![valid.clone()],
+    );
+    let base = LoweringContext::new(&rec, &prog, 6);
+    let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+    assert_eq!(
+        lower_instruction(&ctx, &valid, &[]).unwrap(),
+        Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::Draw { amount: 1 }],
+            },
+        }
+    );
+
+    // Zero, non-integer, and unknown extra keys stay fail-closed.
+    for bad in [
+        json!({
+            "op": "offer_optional_effect",
+            "player": "$controller",
+            "effects": [child.clone()],
+            "schema_version": 0,
+        }),
+        json!({
+            "op": "offer_optional_effect",
+            "player": "$controller",
+            "effects": [child.clone()],
+            "schema_version": "9",
+        }),
+        json!({
+            "op": "offer_optional_effect",
+            "player": "$controller",
+            "effects": [child],
+            "schema_version": 4,
+            "extra_field": 1,
+        }),
+    ] {
+        assert!(lower_instruction(&ctx, &bad, &[]).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn grouped_mill_and_positional_destroy_keep_distinct_target_contracts() {
+    use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+
+    let mill = json!({"op": "mill", "players": "$targets", "count": 2});
+    let destroy = json!({"op": "destroy", "card": "$target.0"});
+    let (rec, prog) = make_ctx_data(
+        "resolve",
+        "stack",
+        Some("{2}"),
+        vec!["zone.mill.fixed"],
+        vec![mill.clone(), destroy.clone()],
+    );
+    let ctx = LoweringContext::new(&rec, &prog, 6)
+        .for_ability(&prog.abilities[0])
+        .unwrap();
+    let lower = |idx, effect: &Value, group: &TargetGroup| {
+        lower_instruction_with_groups(
+            &ctx.for_instruction(idx),
+            effect,
+            &[],
+            std::slice::from_ref(group),
+            &mut Vec::new(),
+        )
+    };
+    let players = TargetGroup::new(
+        TargetGroupId(0),
+        TargetRequirement::Player,
+        TargetCount::UpTo(2),
+    );
+    assert_eq!(
+        lower(0, &mill, &players).unwrap(),
+        Operation::Library {
+            instruction: LibraryInstruction::Mill {
+                count: 2,
+                player: MillPlayer::TargetGroup { group: 0 },
+            },
+        },
+    );
+    let mut creatures = TargetGroup::new(
+        TargetGroupId(0),
+        TargetRequirement::Creature,
+        TargetCount::Fixed(1),
+    );
+    assert!(lower(0, &mill, &creatures).is_err());
+    assert!(matches!(
+        lower(1, &destroy, &creatures).unwrap(),
+        Operation::DestructionBatch { .. }
+    ));
+    creatures.division = Some(2);
+    assert!(lower(1, &destroy, &creatures).is_err());
+    creatures.division = None;
+    creatures.count = TargetCount::UpTo(2);
+    assert!(lower(1, &destroy, &creatures).is_err());
+}
+
+#[test]
+fn batch_amount_distinguishes_cast_colors_from_committed_counter_amounts() {
+    let scalar = |origin: &str, version: u16| {
+        json!({
+            "kind": "scalar_effect_amount",
+            "origin": origin,
+            "schema_version": version,
+            "characteristic": null,
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null,
+        })
+    };
+    let colors = scalar("cast_mana_color_count", 6);
+    let committed = scalar("committed_event_amount", 1);
+    for (event, zone, version, cast_ok, counter_ok) in [
+        ("resolve", "stack", 6, true, false),
+        ("resolve", "stack", 5, false, false),
+        ("counter.put", "battlefield", 6, false, true),
+        ("counter.put", "battlefield", 5, false, false),
+        ("counter.put", "graveyard", 6, false, false),
+    ] {
+        let (rec, prog) = make_ctx_data(event, zone, Some("{2}"), vec![], vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, version)
+            .for_ability(&prog.abilities[0])
+            .unwrap();
+        let cast = lower_batch_amount(&ctx, &colors, "amount");
+        let counter = lower_batch_amount(&ctx, &committed, "amount");
+        assert_eq!(cast.is_ok(), cast_ok, "{event} {zone} v{version} {cast:?}");
+        assert_eq!(counter.is_ok(), counter_ok, "{event} {zone} v{version} {counter:?}");
+        if cast_ok {
+            assert_eq!(
+                cast.unwrap(),
+                AmountExpr::Captured(BoundAmountRef::CastManaColorCount)
+            );
+        }
+        if counter_ok {
+            assert_eq!(
+                counter.unwrap(),
+                AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)
+            );
+        }
+    }
 }

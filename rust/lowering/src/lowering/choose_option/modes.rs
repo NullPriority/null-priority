@@ -101,10 +101,11 @@ pub(crate) fn lower_choose_objects_w7(
         );
     }
     if map.contains_key("bounded_hand_cast") {
-        return missing_variant(
-            "choose_objects `bounded_hand_cast`",
-            "Operation::BoundedHandCast",
-        );
+        // CR 608.2g requires casting during resolution. A permission that
+        // survives the resolving instruction changes both timing and priority.
+        return Err(err(
+            "choose_objects `bounded_hand_cast` requires Operation::BoundedHandCast casting during resolution",
+        ));
     }
     if map.contains_key("revealed_library_cast_by_mana_value") {
         return missing_variant(
@@ -343,6 +344,17 @@ mod tests {
             (
                 json!({"op": "choose_objects", "player": "$controller", "bounded_hand_cast": {}}),
                 "BoundedHandCast",
+            ),
+            (
+                json!({
+                    "op": "choose_objects",
+                    "player": "$controller",
+                    "bounded_hand_cast": {
+                        "schema_version": 1,
+                        "mana_value_limit": {"schema_version": 1, "maximum": 3}
+                    }
+                }),
+                "casting during resolution",
             ),
             (
                 json!({"op": "choose_objects", "player": "$controller", "revealed_library_cast_by_mana_value": 2}),

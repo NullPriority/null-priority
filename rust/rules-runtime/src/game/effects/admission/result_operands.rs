@@ -417,13 +417,34 @@ pub(super) fn validate_result_operands(
                 if predicate.zones == [Zone::Graveyard])
         }
         Operation::DrawFor { recipient, .. } => {
+            let v6_resolving = catalog.schema_version() >= 6
+                && (is_spell_or_triggered(&ability.kind) || stack_activation(&ability.kind));
             (source && super::zone_results::is_retained_draw_body(targets, instructions))
-                || (catalog.schema_version() >= 6
-                    && matches!(
-                        recipient,
-                        RecipientRef::AnnouncedTarget { .. } | RecipientRef::ContextPlayer
-                    )
-                    && (is_spell_or_triggered(&ability.kind) || stack_activation(&ability.kind)))
+                || (v6_resolving
+                    && match recipient {
+                        RecipientRef::AnnouncedTarget { .. }
+                        | RecipientRef::ContextPlayer
+                        | RecipientRef::Opponents
+                        | RecipientRef::AllPlayers => true,
+                        RecipientRef::ContextPlayerOpponents => {
+                            matches!(ability.kind, AbilityKind::Triggered { .. })
+                        }
+                        RecipientRef::AnnouncedPlayerSet { group } => {
+                            targets.is_empty()
+                                && target_groups.iter().any(|g| {
+                                    g.id.0 == *group
+                                        && matches!(
+                                            g.requirement,
+                                            TargetRequirement::Player
+                                                | TargetRequirement::OpponentPlayer
+                                        )
+                                })
+                        }
+                        RecipientRef::BattlefieldControllers { predicate } => {
+                            predicate.zones == [Zone::Battlefield] && predicate.validate().is_ok()
+                        }
+                        _ => false,
+                    })
         }
         Operation::ShuffleTargetIntoOwnerLibrary { .. } => {
             let reveal_pair = source
@@ -514,17 +535,32 @@ pub(super) fn validate_result_operands(
         }
         Operation::SkipNextTurn { .. } => false,
         Operation::ScheduleTurnSkip {
-            recipient: RecipientRef::Controller,
-            boundary: crate::game::scheduler::SkippableBoundary::NextTurn,
+            recipient,
+            boundary,
             count,
-            scope: crate::game::artifacts::instruction::TurnSkipScope::Next,
+            scope,
         } => {
             catalog.schema_version() >= 6
-                && targets.is_empty()
-                && (1..=10).contains(count)
                 && is_resolving_kind(&ability.kind)
+                && (1..=10).contains(count)
+                && (*boundary == crate::game::scheduler::SkippableBoundary::NextTurn
+                    || *count == 1)
+                && (*scope == crate::game::artifacts::instruction::TurnSkipScope::Next
+                    || *boundary == crate::game::scheduler::SkippableBoundary::CombatPhase)
+                && match recipient {
+                    RecipientRef::Controller => targets.is_empty(),
+                    RecipientRef::AnnouncedTarget { slot } => matches!(
+                        targets.get(usize::from(*slot)),
+                        Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                    ),
+                    RecipientRef::ContextPlayer => {
+                        targets.is_empty()
+                            && matches!(ability.kind, AbilityKind::Triggered { .. })
+                    }
+                    RecipientRef::Opponents => targets.is_empty(),
+                    _ => false,
+                }
         }
-        Operation::ScheduleTurnSkip { .. } => false,
         Operation::ReanimateSourceTapped
         | Operation::ReanimateSourceUntapped
         | Operation::UnearthSource => {
@@ -684,7 +720,9 @@ pub(super) fn validate_result_operands(
         Operation::Suspect { target: _ } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
-        Operation::ManifestTop | Operation::ManifestDread => {
+        Operation::ManifestTop
+        | Operation::ManifestDread
+        | Operation::ManifestTopAttachSourceAsAura => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
         Operation::KinshipReveal { followup } => {
@@ -791,7 +829,9 @@ pub(super) fn validate_result_operands(
         | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
         | Operation::ReanimateGraveyardTargetsWithSelfDamage
         | Operation::ExileDiscardedCardForPlay { .. }
+        | Operation::BoundedHandCast { .. }
         | Operation::CastTargetedGraveyardSpell { .. }
+        | Operation::GrantCastPermission { .. }
         | Operation::ExileTopAndChooseForPlay { .. }
         | Operation::GrantSetDeclarationRestriction { .. }
         | Operation::DestroyAllWithFollowup { .. }
@@ -948,6 +988,52 @@ pub(super) fn validate_result_operands(
                     ]
                 )
                 && creature_target;
+            let permanent_target = matches!(
+                targets,
+                [requirement] if is_permanent_target_requirement(requirement, catalog.schema_version())
+            );
+            let target_controller_life_v6 = catalog.schema_version() >= 6
+                && (source || stack_activation(&ability.kind))
+                && permanent_target
+                && match instructions {
+                    // V6 single-target destruction lowers to a batch. The controller
+                    // is read from the surviving object or its departure receipt.
+                    [
+                        Operation::DestructionBatch { batch },
+                        Operation::GainLifeAmount {
+                            amount: AmountExpr::Fixed(fixed),
+                            recipient: RecipientRef::TargetController { slot: 0 },
+                        },
+                    ] => source
+                        && *fixed > 0
+                        && target_groups.is_empty()
+                        && batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 })
+                        && batch.regeneration == crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                    [
+                        Operation::Exile { target: 0 }
+                            | Operation::Destroy { target: 0 }
+                            | Operation::MoveToOwnerLibrary { target: 0, .. },
+                        Operation::GainLifeAmount {
+                            amount: AmountExpr::Fixed(fixed),
+                            recipient: RecipientRef::TargetController { slot: 0 },
+                        },
+                    ] => *fixed > 0,
+                    [
+                        Operation::Exile { target: 0 }
+                            | Operation::Destroy { target: 0 }
+                            | Operation::MoveToOwnerLibrary { target: 0, .. },
+                        Operation::GainLifeAmount {
+                            amount: AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+                                slot: 0,
+                                characteristic:
+                                    crate::game::artifacts::quantity::EffectiveStat::Power
+                                        | crate::game::artifacts::quantity::EffectiveStat::Toughness,
+                            }),
+                            recipient: RecipientRef::TargetController { slot: 0 },
+                        },
+                    ] => true,
+                    _ => false,
+                };
             let destroy_owner_life = catalog.schema_version() >= 6
                 && source
                 && matches!(
@@ -995,11 +1081,20 @@ pub(super) fn validate_result_operands(
                     amount,
                     AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
                 );
+            let v6_context_player_opponents = catalog.schema_version() >= 6
+                && matches!(ability.kind, AbilityKind::Triggered { .. })
+                && *recipient == RecipientRef::ContextPlayerOpponents
+                && !matches!(
+                    amount,
+                    AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
+                );
             swords_shape
+                || target_controller_life_v6
                 || destroy_owner_life
                 || destroy_batch_owner_life
                 || v6_general
                 || v6_announced_target
+                || v6_context_player_opponents
         }
         Operation::Reanimate {
             entry_counter: None,
@@ -1133,6 +1228,7 @@ pub(super) fn validate_result_operands(
         | Operation::ExchangeLifeTotals { .. }
         | Operation::ExchangeLifeAndSourceCharacteristic { .. }
         | Operation::CopyUntilEndOfTurn { .. }
+        | Operation::GrantNextSpellCostReduction { .. }
         | Operation::ExchangePermanentControl { .. }
         | Operation::ChooseDamageSource { .. }
         | Operation::RevealColoredHandThenEffect { .. }
@@ -1342,6 +1438,8 @@ mod tests {
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
+            shared_permanent_type_group: None,
+            activation_opponent_comparison: None,
         };
         let make_ability = |kind: AbilityKind, instructions: Vec<Operation>, group: TargetGroup| {
             AbilityDefinition {

@@ -413,7 +413,7 @@ fn parse_source_entry_cast_clause(
     for key in map.keys() {
         if !matches!(
             key.as_str(),
-            "field" | "op" | "value" | "origin" | "spent_color" | "paid_treasure"
+            "field" | "op" | "value" | "origin" | "caster" | "spent_color" | "paid_treasure"
         ) {
             return Err(LoweringError::native(format!(
                 "permanent.enter.self source_entry_cast_by_controller has unsupported field `{key}`"
@@ -450,6 +450,22 @@ fn parse_source_entry_cast_clause(
             Some(zone)
         }
     };
+    let caster = match map.get("caster") {
+        None => CasterScope::Controller,
+        Some(value) => match value.as_str() {
+            Some("any") => CasterScope::Any,
+            Some(other) => {
+                return Err(LoweringError::native(format!(
+                    "permanent.enter.self source_entry_cast_by_controller has unsupported caster `{other}`"
+                )));
+            }
+            None => {
+                return Err(LoweringError::native(
+                    "permanent.enter.self source_entry_cast_by_controller caster must be a string",
+                ));
+            }
+        },
+    };
     let spent_color = match map.get("spent_color") {
         None => None,
         Some(value) => {
@@ -471,7 +487,7 @@ fn parse_source_entry_cast_clause(
     };
     Ok(InterveningCondition::SourceEntryCast {
         origin,
-        caster: CasterScope::Controller,
+        caster,
         spent_color,
         paid_treasure,
     })
@@ -1856,17 +1872,52 @@ mod tests {
 
     #[test]
     fn entry_extension_fails_closed_for_unrepresented_cast_and_choice_conditions() {
+        let red = parse_color("R").unwrap();
         let positive_cases = [
             (
                 json!({"field": "source_entry_cast_by_controller", "op": "eq", "value": true}),
                 None,
+                CasterScope::Controller,
+                None,
+                false,
             ),
             (
                 json!({"field": "source_entry_cast_by_controller", "op": "eq", "origin": "hand", "value": true}),
                 Some(Zone::Hand),
+                CasterScope::Controller,
+                None,
+                false,
+            ),
+            (
+                json!({"field": "source_entry_cast_by_controller", "op": "eq", "caster": "any", "value": true}),
+                None,
+                CasterScope::Any,
+                None,
+                false,
+            ),
+            (
+                json!({"field": "source_entry_cast_by_controller", "op": "eq", "caster": "any", "spent_color": "R", "value": true}),
+                None,
+                CasterScope::Any,
+                Some(red),
+                false,
+            ),
+            (
+                json!({"field": "source_entry_cast_by_controller", "op": "eq", "caster": "any", "paid_treasure": true, "value": true}),
+                None,
+                CasterScope::Any,
+                None,
+                true,
             ),
         ];
-        for (cond, expected_origin) in positive_cases {
+        for (
+            cond,
+            expected_origin,
+            expected_caster,
+            expected_spent_color,
+            expected_paid_treasure,
+        ) in positive_cases
+        {
             let ab = make_ability(
                 "permanent.enter.self",
                 "battlefield",
@@ -1890,14 +1941,35 @@ mod tests {
                         },
                         intervening: Some(InterveningCondition::SourceEntryCast {
                             origin,
-                            caster: CasterScope::Controller,
-                            spent_color: None,
-                            paid_treasure: false,
+                            caster,
+                            spent_color,
+                            paid_treasure,
                         }),
                         ..
                     }),
                 }) if origin == expected_origin
+                    && caster == expected_caster
+                    && spent_color == expected_spent_color
+                    && paid_treasure == expected_paid_treasure
             ));
+        }
+
+        for bad_caster in [json!("controller"), json!("opponent"), json!("self"), json!(true)] {
+            let ab = make_ability(
+                "permanent.enter.self",
+                "battlefield",
+                Some(json!({
+                    "field": "source_entry_cast_by_controller",
+                    "op": "eq",
+                    "caster": bad_caster,
+                    "value": true
+                })),
+                &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+            );
+            assert!(
+                lower_entry_trigger_extension(6, &ab).is_err(),
+                "unsupported caster value must fail closed"
+            );
         }
 
         let cases = [

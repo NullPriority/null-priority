@@ -9,9 +9,10 @@ use crate::game::state::Zone;
 use crate::game::wire::Error;
 use super::ordered_leaves::life_batch_recipients_admitted;
 use super::predicates::{
-    battlefield_creature, battlefield_only, is_creature_token, is_defending_player_occurrence_binding,
-    is_granted_equip, is_resolving_kind, is_self_death, is_spell_or_triggered,
-    subtype_only_selection_v6, validate_battlefield_predicate,
+    battlefield_creature, battlefield_only, is_creature_token,
+    is_defending_player_occurrence_binding, is_granted_equip, is_occurrence_controller_binding,
+    is_resolving_kind, is_self_death, is_spell_or_triggered, subtype_only_selection_v6,
+    validate_battlefield_predicate,
 };
 
 pub(super) fn validate_behavior(
@@ -56,6 +57,13 @@ pub(super) fn validate_behavior(
                     ability.id
                 )));
             }
+        }
+        Operation::AttachSource { .. }
+            if targets.iter().any(crate::game::artifacts::validation::opponent_attachment_target)
+                && !(catalog.schema_version() >= 6
+                    && crate::game::artifacts::validation::opponent_attachment_activation(ability)) =>
+        {
+            return Err(invalid_artifact("Opponent attachment requires a dedicated sorcery activation"));
         }
         Operation::AttachSource { .. }
             if !matches!(&ability.kind, AbilityKind::Activated { activation }
@@ -161,7 +169,9 @@ pub(super) fn validate_behavior(
         Operation::Transform { target: None }
             if matches!(
                 ability.kind,
-                AbilityKind::Spell | AbilityKind::OverloadedSpell { .. }
+                AbilityKind::Spell
+                    | AbilityKind::OverloadedSpell { .. }
+                    | AbilityKind::CleavedSpell { .. }
             ) =>
         {
             return Err(invalid_artifact(
@@ -205,6 +215,14 @@ pub(super) fn validate_behavior(
         Operation::DrawEachPlayer { amount } if *amount == 0 => {
             return Err(invalid_artifact("draw-each-player amount must be positive"));
         }
+        Operation::DrawControllerAndOpponents {
+            controller_amount,
+            opponent_amount,
+        } if catalog.schema_version() < 6 || *controller_amount == 0 || *opponent_amount == 0 => {
+            return Err(invalid_artifact(
+                "controller-and-opponents draw requires schema 6+ and positive counts",
+            ));
+        }
         Operation::DiscardDrawUpTo {
             maximum,
             draw_offset,
@@ -243,6 +261,14 @@ pub(super) fn validate_behavior(
             {
                 return Err(invalid_artifact(format!(
                     "ability {} lacks a trigger context player binding",
+                    ability.id
+                )));
+            }
+            if batch.losers == RecipientRef::OccurrenceController
+                && !is_occurrence_controller_binding(catalog.schema_version(), &ability.kind)
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks an occurrence-controller trigger binding",
                     ability.id
                 )));
             }
@@ -287,6 +313,11 @@ pub(super) fn validate_behavior(
         }
         Operation::OptionalControlled { optional }
             if !optional.has_closed_body()
+                || (optional.has_controller_trigger_body()
+                    && (catalog.schema_version() < 6
+                        || !matches!(ability.kind, AbilityKind::Triggered { .. })
+                        || !target_groups.is_empty()
+                        || targets.len() != usize::from(optional_body_has_target(&optional.body))))
                 || (if catalog.schema_version() >= 6 {
                     optional_body_has_target(&optional.body)
                         && targets.is_empty()

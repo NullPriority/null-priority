@@ -44,6 +44,7 @@ pub(super) fn selection(
             PrivateOperand::Library(
                 LibrarySelection::OrderTop { .. }
                     | LibrarySelection::TopToHand { look: 3 }
+                    | LibrarySelection::SearchLibrary { ordered: true, .. }
                     | LibrarySelection::SearchLand {
                         search:
                             LandSearch {

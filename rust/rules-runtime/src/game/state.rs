@@ -248,6 +248,10 @@ pub struct Card {
     pub tapped: bool,
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub next_untap_skip_steps: u8,
+    /// Unlike a controller-relative prohibition, "your next untap step"
+    /// expires on the original actor's step even after a control change.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub skip_untap_for: BTreeSet<SeatId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untap_locks_while_source_tapped: Vec<UntapSourceLock>,
     pub marked_damage: u32,
@@ -906,6 +910,8 @@ pub struct State {
     pub(crate) damage_pairs_this_turn: Vec<(ObjectRef, ObjectRef)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) ability_resolutions_this_turn: Vec<AbilityResolutionEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) distinct_trigger_modes_this_turn: Vec<DistinctTriggerModeEntry>,
 }
 
 /// Per-incarnation, per-ability count of resolutions that began during the
@@ -916,6 +922,16 @@ pub(crate) struct AbilityResolutionEntry {
     pub source: ObjectRef,
     pub ability: String,
     pub count: u32,
+}
+
+/// Per-incarnation, per-ability set of modes already chosen during the current
+/// turn for `distinct_trigger_modes_this_turn` triggers (CR 400.7, 700.2g).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DistinctTriggerModeEntry {
+    pub source: ObjectRef,
+    pub ability: String,
+    pub modes: Vec<crate::game::artifacts::cost::ModeId>,
 }
 
 fn designations_is_empty(designations: &super::effects::designations::DesignationState) -> bool {
@@ -1234,6 +1250,7 @@ impl State {
             earthbend_return_marks: Vec::new(),
             damage_pairs_this_turn: Vec::new(),
             ability_resolutions_this_turn: Vec::new(),
+            distinct_trigger_modes_this_turn: Vec::new(),
         })
     }
 
@@ -1646,6 +1663,10 @@ impl State {
         player.turns_begun = count;
         player.last_turn_started_at = timestamp;
         player.land_plays_remaining = 1;
+        // CR 514.3a. Cleanup can create another priority window and repeat
+        // within this turn. Only an actual new turn resets "chosen this turn".
+        self.expire_distinct_trigger_modes();
+        self.expire_temporary_cast_permissions_on_turn_start(seat, count);
         Ok(self.expire_goad_designations(seat, count))
     }
 
@@ -1841,6 +1862,46 @@ impl State {
 
     pub(crate) fn expire_ability_resolutions(&mut self) {
         self.ability_resolutions_this_turn.clear();
+    }
+
+    pub(crate) fn record_distinct_trigger_mode(
+        &mut self,
+        source: ObjectRef,
+        ability: &str,
+        mode: crate::game::artifacts::cost::ModeId,
+    ) {
+        if let Some(entry) = self
+            .distinct_trigger_modes_this_turn
+            .iter_mut()
+            .find(|entry| entry.source == source && entry.ability == ability)
+        {
+            if !entry.modes.contains(&mode) {
+                entry.modes.push(mode);
+            }
+            return;
+        }
+        self.distinct_trigger_modes_this_turn
+            .push(DistinctTriggerModeEntry {
+                source,
+                ability: ability.to_owned(),
+                modes: vec![mode],
+            });
+    }
+
+    pub(crate) fn distinct_trigger_modes_used(
+        &self,
+        source: ObjectRef,
+        ability: &str,
+    ) -> std::collections::BTreeSet<crate::game::artifacts::cost::ModeId> {
+        self.distinct_trigger_modes_this_turn
+            .iter()
+            .find(|entry| entry.source == source && entry.ability == ability)
+            .map(|entry| entry.modes.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn expire_distinct_trigger_modes(&mut self) {
+        self.distinct_trigger_modes_this_turn.clear();
     }
 
     pub(crate) fn record_commander_cast(
@@ -2258,5 +2319,46 @@ mod wave5a_ledger_tests {
         assert_eq!(state.ability_resolution_count(source_a, "ab:1"), 0);
         let expired_json = serde_json::to_string(&state).expect("serialize expired state");
         assert!(!expired_json.contains("ability_resolutions_this_turn"));
+    }
+
+    #[test]
+    fn distinct_trigger_modes_this_turn_tracks_incarnation_roundtrips_and_expires() {
+        use crate::game::artifacts::cost::ModeId;
+        let mut state = empty_state();
+        assert!(state.distinct_trigger_modes_this_turn.is_empty());
+        let default_json = serde_json::to_string(&state).expect("serialize default state");
+        assert!(!default_json.contains("distinct_trigger_modes_this_turn"));
+
+        let source_a = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 0,
+        };
+        let source_a_blinked = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 1,
+        };
+        assert!(state.distinct_trigger_modes_used(source_a, "ab:1").is_empty());
+        state.record_distinct_trigger_mode(source_a, "ab:1", ModeId(0));
+        state.record_distinct_trigger_mode(source_a, "ab:1", ModeId(0));
+        state.record_distinct_trigger_mode(source_a, "ab:1", ModeId(2));
+        let used = state.distinct_trigger_modes_used(source_a, "ab:1");
+        assert_eq!(used.len(), 2);
+        assert!(used.contains(&ModeId(0)));
+        assert!(used.contains(&ModeId(2)));
+        assert!(state.distinct_trigger_modes_used(source_a_blinked, "ab:1").is_empty());
+        assert!(state.distinct_trigger_modes_used(source_a, "ab:2").is_empty());
+
+        let active_json = serde_json::to_string(&state).expect("serialize active state");
+        assert!(active_json.contains("distinct_trigger_modes_this_turn"));
+        let decoded: State = serde_json::from_str(&active_json).expect("deserialize active state");
+        assert_eq!(
+            decoded.distinct_trigger_modes_this_turn,
+            state.distinct_trigger_modes_this_turn
+        );
+
+        state.expire_distinct_trigger_modes();
+        assert!(state.distinct_trigger_modes_used(source_a, "ab:1").is_empty());
+        let expired_json = serde_json::to_string(&state).expect("serialize expired state");
+        assert!(!expired_json.contains("distinct_trigger_modes_this_turn"));
     }
 }

@@ -81,7 +81,8 @@ use _np_rules_native::game::events::death_observers::{
     DiesControllerRelation, DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
     ToughnessBound,
 };
-use _np_rules_native::game::events::SourceRoster;
+use _np_rules_native::game::events::{InterveningCondition, SourceRoster};
+use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use crate::lowering::input::AbilityIR;
@@ -285,6 +286,7 @@ impl LoweredZoneGraveyardObserver {
                 source_dealt_damage_this_turn: false,
                 ..DiesObserverFilter::default()
             },
+            intervening: None,
         })
     }
 }
@@ -296,6 +298,7 @@ impl LoweredZoneGraveyardObserver {
 pub(crate) struct LoweredDiesObserver {
     pub(crate) source: SourceRoster,
     pub(crate) filter: DiesObserverFilter,
+    pub(crate) intervening: Option<InterveningCondition>,
 }
 
 /// Lower a `creature.dies` [`AbilityIR`] into a closed [`LoweredDiesObserver`].
@@ -323,7 +326,11 @@ pub(crate) fn lower_dies_observer(ability: &AbilityIR) -> LoweringResult<Option<
     let Some(filter) = lower_dies_observer_condition(condition)? else {
         return Ok(None);
     };
-    Ok(Some(LoweredDiesObserver { source, filter }))
+    Ok(Some(LoweredDiesObserver {
+        source,
+        filter,
+        intervening: None,
+    }))
 }
 
 /// Lower a raw `event_condition` JSON value for `creature.dies` into a closed
@@ -571,15 +578,21 @@ pub(crate) fn lower_dies_observer_extended(
     if ability.event != "creature.dies" {
         return Ok(None);
     }
-    if ability.active_zone != "battlefield" {
-        return Ok(None);
-    }
+    let source = match ability.active_zone.as_str() {
+        "battlefield" => SourceRoster::Battlefield,
+        "graveyard" => SourceRoster::Graveyard,
+        _ => return Ok(None),
+    };
     if !has_supported_envelope(ability) {
         return Ok(None);
     }
     let Some(condition) = non_null_opt(&ability.event_condition) else {
         return Ok(None);
     };
+    let has_intervening_coverage = ability
+        .coverage
+        .iter()
+        .any(|tag| tag == "intervening_condition");
 
     // Caldaia Guardian: `any(card == $source.ref, all(types, controller, card != self, mana_value gte N))`
     if let Some(map) = condition.as_object()
@@ -661,10 +674,11 @@ pub(crate) fn lower_dies_observer_extended(
                         }
                     }
                 }
-                if ok && saw_ne && saw_mv {
+                if source == SourceRoster::Battlefield && !has_intervening_coverage && ok && saw_ne && saw_mv {
                     return Ok(Some(LoweredDiesObserver {
-                        source: SourceRoster::Battlefield,
+                        source,
                         filter,
+                        intervening: None,
                     }));
                 }
             }
@@ -677,23 +691,25 @@ pub(crate) fn lower_dies_observer_extended(
         return Ok(None);
     }
 
-    // Fail-closed on unsupported external fields (allowing only Wilhelt's death_keyword_absence).
-    if find_fail_closed_field(condition, MAX_AST_DEPTH, true).is_some() {
-        return Ok(None);
-    }
-
     let mut filter = DiesObserverFilter {
         require_creature: true,
         ..DiesObserverFilter::default()
     };
+    let mut intervening: Option<InterveningCondition> = None;
     let mut saw_creature = false;
     let mut saw_ctrl = false;
+    let mut saw_owner = false;
+    let mut saw_non_token = false;
     let mut saw_ne_self = false;
     let mut saw_subtypes = false;
     let mut saw_excl_kw = false;
     let mut saw_pt = false;
+    let mut saw_required_counter = false;
     let mut saw_counter_min = false;
     let mut saw_dmg_history = false;
+    let mut saw_state_version = false;
+    let mut saw_state_modified = false;
+    let mut saw_chosen_type = false;
     let mut keyword_absence_subtype: Option<String> = None;
 
     for clause in clauses {
@@ -718,9 +734,16 @@ pub(crate) fn lower_dies_observer_extended(
                     _ => return Ok(None),
                 }
             }
-            // Wilhelt: `fixed_public_state_condition{kind: "death_keyword_absence"}`
+            // Wilhelt: `death_keyword_absence`; Bridge from Below / Lurking Skirge: `source_matches_query`
             if map.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition") {
-                if saw_excl_kw || !is_death_keyword_absence_shape(map) {
+                if let Some(parsed_intervening) = parse_source_matches_query(map, source) {
+                    if intervening.is_some() {
+                        return Ok(None);
+                    }
+                    intervening = Some(parsed_intervening);
+                    continue;
+                }
+                if source != SourceRoster::Battlefield || saw_excl_kw || !is_death_keyword_absence_shape(map) {
                     return Ok(None);
                 }
                 let Some(cond) = map.get("condition").and_then(Value::as_object) else {
@@ -802,6 +825,72 @@ pub(crate) fn lower_dies_observer_extended(
                 saw_counter_min = true;
                 filter.min_counter_kinds = Some(n);
             }
+            ("owner", "eq") => {
+                if saw_owner {
+                    return Ok(None);
+                }
+                filter.owner = match value.as_str() {
+                    Some("$source.owner") => DiesOwnerRelation::SourceOwner,
+                    Some("$source.controller") => DiesOwnerRelation::SourceController,
+                    _ => return Ok(None),
+                };
+                saw_owner = true;
+            }
+            ("owner", "ne") => {
+                if saw_owner {
+                    return Ok(None);
+                }
+                filter.owner = match value.as_str() {
+                    Some("$source.owner") => DiesOwnerRelation::NotSourceOwner,
+                    Some("$source.controller") => DiesOwnerRelation::NotSourceController,
+                    _ => return Ok(None),
+                };
+                saw_owner = true;
+            }
+            ("token", "eq") => {
+                if saw_non_token || value.as_bool() != Some(false) {
+                    return Ok(None);
+                }
+                saw_non_token = true;
+                filter.non_token_only = true;
+            }
+            ("counter_names", "contains_any") => {
+                if saw_required_counter || saw_counter_min {
+                    return Ok(None);
+                }
+                let Some(kind) = parse_supported_counter(value) else {
+                    return Ok(None);
+                };
+                saw_required_counter = true;
+                filter.required_counter = Some(kind);
+            }
+            ("departure_counter_copy_has_counters", "eq") => {
+                if saw_counter_min || saw_required_counter || value.as_bool() != Some(true) {
+                    return Ok(None);
+                }
+                saw_counter_min = true;
+                filter.min_counter_kinds = Some(1);
+            }
+            ("permanent_state_version", "eq") => {
+                if saw_state_version || value.as_u64() != Some(1) {
+                    return Ok(None);
+                }
+                saw_state_version = true;
+            }
+            ("permanent_state_modified", "eq") => {
+                if saw_state_modified || value.as_bool() != Some(true) {
+                    return Ok(None);
+                }
+                saw_state_modified = true;
+                filter.require_modified = true;
+            }
+            ("source_annotation.chosen_creature_type", "in") => {
+                if saw_chosen_type || value.as_str() != Some("$context.subtypes") {
+                    return Ok(None);
+                }
+                saw_chosen_type = true;
+                filter.matches_source_chosen_creature_type = true;
+            }
             ("source_dealt_damage_to_dead_incarnation_this_turn", "eq") => {
                 if saw_dmg_history || value.as_bool() != Some(true) {
                     return Ok(None);
@@ -813,13 +902,50 @@ pub(crate) fn lower_dies_observer_extended(
         }
     }
 
+    if saw_state_modified && !saw_state_version {
+        return Ok(None);
+    }
+    // A fact about the departed incarnation is fixed at the event. Its typed
+    // filter already proves the guard. Only a live source query needs a
+    // separate resolution-time condition. Do not let an unrelated coverage
+    // tag authorize a missing live condition.
+    let captured_guard = source == SourceRoster::Battlefield
+        && intervening.is_none()
+        && ((saw_dmg_history && ability.has_coverage("intervening_damage_to_departing_creature"))
+            || (saw_excl_kw && ability.has_coverage("controlled_creature_death_keyword_absence_v1")));
+    if has_intervening_coverage != (intervening.is_some() || captured_guard) {
+        return Ok(None);
+    }
+    if source == SourceRoster::Graveyard
+        && (intervening.is_none()
+            || saw_ne_self
+            || saw_ctrl
+            || saw_state_version
+            || saw_state_modified
+            || saw_chosen_type
+            || saw_pt
+            || saw_required_counter
+            || saw_counter_min
+            || saw_excl_kw
+            || saw_dmg_history)
+    {
+        return Ok(None);
+    }
+
     if let Some(st) = keyword_absence_subtype
         && !filter.subtypes_any.iter().any(|s| s == &st)
     {
         return Ok(None);
     }
 
-    let is_extended = saw_pt || saw_counter_min || saw_excl_kw || saw_dmg_history;
+    let is_extended = saw_pt
+        || saw_counter_min
+        || saw_excl_kw
+        || saw_dmg_history
+        || saw_ne_self
+        || saw_state_modified
+        || saw_chosen_type
+        || intervening.is_some();
     if !is_extended {
         return Ok(None);
     }
@@ -827,8 +953,9 @@ pub(crate) fn lower_dies_observer_extended(
         return Ok(None);
     }
     Ok(Some(LoweredDiesObserver {
-        source: SourceRoster::Battlefield,
+        source,
         filter,
+        intervening,
     }))
 }
 
@@ -1096,6 +1223,115 @@ fn find_fail_closed_field(
         return find_fail_closed_field(inner, depth - 1, allow_death_keyword_absence);
     }
     None
+}
+
+fn parse_source_matches_query(
+    map: &Map<String, Value>,
+    source: SourceRoster,
+) -> Option<InterveningCondition> {
+    if !has_exact_keys(map, &["condition", "field", "op", "value"]) {
+        return None;
+    }
+    if map.get("field").and_then(Value::as_str) != Some("fixed_public_state_condition")
+        || map.get("op").and_then(Value::as_str) != Some("truthy")
+        || map.get("value").and_then(Value::as_bool) != Some(true)
+    {
+        return None;
+    }
+    let cond = map.get("condition").and_then(Value::as_object)?;
+    if !has_exact_keys(
+        cond,
+        &[
+            "amount",
+            "counter_name",
+            "kind",
+            "predicate",
+            "quantity",
+            "schema_version",
+        ],
+    ) {
+        return None;
+    }
+    if cond.get("kind").and_then(Value::as_str) != Some("source_matches_query")
+        || cond.get("schema_version").and_then(Value::as_u64) != Some(2)
+        || !cond.get("amount").is_some_and(Value::is_null)
+        || !cond.get("counter_name").is_some_and(Value::is_null)
+        || !cond.get("quantity").is_some_and(Value::is_null)
+    {
+        return None;
+    }
+    let pred = cond.get("predicate").and_then(Value::as_object)?;
+    if !has_exact_keys(
+        pred,
+        &[
+            "colors_all",
+            "colors_any",
+            "controller",
+            "exclude_ref",
+            "excluded_types",
+            "include_phased_out",
+            "keywords_all",
+            "known_to_actor",
+            "owner",
+            "subtypes_all",
+            "supertypes_all",
+            "tapped",
+            "token",
+            "types_all",
+            "types_any",
+            "zones",
+        ],
+    ) {
+        return None;
+    }
+    for empty_key in [
+        "colors_all",
+        "colors_any",
+        "excluded_types",
+        "keywords_all",
+        "subtypes_all",
+        "supertypes_all",
+        "types_any",
+    ] {
+        if !pred.get(empty_key).and_then(Value::as_array)?.is_empty() {
+            return None;
+        }
+    }
+    for null_key in ["controller", "exclude_ref", "known_to_actor", "owner", "tapped", "token"] {
+        if !pred.get(null_key).is_some_and(Value::is_null) {
+            return None;
+        }
+    }
+    if pred.get("include_phased_out").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let zones = pred.get("zones").and_then(Value::as_array)?;
+    if zones.len() != 1 {
+        return None;
+    }
+    let zone = match zones[0].as_str()? {
+        "battlefield" => Zone::Battlefield,
+        "graveyard" => Zone::Graveyard,
+        _ => return None,
+    };
+    let expected_zone = match source {
+        SourceRoster::Battlefield => Zone::Battlefield,
+        SourceRoster::Graveyard => Zone::Graveyard,
+        _ => return None,
+    };
+    if zone != expected_zone {
+        return None;
+    }
+    let types_all_val = pred.get("types_all")?;
+    let types_all_arr = types_all_val.as_array()?;
+    if types_all_arr.is_empty() {
+        Some(InterveningCondition::SourceInZone { zone })
+    } else if zone == Zone::Battlefield {
+        let types_all = parse_card_types(types_all_val)?;
+        Some(InterveningCondition::SourceHasTypes { zone, types_all })
+    } else {
+        None
+    }
 }
 
 fn is_death_keyword_absence_shape(map: &Map<String, Value>) -> bool {
@@ -3160,6 +3396,26 @@ mod tests {
             }
         );
 
+        // The production IR tags both historical guards as intervening. The
+        // guard must remain on the sealed departure, even after re-entry.
+        for (mut ability, witness, wrong_witness) in [
+            (wilhelt.clone(), "controlled_creature_death_keyword_absence_v1",
+                "intervening_damage_to_departing_creature"),
+            (hawkeye.clone(), "intervening_damage_to_departing_creature",
+                "controlled_creature_death_keyword_absence_v1"),
+        ] {
+            let baseline = lower_dies_observer_extended(&ability).unwrap().unwrap();
+            ability.coverage.push("intervening_condition".into());
+            assert_eq!(lower_dies_observer_extended(&ability).unwrap(), None);
+            ability.coverage.push(wrong_witness.into());
+            assert_eq!(lower_dies_observer_extended(&ability).unwrap(), None);
+            ability.coverage.pop();
+            ability.coverage.push(witness.into());
+            let captured = lower_dies_observer_extended(&ability).unwrap().unwrap();
+            assert_eq!(captured.filter, baseline.filter);
+            assert!(captured.intervening.is_none());
+        }
+
         // Adjacent fail-closed reject: conflicting Wilhelt subtype
         let bad_wilhelt = dies_ability(
             "battlefield",
@@ -3188,5 +3444,155 @@ mod tests {
             json!({"field": "counter_names", "op": "count_gte", "value": 0}),
         );
         assert_eq!(lower_dies_observer_extended(&zero_counters).unwrap(), None);
+    }
+
+    #[test]
+    fn wave9_lower_dies_observer_extended_covers_eight_cards() {
+        // Grakmaw, Skyclave Ravager
+        let grakmaw = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "counter_names", "op": "contains_any", "value": ["+1/+1"]}
+            ]}),
+        );
+        let g = lower_dies_observer_extended(&grakmaw).unwrap().unwrap();
+        assert_eq!(g.source, SourceRoster::Battlefield);
+        assert_eq!(g.filter.controller, DiesControllerRelation::SourceController);
+        assert!(g.filter.exclude_self);
+        assert_eq!(g.filter.required_counter, Some(CounterKind::PlusOnePlusOne));
+        assert_eq!(g.intervening, None);
+
+        // Garna, Bloodfist of Keld
+        let garna = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "permanent_state_version", "op": "eq", "value": 1}
+            ]}),
+        );
+        let ga = lower_dies_observer_extended(&garna).unwrap().unwrap();
+        assert_eq!(ga.filter.controller, DiesControllerRelation::SourceController);
+        assert!(ga.filter.exclude_self);
+
+        // Buzzard-Wasp Colony
+        let buzzard = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "departure_counter_copy_has_counters", "op": "eq", "value": true}
+            ]}),
+        );
+        let bw = lower_dies_observer_extended(&buzzard).unwrap().unwrap();
+        assert_eq!(bw.filter.min_counter_kinds, Some(1));
+
+        // Guardian of the Forgotten + Ondu Knotmaster
+        let guardian = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "permanent_state_version", "op": "eq", "value": 1},
+                {"field": "permanent_state_modified", "op": "eq", "value": true}
+            ]}),
+        );
+        let gf = lower_dies_observer_extended(&guardian).unwrap().unwrap();
+        assert!(gf.filter.require_modified);
+        assert!(!gf.filter.exclude_self);
+
+        let ondu = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "permanent_state_version", "op": "eq", "value": 1},
+                {"field": "permanent_state_modified", "op": "eq", "value": true}
+            ]}),
+        );
+        let ok = lower_dies_observer_extended(&ondu).unwrap().unwrap();
+        assert!(ok.filter.require_modified);
+        assert!(ok.filter.exclude_self);
+
+        // Species Specialist
+        let species = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "source_annotation.chosen_creature_type", "op": "in", "value": "$context.subtypes"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]}
+            ]}),
+        );
+        let sp = lower_dies_observer_extended(&species).unwrap().unwrap();
+        assert!(sp.filter.matches_source_chosen_creature_type);
+
+        // Bridge from Below (graveyard, intervening SourceInZone)
+        let mut bridge0 = dies_ability(
+            "graveyard",
+            json!({"all": [
+                {"all": [
+                    {"field": "owner", "op": "eq", "value": "$source.owner"},
+                    {"field": "token", "op": "eq", "value": false}
+                ]},
+                {"condition": {
+                    "amount": null, "counter_name": null, "kind": "source_matches_query",
+                    "predicate": {
+                        "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                        "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                        "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [],
+                        "tapped": null, "token": null, "types_all": [], "types_any": [],
+                        "zones": ["graveyard"]
+                    },
+                    "quantity": null, "schema_version": 2
+                }, "field": "fixed_public_state_condition", "op": "truthy", "value": true}
+            ]}),
+        );
+        bridge0.coverage.push("intervening_condition".to_string());
+        let b0 = lower_dies_observer_extended(&bridge0).unwrap().unwrap();
+        assert_eq!(b0.source, SourceRoster::Graveyard);
+        assert_eq!(b0.filter.owner, DiesOwnerRelation::SourceOwner);
+        assert!(b0.filter.non_token_only);
+        assert_eq!(b0.intervening, Some(InterveningCondition::SourceInZone { zone: Zone::Graveyard }));
+
+        // Lurking Skirge (battlefield, intervening SourceHasTypes)
+        let mut skirge = dies_ability(
+            "battlefield",
+            json!({"all": [
+                {"field": "owner", "op": "ne", "value": "$source.controller"},
+                {"condition": {
+                    "amount": null, "counter_name": null, "kind": "source_matches_query",
+                    "predicate": {
+                        "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                        "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                        "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [],
+                        "tapped": null, "token": null, "types_all": ["enchantment"], "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "quantity": null, "schema_version": 2
+                }, "field": "fixed_public_state_condition", "op": "truthy", "value": true}
+            ]}),
+        );
+        skirge.coverage.push("intervening_condition".to_string());
+        let ls = lower_dies_observer_extended(&skirge).unwrap().unwrap();
+        assert_eq!(ls.source, SourceRoster::Battlefield);
+        assert_eq!(ls.filter.owner, DiesOwnerRelation::NotSourceController);
+        assert_eq!(
+            ls.intervening,
+            Some(InterveningCondition::SourceHasTypes {
+                zone: Zone::Battlefield,
+                types_all: vec![CardType::Enchantment],
+            })
+        );
+
+        // Fail closed: permanent_state_modified without permanent_state_version == 1
+        let bad_mod = dies_ability(
+            "battlefield",
+            json!({"field": "permanent_state_modified", "op": "eq", "value": true}),
+        );
+        assert_eq!(lower_dies_observer_extended(&bad_mod).unwrap(), None);
     }
 }

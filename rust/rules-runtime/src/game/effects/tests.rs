@@ -274,6 +274,58 @@ fn ordered_fixed_draw_and_gain_life_commit_only_the_selected_instruction() {
 }
 
 #[test]
+fn resolved_counter_placement_discovers_one_trigger_for_the_placing_controller() {
+    use crate::game::artifacts::{TriggerEvent, fixture_ability, fixture_catalog_v6};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        vec![TargetRequirement::Creature],
+        vec![Operation::AddCounters { target: 0, kind: CounterKind::PlusOnePlusOne, count: 2 }],
+    );
+    let mut host = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    host.abilities.push(fixture_ability(
+        format!("{CREATURE}:trigger"),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::CounterPlaced {
+                    subject: SubjectRelation::Source,
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                    counter: Some("+1/+1".into()),
+                    per_counter: false,
+                    threshold: None,
+                    actor_controller: true,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        },
+        vec![],
+        vec![Operation::Draw { amount: 1 }],
+    ));
+    let catalog = fixture_catalog_v6(vec![spell, host]).unwrap();
+    for owner in [CASTER, OPPONENT] {
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, owner, owner, Zone::Battlefield),
+        ]);
+        let object = state.battlefield().next().unwrap().reference();
+        let entry = begin_fixture_resolution(&mut state, vec![Target::Object { object }]);
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        let waiting = events::waiting_triggers_for_source(&state, object);
+        assert_eq!(waiting.len(), usize::from(owner == CASTER));
+        assert!(events::journal(&state).iter().any(|row| matches!(
+            row.kind,
+            EventKind::CounterPlaced { subject, actor: Some(CASTER), amount: 2, .. }
+                if subject == object
+        )));
+    }
+}
+
+#[test]
 fn counters_destroy_and_exile_use_distinct_rules_on_the_same_target() {
     let spell = fixture_definition(
         SPELL,
@@ -2385,4 +2437,140 @@ fn investigate_sequential_creates_clues_and_publishes_distinct_events() {
         .filter(|ev| matches!(ev.kind, EventKind::TokensCreated { .. }))
         .count();
     assert_eq!(created_events_after, 4);
+}
+
+#[cfg(test)]
+mod search_continuations {
+    use super::*;
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::library::LibraryInstruction;
+    use crate::game::artifacts::private_selection::{
+        LibraryCardFilter, LibrarySearchDestination, LibrarySelection,
+    };
+    use crate::game::artifacts::quantity::AmountExpr;
+    use crate::game::effects::stateful_tests::{cast, command, pass_round, rejected};
+
+    fn pending(search: LibrarySelection, owner: SeatId, count: usize) -> (Arc<Catalog>, Game) {
+        let target = (owner != CASTER).then_some(Target::Player { seat: owner });
+        let mut tutor = fixture_definition(
+            SPELL, CardType::Instant, target.map(|_| TargetRequirement::Player).into_iter().collect(),
+            vec![Operation::Library { instruction: LibraryInstruction::Selection { selection: search } }],
+        );
+        tutor.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        let catalog = Arc::new(fixture_catalog_v6(vec![tutor, creature]).unwrap());
+        let mut cards = vec![fixture_card(SPELL, CASTER, CASTER, Zone::Hand)];
+        cards.extend((0..count).map(|_| fixture_card(CREATURE, owner, owner, Zone::Library)));
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+        let source = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        cast(&mut game, CASTER, source, target);
+        pass_round(&mut game);
+        assert_eq!(game.decision_owner(), Some(owner));
+        let other = if owner == CASTER { OPPONENT } else { CASTER };
+        assert!(game.observe(Viewer::Seat(other)).unwrap().decision.is_none());
+        (catalog, game)
+    }
+
+    fn choose(game: &Game, actor: SeatId, cards: &[ObjectRef]) -> Command {
+        command(game, actor, |action| *action == Action::Choose, Selection {
+            choices: vec![ChoiceInput {
+                slot: "selection_cards".into(),
+                values: cards.iter().map(|&object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                }).collect(),
+            }],
+        })
+    }
+
+    fn filter() -> LibraryCardFilter {
+        LibraryCardFilter { types_all: vec![CardType::Creature], ..Default::default() }
+    }
+
+    #[test]
+    fn ordered_search_restores_shuffles_once_and_hides_submitted_order() {
+        for n in [0, 1, 3] {
+            let (catalog, game) = pending(LibrarySelection::SearchLibrary {
+                filter: filter(), max_count: u16::MAX, max_count_expr: None,
+                destination: LibrarySearchDestination::LibraryTop,
+                reveal: true, ordered: true, exile_free_cast_this_turn: false,
+            }, CASTER, n);
+            let mut order = game.state.library_objects(CASTER).unwrap();
+            order.sort_unstable();
+            order.truncate(2);
+            let public = order.clone();
+            order.reverse();
+            let answer = choose(&game, CASTER, &order);
+            let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            restored.submit(&answer).unwrap();
+            let after = Game::restore(catalog.clone(), restored.snapshot()).unwrap();
+            assert_eq!(after.state.scry_candidates(CASTER, order.len()).unwrap(), order);
+            assert!(order.iter().all(|&card| after.state.library_known_to(CASTER, card)
+                && !after.state.library_known_to(OPPONENT, card)));
+            let mut reveals = vec![];
+            let mut shuffles = 0;
+            for event in events::events_after(&after.state, events::EventId(0)) {
+                match &event.kind {
+                    EventKind::SelectedLibraryRevealed { owner, contents } if *owner == CASTER => {
+                        assert_eq!(shuffles, 0);
+                        reveals.extend(contents.iter().map(|face| face.object));
+                    }
+                    EventKind::LibraryShuffled { owner } if *owner == CASTER => shuffles += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!(reveals, public);
+            assert_eq!(shuffles, 1);
+        }
+    }
+
+    #[test]
+    fn dynamic_search_restore_rejects_modified_bound_and_excess_choice() {
+        let (catalog, mut game) = pending(LibrarySelection::SearchLibrary {
+            filter: filter(), max_count: u16::MAX, max_count_expr: Some(AmountExpr::Fixed(1)),
+            destination: LibrarySearchDestination::Hand,
+            reveal: true, ordered: false, exile_free_cast_this_turn: false,
+        }, CASTER, 2);
+        let cards = game.state.library_objects(CASTER).unwrap();
+        let too_many = choose(&game, CASTER, &cards);
+        assert_eq!(rejected(&mut game, &too_many).code, ErrorCode::InvalidSelection);
+        let held = game.snapshot();
+        let mut restored = Game::restore(catalog.clone(), held.clone()).unwrap();
+        let answer = choose(&restored, CASTER, &cards[..1]);
+        restored.submit(&answer).unwrap();
+        assert_eq!(restored.state.objects_in(CASTER, Zone::Hand).len(), 1);
+        let raw = serde_json::to_string(&held).unwrap();
+        let changed = raw.replace(r#""resolved_max_count":1"#, r#""resolved_max_count":2"#);
+        assert_ne!(raw, changed);
+        assert!(Game::restore(catalog, serde_json::from_str(&changed).unwrap()).is_err());
+    }
+
+    #[test]
+    fn targeted_search_restores_the_target_as_chooser_and_entry_controller() {
+        for select in [false, true] {
+            let (catalog, game) = pending(LibrarySelection::SearchTargetedLibrary {
+                filter: filter(), min_count: 0, max_count: 1,
+                destination: LibrarySearchDestination::BattlefieldTapped,
+                reveal: false, library_player_slot: Some(0), name_target_slot: None,
+                actor_is_library_player: true,
+            }, OPPONENT, 1);
+            let cards = game.state.library_objects(OPPONENT).unwrap();
+            let answer = choose(&game, OPPONENT, if select { &cards } else { &[] });
+            let mut restored = Game::restore(catalog, game.snapshot()).unwrap();
+            restored.submit(&answer).unwrap();
+            let card = restored.state.card(cards[0].id).unwrap();
+            if select {
+                assert_eq!(card.zone, Zone::Battlefield);
+                assert!(card.tapped);
+                assert_eq!(card.controller, OPPONENT);
+            } else {
+                assert_eq!(card.zone, Zone::Library);
+            }
+            let shuffled: Vec<_> = events::events_after(&restored.state, events::EventId(0))
+                .iter().filter_map(|event| match &event.kind {
+                    EventKind::LibraryShuffled { owner } => Some(*owner),
+                    _ => None,
+                }).collect();
+            assert_eq!(shuffled, [OPPONENT]);
+        }
+    }
 }

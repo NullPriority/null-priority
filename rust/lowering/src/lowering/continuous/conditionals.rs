@@ -797,6 +797,7 @@ fn lower_group_member_handler(
                 }
                 (HANDLER_ATTACHED, 1) => {
                     if !is_attached_source(ctx)? {
+                        crate::lowering::bestow_granted::reject_role_token_host_ability(ability)?;
                         return Err(LoweringError::native(
                             "unsupported attached characteristic descriptor or attachment form",
                         ));

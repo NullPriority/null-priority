@@ -172,6 +172,9 @@ pub(super) fn lower_untap(
     if ctx.schema_version < 6 {
         return Err(err("untap requires schema version 6+"));
     }
+    if map.contains_key("extra_combat_after_untap") {
+        return crate::lowering::tap_state::lower_untap_extra_combat_after_untap(map, targets);
+    }
     if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
         return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
@@ -1140,5 +1143,53 @@ mod tests {
         let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
         ctx_v5.current_ability = Some(&ab);
         assert!(lower_tap_base(&ctx_v5, &valid, &targets, &mut derivs).is_err());
+    }
+
+    #[test]
+    fn lower_untap_extra_combat_after_untap_v8_lowers_and_fails_closed() {
+        use _np_rules_native::game::artifacts::instruction::{
+            ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
+        };
+
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("creature.attacks", "battlefield");
+        let mut ctx_v6 = LoweringContext::new(&record, &program, 6);
+        ctx_v6.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+        let valid = parse_obj(json!({
+            "op": "untap",
+            "extra_combat_after_untap": {
+                "schema_version": 8,
+                "first_combat_equipped_attacker": {
+                    "kind": "source_attachment",
+                    "relation": "equipped_object",
+                    "required_card_type": "creature",
+                    "schema_version": 1
+                }
+            }
+        }));
+        assert_eq!(
+            lower_untap(&ctx_v6, &valid, &[], &mut derivs).unwrap(),
+            Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::EquippedCreature,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterFirstOwnCombat,
+                    rider: ExtraCombatRider::None,
+                }
+            }
+        );
+
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(lower_untap(&ctx_v5, &valid, &[], &mut derivs).is_err());
+
+        let unknown_sv = parse_obj(json!({
+            "op": "untap",
+            "extra_combat_after_untap": {
+                "schema_version": 99,
+                "first_combat_equipped_attacker": true
+            }
+        }));
+        assert!(lower_untap(&ctx_v6, &unknown_sv, &[], &mut derivs).is_err());
     }
 }

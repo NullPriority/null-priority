@@ -495,6 +495,7 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         switch_pt: false,
         copy_values: None,
         copy_timestamp: None,
+        grants_enchant_creature: false,
     });
     assert_eq!(
         validate_journal(&state, &catalog).unwrap_err().code,
@@ -526,6 +527,7 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         switch_pt: false,
         copy_values: None,
         copy_timestamp: None,
+        grants_enchant_creature: false,
     };
     let mut unsupported = serde_json::to_value(entry).unwrap();
     unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
@@ -580,6 +582,7 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         switch_pt: false,
         copy_values: None,
         copy_timestamp: None,
+        grants_enchant_creature: false,
     };
     state.continuous_effects.push(entry);
     assert_eq!(

@@ -1120,7 +1120,9 @@ fn verified_stack_spell_receipt<'a>(
             ability.id == paid.ability
                 && matches!(
                     ability.kind,
-                    AbilityKind::Spell | AbilityKind::OverloadedSpell { .. }
+                    AbilityKind::Spell
+                        | AbilityKind::OverloadedSpell { .. }
+                        | AbilityKind::CleavedSpell { .. }
                 )
         })
         .ok_or(EventError::Invalid(
@@ -2112,6 +2114,13 @@ fn apply_battlefield_entry_counter_modifiers(
             "entry counter modifier source has no loaded definition",
         ))?;
         for ability in &source_definition.abilities {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                source_definition,
+                &ability.id,
+            ) {
+                continue;
+            }
             let AbilityKind::Entry {
                 rule:
                     EntryRule::ModifiesEntryCounters {

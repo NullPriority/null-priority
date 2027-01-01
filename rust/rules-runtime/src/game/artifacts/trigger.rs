@@ -34,11 +34,13 @@ pub enum TriggerEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         intervening: Option<crate::game::events::InterveningCondition>,
     },
-    /// Closed v6 filtered `creature.dies` observer trigger descriptor (K1/K3/K4/K5).
+    /// Closed v6 filtered `creature.dies` observer trigger descriptor (K1/K3/K4/K5 + Wave 9).
     DiesObserverFiltered {
         #[serde(default = "default_battlefield_roster")]
         source: crate::game::events::SourceRoster,
         filter: crate::game::events::death_observers::DiesObserverFilter,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intervening: Option<crate::game::events::InterveningCondition>,
     },
     /// Closed v6 filtered `spell.cast` observer trigger descriptor (Heroic and
     /// `caster_spell_number` shapes).
@@ -395,15 +397,30 @@ impl TriggerEvent {
                     })
                     && intervening.as_ref().is_none_or(|c| c.validate().is_ok())
             }
-            Self::DiesObserverFiltered { source, filter } => {
+            Self::DiesObserverFiltered {
+                source,
+                filter,
+                intervening,
+            } => {
                 use crate::game::events::death_observers::DiesSubjectFilter;
-                use crate::game::events::SourceRoster;
+                use crate::game::events::{InterveningCondition, SourceRoster};
+                let intervening_ok = intervening.as_ref().is_none_or(|cond| {
+                    cond.validate().is_ok()
+                        && match cond {
+                            InterveningCondition::SourceInZone { zone }
+                            | InterveningCondition::SourceHasTypes { zone, .. } => {
+                                *zone == source.zone()
+                            }
+                            _ => false,
+                        }
+                });
                 matches!(source, SourceRoster::Battlefield | SourceRoster::Graveyard)
                     && (!matches!(
                         filter.subject,
                         DiesSubjectFilter::AttachedToSource | DiesSubjectFilter::SelfIncarnation
                     ) || *source == SourceRoster::Battlefield)
                     && filter.validate().is_ok()
+                    && intervening_ok
             }
             Self::SpellCastObserved {
                 caster,
@@ -708,6 +725,7 @@ mod tests {
                 subject: DiesSubjectFilter::AttachedToSource,
                 ..DiesObserverFilter::default()
             },
+            intervening: None,
         };
         assert!(valid.requires_v6());
         assert!(valid.is_closed());
@@ -728,6 +746,7 @@ mod tests {
                     owner: DiesOwnerRelation::SourceOwner,
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             }
         );
 
@@ -738,6 +757,7 @@ mod tests {
                 owner: DiesOwnerRelation::SourceOwner,
                 ..DiesObserverFilter::default()
             },
+            intervening: None,
         };
         assert!(gy_owner.is_closed());
 
@@ -751,6 +771,7 @@ mod tests {
                     subject,
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             };
             assert!(gy_invalid.requires_v6());
             assert!(!gy_invalid.is_closed());
@@ -763,6 +784,7 @@ mod tests {
                 owner: DiesOwnerRelation::SourceOwner,
                 ..DiesObserverFilter::default()
             },
+            intervening: None,
         };
         assert!(command_owner.requires_v6());
         assert!(!command_owner.is_closed());
@@ -771,6 +793,7 @@ mod tests {
         let empty = TriggerEvent::DiesObserverFiltered {
             source: SourceRoster::Battlefield,
             filter: DiesObserverFilter::default(),
+            intervening: None,
         };
         assert!(empty.requires_v6());
         assert!(!empty.is_closed());

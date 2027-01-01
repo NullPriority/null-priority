@@ -740,6 +740,7 @@ pub fn lower_continuous(
                 }
                 (HANDLER_ATTACHED, 1) => {
                     if !is_attached_source(ctx)? {
+                        super::bestow_granted::reject_role_token_host_ability(ability)?;
                         return Err(LoweringError::native(
                             "unsupported attached characteristic descriptor or attachment form",
                         ));

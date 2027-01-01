@@ -61,6 +61,21 @@ pub(super) enum TurnBoundary {
     Departed(TurnEntry),
 }
 
+/// Turn-scoped combat phase skip grant (Moment of Silence, False Peace,
+/// Empty City Ruse) kept separate from `BoundarySkipEntry` so standalone
+/// `BoundarySkipQueue` records stay unchanged.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScopedCombatSkip {
+    pub(crate) id: u64,
+    pub(crate) player: SeatId,
+    pub(crate) scope: crate::game::artifacts::instruction::TurnSkipScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) active_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source: Option<TurnGrantSource>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TurnAgenda {
@@ -75,6 +90,12 @@ pub(crate) struct TurnAgenda {
     // Most recently granted extra turn lives at the end and is consumed first.
     extra: Vec<TurnEntry>,
     skips: BTreeMap<SeatId, TurnSkip>,
+    #[serde(default, skip_serializing_if = "BoundarySkipQueue::is_pristine")]
+    boundary_skips: BoundarySkipQueue,
+    #[serde(default, skip_serializing_if = "super::types::is_zero_u64")]
+    next_scoped_skip: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scoped_combat_skips: Vec<ScopedCombatSkip>,
 }
 
 impl TurnAgenda {
@@ -106,6 +127,9 @@ impl TurnAgenda {
             reversals: 0,
             extra: Vec::new(),
             skips: BTreeMap::new(),
+            boundary_skips: BoundarySkipQueue::default(),
+            next_scoped_skip: 0,
+            scoped_combat_skips: Vec::new(),
         })
     }
 
@@ -146,7 +170,17 @@ impl TurnAgenda {
     }
 
     pub(super) fn has_owner_grants(&self, owner: SeatId) -> bool {
-        self.skips.contains_key(&owner) || self.extra.iter().any(|entry| entry.player == owner)
+        self.skips.contains_key(&owner)
+            || self.extra.iter().any(|entry| entry.player == owner)
+            || self
+                .boundary_skips
+                .entries()
+                .iter()
+                .any(|entry| entry.player == owner)
+            || self
+                .scoped_combat_skips
+                .iter()
+                .any(|entry| entry.player == owner)
     }
 
     pub(super) fn retire_owner(&mut self, owner: SeatId) -> (Vec<TurnEntryId>, Option<u64>) {
@@ -159,7 +193,104 @@ impl TurnAgenda {
             false
         });
         retired.reverse();
+        self.boundary_skips.retire_owner(owner);
+        self.scoped_combat_skips
+            .retain(|entry| entry.player != owner);
         (retired, self.skips.remove(&owner).map(|grant| grant.id))
+    }
+
+    pub(super) fn schedule_boundary_skip(
+        &mut self,
+        player: SeatId,
+        boundary: SkippableBoundary,
+        count: u32,
+        source: Option<TurnGrantSource>,
+        is_live: impl Fn(SeatId) -> bool,
+    ) -> Result<u64, Error> {
+        if boundary == SkippableBoundary::NextTurn {
+            return Err(invalid_state(
+                "Whole-turn skips use TurnAgenda::schedule_skip",
+            ));
+        }
+        self.boundary_skips
+            .schedule(player, boundary, count, source, is_live)
+    }
+
+    pub(super) fn schedule_scoped_combat_skip(
+        &mut self,
+        player: SeatId,
+        scope: crate::game::artifacts::instruction::TurnSkipScope,
+        turn_number: u64,
+        source: Option<TurnGrantSource>,
+        is_live: impl Fn(SeatId) -> bool,
+    ) -> Result<u64, Error> {
+        use crate::game::artifacts::instruction::TurnSkipScope;
+        validate_skip_request(player, 1, source.as_ref(), is_live)?;
+        let active_turn = match scope {
+            TurnSkipScope::ThisTurn | TurnSkipScope::AllOfThisTurn => Some(turn_number),
+            TurnSkipScope::AllOfNextTurn => None,
+            TurnSkipScope::Next => {
+                return Err(invalid_state(
+                    "Unscoped skips use BoundarySkipQueue directly",
+                ));
+            }
+        };
+        let id = super::increment(self.next_scoped_skip, "Scoped combat skip identity exhausted")?;
+        self.next_scoped_skip = id;
+        self.scoped_combat_skips.push(ScopedCombatSkip {
+            id,
+            player,
+            scope,
+            active_turn,
+            source,
+        });
+        Ok(id)
+    }
+
+    pub(super) fn note_turn_began(&mut self, player: SeatId, turn_number: u64) {
+        use crate::game::artifacts::instruction::TurnSkipScope;
+        self.scoped_combat_skips.retain_mut(|entry| {
+            if let Some(bound) = entry.active_turn {
+                return bound >= turn_number;
+            }
+            if entry.scope == TurnSkipScope::AllOfNextTurn && entry.player == player {
+                entry.active_turn = Some(turn_number);
+            }
+            true
+        });
+    }
+
+    pub(super) fn consume_scheduled_boundary_skip(
+        &mut self,
+        player: SeatId,
+        boundary: SkippableBoundary,
+        turn_number: u64,
+    ) -> Result<Option<u64>, Error> {
+        use crate::game::artifacts::instruction::TurnSkipScope;
+        let pending = self.boundary_skips.pending_for(player, boundary);
+        let mut scoped = self.scoped_combat_skips.iter().enumerate().filter(|(_, entry)| {
+            boundary == SkippableBoundary::CombatPhase
+                && entry.player == player
+                && entry.active_turn == Some(turn_number)
+        });
+        let index = scoped.next().map(|(index, _)| index);
+        if pending.len() + usize::from(index.is_some()) > 1 || scoped.next().is_some() {
+            return Err(invalid_state(
+                "Competing scheduled skips require explicit replacement ordering",
+            ));
+        }
+        if let Some(index) = index {
+            let id = self.scoped_combat_skips[index].id;
+            if self.scoped_combat_skips[index].scope == TurnSkipScope::ThisTurn {
+                self.scoped_combat_skips.remove(index);
+            }
+            return Ok(Some(id));
+        }
+        let Some(id) = pending.first().map(|entry| entry.id) else {
+            return Ok(None);
+        };
+        self.boundary_skips.consume(id, player, boundary)?;
+        Ok(Some(id))
     }
 
     pub(super) fn consume_skip_for(&mut self, owner: SeatId) -> Result<Option<u64>, Error> {
@@ -394,6 +525,19 @@ impl TurnAgenda {
                 None,
                 &known,
                 &mut skip_ids,
+            )?;
+        }
+        self.boundary_skips.validate(&known)?;
+        let mut scoped_ids = BTreeSet::new();
+        for entry in &self.scoped_combat_skips {
+            validate_skip_record(
+                entry.id,
+                self.next_scoped_skip,
+                entry.player,
+                1,
+                entry.source.as_ref(),
+                &known,
+                &mut scoped_ids,
             )?;
         }
         Ok(())
@@ -943,6 +1087,38 @@ mod tests {
             .prepare_extra(seat, source(event), turn, |_| true)
             .unwrap();
         agenda.commit_extra(planned, EventId(event)).unwrap()
+    }
+
+    #[test]
+    fn scoped_combat_skip_binds_only_the_recipients_next_actual_turn() {
+        use crate::game::artifacts::instruction::TurnSkipScope;
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let mut agenda = TurnAgenda::from_ordinary(a, 1, EventId(1), EventId(2)).unwrap();
+        let combat = SkippableBoundary::CombatPhase;
+        let id = agenda
+            .schedule_scoped_combat_skip(b, TurnSkipScope::AllOfNextTurn, 1, Some(source(3)), |_| true)
+            .unwrap();
+        agenda.note_turn_began(a, 2);
+        assert_eq!(agenda.consume_scheduled_boundary_skip(a, combat, 2).unwrap(), None);
+        agenda.note_turn_began(b, 3);
+        for _ in 0..2 {
+            assert_eq!(agenda.consume_scheduled_boundary_skip(b, combat, 3).unwrap(), Some(id));
+        }
+        agenda.note_turn_began(b, 4);
+        assert_eq!(agenda.consume_scheduled_boundary_skip(b, combat, 4).unwrap(), None);
+    }
+
+    #[test]
+    fn competing_boundary_skips_leave_both_grants_pending() {
+        let a = SeatId(0);
+        let mut agenda = TurnAgenda::from_ordinary(a, 1, EventId(1), EventId(2)).unwrap();
+        let draw = SkippableBoundary::DrawStep;
+        for id in 3..=4 {
+            agenda.schedule_boundary_skip(a, draw, 1, Some(source(id)), |_| true).unwrap();
+        }
+        let before = agenda.clone();
+        assert!(agenda.consume_scheduled_boundary_skip(a, draw, 1).is_err());
+        assert_eq!(agenda, before);
     }
 
     #[test]

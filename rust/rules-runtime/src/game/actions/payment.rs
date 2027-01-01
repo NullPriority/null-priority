@@ -223,6 +223,7 @@ impl Price {
 
 #[derive(Debug)]
 pub(super) struct PaymentPlan {
+    pub scope: SpendScope,
     pub steps: Vec<FundingStep>,
     pub remaining: ManaPool,
     pub spent: ManaPool,
@@ -764,16 +765,13 @@ impl<'a> PaymentWindow<'a> {
             [0; 6]
         };
         let start = if catalog.schema_version() >= 6 {
-            let snow_all = state.snow_pool(player.id, true).map_err(Error::from)?;
             let snow_unrestricted = state.snow_pool(player.id, false).map_err(Error::from)?;
-            let snow_creature_only =
-                std::array::from_fn(|c| snow_all[c].saturating_sub(snow_unrestricted[c]));
+            let (eligible, eligible_snow) = state.eligible_restricted_mana(
+                player.id, &|rule| scope.permits_restriction(rule),
+            ).map_err(Error::from)?;
             Funds::from_pool_with_snow(
-                player.mana,
-                restricted,
-                snow_unrestricted,
-                snow_creature_only,
-            )?
+                player.mana, restricted, snow_unrestricted, eligible_snow,
+            )?.bind_scope(scope, eligible)?
         } else {
             Funds::from_pool(player.mana, restricted)?
         };
@@ -835,8 +833,8 @@ impl<'a> PaymentWindow<'a> {
             if maximum > minimum {
                 slots.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
             }
-            if self.scope.allows_restricted()
-                && (self.start.has_restricted() || funding::includes_restricted(&self.groups))
+            if self.start.has_eligible_restricted(self.scope)
+                || funding::includes_eligible_restricted(&self.groups, self.scope)
             {
                 let limit = self.upper[color].min(minimum + self.price.flexible_generic());
                 if limit > 0 {
@@ -885,6 +883,7 @@ impl<'a> PaymentWindow<'a> {
             .balances(pool, &intent)
             .ok_or_else(|| invalid("The payment does not cover the exact cost and reserve"))?;
         Ok(PaymentPlan {
+            scope: self.scope,
             steps,
             remaining: checked_pool(remaining)?,
             spent: allocation.total,

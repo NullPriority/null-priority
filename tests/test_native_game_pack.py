@@ -56,7 +56,7 @@ class NativeGamePackTests(TestCase):
         self.assertEqual("Zither", drifted.for_ability(creature).current_face.face_id)
         with self.assertRaisesRegex(PackError, "unambiguous"):
             drifted.for_ability(spell)
-        with self.assertRaisesRegex(PackError, "unsupported printed card form"):
+        with self.assertRaisesRegex(PackError, r"unsupported printed card layout or face structure \('prepare'\)"):
             lower_card(record, program, context=ctx)
 
     def test_merge_native_inputs_preserves_deck_order_and_deduplicates_exact_cards(self):
@@ -96,8 +96,14 @@ class NativeGamePackTests(TestCase):
         effect = {"op": "damage", "source": "$source", "target": "$target.0", "amount": 3}
         self.assertEqual({"op": "damage", "target": 0, "amount": 3}, _lower_effect(effect, _targets(ANY_TARGET)))
         self.assertEqual(["creature"], _targets(ONE_CREATURE))
+        # Unspecified cardinality, a non-singleton legacy damageable domain,
+        # and a multi-creature group must each fail at their own boundary.
         with self.assertRaisesRegex(PackError, "one exact declared occurrence"):
+            _targets({key: value for key, value in ANY_TARGET.items() if key != "count"})
+        with self.assertRaisesRegex(PackError, "Unsupported target schema fields"):
             _targets({**ANY_TARGET, "count": 2})
+        with self.assertRaisesRegex(PackError, "Multi-target schema requires grouped target lowering"):
+            _targets({**ONE_CREATURE, "count": 2})
         for changed in ({**effect, "amount": True}, {**effect, "source": "$target.0"},
                         {**effect, "target": "$target.1"}, {**effect, "preventable": False}):
             with self.assertRaisesRegex(PackError, "damage"):

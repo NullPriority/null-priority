@@ -587,7 +587,11 @@ fn has_battlefield_top_library_land_permission(
             continue;
         };
         if active.programs.iter().any(|program| {
-            matches!(
+            crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) && matches!(
                 &program.kind,
                 AbilityKind::CastPermission {
                     permission: CastPermission::PlayFromTopOfLibrary { filter }
@@ -619,6 +623,13 @@ fn collect_own_graveyard_land_permissions(
             continue;
         };
         for program in active.programs {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) {
+                continue;
+            }
             if matches!(
                 &program.kind,
                 AbilityKind::StaticActionPermission {

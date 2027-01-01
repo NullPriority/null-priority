@@ -714,6 +714,24 @@ impl<'a> Binding<'a> {
                     .collect())
             }
             RecipientRef::ContextPlayer => self.context_player(),
+            RecipientRef::OccurrenceController => Ok(
+                bindings::occurrence_controller(self.state, self.entry)?
+                    .into_iter()
+                    .map(Recipient::Player)
+                    .collect(),
+            ),
+            RecipientRef::ContextPlayerOpponents => Ok(
+                bindings::bound_player_set(self.state, self.entry, recipient)?
+                    .into_iter()
+                    .map(Recipient::Player)
+                    .collect(),
+            ),
+            RecipientRef::BattlefieldControllers { predicate } => Ok(
+                bindings::battlefield_controllers(self.state, self.catalog, self.entry, predicate)?
+                    .into_iter()
+                    .map(Recipient::Player)
+                    .collect(),
+            ),
             RecipientRef::TargetControllers { group } => Ok(
                 bindings::target_group_controllers(self.state, self.entry, *group)?
                     .into_iter()
@@ -925,6 +943,30 @@ impl<'a> Binding<'a> {
     }
 }
 
+/// A legal first target keeps the ability on the stack, but cannot make
+/// an illegal second target a valid destruction recipient (CR 608.2b).
+fn linked_permanent_is_legal(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    player: SeatId,
+    requirement: &crate::game::artifacts::TargetRequirement,
+    permanent: ObjectRef,
+) -> Result<bool, Error> {
+    if !state.object(permanent).is_ok_and(|card| {
+        card.zone == Zone::Battlefield && !card.phased_out && card.controller == player
+    }) {
+        return Ok(false);
+    }
+    crate::game::actions::target_is_legal(
+        state,
+        catalog,
+        bindings::target_context(entry),
+        requirement,
+        &Target::Object { object: permanent },
+    )
+}
+
 pub(super) fn destruction_proposals(
     state: &State,
     catalog: &Catalog,
@@ -933,6 +975,32 @@ pub(super) fn destruction_proposals(
 ) -> Result<Vec<ZoneProposal>, Error> {
     if !batch.has_closed_recipients() {
         return Err(invalid_state("destruction lacks a supported object scope"));
+    }
+    // Only recheck at the first instruction. The comparison qualified the
+    // opponent at activation and is intentionally not a resolution condition.
+    if entry.instruction == 0
+        && matches!(batch.recipients, RecipientRef::AnnouncedTarget { slot: 1 })
+        && let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        && let [player_group, permanent_group] = ability.target_groups.as_slice()
+        && player_group.activation_opponent_comparison.is_some()
+        && permanent_group.same_player_group == Some(player_group.id)
+    {
+        let declared = bindings::declared_target_groups(entry)?;
+        let [Target::Player { seat }] = crate::game::actions::bound_group(
+            declared, &entry.object.targets, player_group.id,
+        )? else {
+            return Err(invalid_state("linked destruction lacks its opponent"));
+        };
+        let [Target::Object { object }] = crate::game::actions::bound_group(
+            declared, &entry.object.targets, permanent_group.id,
+        )? else {
+            return Err(invalid_state("linked destruction lacks its permanent"));
+        };
+        if !linked_permanent_is_legal(
+            state, catalog, entry, *seat, &permanent_group.requirement, *object,
+        )? {
+            return Ok(Vec::new());
+        }
     }
     let objects = Binding::new(state, catalog, entry)
         .bind_objects(&batch.recipients, "destruction cannot move a player")?;
@@ -1315,6 +1383,30 @@ mod tests {
     }
 
     #[test]
+    fn tap_controller_damage_follows_the_same_permanent_after_control_changes() {
+        use crate::game::events::{CommittedTapCause, DamageTarget, EventKind};
+
+        let (catalog, mut state, source, creature) = setup();
+        let mut before = crate::game::layers::current_characteristics(&state, &catalog, creature)
+            .unwrap().unwrap();
+        // Earlier tap under CASTER, same incarnation currently controlled by OPPONENT.
+        before.controller = CASTER;
+        let event = events::emit(&mut state, EventKind::TapChanged {
+            before,
+            tapped: true,
+            cause: CommittedTapCause::Effect,
+            payment: None,
+        }).unwrap();
+        let mut entry = make_entry(source, Vec::new());
+        entry.trigger_context = TriggerContext::Tap { event };
+        let binding = Binding::new(&state, &catalog, &entry);
+        assert_eq!(binding.bind_damage_targets(&[RecipientRef::OccurrenceController]).unwrap(),
+                   vec![DamageTarget::Player(OPPONENT)]);
+        assert_eq!(binding.bind_damage_targets(&[RecipientRef::ContextPlayer]).unwrap(),
+                   vec![DamageTarget::Player(CASTER)]);
+    }
+
+    #[test]
     fn context_player_resolves_occurrence_players_and_skips_departed_seats() {
         let (catalog, mut state, stack_source, creature) = setup();
         let recipient = RecipientRef::ContextPlayer;
@@ -1419,6 +1511,29 @@ mod tests {
             .bind_players(&recipient, "context player")
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn linked_destruction_rechecks_controller_and_individual_creature_eligibility() {
+        use crate::game::artifacts::{ObjectPredicate, TargetRequirement};
+        let (catalog, state, source, creature) = setup();
+        let entry = make_entry(source, vec![
+            Target::Player { seat: OPPONENT }, Target::Object { object: creature }
+        ]);
+        let requirement = |excluded| TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Creature],
+                colors_none: vec![excluded],
+                ..ObjectPredicate::default()
+            },
+        };
+        let legal = |seat, excluded| super::linked_permanent_is_legal(
+            &state, &catalog, &entry, seat, &requirement(excluded), creature,
+        ).unwrap();
+        assert!(legal(OPPONENT, ManaColor::Black));
+        assert!(!legal(CASTER, ManaColor::Black));
+        assert!(!legal(OPPONENT, ManaColor::Green));
     }
 
     #[test]

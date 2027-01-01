@@ -40,13 +40,21 @@ pub enum MillPlayer {
         slot: u8,
     },
     DefendingPlayer,
+    AttackingCreatureController,
+    TargetGroup {
+        group: u16,
+    },
 }
 
 impl MillPlayer {
     pub(crate) const fn requires_v6(self) -> bool {
         matches!(
             self,
-            Self::EventRecipient | Self::TargetCurrentController { .. } | Self::DefendingPlayer
+            Self::EventRecipient
+                | Self::TargetCurrentController { .. }
+                | Self::DefendingPlayer
+                | Self::AttackingCreatureController
+                | Self::TargetGroup { .. }
         )
     }
 
@@ -59,7 +67,9 @@ impl MillPlayer {
             | Self::AllActive
             | Self::Opponents
             | Self::EventRecipient
-            | Self::DefendingPlayer => None,
+            | Self::DefendingPlayer
+            | Self::AttackingCreatureController
+            | Self::TargetGroup { .. } => None,
         }
     }
 }
@@ -74,6 +84,47 @@ pub enum MillFollowup {
         maximum: u16,
         predicate: ObjectPredicate,
     },
+    /// Grant the controller permission to play each card committed to the
+    /// graveyard by this mill for the rest of the turn (CR 601.1a / 305.1).
+    PlayMilledThisTurn,
+    /// Put every Adventure card committed to the graveyard by this mill into
+    /// its controller's hand (CR 715.4).
+    AllAdventureMilledToHand,
+    /// Choose between `minimum` and `maximum` cards matching `predicate` from
+    /// the cards committed to the graveyard by this mill and put them onto the
+    /// battlefield (optionally tapped).
+    FilteredMilledToBattlefield {
+        minimum: u16,
+        maximum: u16,
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+        predicate: ObjectPredicate,
+    },
+    /// For each creature card committed to the graveyard by this mill, create
+    /// one copy of `token` under the controller's control.
+    TokenPerMilledCreature {
+        token: super::CardId,
+    },
+    /// Choose between `minimum` and `maximum` cards matching `predicate` from
+    /// the controller's graveyard (not restricted to the milled cards) and put
+    /// them onto the battlefield (optionally tapped).
+    ReturnFromOwnGraveyard {
+        minimum: u16,
+        maximum: u16,
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+        predicate: ObjectPredicate,
+    },
+    /// When at least one card is committed to the graveyard by this mill,
+    /// enqueue the wrapped `Operation::ReflexiveTrigger` (CR 603.12 / 701.13b).
+    ReflexiveWhenMilled {
+        trigger: Box<super::instruction::Operation>,
+    },
+    /// Optionally put up to one land card committed to the graveyard by this
+    /// mill into hand; if a Town card enters hand this way, gain `life_gain` life.
+    FilteredMilledToHandTownLife {
+        life_gain: u32,
+    },
 }
 
 impl MillFollowup {
@@ -83,6 +134,18 @@ impl MillFollowup {
                 minimum,
                 maximum,
                 predicate,
+            }
+            | Self::FilteredMilledToBattlefield {
+                minimum,
+                maximum,
+                predicate,
+                ..
+            }
+            | Self::ReturnFromOwnGraveyard {
+                minimum,
+                maximum,
+                predicate,
+                ..
             } => {
                 validate_positive_u16(*maximum, "mill followup maximum must be positive")
                     .map_err(invalid_artifact)?;
@@ -90,6 +153,32 @@ impl MillFollowup {
                     return Err(invalid_artifact("mill followup minimum exceeds maximum"));
                 }
                 validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
+            Self::PlayMilledThisTurn | Self::AllAdventureMilledToHand => Ok(()),
+            Self::TokenPerMilledCreature { token } => {
+                if token.is_empty() {
+                    return Err(invalid_artifact("mill followup token id must be non-empty"));
+                }
+                Ok(())
+            }
+            Self::ReflexiveWhenMilled { trigger } => {
+                if !matches!(
+                    trigger.as_ref(),
+                    super::instruction::Operation::ReflexiveTrigger { .. }
+                ) {
+                    return Err(invalid_artifact(
+                        "mill reflexive followup must wrap a reflexive_trigger operation",
+                    ));
+                }
+                trigger.as_ref().validate()
+            }
+            Self::FilteredMilledToHandTownLife { life_gain } => {
+                if *life_gain == 0 {
+                    return Err(invalid_artifact(
+                        "mill town-life followup life_gain must be positive",
+                    ));
+                }
+                Ok(())
             }
         }
     }
@@ -213,6 +302,11 @@ pub enum LibraryInstruction {
         player: MillPlayer,
         followup: MillFollowup,
     },
+    /// Each live player in target `group` simultaneously mills cards equal to
+    /// the number of cards currently in their own graveyard (CR 608.2g / 701.13).
+    MillTargetGroupEachGraveyard {
+        group: u16,
+    },
     /// Reveal the top card of the exploring permanent's controller's library.
     /// Lands go to hand; otherwise put a +1/+1 counter on the permanent and
     /// optionally put the card into the graveyard (CR 701.44).
@@ -255,6 +349,8 @@ pub enum LibraryInstruction {
         #[serde(default)]
         selection: RevealUntilSelection,
         stop_count: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_count_expr: Option<AmountExpr>,
         #[serde(default)]
         selected_destination: RevealUntilSelectedDestination,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -294,6 +390,7 @@ impl LibraryInstruction {
             Self::MillAndFollowup { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
             | Self::RevealUntil { .. }
             | Self::ExileTop { .. } => false,
@@ -322,6 +419,7 @@ impl LibraryInstruction {
             | Self::MillAndFollowup { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
             | Self::RevealUntil { .. }
             | Self::ExileTop { .. } => true,
@@ -350,11 +448,21 @@ impl LibraryInstruction {
             } => {
                 validate_positive_u16(count, "mill count must be positive")
                     .map_err(invalid_artifact)?;
-                let MillFollowup::FilteredMilledToHand { maximum, .. } = &followup;
-                if *maximum > count {
-                    return Err(invalid_artifact(
-                        "mill followup maximum exceeds mill count",
-                    ));
+                match &followup {
+                    MillFollowup::FilteredMilledToHand { maximum, .. }
+                    | MillFollowup::FilteredMilledToBattlefield { maximum, .. }
+                        if *maximum > count =>
+                    {
+                        return Err(invalid_artifact(
+                            "mill followup maximum exceeds mill count",
+                        ));
+                    }
+                    MillFollowup::FilteredMilledToHandTownLife { .. } if count < 1 => {
+                        return Err(invalid_artifact(
+                            "mill followup maximum exceeds mill count",
+                        ));
+                    }
+                    _ => {}
                 }
                 followup.validate()
             }
@@ -364,6 +472,14 @@ impl LibraryInstruction {
             } => {
                 amount.validate()?;
                 followup.validate()
+            }
+            Self::MillTargetGroupEachGraveyard { group } => {
+                if group != 0 {
+                    return Err(invalid_artifact(
+                        "mill target-group each-graveyard requires group 0",
+                    ));
+                }
+                Ok(())
             }
             Self::ExileTopAndPermit { count, .. } => {
                 validate_positive_u16(count, "impulse exile count must be positive")
@@ -404,17 +520,27 @@ impl LibraryInstruction {
             Self::RevealUntil {
                 predicate_groups,
                 stop_count,
+                stop_count_expr,
                 selected_destination,
                 entry_tapped,
                 remainder_destination,
                 remainder_order,
                 ..
             } => {
-                validate_positive_u16(
-                    stop_count,
-                    "reveal-until stop_count must be positive",
-                )
-                .map_err(invalid_artifact)?;
+                if let Some(expr) = stop_count_expr {
+                    if stop_count != 1 {
+                        return Err(invalid_artifact(
+                            "reveal-until dynamic stop_count_expr requires sentinel stop_count 1",
+                        ));
+                    }
+                    expr.validate()?;
+                } else {
+                    validate_positive_u16(
+                        stop_count,
+                        "reveal-until stop_count must be positive",
+                    )
+                    .map_err(invalid_artifact)?;
+                }
                 if predicate_groups.is_empty() {
                     return Err(invalid_artifact(
                         "reveal-until predicate_groups must be non-empty",

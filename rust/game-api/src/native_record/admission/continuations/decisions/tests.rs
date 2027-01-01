@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use _np_rules_native::game::events::ReplacementResumeKind;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, value::to_raw_value};
 
 use crate::decision::PriorityControl;
@@ -156,7 +157,8 @@ fn consume_synthetic_capability_and_reject_reuse() {
 
 #[test]
 fn reject_persisted_bearer_token_without_echo() {
-    let synthetic = "c_SYNTHETIC_SECRET_SHOULD_NOT_ECHO_999";
+    let fixture = format!("c_{}", URL_SAFE_NO_PAD.encode([17_u8; 32]));
+    let synthetic = fixture.as_str();
     let json = format!(
         r#"{{
             "game_id": "g-decisions-secret",
@@ -200,7 +202,8 @@ fn reject_capability_meta_anti_stale_consumed_and_extra_fields() {
     assert_eq!(meta.principal, "pilot:p1");
 
     // Raw token field rejected without echoing.
-    let synthetic = "c_SYNTHETIC_META_TOKEN_123";
+    let fixture = format!("c_{}", URL_SAFE_NO_PAD.encode([34_u8; 32]));
+    let synthetic = fixture.as_str();
     let with_token = to_raw_value(&serde_json::json!({
         "token": synthetic,
         "decision_id": "D2",

@@ -118,10 +118,46 @@ pub fn has_bestow_cast_permission(card: &CardDefinition, schema_version: u16) ->
         })
 }
 
+/// Returns `true` when `ctx` is schema-v6+ and its current printed face is a
+/// non-Aura Enchantment with the closed `manifest_card` + `manifest_aura_version: 1`
+/// ETB trigger (`manifest-top-attach-aura-v1`, e.g. Rageform, Cloudform, Lightform).
+pub fn is_manifest_aura_source(ctx: &LoweringContext<'_>) -> bool {
+    if ctx.schema_version < 6 {
+        return false;
+    }
+    let Some(face) = ctx.face else {
+        return false;
+    };
+    let (_supertypes, card_types, subtypes) = parse_type_line(&face.type_line);
+    let is_enchantment = card_types.iter().any(|t| t == "enchantment");
+    let already_aura = subtypes.iter().any(|s| s == "aura");
+    if !is_enchantment || already_aura {
+        return false;
+    }
+    ctx.program.abilities.iter().any(|ability| {
+        if !ctx.is_current_face(ability)
+            || is_role_synthetic_ability(ability)
+            || ability.event != "permanent.enter.self"
+            || ability.active_zone != "battlefield"
+            || ability.effects.len() != 1
+        {
+            return false;
+        }
+        let Some(effect) = ability.effects[0].as_object() else {
+            return false;
+        };
+        effect.len() == 4
+            && effect.get("op").and_then(Value::as_str) == Some("manifest_card")
+            && effect.get("mode").and_then(Value::as_str) == Some("top")
+            && effect.get("player").and_then(Value::as_str) == Some("$controller")
+            && effect.get("manifest_aura_version").and_then(Value::as_u64) == Some(1)
+    })
+}
+
 /// Replacement helper for `lowering/continuous.rs::is_attached_source`.
 ///
-/// Accepts Equipment, v3+ Aura, or v6+ Bestow faces. Never relaxes non-Bestow
-/// creatures, Role-token hosts, or Licids.
+/// Accepts Equipment, v3+ Aura and v6+ Bestow. A manifest ETB alone does not
+/// establish an admitted Aura source until face-down entry is supported.
 pub fn is_attached_or_bestow_source(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
     let face = ctx.face.ok_or_else(|| {
         LoweringError::native("continuous source requires its verified printed face")
@@ -132,6 +168,11 @@ pub fn is_attached_or_bestow_source(ctx: &LoweringContext<'_>) -> LoweringResult
     let aura = ctx.schema_version >= 3
         && card_types.iter().any(|t| t == "enchantment")
         && subtypes.iter().any(|s| s == "aura");
+    if !equipment && !aura && !is_bestow_source(ctx) && is_manifest_aura_source(ctx) {
+        return Err(LoweringError::native(
+            "attached grant needs an admitted manifest Aura entry with face-down precommit",
+        ));
+    }
     Ok(equipment || aura || is_bestow_source(ctx))
 }
 
@@ -522,6 +563,27 @@ mod tests {
             ..Default::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn manifest_trigger_does_not_authorize_an_attached_grant() {
+        let entry = AbilityIR {
+            ability_id: "trigger:front:n1".into(),
+            face_id: Some("front".into()),
+            event: "permanent.enter.self".into(),
+            active_zone: "battlefield".into(),
+            effects: vec![json!({
+                "op": "manifest_card", "mode": "top", "player": "$controller",
+                "manifest_aura_version": 1
+            })],
+            ..Default::default()
+        };
+        let (record, program) = single_face_program("form", "Enchantment", vec![entry]);
+        let ctx = make_ctx(&record, &program, 6);
+        assert!(is_manifest_aura_source(&ctx));
+        assert!(is_attached_or_bestow_source(&ctx).is_err());
+        let (record, program) = single_face_program("aura", "Enchantment — Aura", vec![]);
+        assert!(is_attached_or_bestow_source(&make_ctx(&record, &program, 6)).unwrap());
     }
 
     #[test]

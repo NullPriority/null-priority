@@ -656,9 +656,6 @@ mod native_turn_schedule_tests {
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }

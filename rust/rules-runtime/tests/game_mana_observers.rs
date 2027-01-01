@@ -1690,6 +1690,9 @@ fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }],
     };
@@ -2122,7 +2125,10 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
                 domain: QueryDomain::Graveyard {
                     scope: ZoneScope::Controller,
                 },
-                predicate: ObjectPredicate::default(),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
                 reduction: QueryReduction::Count,
             },
             read: ObjectRead::Current,
@@ -2193,7 +2199,7 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
                 "id": format!("{gy_card_id}:spell:front"),
                 "kind": { "kind": "spell" },
                 "targets": [],
-                "instructions": []
+                "instructions": [Operation::Draw { amount: 1 }]
             }],
             "source": { "oracle_source_hash": pin, "rulings_source_hash": pin, "card_program_fingerprint": pin, "commander_legal": true }
         }),
@@ -2352,7 +2358,14 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
     );
     pass(&mut zero_game);
     pass(&mut zero_game);
-    // No resolution payment hold; Zero Bear resolves without being countered.
+    // The zero cost creates no payment decision. Only the counterspell has
+    // resolved, so the original spell must still be on the stack.
+    let snapshot = zero_game.snapshot();
+    let remaining = stack(snapshot.state());
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, zero_bear_stack);
+    pass(&mut zero_game);
+    pass(&mut zero_game);
     assert_eq!(
         zero_game.snapshot().state().card(zero_bear.id).unwrap().zone,
         Zone::Battlefield
@@ -2390,7 +2403,11 @@ fn v6_skip_actor_untap_adds_mana_skips_one_untap_then_untaps_normally() {
             }
         }),
     )]);
-    let mut game = v6_game(Arc::clone(&catalog), &[(land_id, A, Zone::Battlefield)]);
+    let mut cards = vec![(land_id, A, Zone::Battlefield)];
+    for seat in [A, B] {
+        cards.extend([(land_id, seat, Zone::Library); 3]);
+    }
+    let mut game = v6_game(Arc::clone(&catalog), &cards);
     let land = object(&game, A, "Mogg Hollows");
     let ability = format!("{land_id}:mana:front:0");
     let mut state = game.snapshot().restore(&catalog).unwrap();
@@ -2428,38 +2445,45 @@ fn v6_skip_actor_untap_adds_mana_skips_one_untap_then_untaps_normally() {
     assert!(!receipt.preserves_ordinary_undo());
     assert_eq!(state.player(A).unwrap().mana, [0, 0, 0, 1, 0, 0]);
     assert!(state.card(land.id).unwrap().tapped);
-    assert_eq!(state.card(land.id).unwrap().next_untap_skip_steps, 1);
+    assert_eq!(state.card(land.id).unwrap().skip_untap_for, BTreeSet::from([A]));
 
-    // Restore mutated state into game and advance through player A's next two untap steps.
-    let encoded = serde_json::to_vec(&state).unwrap();
-    let mut snap = game.snapshot();
-    *snap.state_mut() = serde_json::from_slice(&encoded).unwrap();
+    // Use the normal activation path, then persist the pending untap skip.
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+        |_| Selection::default(),
+    );
+    let snap = game.snapshot();
+    assert_eq!(snap.state().card(land.id).unwrap().skip_untap_for, BTreeSet::from([A]));
+    assert_eq!(snap.state().player(A).unwrap().mana, [0, 0, 0, 1, 0, 0]);
     game = Game::restore(Arc::clone(&catalog), snap).unwrap();
 
-    // Advance until player A begins their next turn (first untap step consumes the skip).
-    let start_turn = game.snapshot().state().turn_sequence();
-    while game.snapshot().state().turn_sequence() == start_turn
-        || game.snapshot().state().active_player() != A
-    {
-        pass(&mut game);
-    }
+    // This fixture has two players, no extra turns, no attackers and no blockers.
+    let next_own_turn = |game: &mut Game| {
+        let expected = game.trusted_state().turn_sequence() + 2;
+        for _ in 0..64 {
+            if game.trusted_state().turn_sequence() == expected {
+                assert_eq!(game.trusted_state().active_player(), A);
+                return;
+            }
+            issue(
+                game,
+                |action| matches!(action, Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers),
+                |_| Selection::default(),
+            );
+        }
+        panic!("did not reach player A's expected turn {expected}");
+    };
+    next_own_turn(&mut game);
     let after_first = game.snapshot();
     assert!(
         after_first.state().card(land.id).unwrap().tapped,
         "land must stay tapped during controller's next untap step"
     );
-    assert_eq!(
-        after_first.state().card(land.id).unwrap().next_untap_skip_steps,
-        0
-    );
+    assert!(after_first.state().card(land.id).unwrap().skip_untap_for.is_empty());
 
     // Advance until player A begins the following turn (second untap step untaps normally).
-    let second_turn = after_first.state().turn_sequence();
-    while game.snapshot().state().turn_sequence() == second_turn
-        || game.snapshot().state().active_player() != A
-    {
-        pass(&mut game);
-    }
+    next_own_turn(&mut game);
     let after_second = game.snapshot();
     assert!(
         !after_second.state().card(land.id).unwrap().tapped,

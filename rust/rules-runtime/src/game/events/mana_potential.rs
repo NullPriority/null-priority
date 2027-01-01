@@ -171,6 +171,16 @@ fn record_output_potential(
                 independent[color.index()] = true;
             }
         }
+        ManaOutput::ChosenColorOption {
+            fixed_alternative, ..
+        } => {
+            if let Some(bundle) = fixed_alternative {
+                mark_bundle_colors(independent, *bundle);
+            }
+            if let Some(color) = state.chosen_color(land_ref) {
+                independent[color.index()] = true;
+            }
+        }
         ManaOutput::PublicBoard { color, .. }
         | ManaOutput::OpponentsAttackedThisTurn { color, .. } => {
             independent[color.index()] = true;

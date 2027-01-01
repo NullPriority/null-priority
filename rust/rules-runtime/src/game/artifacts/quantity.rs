@@ -190,6 +190,7 @@ pub enum TurnMetric {
     PermanentsArrivedHand { scope: ZoneScope },
     CommittedCrime { scope: ZoneScope },
     CompletedDungeon { scope: ZoneScope },
+    PlayersWhoDiscarded,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -217,6 +218,19 @@ pub enum QueryDomain {
     ControllerLifeTotal,
     ControllerCommanderCastCount,
     PlayersAtOrBelowHalfStartingLife,
+    OpponentsWithMoreLands,
+    CreaturesAttackingController,
+    PlayersControllingMoreLands,
+    OpponentsBelowHalfStartingLife,
+    ControllerTransformedPermanents,
+    ControlledCreatureAuras,
+    ControllerUnspentMana,
+    AttachedObjectTotalCounters,
+    AttachedObjectManaValue,
+    OwnedCommandersMaxManaValue,
+    SourceLinkedExile,
+    LinkedOpponentHand,
+    Sum { terms: Vec<QueryQuantity> },
 }
 
 impl QueryDomain {
@@ -242,7 +256,20 @@ impl QueryDomain {
             | Self::OpponentPoisonCounters
             | Self::ControllerLifeTotal
             | Self::ControllerCommanderCastCount
-            | Self::PlayersAtOrBelowHalfStartingLife => None,
+            | Self::PlayersAtOrBelowHalfStartingLife
+            | Self::OpponentsWithMoreLands
+            | Self::CreaturesAttackingController
+            | Self::PlayersControllingMoreLands
+            | Self::OpponentsBelowHalfStartingLife
+            | Self::ControllerTransformedPermanents
+            | Self::ControlledCreatureAuras
+            | Self::ControllerUnspentMana
+            | Self::AttachedObjectTotalCounters
+            | Self::AttachedObjectManaValue
+            | Self::OwnedCommandersMaxManaValue
+            | Self::SourceLinkedExile
+            | Self::LinkedOpponentHand
+            | Self::Sum { .. } => None,
         }
     }
 
@@ -270,6 +297,7 @@ pub enum QueryReduction {
     MaximumManaValue,
     SumManaValue,
     DistinctManaValues,
+    NamedCounterTotal(CounterKind),
 }
 
 impl QueryReduction {
@@ -380,6 +408,18 @@ impl QueryQuantity {
                 | QueryDomain::ControllerLifeTotal
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
+                | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::CreaturesAttackingController
+                | QueryDomain::PlayersControllingMoreLands
+                | QueryDomain::OpponentsBelowHalfStartingLife
+                | QueryDomain::ControllerTransformedPermanents
+                | QueryDomain::ControlledCreatureAuras
+                | QueryDomain::ControllerUnspentMana
+                | QueryDomain::AttachedObjectTotalCounters
+                | QueryDomain::AttachedObjectManaValue
+                | QueryDomain::OwnedCommandersMaxManaValue
+                | QueryDomain::SourceLinkedExile
+                | QueryDomain::LinkedOpponentHand
         ) {
             return if self.reduction == QueryReduction::Count
                 && self.predicate == ObjectPredicate::default()
@@ -390,6 +430,29 @@ impl QueryQuantity {
                     "player scalar quantity domain requires a plain count and empty predicate",
                 ))
             };
+        }
+        if let QueryDomain::Sum { terms } = &self.domain {
+            if self.reduction != QueryReduction::Count
+                || self.predicate != ObjectPredicate::default()
+            {
+                return Err(unsupported(
+                    "sum quantity domain requires a plain count and empty predicate",
+                ));
+            }
+            if !(2..=8).contains(&terms.len()) {
+                return Err(unsupported(
+                    "sum quantity domain requires 2 to 8 additive terms",
+                ));
+            }
+            for term in terms {
+                if matches!(term.domain, QueryDomain::Sum { .. }) {
+                    return Err(unsupported(
+                        "sum quantity domain cannot nest another sum",
+                    ));
+                }
+                term.validate()?;
+            }
+            return Ok(());
         }
 
         self.predicate.validate()?;
@@ -494,6 +557,11 @@ impl QueryQuantity {
                         "library quantity cannot exclude the source object",
                     ));
                 }
+                if matches!(self.reduction, QueryReduction::NamedCounterTotal(_)) {
+                    return Err(unsupported(
+                        "named counter total reduction requires the battlefield domain",
+                    ));
+                }
                 if matches!(
                     self.reduction,
                     QueryReduction::Maximum(_)
@@ -517,17 +585,36 @@ impl QueryQuantity {
             | QueryDomain::OpponentPoisonCounters
             | QueryDomain::ControllerLifeTotal
             | QueryDomain::ControllerCommanderCastCount
-            | QueryDomain::PlayersAtOrBelowHalfStartingLife => unreachable!("handled above"),
+            | QueryDomain::PlayersAtOrBelowHalfStartingLife
+            | QueryDomain::OpponentsWithMoreLands
+            | QueryDomain::CreaturesAttackingController
+            | QueryDomain::PlayersControllingMoreLands
+            | QueryDomain::OpponentsBelowHalfStartingLife
+            | QueryDomain::ControllerTransformedPermanents
+            | QueryDomain::ControlledCreatureAuras
+            | QueryDomain::ControllerUnspentMana
+            | QueryDomain::AttachedObjectTotalCounters
+            | QueryDomain::AttachedObjectManaValue
+            | QueryDomain::OwnedCommandersMaxManaValue
+            | QueryDomain::SourceLinkedExile
+            | QueryDomain::LinkedOpponentHand
+            | QueryDomain::Sum { .. } => unreachable!("handled above"),
         }
     }
 
     pub fn requires_v4(&self) -> bool {
+        if let QueryDomain::Sum { terms } = &self.domain {
+            return terms.iter().any(QueryQuantity::requires_v4);
+        }
         self.domain == QueryDomain::ControllerHandCount
             || matches!(self.reduction, QueryReduction::Sum(_))
             || self.predicate.requires_v4()
     }
 
     pub fn requires_v5(&self) -> bool {
+        if let QueryDomain::Sum { terms } = &self.domain {
+            return terms.iter().any(QueryQuantity::requires_v5);
+        }
         self.reduction == QueryReduction::MaximumNameCount || self.predicate.requires_v5()
     }
 
@@ -544,11 +631,15 @@ impl QueryQuantity {
                     | QueryReduction::MaximumManaValue
                     | QueryReduction::SumManaValue
                     | QueryReduction::DistinctManaValues
+                    | QueryReduction::NamedCounterTotal(_)
             )
             || self.predicate.requires_v6()
     }
 
     pub fn needs_completed_stats(&self) -> bool {
+        if let QueryDomain::Sum { terms } = &self.domain {
+            return terms.iter().any(QueryQuantity::needs_completed_stats);
+        }
         self.predicate.needs_completed_facts()
             || matches!(self.domain, QueryDomain::SourceStat { .. })
             || matches!(
@@ -598,6 +689,9 @@ pub enum BoundAmountRef {
     CommittedCastManaValue,
     CommittedCastXValue,
     CommittedEventAmount,
+    /// Distinct colors of mana (W/U/B/R/G, excluding colorless per CR 105.4)
+    /// spent to cast the resolving spell (converge / *Sweep the Skies*).
+    CastManaColorCount,
     TargetCharacteristic {
         slot: u8,
         characteristic: PaidObjectCharacteristic,
@@ -609,8 +703,14 @@ pub enum BoundAmountRef {
     TargetPlayerHandCount {
         slot: u8,
     },
+    TargetPlayerGraveyardCount {
+        slot: u8,
+    },
     CounterTargetManaValue,
     CounterTargetPaidMana,
+    ContextPlayerHandCount,
+    ContextPlayerNoncreatureSpellsCastThisTurn,
+    ContextPlayerNonattackingCreatures,
 }
 
 /// Rounding direction for integer division in `AmountArithmetic` (CR 107.1a).
@@ -764,6 +864,9 @@ pub enum AmountExpr {
         divisor: u32,
         rounding: RoundingMode,
     },
+    ContextPlayerQuery {
+        predicate: ObjectPredicate,
+    },
 }
 
 impl AmountExpr {
@@ -775,7 +878,8 @@ impl AmountExpr {
             Self::Fixed(_)
             | Self::SourceStat { .. }
             | Self::Captured(_)
-            | Self::FractionOfSubject { .. } => false,
+            | Self::FractionOfSubject { .. }
+            | Self::ContextPlayerQuery { .. } => false,
         }
     }
 
@@ -786,7 +890,8 @@ impl AmountExpr {
             Self::Fixed(_)
             | Self::SourceStat { .. }
             | Self::Captured(_)
-            | Self::FractionOfSubject { .. } => false,
+            | Self::FractionOfSubject { .. }
+            | Self::ContextPlayerQuery { .. } => false,
         }
     }
 
@@ -797,10 +902,15 @@ impl AmountExpr {
                 | BoundAmountRef::CommittedCastXValue
                 | BoundAmountRef::PaidEntryCopyCount
                 | BoundAmountRef::CommittedEventAmount
+                | BoundAmountRef::CastManaColorCount
                 | BoundAmountRef::SourceEntryX
                 | BoundAmountRef::TargetPlayerHandCount { .. }
+                | BoundAmountRef::TargetPlayerGraveyardCount { .. }
                 | BoundAmountRef::CounterTargetManaValue
                 | BoundAmountRef::CounterTargetPaidMana
+                | BoundAmountRef::ContextPlayerHandCount
+                | BoundAmountRef::ContextPlayerNoncreatureSpellsCastThisTurn
+                | BoundAmountRef::ContextPlayerNonattackingCreatures
                 | BoundAmountRef::EventObjectCharacteristic { .. }
                 | BoundAmountRef::PaidObject {
                     characteristic: PaidObjectCharacteristic::ManaValue,
@@ -808,7 +918,8 @@ impl AmountExpr {
                 },
             )
             | Self::Adjusted { .. }
-            | Self::FractionOfSubject { .. } => true,
+            | Self::FractionOfSubject { .. }
+            | Self::ContextPlayerQuery { .. } => true,
             Self::PublicQuery { quantity, .. } => quantity.requires_v6(),
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
         }
@@ -855,6 +966,9 @@ impl AmountExpr {
                 }
                 _ => {}
             },
+            Self::ContextPlayerQuery { predicate } => {
+                predicate.validate()?;
+            }
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => {}
         }
         Ok(())
@@ -881,7 +995,8 @@ impl AmountExpr {
             Self::SourceStat { .. }
             | Self::PublicQuery { .. }
             | Self::Captured(_)
-            | Self::FractionOfSubject { .. } => resolve_leaf(self),
+            | Self::FractionOfSubject { .. }
+            | Self::ContextPlayerQuery { .. } => resolve_leaf(self),
         }
     }
 }
@@ -2798,6 +2913,27 @@ mod tests {
                 scope: ZoneScope::Controller,
             }
         );
+
+        let discard_players_json = serde_json::to_string(&TurnMetric::PlayersWhoDiscarded).unwrap();
+        assert_eq!(discard_players_json, "\"players_who_discarded\"");
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&discard_players_json).unwrap(),
+            TurnMetric::PlayersWhoDiscarded
+        );
+    }
+
+    #[test]
+    fn target_player_graveyard_count_roundtrips_and_gates_v6() {
+        let expr = AmountExpr::Captured(BoundAmountRef::TargetPlayerGraveyardCount { slot: 0 });
+        assert!(expr.validate().is_ok());
+        assert!(!expr.requires_v4());
+        assert!(!expr.requires_v5());
+        assert!(expr.requires_v6());
+        let wire = serde_json::to_string(&expr).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&wire).unwrap(),
+            expr
+        );
     }
 
     #[test]
@@ -2821,6 +2957,18 @@ mod tests {
             (
                 QueryDomain::PlayersAtOrBelowHalfStartingLife,
                 "\"players_at_or_below_half_starting_life\"",
+            ),
+            (
+                QueryDomain::CreaturesAttackingController,
+                "\"creatures_attacking_controller\"",
+            ),
+            (
+                QueryDomain::PlayersControllingMoreLands,
+                "\"players_controlling_more_lands\"",
+            ),
+            (
+                QueryDomain::OpponentsWithMoreLands,
+                "\"opponents_with_more_lands\"",
             ),
         ] {
             assert_eq!(domain.expected_zone(), None);

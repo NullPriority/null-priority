@@ -598,6 +598,36 @@ impl TargetDivision {
     }
 }
 
+/// CR 115.1 / 601.2c / 608.2b scope for a paired permanent target sharing at least
+/// one card type with an earlier target group (*Legerdemain*, *Role Reversal*).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SharedPermanentTypeScope {
+    /// Shares at least one permanent type (Artifact, Battle, Creature, Enchantment, Land, Planeswalker).
+    Permanent,
+    /// Shares Artifact or Creature.
+    ArtifactOrCreature,
+}
+
+/// Paired shared-type constraint linking a later target group to an earlier one.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedPermanentTypeLink {
+    pub group: TargetGroupId,
+    pub scope: SharedPermanentTypeScope,
+}
+
+/// Activation-time opponent comparison checked only while choosing targets
+/// ("...as you activate this ability", *Keeper of the Mind/Dead/Light/Beasts/Flame*).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationOpponentComparison {
+    TwoMoreCardsInHand,
+    TwoFewerCreatureCards,
+    MoreLife,
+    MoreCreatures,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetGroup {
@@ -618,6 +648,10 @@ pub struct TargetGroup {
     pub different_from_groups: Vec<TargetGroupId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_player_group: Option<TargetGroupId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_permanent_type_group: Option<SharedPermanentTypeLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_opponent_comparison: Option<ActivationOpponentComparison>,
 }
 
 impl TargetGroup {
@@ -633,6 +667,8 @@ impl TargetGroup {
             globally_distinct: false,
             different_from_groups: Vec::new(),
             same_player_group: None,
+            shared_permanent_type_group: None,
+            activation_opponent_comparison: None,
         }
     }
 
@@ -669,6 +705,34 @@ impl TargetGroup {
         }
         if self.same_player_group == Some(self.id) {
             return Err("a target group cannot bind same_player_group to itself");
+        }
+        if let Some(link) = self.shared_permanent_type_group {
+            if link.group == self.id {
+                return Err("a target group cannot bind shared_permanent_type_group to itself");
+            }
+            if !self.requirement.is_battlefield_object() {
+                return Err("shared_permanent_type_group requires a battlefield object domain");
+            }
+            if self.same_owner {
+                return Err("shared_permanent_type_group cannot be combined with same_owner");
+            }
+        }
+        if self.activation_opponent_comparison.is_some() {
+            if !matches!(self.requirement, TargetRequirement::OpponentPlayer) {
+                return Err(
+                    "activation_opponent_comparison requires an opponent player target domain",
+                );
+            }
+            if self.distinct_controllers || self.same_owner {
+                return Err(
+                    "activation_opponent_comparison cannot be combined with distinct_controllers or same_owner",
+                );
+            }
+            if self.shared_permanent_type_group.is_some() {
+                return Err(
+                    "activation_opponent_comparison cannot be combined with shared_permanent_type_group",
+                );
+            }
         }
         Ok(())
     }
@@ -815,7 +879,15 @@ impl CastCostModifier {
                 | QueryDomain::OpponentPoisonCounters
                 | QueryDomain::ControllerLifeTotal
                 | QueryDomain::ControllerCommanderCastCount
-                | QueryDomain::PlayersAtOrBelowHalfStartingLife => true,
+                | QueryDomain::PlayersAtOrBelowHalfStartingLife
+                | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::OpponentsBelowHalfStartingLife
+                | QueryDomain::ControllerTransformedPermanents
+                | QueryDomain::ControlledCreatureAuras
+                | QueryDomain::ControllerUnspentMana
+                | QueryDomain::OwnedCommandersMaxManaValue
+                | QueryDomain::CreaturesAttackingController
+                | QueryDomain::PlayersControllingMoreLands => true,
                 QueryDomain::BasicLandTypes { scope }
                 | QueryDomain::Graveyard { scope }
                 | QueryDomain::Exile { scope }
@@ -826,14 +898,19 @@ impl CastCostModifier {
                 // counters are only readable for ambient battlefield modifiers.
                 QueryDomain::SourceCounter { .. }
                 | QueryDomain::SourceTotalCounters
-                | QueryDomain::SourceStat { .. } => {
+                | QueryDomain::SourceStat { .. }
+                | QueryDomain::AttachedObjectTotalCounters
+                | QueryDomain::AttachedObjectManaValue
+                | QueryDomain::SourceLinkedExile
+                | QueryDomain::LinkedOpponentHand => {
                     !self.applies_to_self
                 }
                 // These turn-history metrics read journal events emitted live
                 // without requiring SpellCast.facts.
                 QueryDomain::TurnHistory(metric) => match metric {
                     TurnMetric::OpponentsAttacked
-                    | TurnMetric::ControlsGreatestPowerCreature => true,
+                    | TurnMetric::ControlsGreatestPowerCreature
+                    | TurnMetric::PlayersWhoDiscarded => true,
                     TurnMetric::SpellsCast { scope }
                     | TurnMetric::CardsDrawn { scope }
                     | TurnMetric::LifeGained { scope }
@@ -862,11 +939,25 @@ impl CastCostModifier {
                     | TurnMetric::InstantOrSorcerySpellsCast { .. }
                     | TurnMetric::CreatureSpellsCast { .. } => false,
                 },
-                // AttachedToSource has no receiver on cast, and Library is hidden.
-                QueryDomain::AttachedToSource | QueryDomain::Library { .. } => false,
+                // AttachedToSource has no receiver on cast, Library is hidden, and Sum is not a cast cost modifier domain.
+                QueryDomain::AttachedToSource
+                | QueryDomain::Library { .. }
+                | QueryDomain::Sum { .. } => false,
             };
+            // The V6 self-price metric counts distinct effective names among
+            // the caster's lands. Keep other domains and ambient prices closed.
+            let distinct_land_names = quantity.reduction == QueryReduction::DistinctPublicNames
+                && self.applies_to_self
+                && self.generic_reduction > 0
+                && quantity.domain == QueryDomain::Battlefield
+                && quantity.predicate == (ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: super::ControllerRelation::ContextController,
+                    types_all: vec![super::CardType::Land],
+                    ..ObjectPredicate::default()
+                });
             if !domain_ok
-                || !matches!(
+                || !distinct_land_names && !matches!(
                     quantity.reduction,
                     QueryReduction::Count
                         | QueryReduction::Sum(_)
@@ -877,6 +968,7 @@ impl CastCostModifier {
                         | QueryReduction::DistinctTypes
                         | QueryReduction::DistinctColors
                         | QueryReduction::Distinct(_)
+                        | QueryReduction::NamedCounterTotal(_)
                 )
             {
                 return Err("cast cost modifier quantity requires an admitted stable domain");
@@ -1804,6 +1896,43 @@ mod tests {
     }
 
     #[test]
+    fn distinct_name_price_is_limited_to_controlled_battlefield_lands() {
+        use crate::game::artifacts::{CardType, ControllerRelation};
+
+        let mut modifier = CastCostModifier {
+            generic_reduction: 1,
+            generic_increase: 0,
+            predicate: ObjectPredicate::default(),
+            applies_to_self: true,
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Land],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::DistinctPublicNames,
+            }),
+            condition: None,
+            target_condition: None,
+            affected_controller: AffectedSpellController::default(),
+        };
+        modifier.validate().unwrap();
+        assert!(modifier.requires_v6());
+        modifier.applies_to_self = false;
+        assert!(modifier.validate().is_err());
+        modifier.applies_to_self = true;
+        modifier.quantity.as_mut().unwrap().predicate.controller = ControllerRelation::Opponent;
+        assert!(modifier.validate().is_err());
+        let quantity = modifier.quantity.as_mut().unwrap();
+        quantity.predicate.controller = ControllerRelation::ContextController;
+        quantity.domain = QueryDomain::Graveyard { scope: ZoneScope::Controller };
+        quantity.predicate.zones = vec![Zone::Graveyard];
+        assert!(modifier.validate().is_err());
+    }
+
+    #[test]
     fn wave4_quantity_domains_reductions_and_unbound_scopes_validate_strictly() {
         use crate::game::artifacts::CardType;
         let base = CastCostModifier {
@@ -1824,6 +1953,9 @@ mod tests {
             QueryDomain::ControllerLifeTotal,
             QueryDomain::ControllerCommanderCastCount,
             QueryDomain::PlayersAtOrBelowHalfStartingLife,
+            QueryDomain::OpponentsWithMoreLands,
+            QueryDomain::CreaturesAttackingController,
+            QueryDomain::PlayersControllingMoreLands,
         ] {
             let m = CastCostModifier {
                 quantity: Some(QueryQuantity {

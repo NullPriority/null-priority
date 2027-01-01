@@ -7,7 +7,7 @@ use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
 use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
 use _np_rules_native::game::artifacts::quantity::{
-    AmountExpr, ObjectRead, PublicCondition, QueryDomain, QueryQuantity,
+    AmountExpr, BoundAmountRef, ObjectRead, PublicCondition, QueryDomain, QueryQuantity,
 };
 use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ObjectPredicate};
 use _np_rules_native::game::artifacts::{
@@ -747,14 +747,69 @@ pub(crate) fn lower_exile_top(
     )))
 }
 
+/// Lower `exile_each_opponent_library_top`.
+///
+/// In schema v6+, `schema_version == 1` with exact keys
+/// `["controller", "op", "schema_version"]` and `controller == "$controller"`
+/// lowers directly to [`LibraryInstruction::ExileTop`] with
+/// `count: 1`, `player: MillPlayer::Opponents`, `face_down: false`.
+pub(crate) fn lower_exile_each_opponent_library_top(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "opcode `exile_each_opponent_library_top` is unrepresented: requires schema version 6+ and LibraryInstruction::ExileTop",
+        ));
+    }
+    let schema_version = map
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            err("exile_each_opponent_library_top requires an integer `schema_version` field")
+        })?;
+    if schema_version != 1 {
+        return Err(err(format!(
+            "opcode `exile_each_opponent_library_top` schema_version {schema_version} is unrepresented: no opponent-library exile play-permission/filter variant"
+        )));
+    }
+    require_exact_keys(
+        map,
+        &["controller", "op", "schema_version"],
+        "exile_each_opponent_library_top",
+    )?;
+    let controller = str_field(map, "controller").ok_or_else(|| {
+        err("exile_each_opponent_library_top requires string `controller` field")
+    })?;
+    if controller != "$controller" {
+        return Err(err(format!(
+            "exile_each_opponent_library_top has unsupported controller binding `{controller}`"
+        )));
+    }
+    let instruction = LibraryInstruction::ExileTop {
+        count: 1,
+        player: MillPlayer::Opponents,
+        face_down: false,
+    };
+    instruction
+        .clone()
+        .validate()
+        .map_err(|e| err(format!("invalid ExileTop instruction: {e}")))?;
+    Ok(Operation::Library { instruction })
+}
+
 /// Validate and lower `reveal_until` / `reveal_until_library_selection`.
 ///
-/// In schema v6+, `Standard` `reveal_until_library_selection` shapes with a
-/// fixed positive `stop_count`, `Library`-scoped predicate groups,
-/// `selected_destination` in `{hand, battlefield}`, and `remainder_destination`
-/// in `{library_bottom, graveyard}` lower directly to
-/// [`LibraryInstruction::RevealUntil`]. Extended variants (`$x` stop count,
-/// `exile_count`, `bare`, and `grouped_assimilation`) fail closed.
+/// In schema v6+, `Standard` `reveal_until_library_selection` shapes with
+/// `schema_version: 1`, a positive fixed `stop_count`, `Library`-scoped
+/// predicate groups, `selected_destination` in `{hand, battlefield}`, and
+/// `remainder_destination` in `{library_bottom, graveyard}` lower directly to
+/// [`LibraryInstruction::RevealUntil`]. Version 3 is reserved for the player-capped
+/// announced-X land reveal. Other extended variants (
+/// such as reflexive-trigger *Yuna's Whistle*, `exile_count`,
+/// `bare`, and `grouped_assimilation`) fail closed.
 pub(crate) fn lower_reveal_until(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -777,6 +832,7 @@ pub(crate) fn lower_reveal_until(
         let spec = parse_reveal_until_library_selection(map, ctx.schema_version)?;
         let detail = match spec {
             RevealUntilLibrarySelectionSpec::Standard {
+                schema_version,
                 predicate_groups: raw_groups,
                 selection,
                 stop_count,
@@ -786,18 +842,35 @@ pub(crate) fn lower_reveal_until(
                 remainder_order,
                 ..
             } => {
+                if !matches!((schema_version, &stop_count),
+                    (1, StopCountSpec::Fixed(_)) | (3, StopCountSpec::X))
+                {
+                    return Err(err(format!(
+                        "opcode `{op}` (`schema_version={schema_version}`) is unrepresented on LibraryInstruction::RevealUntil"
+                    )));
+                }
                 require_library_event_zone(ctx, op)?;
                 if entry_tapped && selected_destination == SpecSelectedDest::Hand {
                     return Err(err(
                         "reveal_until_library_selection cannot set entry_tapped=true when selected_destination is `hand`",
                     ));
                 }
-                let stop_count = match stop_count {
-                    StopCountSpec::Fixed(n) => n,
+                let (stop_count, stop_count_expr) = match stop_count {
+                    StopCountSpec::Fixed(n) => (n, None),
                     StopCountSpec::X => {
-                        return Err(err(
-                            "opcode `reveal_until_library_selection` (`$x` stop_count) is unrepresented on LibraryInstruction::RevealUntil",
-                        ));
+                        use _np_rules_native::game::artifacts::cost::AnnouncedXLimit;
+                        let ability = ctx.current_ability.ok_or_else(|| err("missing X spell frame"))?;
+                        if !is_spell_source(ctx)
+                            || !_targets.is_empty()
+                            || ability.target_schema.is_some()
+                            || !matches!(ability.effects.as_slice(), [body] if body.as_object() == Some(map))
+                            || !crate::lowering::costs::lower_spell_cost(ctx, ability)?.is_some_and(|cost| {
+                                cost.x_units == 1 && cost.x_limit == Some(AnnouncedXLimit::PlayersInGame)
+                            })
+                        {
+                            return Err(err("announced land reveal requires its player-capped spell price"));
+                        }
+                        (1, Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)))
                     }
                 };
                 let selection = match selection {
@@ -851,11 +924,28 @@ pub(crate) fn lower_reveal_until(
                     }
                     predicate_groups.push(lowered_group);
                 }
+                if schema_version == 3 {
+                    let lands = ObjectPredicate {
+                        zones: vec![Zone::Library],
+                        types_any: vec![_np_rules_native::game::artifacts::CardType::Land],
+                        ..ObjectPredicate::default()
+                    };
+                    if selection != RevealUntilSelection::Matching
+                        || selected_destination != RevealUntilSelectedDestination::Battlefield
+                        || !entry_tapped
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || remainder_order != RemainderOrder::Random
+                        || predicate_groups != vec![vec![lands]]
+                    {
+                        return Err(err("unsupported player-capped land reveal result"));
+                    }
+                }
                 let op = Operation::Library {
                     instruction: LibraryInstruction::RevealUntil {
                         predicate_groups,
                         selection,
                         stop_count,
+                        stop_count_expr,
                         selected_destination,
                         entry_tapped,
                         remainder_destination,
@@ -3053,6 +3143,85 @@ mod tests {
     }
 
     #[test]
+    fn reveal_until_announced_x_lowers_for_x_spell_and_rejects_non_spell() {
+        let open_the_way = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 3,
+            "player": "$controller",
+            "predicate_groups": [[{"zones": ["library"], "types_any": ["land"]}]],
+            "selection": "matching",
+            "stop_count": "$x",
+            "selected_destination": "battlefield",
+            "entry_tapped": true,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let (mut rec, mut prog) = make_ctx_data(
+            "resolve", "stack", vec!["library.select.player_capped_announced_land_reveal"],
+            vec![open_the_way.clone()],
+        );
+        rec.mana_cost = Some("{X}{G}{G}".into());
+        prog.faces[0].mana_cost = rec.mana_cost.clone();
+        prog.abilities[0].provenance["template_id"] = json!("player-capped-reveal-until-lands-v3");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        let lowered = lower_reveal_until(&ctx, open_the_way.as_object().unwrap(), &[], &mut derivs)
+            .expect("open the way reveal_until with $x should lower");
+        assert!(matches!(
+            lowered,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    stop_count: 1,
+                    stop_count_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+                    selected_destination: RevealUntilSelectedDestination::Battlefield,
+                    entry_tapped: true,
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Random,
+                    ..
+                }
+            }
+        ));
+
+        for (field, invalid) in [
+            ("schema_version", json!(1)),
+            ("stop_count", json!(1)),
+            ("entry_tapped", json!(false)),
+            ("predicate_groups", json!([[{"zones":["library"],"types_any":["creature"]}]])),
+        ] {
+            let mut malformed = prog.clone();
+            malformed.abilities[0].effects[0][field] = invalid;
+            let ability = &malformed.abilities[0];
+            let ctx = LoweringContext::new(&rec, &malformed, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            assert!(lower_reveal_until(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut derivs).is_err());
+        }
+        let mut uncapped = prog.clone();
+        uncapped.abilities[0].capability_dependencies.clear();
+        let uncapped_ctx = LoweringContext::new(&rec, &uncapped, 6)
+            .for_ability(&uncapped.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_reveal_until(&uncapped_ctx, open_the_way.as_object().unwrap(), &[], &mut derivs).is_err());
+        let mut non_spell = prog.clone();
+        non_spell.abilities[0].event = "activate".into();
+        non_spell.abilities[0].active_zone = "battlefield".into();
+        let non_spell_ctx = LoweringContext::new(&rec, &non_spell, 6)
+            .for_ability(&non_spell.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_reveal_until(&non_spell_ctx, open_the_way.as_object().unwrap(), &[], &mut derivs).is_err());
+
+        // Keep the trusted template and capability but remove the printed X.
+        let mut rec_no_x = rec.clone();
+        rec_no_x.mana_cost = Some("{G}{G}".into());
+        let mut prog_no_x = prog.clone();
+        prog_no_x.faces[0].mana_cost = rec_no_x.mana_cost.clone();
+        let base_no_x = LoweringContext::new(&rec_no_x, &prog_no_x, 6);
+        let ctx_no_x = base_no_x
+            .for_ability(&prog_no_x.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_reveal_until(&ctx_no_x, open_the_way.as_object().unwrap(), &[], &mut derivs).is_err());
+    }
+
+    #[test]
     fn reveal_until_rejects_empty_predicate_and_non_library_zone() {
         let base_spec = json!({
             "op": "reveal_until_library_selection",
@@ -3159,6 +3328,235 @@ mod tests {
     }
 
     #[test]
+    fn reveal_until_dispatches_via_opcode_table_and_rejects_reflexive_sv2() {
+        // Direct OPCODE_TABLE dispatch for Treasure Hunt (spell resolve/stack).
+        let treasure_hunt = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"zones": ["library"], "excluded_types": ["land"]}]],
+            "selection": "all_revealed",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen"
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![treasure_hunt.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let lowered = crate::lowering::instructions::lower_instruction(&ctx, &treasure_hunt, &[])
+            .expect("OPCODE_TABLE should dispatch reveal_until_library_selection");
+        assert!(matches!(
+            lowered,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selection: RevealUntilSelection::AllRevealed,
+                    stop_count: 1,
+                    selected_destination: RevealUntilSelectedDestination::Hand,
+                    remainder_destination: LibraryRestDestination::Graveyard,
+                    remainder_order: RemainderOrder::Chosen,
+                    ..
+                }
+            }
+        ));
+
+        // Yuna's Whistle (schema_version: 2 with reflexive trigger) must fail closed.
+        let yunas_whistle = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 2,
+            "player": "$controller",
+            "predicate_groups": [[{"zones": ["library"], "types_any": ["creature"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let err = crate::lowering::instructions::lower_instruction(&ctx, &yunas_whistle, &[])
+            .unwrap_err()
+            .message;
+        assert!(
+            err.contains("schema_version=2"),
+            "unexpected error for reflexive sv2: {err}"
+        );
+
+        // Time Lord Regeneration (multi-word subtype "time lord") dispatches cleanly.
+        let time_lord = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{
+                "colorless": null,
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_subtypes": [],
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "state_predicate": null,
+                "subtypes_all": [],
+                "subtypes_any": ["time lord"],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": [],
+                "types_any": ["creature"],
+                "zones": ["library"]
+            }]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "battlefield",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let (tl_rec, tl_prog) = make_ctx_data("creature.dies.self", "battlefield", vec![], vec![time_lord.clone()]);
+        let tl_base = LoweringContext::new(&tl_rec, &tl_prog, 6);
+        let tl_ctx = tl_base.for_ability(&tl_prog.abilities[0]).unwrap().for_instruction(0);
+        let tl_op = crate::lowering::instructions::lower_instruction(&tl_ctx, &time_lord, &[])
+            .expect("Time Lord Regeneration reveal_until should dispatch");
+        assert!(matches!(
+            tl_op,
+            Operation::Library {
+                instruction: LibraryInstruction::RevealUntil {
+                    selected_destination: RevealUntilSelectedDestination::Battlefield,
+                    entry_tapped: false,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn reveal_until_lowers_inside_optional_payment_and_conditional_wrappers() {
+        // Spinner of Souls: offer_optional_effect wrapping reveal_until_library_selection.
+        let spinner = json!({
+            "op": "offer_optional_effect",
+            "player": "$controller",
+            "effects": [{
+                "op": "reveal_until_library_selection",
+                "schema_version": 1,
+                "player": "$controller",
+                "predicate_groups": [[{"zones": ["library"], "types_any": ["creature"]}]],
+                "selection": "matching",
+                "stop_count": 1,
+                "selected_destination": "hand",
+                "entry_tapped": false,
+                "remainder_destination": "library_bottom",
+                "remainder_order": "random"
+            }]
+        });
+        let (rec, prog) = make_ctx_data("creature.dies", "battlefield", vec![], vec![spinner.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let sp_op = crate::lowering::instructions::lower_instruction(&ctx, &spinner, &[])
+            .expect("Spinner of Souls wrapper should lower");
+        assert!(matches!(
+            sp_op,
+            Operation::OptionalControlled { optional }
+                if optional.has_closed_body()
+                    && matches!(
+                        optional.body.as_slice(),
+                        [Operation::Library { instruction: LibraryInstruction::RevealUntil { .. } }]
+                    )
+        ));
+
+        // Foster: offer_optional_mana_payment {1} wrapping reveal_until_library_selection.
+        let foster = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "cost": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 0, "W": 0},
+            "effects": [{
+                "op": "reveal_until_library_selection",
+                "schema_version": 1,
+                "player": "$controller",
+                "predicate_groups": [[{"zones": ["library"], "types_any": ["creature"]}]],
+                "selection": "matching",
+                "stop_count": 1,
+                "selected_destination": "hand",
+                "entry_tapped": false,
+                "remainder_destination": "graveyard",
+                "remainder_order": "chosen"
+            }]
+        });
+        let fo_op = crate::lowering::instructions::lower_instruction(&ctx, &foster, &[])
+            .expect("Foster wrapper should lower");
+        assert!(matches!(
+            fo_op,
+            Operation::OfferOptionalManaPayment { then_body, else_body, .. }
+                if else_body.is_empty()
+                    && matches!(
+                        then_body.as_slice(),
+                        [Operation::Library {
+                            instruction: LibraryInstruction::RevealUntil {
+                                remainder_destination: LibraryRestDestination::Graveyard,
+                                ..
+                            }
+                        }]
+                    )
+        ));
+
+        // Nissa, Resurgent Animist: apply_if_public_condition ordinal 2 wrapping Elf/Elemental group.
+        let nissa = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 31,
+            "player": "$controller",
+            "resolution_ordinal": null,
+            "mechanic_ids": ["reveal-until-library-selection"],
+            "prefix_mechanic_ids": ["fixed-resolution-mana"],
+            "condition": {"kind": "ability_resolution_ordinal", "ordinal": 2, "schema_version": 1},
+            "effects": [{
+                "op": "reveal_until_library_selection",
+                "schema_version": 1,
+                "player": "$controller",
+                "predicate_groups": [[
+                    {"zones": ["library"], "subtypes_any": ["elf"]},
+                    {"zones": ["library"], "subtypes_any": ["elemental"]}
+                ]],
+                "selection": "matching",
+                "stop_count": 1,
+                "selected_destination": "hand",
+                "entry_tapped": false,
+                "remainder_destination": "library_bottom",
+                "remainder_order": "random"
+            }]
+        });
+        let mana = json!({
+            "amount": 1, "op": "choose_mana", "player": "$controller", "schema_version": 2,
+            "selection": "one_color", "source": "$source"
+        });
+        let (n_rec, mut n_prog) = make_ctx_data("land.enter", "battlefield", vec![], vec![mana, nissa.clone()]);
+        let missing = LoweringContext::new(&n_rec, &n_prog, 6)
+            .for_ability(&n_prog.abilities[0]).unwrap().for_instruction(1);
+        assert!(crate::lowering::instructions::lower_instruction(&missing, &nissa, &[]).is_err());
+        n_prog.abilities[0].coverage.push("current_ability_fragment_required".into());
+        n_prog.abilities[0].event_condition = Some(json!({
+            "field": "controller", "op": "eq", "value": "$source.controller"
+        }));
+        let n_base = LoweringContext::new(&n_rec, &n_prog, 6);
+        let n_ctx = n_base.for_ability(&n_prog.abilities[0]).unwrap().for_instruction(1);
+        let n_op = crate::lowering::instructions::lower_instruction(&n_ctx, &nissa, &[])
+            .expect("Nissa, Resurgent Animist wrapper should lower");
+        assert!(matches!(
+            n_op,
+            Operation::Conditional { then_body, else_body, .. }
+                if else_body.is_empty()
+                    && matches!(
+                        then_body.as_slice(),
+                        [Operation::Library {
+                            instruction: LibraryInstruction::RevealUntil { predicate_groups, .. }
+                        }] if predicate_groups.len() == 1 && predicate_groups[0].len() == 2
+                    )
+        ));
+    }
+
+    #[test]
     fn exile_top_library_card_lowers_plain_shapes_and_defers_play_until_next() {
         // Ingest shape: Ruination Guide & 7 other ingest creatures.
         let ingest = json!({
@@ -3240,5 +3638,114 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(err.contains("play_until_next_exile"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn exile_each_opponent_library_top_lowers_v1_and_fails_closed_on_higher_versions() {
+        let plain = json!({
+            "op": "exile_each_opponent_library_top",
+            "controller": "$controller",
+            "schema_version": 1
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", vec![], vec![plain.clone()]);
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_exile_each_opponent_library_top(
+                &v6_ctx,
+                plain.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTop {
+                    count: 1,
+                    player: MillPlayer::Opponents,
+                    face_down: false,
+                },
+            }
+        );
+
+        assert!(
+            lower_exile_each_opponent_library_top(
+                &v5_ctx,
+                plain.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        for higher in [
+            json!({
+                "op": "exile_each_opponent_library_top",
+                "controller": "$controller",
+                "schema_version": 2
+            }),
+            json!({
+                "op": "exile_each_opponent_library_top",
+                "controller": "$controller",
+                "library_owner": "$context.target",
+                "schema_version": 5
+            }),
+            json!({
+                "op": "exile_each_opponent_library_top",
+                "controller": "$controller",
+                "position": "bottom",
+                "cast": "permanent_spell",
+                "schema_version": 8
+            }),
+        ] {
+            let err = lower_exile_each_opponent_library_top(
+                &v6_ctx,
+                higher.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message;
+            assert!(err.contains("is unrepresented"), "unexpected error: {err}");
+        }
+
+        let bad_controller = json!({
+            "op": "exile_each_opponent_library_top",
+            "controller": "$target.0",
+            "schema_version": 1
+        });
+        assert!(
+            lower_exile_each_opponent_library_top(
+                &v6_ctx,
+                bad_controller.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        let extra_field = json!({
+            "op": "exile_each_opponent_library_top",
+            "controller": "$controller",
+            "schema_version": 1,
+            "face_down": true
+        });
+        assert!(
+            lower_exile_each_opponent_library_top(
+                &v6_ctx,
+                extra_field.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
+            .is_err()
+        );
     }
 }

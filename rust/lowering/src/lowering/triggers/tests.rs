@@ -1992,7 +1992,7 @@ fn creature_blocks_v6_subjects_and_pairs() {
         AbilityKind::Triggered {
             event: TriggerEvent::Subscription(Subscription {
                 timing: Timing::Block {
-                    subject: BlockSubject::AttachedCreature
+                    subject: BlockSubject::AttachedBlocker
                 },
                 ..
             }),
@@ -3223,7 +3223,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
         .is_none()
     );
 
-    // 5. counter.put: amount >= 1 accepted cleanly; placing_player / amount >= 2 fail closed
+    // 5. counter.put: amount >= 1 and placing_player accepted cleanly; amount >= 2 / counter_kind_index fail closed
     let counter_put = make_ability(
         "counter.put",
         "battlefield",
@@ -3264,7 +3264,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
             }),
         }
     );
-    assert!(
+    assert_eq!(
         run_lower(
             6,
             &make_ability(
@@ -3275,6 +3275,43 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
                         {"field": "counter", "op": "eq", "value": "+1/+1"},
                         {"field": "placing_player", "op": "eq", "value": "$source.controller"},
                         {"field": "amount", "op": "gte", "value": 1},
+                    ]
+                })),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::CounterPlaced {
+                    subject: SubjectRelation::Any,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    counter: Some("+1/+1".to_string()),
+                    per_counter: false,
+                    threshold: None,
+                    actor_controller: true,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
+    assert!(
+        run_lower(
+            6,
+            &make_ability(
+                "counter.placed",
+                "battlefield",
+                Some(json!({
+                    "all": [
+                        {"field": "counter", "op": "eq", "value": "+1/+1"},
+                        {"field": "placing_player", "op": "eq", "value": "$source.controller"},
                     ]
                 })),
                 &[COVERAGE_FRAGMENT],
@@ -3330,6 +3367,7 @@ fn dies_observer_filtered_lowers_k1a_and_k5a_as_v6_fallback() {
                     subject: DiesSubjectFilter::AttachedToSource,
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             },
         }
     );
@@ -3352,6 +3390,7 @@ fn dies_observer_filtered_lowers_k1a_and_k5a_as_v6_fallback() {
                     owner: DiesOwnerRelation::SourceOwner,
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             },
         }
     );
@@ -3819,7 +3858,7 @@ fn wave7b_attack_intervening_and_multi_event_shapes() {
                 Subscription {
                     source: SourceRoster::Battlefield,
                     timing: Timing::Block {
-                        subject: BlockSubject::AttachedCreature,
+                        subject: BlockSubject::AttachedBlocker,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -7054,4 +7093,191 @@ fn spell_cast_query_multi_event_magus_norin_and_modal_tap_lower_and_fail_closed(
             }),
         }
     );
+}
+
+#[test]
+fn w9_counter_put_placing_player_envelopes_and_fail_closed_gaps() {
+    // Exemplar of Light shape (once_per_turn + placing_player + self + +1/+1)
+    let mut exemplar = make_ability(
+        "counter.put",
+        "battlefield",
+        Some(json!({
+            "all": [
+                {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                {"field": "counter", "op": "eq", "value": "+1/+1"},
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "amount", "op": "gte", "value": 1},
+            ]
+        })),
+        &[COVERAGE_FRAGMENT],
+    );
+    exemplar.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+    assert_eq!(
+        run_lower(6, &exemplar).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::CounterPlaced {
+                    subject: SubjectRelation::Source,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    counter: Some("+1/+1".to_string()),
+                    per_counter: false,
+                    threshold: None,
+                    actor_controller: true,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
+                intervening: None,
+            }),
+        }
+    );
+
+    // Omarthis shape (other colorless creature + placing_player + +1/+1)
+    let omarthis = make_ability(
+        "counter.put",
+        "battlefield",
+        Some(json!({
+            "all": [
+                {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                {"field": "counter", "op": "eq", "value": "+1/+1"},
+                {"all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "colors", "op": "eq", "value": []},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                ]},
+                {"field": "amount", "op": "gte", "value": 1},
+            ]
+        })),
+        &[COVERAGE_FRAGMENT],
+    );
+    assert_eq!(
+        run_lower(6, &omarthis).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::CounterPlaced {
+                    subject: SubjectRelation::Other,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        colorless: Some(true),
+                        ..ObjectPredicate::default()
+                    },
+                    counter: Some("+1/+1".to_string()),
+                    per_counter: false,
+                    threshold: None,
+                    actor_controller: true,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
+
+    // Fail-closed: optional_result_once_per_turn (Chekov and McCoy / Earth Kingdom General / Terrasymbiosis)
+    let mut optional_once = make_ability(
+        "counter.put",
+        "battlefield",
+        Some(json!({
+            "all": [
+                {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                {"field": "counter", "op": "eq", "value": "+1/+1"},
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "amount", "op": "gte", "value": 1},
+            ]
+        })),
+        &[COVERAGE_FRAGMENT],
+    );
+    optional_once.trigger_limit =
+        Some(json!({"kind": "optional_result_once_per_turn", "schema_version": 3}));
+    assert!(run_lower(6, &optional_once).unwrap().is_none());
+
+    // Fail-closed: counter_kind_index == 1 (Generous Patron / Rikku / Captain Marvel)
+    let any_kind = make_ability(
+        "counter.put",
+        "battlefield",
+        Some(json!({
+            "all": [
+                {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                {"field": "counter_kind_index", "op": "eq", "value": 1},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "amount", "op": "gte", "value": 1},
+            ]
+        })),
+        &[COVERAGE_FRAGMENT],
+    );
+    assert!(run_lower(6, &any_kind).unwrap().is_none());
+}
+
+#[test]
+fn player_attacks_dispatch_rejects_unrepresented_intervening_condition() {
+    let mut ability = make_ability(
+        "player.attacks",
+        "battlefield",
+        Some(json!({"field": "player", "op": "eq", "value": "$source.controller"})),
+        &[COVERAGE_FRAGMENT],
+    );
+    assert!(matches!(
+        run_lower(6, &ability).unwrap(),
+        Some(AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Attack { subject: AttackSubject::PlayerAttacks { min_attackers: 1, .. } },
+                cardinality: Cardinality::OneOrMore,
+                ..
+            }),
+        })
+    ));
+    ability.coverage.push(COVERAGE_INTERVENING.to_owned());
+    assert!(run_lower(6, &ability).is_err());
+}
+
+#[test]
+fn dies_multi_event_dispatch_preserves_shell_and_branch_conditions() {
+    let ability = make_ability(
+        "creature.dies",
+        "battlefield",
+        Some(json!({"event_subscriptions": [
+            {"event": "creature.dies", "condition": null},
+            {"event": "card.enter_graveyard", "condition": {"all": [
+                {"field": "from", "op": "eq", "value": "library"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]}
+            ]}}
+        ]})),
+        &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+    );
+    let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subs) }) =
+        run_lower(6, &ability).unwrap()
+    else {
+        panic!("expected both graveyard subscriptions");
+    };
+    assert_eq!(subs.len(), 2);
+    assert!(matches!(
+        &subs[0].timing,
+        Timing::Zone { transition: ZoneTiming::Dies, predicate, .. }
+            if predicate.types_any == [CardType::Creature]
+    ));
+    assert!(matches!(
+        &subs[1].timing,
+        Timing::ZoneFiltered {
+            transition: ZoneTiming::EnterGraveyard,
+            from_zone: Some(Zone::Library),
+            predicate,
+            ..
+        } if predicate.types_any == [CardType::Creature]
+    ));
+    for tag in [COVERAGE_BATCH, COVERAGE_INTERVENING] {
+        let mut invalid = ability.clone();
+        invalid.coverage.push(tag.to_owned());
+        assert!(run_lower(6, &invalid).unwrap().is_none());
+    }
+    let mut invalid = ability.clone();
+    invalid.cost_schema = Some(json!({"mana": 1}));
+    assert!(run_lower(6, &invalid).unwrap().is_none());
+    let mut invalid = ability;
+    invalid.event_condition.as_mut().unwrap()["event_subscriptions"][0]["unknown"] = json!(true);
+    assert!(run_lower(6, &invalid).unwrap().is_none());
 }

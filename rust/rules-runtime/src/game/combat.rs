@@ -764,6 +764,44 @@ fn optional_target_slot(
     }
 }
 
+fn exert_slot_id(attacker: ObjectRef) -> String {
+    format!("exert:{}", declaration_slot_id(attacker))
+}
+
+fn exert_option(index: usize) -> ChoiceValue {
+    ChoiceValue::Option { id: format!("exert:{index}") }
+}
+
+// Resolve ordinals only against the sorted, current options of this incarnation.
+// Never interpret a caller-provided ability key as permission to pay an exert cost.
+fn take_exert_choices(
+    catalog: &Catalog,
+    state: &State,
+    options: &[AttackOption],
+    inputs: &mut SlotInputs<'_>,
+) -> Result<Vec<(ObjectRef, String)>, CombatError> {
+    let mut selected = Vec::new();
+    if catalog.schema_version() < 6 {
+        return Ok(selected);
+    }
+    for option in options {
+        let Some(values) = inputs.remove(exert_slot_id(option.attacker).as_str()) else {
+            continue;
+        };
+        let offered = exert_offers(catalog, state, option.attacker)?;
+        if offered.is_empty() || values.len() > offered.len() {
+            return Err(invalid_selection("Invalid attacker exert choice count"));
+        }
+        for value in values {
+            let index = (0..offered.len())
+                .find(|&index| &exert_option(index) == value)
+                .ok_or_else(|| invalid_selection("Unknown attacker exert option"))?;
+            selected.push((option.attacker, offered[index].result_semantic_key.clone()));
+        }
+    }
+    Ok(selected)
+}
+
 pub fn offer(
     catalog: &Catalog,
     state: &State,
@@ -780,6 +818,20 @@ pub fn offer(
                 .map(build_attack_choice_slot)
                 .collect::<Vec<_>>();
             slots.extend(declarations::attack_band_slots(&options));
+            if catalog.schema_version() >= 6 {
+                for option in &options {
+                    let offered = exert_offers(catalog, state, option.attacker)?;
+                    if !offered.is_empty() {
+                        slots.push(ChoiceSlot {
+                            id: exert_slot_id(option.attacker),
+                            min: 0,
+                            max: u16::try_from(offered.len())
+                                .map_err(|_| invalid_state("Too many exert choices"))?,
+                            options: (0..offered.len()).map(exert_option).collect(),
+                        });
+                    }
+                }
+            }
             (Action::DeclareAttackers, slots)
         }
         CombatPrompt::Blockers => (
@@ -821,6 +873,7 @@ pub fn submit(
         CombatPrompt::Attackers => {
             let options = attacker_offers(catalog, state, actor)?;
             let bands = declarations::take_attack_band_choices(&options, &mut inputs)?;
+            let exerts = take_exert_choices(catalog, state, &options, &mut inputs)?;
             let assignments = declaration_values(
                 inputs,
                 options.iter().map(|option| option.attacker),
@@ -830,7 +883,13 @@ pub fn submit(
                     resolve_attack_choice(offer, value, &dual_roles)
                 },
             )?;
-            declarations::commit_attackers(catalog, state, actor, &options, assignments, bands)
+            if exerts.is_empty() {
+                declarations::commit_attackers(catalog, state, actor, &options, assignments, bands)
+            } else {
+                declarations::commit_attackers_with_exert(
+                    catalog, state, actor, &options, assignments, bands, &exerts,
+                )
+            }
         }
         CombatPrompt::Blockers => {
             let options = blocker_offers(catalog, state, actor)?;

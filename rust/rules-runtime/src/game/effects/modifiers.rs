@@ -668,7 +668,7 @@ pub(super) fn attach_source(
     let requirements;
     let purpose = if entry.object.kind == StackKind::ActivatedAbility {
         let ability = super::resolution_ability(catalog, entry)?;
-        requirements = super::target_bindings(ability, entry)?;
+        requirements = super::target_bindings(catalog, ability, entry)?;
         let slot = entry
             .object
             .targets
@@ -680,9 +680,18 @@ pub(super) fn attach_source(
         let requirement = requirements.get(slot).copied().ok_or_else(|| {
             invalid_state("equip resolution lost its authored target requirement")
         })?;
-        AttachmentPurpose::Equip {
-            activator: entry.object.controller,
-            requirement,
+        if catalog.schema_version() >= 6
+            && ability.is_some_and(crate::game::artifacts::validation::opponent_attachment_activation)
+        {
+            AttachmentPurpose::OpponentCreature {
+                activator: entry.object.controller,
+                requirement,
+            }
+        } else {
+            AttachmentPurpose::Equip {
+                activator: entry.object.controller,
+                requirement,
+            }
         }
     } else {
         AttachmentPurpose::Effect
@@ -933,7 +942,11 @@ pub(super) fn place_earthbend_counters(
         amount: count,
         cause: cause(entry),
     }];
-    let prepared = events::prepare_resolved_counters(state, legs)
+    let prepared = events::prepare_resolved_counters_with_actor(
+        state,
+        legs,
+        Some(entry.object.controller),
+    )
         .map_err(|error| effect_error(entry, error))?;
     let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
         .map_err(|error| effect_error(entry, error))?;

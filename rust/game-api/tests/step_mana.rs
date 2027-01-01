@@ -1189,7 +1189,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
     let v5_tap_mana = ActivationSpec {
         access: ActivationAccess::BattlefieldController,
         timing: ActivationTiming::Priority,
-        cost: base_cost,
+        cost: base_cost.clone(),
         result: ActivationResult::Mana(green_mana.clone()),
         spend_restriction: None,
         requirements: ActivationRequirements::default(),
@@ -1247,7 +1247,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
         ActivationSpec {
             cost: ActivationCost {
                 sacrifice_source: true,
-                ..base_cost
+                ..base_cost.clone()
             },
             ..v6_pain_mana.clone()
         },
@@ -1257,14 +1257,14 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
                     generic: 1,
                     colored: [0; 6],
                 },
-                ..base_cost
+                ..base_cost.clone()
             },
             ..v6_pain_mana.clone()
         },
         ActivationSpec {
             cost: ActivationCost {
                 life_payment: 1,
-                ..base_cost
+                ..base_cost.clone()
             },
             ..v6_pain_mana.clone()
         },

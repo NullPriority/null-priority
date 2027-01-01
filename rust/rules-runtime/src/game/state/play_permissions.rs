@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{ObjectId, ObjectRef, SeatId, State, StateError, Zone};
+use crate::game::artifacts::instruction::TemporaryCastTimingScope;
 use crate::game::artifacts::library::ImpulseDuration;
+use crate::game::artifacts::{CardDefinition, CardType, ObjectPredicate};
 use crate::game::events::{self, EventId, FaceUpExileProof};
 use crate::game::scheduler::Step;
 
@@ -18,6 +20,9 @@ pub struct PlayPermissionId(u64);
 pub enum PermittedPlayPrice {
     Printed,
     PrintedOrWithoutBaseManaCost,
+    /// Permission to cast a spell without paying its mana cost. This grant
+    /// supplies neither a paid alternative nor permission to play a land.
+    WithoutBaseManaCostOnly,
     /// CR 601.2f: Playable for its printed mana cost plus an additional generic mana tax.
     PrintedPlusGenericTax { generic: u16 },
 }
@@ -343,6 +348,91 @@ pub(crate) struct ResolutionGraveyardCast {
     pub(crate) exile_on_stack_departure: bool,
     pub(crate) lock_further_spells_this_turn: bool,
     pub(crate) allow_land_play: bool,
+    #[serde(default)]
+    pub(crate) obey_timing_rules: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TemporaryCastTimingGrant {
+    pub(crate) actor: SeatId,
+    pub(crate) scope: TemporaryCastTimingScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chosen_subtype: Option<String>,
+    pub(crate) issued_own_turn: u64,
+    pub(crate) issued_turn: u64,
+    #[serde(default)]
+    pub(crate) until_controller_next_turn: bool,
+}
+
+impl TemporaryCastTimingGrant {
+    pub(crate) fn is_one_shot(&self) -> bool {
+        matches!(
+            self.scope,
+            TemporaryCastTimingScope::NextSorcery
+                | TemporaryCastTimingScope::NextCreatureCard
+                | TemporaryCastTimingScope::NextChosenType
+        )
+    }
+
+    pub(crate) fn matches_card(&self, definition: &CardDefinition, physical_card: bool) -> bool {
+        let is_land = definition.has_type(CardType::Land);
+        match self.scope {
+            TemporaryCastTimingScope::NextCreatureCard => {
+                physical_card && definition.has_type(CardType::Creature)
+            }
+            TemporaryCastTimingScope::NextChosenType => {
+                if is_land
+                    || !(definition.has_type(CardType::Creature)
+                        || definition.has_type(CardType::Kindred))
+                {
+                    return false;
+                }
+                self.chosen_subtype.as_deref().is_some_and(|chosen| {
+                    definition
+                        .subtypes
+                        .iter()
+                        .any(|subtype| subtype.eq_ignore_ascii_case(chosen))
+                })
+            }
+            TemporaryCastTimingScope::Spells => !is_land,
+            TemporaryCastTimingScope::CreatureSpells => {
+                !is_land && definition.has_type(CardType::Creature)
+            }
+            TemporaryCastTimingScope::SorcerySpells | TemporaryCastTimingScope::NextSorcery => {
+                !is_land && definition.has_type(CardType::Sorcery)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TurnCastReceipt {
+    pub(crate) actor: SeatId,
+    pub(crate) source: ObjectRef,
+    pub(crate) issued_turn: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LibraryTopLifePlayGrant {
+    pub(crate) actor: SeatId,
+    pub(crate) source: ObjectRef,
+    pub(crate) issued_turn: u64,
+}
+
+/// Scoped turn-bound free cast permission granted by `Operation::BoundedHandCast`
+/// (CR 601.2 / CR 608.2g) for casting an owned card from `Zone::Hand` or an owned
+/// commander from `Zone::Command` without paying its mana cost.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResolutionFreeCast {
+    pub(crate) actor: SeatId,
+    pub(crate) object: ObjectRef,
+    pub(crate) origin: Zone,
+    pub(crate) issued_own_turn: u64,
+    pub(crate) issued_turn: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -359,9 +449,44 @@ pub(super) struct PlayPermissions {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     resolution_graveyard_casts: BTreeMap<ObjectId, ResolutionGraveyardCast>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    resolution_free_casts: BTreeMap<ObjectId, ResolutionFreeCast>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     no_more_spells_turn: BTreeMap<SeatId, u64>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     stack_exile_on_departure: BTreeSet<ObjectId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    temporary_cast_timing_grants: Vec<TemporaryCastTimingGrant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    one_owned_graveyard_creature_casts: Vec<TurnCastReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    linked_exile_creature_casts: Vec<TurnCastReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    library_top_life_plays: Vec<LibraryTopLifePlayGrant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    next_spell_cost_grants: Vec<ResolvedNextSpellCostGrant>,
+}
+
+/// Resolved temporary spell cost reduction or one-shot free-cast permission
+/// created by `Operation::GrantNextSpellCostReduction`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResolvedNextSpellCostGrant {
+    pub(crate) actor: SeatId,
+    pub(crate) predicate: ObjectPredicate,
+    /// When `Some(n)`, reduces generic mana cost by `{n}`.
+    /// When `None` and `!opponent_count`, grants a one-shot cast without paying mana cost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) generic_reduction: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) opponent_count: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) face_down_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) recurring: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) until_controller_next_turn: bool,
+    pub(crate) issued_own_turn: u64,
+    pub(crate) issued_turn: u64,
 }
 
 /// A command branch rederives this immediately before commit. A held decision
@@ -404,6 +529,8 @@ impl PlayPermissions {
             && self.active.is_empty()
             && self.exile_designations.is_empty()
             && self.graveyard_designations.is_empty()
+            && self.resolution_free_casts.is_empty()
+            && self.next_spell_cost_grants.is_empty()
     }
 }
 
@@ -763,6 +890,19 @@ impl State {
                 )
             });
         self.play_permissions
+            .resolution_free_casts
+            .retain(|_, grant| {
+                retained_at_cleanup(
+                    PlayPermissionDuration::ThisTurn,
+                    grant.actor,
+                    grant.issued_own_turn,
+                    Some(grant.issued_turn),
+                    seat,
+                    own_turn,
+                    turn,
+                )
+            });
+        self.play_permissions
             .no_more_spells_turn
             .retain(|_, locked_turn| *locked_turn > turn);
         let live_stack_exiles: BTreeSet<ObjectId> = self
@@ -773,6 +913,43 @@ impl State {
             .filter(|id| self.card(*id).is_some_and(|card| card.zone == Zone::Stack))
             .collect();
         self.play_permissions.stack_exile_on_departure = live_stack_exiles;
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .retain(|grant| grant.until_controller_next_turn || grant.issued_turn > turn);
+        self.play_permissions
+            .one_owned_graveyard_creature_casts
+            .retain(|receipt| receipt.issued_turn > turn);
+        self.play_permissions
+            .linked_exile_creature_casts
+            .retain(|receipt| receipt.issued_turn > turn);
+        self.play_permissions
+            .library_top_life_plays
+            .retain(|grant| grant.issued_turn > turn);
+        self.play_permissions
+            .next_spell_cost_grants
+            .retain(|grant| grant.until_controller_next_turn || grant.issued_turn > turn);
+    }
+
+    /// Called from `State::begin_player_turn` to expire grants lasting until `seat`'s next turn.
+    pub(crate) fn expire_temporary_cast_permissions_on_turn_start(
+        &mut self,
+        seat: SeatId,
+        own_turn: u64,
+    ) {
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .retain(|grant| {
+                !(grant.until_controller_next_turn
+                    && grant.actor == seat
+                    && own_turn > grant.issued_own_turn)
+            });
+        self.play_permissions
+            .next_spell_cost_grants
+            .retain(|grant| {
+                !(grant.until_controller_next_turn
+                    && grant.actor == seat
+                    && own_turn > grant.issued_own_turn)
+            });
     }
 
     /// Called when `seat` enters its upkeep step to expire `UntilNextUpkeep` grants.
@@ -1047,6 +1224,7 @@ impl State {
         exile_on_stack_departure: bool,
         lock_further_spells_this_turn: bool,
         allow_land_play: bool,
+        obey_timing_rules: bool,
     ) -> Result<ResolutionGraveyardCast, StateError> {
         let player = self.player(actor)?;
         if !player.in_game {
@@ -1076,6 +1254,7 @@ impl State {
             exile_on_stack_departure,
             lock_further_spells_this_turn,
             allow_land_play,
+            obey_timing_rules,
         };
         self.play_permissions
             .resolution_graveyard_casts
@@ -1131,6 +1310,96 @@ impl State {
         Some(grant)
     }
 
+    /// Grant a turn-scoped free cast permission from a resolving effect for an
+    /// owned card in `Zone::Hand` or an owned commander in `Zone::Command`.
+    pub(crate) fn grant_resolution_free_cast(
+        &mut self,
+        actor: SeatId,
+        object: ObjectRef,
+        origin: Zone,
+    ) -> Result<ResolutionFreeCast, StateError> {
+        if !matches!(origin, Zone::Hand | Zone::Command) {
+            return Err(StateError::InvalidMutation(
+                "resolution free cast origin must be hand or command zone",
+            ));
+        }
+        let player = self.player(actor)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "resolution free cast actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "resolution free cast requires an active turn",
+            ));
+        }
+        let card = self.object(object)?;
+        if card.zone != origin || card.owner != actor || card.face_down {
+            return Err(StateError::InvalidMutation(
+                "resolution free cast card must be face up in its owner's permitted origin zone",
+            ));
+        }
+        if origin == Zone::Command && card.commander.is_none() {
+            return Err(StateError::InvalidMutation(
+                "resolution free cast from command zone requires a commander",
+            ));
+        }
+        let grant = ResolutionFreeCast {
+            actor,
+            object,
+            origin,
+            issued_own_turn: player.turns_begun,
+            issued_turn,
+        };
+        self.play_permissions
+            .resolution_free_casts
+            .insert(object.id, grant);
+        Ok(grant)
+    }
+
+    /// Read a live resolution-granted free cast permission for `(actor, object)`.
+    pub(crate) fn resolution_free_cast(
+        &self,
+        actor: SeatId,
+        object: ObjectRef,
+    ) -> Option<ResolutionFreeCast> {
+        let grant = self
+            .play_permissions
+            .resolution_free_casts
+            .get(&object.id)
+            .copied()?;
+        let turn = self.turn_sequence();
+        if grant.actor != actor
+            || grant.object != object
+            || turn == 0
+            || grant.issued_turn != turn
+            || !self.player(actor).is_ok_and(|player| player.in_game)
+        {
+            return None;
+        }
+        let card = self.object(object).ok()?;
+        (card.zone == grant.origin
+            && card.owner == actor
+            && !card.face_down
+            && (grant.origin != Zone::Command || card.commander.is_some()))
+        .then_some(grant)
+    }
+
+    /// Consume a resolution-granted free cast permission upon casting.
+    pub(crate) fn consume_resolution_free_cast(
+        &mut self,
+        actor: SeatId,
+        object: ObjectRef,
+    ) -> Option<ResolutionFreeCast> {
+        let grant = self.resolution_free_cast(actor, object)?;
+        self.play_permissions
+            .resolution_free_casts
+            .remove(&object.id);
+        Some(grant)
+    }
+
     /// True if `actor` cannot cast additional spells this turn (e.g., Conduit of Worlds).
     pub(crate) fn has_spell_cast_lock_this_turn(&self, actor: SeatId) -> bool {
         let turn = self.turn_sequence();
@@ -1155,6 +1424,472 @@ impl State {
         self.play_permissions
             .stack_exile_on_departure
             .remove(&object)
+    }
+
+    pub(crate) fn grant_temporary_cast_timing(
+        &mut self,
+        actor: SeatId,
+        scope: TemporaryCastTimingScope,
+        chosen_subtype: Option<String>,
+        until_controller_next_turn: bool,
+    ) -> Result<(), StateError> {
+        let player = self.player(actor)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "temporary cast timing actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "temporary cast timing requires an active turn",
+            ));
+        }
+        if until_controller_next_turn && scope != TemporaryCastTimingScope::SorcerySpells {
+            return Err(StateError::InvalidMutation(
+                "next-turn flash timing requires sorcery_spells scope",
+            ));
+        }
+        if (scope == TemporaryCastTimingScope::NextChosenType) != chosen_subtype.is_some() {
+            return Err(StateError::InvalidMutation(
+                "next_chosen_type timing requires exactly one chosen creature type",
+            ));
+        }
+        let issued_own_turn = player.turns_begun;
+        let grant = TemporaryCastTimingGrant {
+            actor,
+            scope,
+            chosen_subtype,
+            issued_own_turn,
+            issued_turn,
+            until_controller_next_turn,
+        };
+        if !self
+            .play_permissions
+            .temporary_cast_timing_grants
+            .contains(&grant)
+        {
+            self.play_permissions.temporary_cast_timing_grants.push(grant);
+        }
+        Ok(())
+    }
+
+    fn temporary_cast_timing_is_live(&self, grant: &TemporaryCastTimingGrant, actor: SeatId) -> bool {
+        let turn = self.turn_sequence();
+        if grant.actor != actor
+            || turn == 0
+            || !self.player(actor).is_ok_and(|player| player.in_game)
+        {
+            return false;
+        }
+        if grant.until_controller_next_turn {
+            self.player(actor)
+                .is_ok_and(|player| player.turns_begun == grant.issued_own_turn)
+        } else {
+            grant.issued_turn == turn
+        }
+    }
+
+    pub(crate) fn temporary_cast_timing_allows_spell(
+        &self,
+        actor: SeatId,
+        definition: &CardDefinition,
+    ) -> bool {
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .iter()
+            .any(|grant| {
+                self.temporary_cast_timing_is_live(grant, actor)
+                    && grant.matches_card(definition, true)
+            })
+    }
+
+    pub(crate) fn has_next_creature_card_timing(&self, actor: SeatId) -> bool {
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .iter()
+            .any(|grant| {
+                self.temporary_cast_timing_is_live(grant, actor)
+                    && grant.scope == TemporaryCastTimingScope::NextCreatureCard
+            })
+    }
+
+    pub(crate) fn grant_next_spell_cost(
+        &mut self,
+        actor: SeatId,
+        predicate: ObjectPredicate,
+        generic_reduction: Option<u32>,
+        opponent_count: bool,
+        face_down_only: bool,
+        recurring: bool,
+        until_controller_next_turn: bool,
+    ) -> Result<(), StateError> {
+        let player = self.require_live_seat(actor, "departed seat cannot receive spell cost grants")?;
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "next-spell cost grant requires an active turn",
+            ));
+        }
+        let issued_own_turn = player.turns_begun;
+        self.play_permissions
+            .next_spell_cost_grants
+            .push(ResolvedNextSpellCostGrant {
+                actor,
+                predicate,
+                generic_reduction,
+                opponent_count,
+                face_down_only,
+                recurring,
+                until_controller_next_turn,
+                issued_own_turn,
+                issued_turn,
+            });
+        Ok(())
+    }
+
+    fn next_spell_cost_grant_is_live(
+        &self,
+        grant: &ResolvedNextSpellCostGrant,
+        actor: SeatId,
+    ) -> bool {
+        let turn = self.turn_sequence();
+        if grant.actor != actor
+            || turn == 0
+            || !self.player(actor).is_ok_and(|player| player.in_game)
+        {
+            return false;
+        }
+        if grant.until_controller_next_turn {
+            self.player(actor)
+                .is_ok_and(|player| player.turns_begun == grant.issued_own_turn)
+        } else {
+            grant.issued_turn == turn
+        }
+    }
+
+    pub(crate) fn has_live_next_spell_cost_grants(&self, actor: SeatId) -> bool {
+        self.play_permissions
+            .next_spell_cost_grants
+            .iter()
+            .any(|grant| self.next_spell_cost_grant_is_live(grant, actor))
+    }
+
+    pub(crate) fn has_live_next_spell_free_grants(&self, actor: SeatId) -> bool {
+        self.play_permissions
+            .next_spell_cost_grants
+            .iter()
+            .any(|grant| {
+                self.next_spell_cost_grant_is_live(grant, actor)
+                    && grant.generic_reduction.is_none()
+                    && !grant.opponent_count
+            })
+    }
+
+    pub(crate) fn next_spell_cost_reduction(
+        &self,
+        actor: SeatId,
+        facts: &crate::game::layers::CharacteristicFacts,
+        face_down: bool,
+    ) -> i64 {
+        let match_ctx = crate::game::layers::MatchContext {
+            controller: actor,
+            source: None,
+        };
+        let mut total = 0i64;
+        let mut opponent_total: Option<i64> = None;
+        for grant in &self.play_permissions.next_spell_cost_grants {
+            if !self.next_spell_cost_grant_is_live(grant, actor) {
+                continue;
+            }
+            if grant.generic_reduction.is_none() && !grant.opponent_count {
+                continue;
+            }
+            if grant.face_down_only && !face_down {
+                continue;
+            }
+            if !crate::game::layers::matches(facts, &grant.predicate, match_ctx) {
+                continue;
+            }
+            if grant.opponent_count {
+                let opponents = *opponent_total.get_or_insert_with(|| {
+                    i64::try_from(self.live_seats().filter(|&seat| seat != actor).count())
+                        .unwrap_or(i64::MAX)
+                });
+                total = total.saturating_add(opponents);
+            } else if let Some(amount) = grant.generic_reduction {
+                total = total.saturating_add(i64::from(amount));
+            }
+        }
+        total
+    }
+
+    pub(crate) fn has_next_spell_free_cast(
+        &self,
+        actor: SeatId,
+        facts: &crate::game::layers::CharacteristicFacts,
+    ) -> bool {
+        let match_ctx = crate::game::layers::MatchContext {
+            controller: actor,
+            source: None,
+        };
+        self.play_permissions
+            .next_spell_cost_grants
+            .iter()
+            .any(|grant| {
+                self.next_spell_cost_grant_is_live(grant, actor)
+                    && grant.generic_reduction.is_none()
+                    && !grant.opponent_count
+                    && !grant.face_down_only
+                    && crate::game::layers::matches(facts, &grant.predicate, match_ctx)
+            })
+    }
+
+    pub(crate) fn consume_next_spell_cost_grants(
+        &mut self,
+        actor: SeatId,
+        facts: &crate::game::layers::CharacteristicFacts,
+        face_down: bool,
+        used_free_cast: bool,
+    ) {
+        let turn = self.turn_sequence();
+        let own_turn = self.player(actor).map(|player| player.turns_begun).ok();
+        let match_ctx = crate::game::layers::MatchContext {
+            controller: actor,
+            source: None,
+        };
+        let mut consumed_free = false;
+        self.play_permissions
+            .next_spell_cost_grants
+            .retain(|grant| {
+                let live = grant.actor == actor
+                    && turn > 0
+                    && if grant.until_controller_next_turn {
+                        own_turn == Some(grant.issued_own_turn)
+                    } else {
+                        grant.issued_turn == turn
+                    };
+                if !live || grant.recurring {
+                    return true;
+                }
+                if grant.face_down_only && !face_down {
+                    return true;
+                }
+                if !crate::game::layers::matches(facts, &grant.predicate, match_ctx) {
+                    return true;
+                }
+                if grant.generic_reduction.is_none() && !grant.opponent_count {
+                    if used_free_cast && !consumed_free {
+                        consumed_free = true;
+                        false
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                }
+            });
+    }
+
+    pub(crate) fn consume_temporary_cast_timing(
+        &mut self,
+        actor: SeatId,
+        definition: &CardDefinition,
+    ) -> bool {
+        let mut consumed = false;
+        let turn = self.turn_sequence();
+        let own_turn = self.player(actor).map(|player| player.turns_begun).ok();
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .retain(|grant| {
+                let live = grant.actor == actor
+                    && turn > 0
+                    && if grant.until_controller_next_turn {
+                        own_turn == Some(grant.issued_own_turn)
+                    } else {
+                        grant.issued_turn == turn
+                    };
+                if live && grant.is_one_shot() && grant.matches_card(definition, true) {
+                    consumed = true;
+                    false
+                } else {
+                    true
+                }
+            });
+        consumed
+    }
+
+    pub(crate) fn grant_one_owned_graveyard_creature_cast(
+        &mut self,
+        actor: SeatId,
+        source: ObjectRef,
+    ) -> Result<(), StateError> {
+        if !self.player(actor).is_ok_and(|player| player.in_game) {
+            return Err(StateError::InvalidMutation(
+                "graveyard creature cast grant actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "graveyard creature cast grant requires an active turn",
+            ));
+        }
+        let receipt = TurnCastReceipt {
+            actor,
+            source,
+            issued_turn,
+        };
+        self.play_permissions
+            .one_owned_graveyard_creature_casts
+            .push(receipt);
+        Ok(())
+    }
+
+    pub(crate) fn has_one_owned_graveyard_creature_cast(&self, actor: SeatId) -> bool {
+        let turn = self.turn_sequence();
+        turn > 0
+            && self.player(actor).is_ok_and(|player| player.in_game)
+            && self
+                .play_permissions
+                .one_owned_graveyard_creature_casts
+                .iter()
+                .any(|receipt| receipt.actor == actor && receipt.issued_turn == turn)
+    }
+
+    pub(crate) fn consume_one_owned_graveyard_creature_cast(&mut self, actor: SeatId) -> bool {
+        let turn = self.turn_sequence();
+        let Some(pos) = self
+            .play_permissions
+            .one_owned_graveyard_creature_casts
+            .iter()
+            .position(|receipt| receipt.actor == actor && receipt.issued_turn == turn)
+        else {
+            return false;
+        };
+        self.play_permissions
+            .one_owned_graveyard_creature_casts
+            .remove(pos);
+        true
+    }
+
+    pub(crate) fn grant_linked_exile_creature_cast(
+        &mut self,
+        actor: SeatId,
+        source: ObjectRef,
+    ) -> Result<(), StateError> {
+        if !self.player(actor).is_ok_and(|player| player.in_game) {
+            return Err(StateError::InvalidMutation(
+                "linked exile creature cast grant actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "linked exile creature cast grant requires an active turn",
+            ));
+        }
+        let receipt = TurnCastReceipt {
+            actor,
+            source,
+            issued_turn,
+        };
+        self.play_permissions
+            .linked_exile_creature_casts
+            .push(receipt);
+        Ok(())
+    }
+
+    pub(crate) fn linked_exile_creature_cast_source(
+        &self,
+        actor: SeatId,
+        subject: ObjectRef,
+    ) -> Option<ObjectRef> {
+        let turn = self.turn_sequence();
+        if turn == 0 || !self.player(actor).is_ok_and(|player| player.in_game) {
+            return None;
+        }
+        let card = self.object(subject).ok()?;
+        if card.zone != Zone::Exile || card.face_down {
+            return None;
+        }
+        let link = self.exile_link_for_subject(subject)?;
+        if link.lifetime != super::ExileLinkLifetime::LinkedSourceEffect {
+            return None;
+        }
+        self.play_permissions
+            .linked_exile_creature_casts
+            .iter()
+            .find(|receipt| {
+                receipt.actor == actor
+                    && receipt.issued_turn == turn
+                    && receipt.source == link.source
+            })
+            .map(|receipt| receipt.source)
+    }
+
+    pub(crate) fn consume_linked_exile_creature_cast(
+        &mut self,
+        actor: SeatId,
+        source: ObjectRef,
+    ) -> bool {
+        let turn = self.turn_sequence();
+        let Some(pos) = self
+            .play_permissions
+            .linked_exile_creature_casts
+            .iter()
+            .position(|receipt| {
+                receipt.actor == actor && receipt.issued_turn == turn && receipt.source == source
+            })
+        else {
+            return false;
+        };
+        self.play_permissions
+            .linked_exile_creature_casts
+            .remove(pos);
+        true
+    }
+
+    pub(crate) fn grant_library_top_life_play_turn(
+        &mut self,
+        actor: SeatId,
+        source: ObjectRef,
+    ) -> Result<(), StateError> {
+        if !self.player(actor).is_ok_and(|player| player.in_game) {
+            return Err(StateError::InvalidMutation(
+                "library-top life play grant actor is out of the game",
+            ));
+        }
+        let issued_turn = self.turn_sequence();
+        if issued_turn == 0 {
+            return Err(StateError::InvalidMutation(
+                "library-top life play grant requires an active turn",
+            ));
+        }
+        let grant = LibraryTopLifePlayGrant {
+            actor,
+            source,
+            issued_turn,
+        };
+        if !self
+            .play_permissions
+            .library_top_life_plays
+            .contains(&grant)
+        {
+            self.play_permissions.library_top_life_plays.push(grant);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn has_library_top_life_play_turn(&self, actor: SeatId) -> bool {
+        let turn = self.turn_sequence();
+        turn > 0
+            && self.player(actor).is_ok_and(|player| player.in_game)
+            && self
+                .play_permissions
+                .library_top_life_plays
+                .iter()
+                .any(|grant| grant.actor == actor && grant.issued_turn == turn)
     }
 
     fn has_live_graveyard_cast_designation(
@@ -1257,6 +1992,7 @@ impl State {
             .retain(|_, grant| grant.object.id != id);
         self.play_permissions.exile_designations.remove(&id);
         self.play_permissions.graveyard_designations.remove(&id);
+        self.play_permissions.resolution_free_casts.remove(&id);
     }
 
     pub(super) fn forget_player_play_permissions(&mut self, seat: SeatId) {
@@ -1272,10 +2008,33 @@ impl State {
         self.play_permissions
             .resolution_graveyard_casts
             .retain(|_, grant| grant.actor != seat);
+        self.play_permissions
+            .resolution_free_casts
+            .retain(|_, grant| grant.actor != seat);
         self.play_permissions.no_more_spells_turn.remove(&seat);
+        self.play_permissions
+            .temporary_cast_timing_grants
+            .retain(|grant| grant.actor != seat);
+        self.play_permissions
+            .one_owned_graveyard_creature_casts
+            .retain(|receipt| receipt.actor != seat);
+        self.play_permissions
+            .linked_exile_creature_casts
+            .retain(|receipt| receipt.actor != seat);
+        self.play_permissions
+            .library_top_life_plays
+            .retain(|grant| grant.actor != seat);
+        self.play_permissions
+            .next_spell_cost_grants
+            .retain(|grant| grant.actor != seat);
     }
 
     pub(super) fn validate_play_permissions(&self) -> Result<(), StateError> {
+        if !self.play_permissions.resolution_free_casts.is_empty() {
+            return Err(StateError::InvalidSnapshot(
+                "a resolving cast cannot persist as a turn permission",
+            ));
+        }
         let last = self.play_permissions.last_issued_event;
         if last.is_some_and(|event| event > events::tail(self))
             || (self.play_permissions.next_id == 0) != last.is_none()
@@ -1326,6 +2085,38 @@ impl State {
             {
                 return Err(StateError::InvalidSnapshot(
                     "graveyard cast designation lacks its live graveyard card",
+                ));
+            }
+        }
+        for grant in &self.play_permissions.temporary_cast_timing_grants {
+            if grant.issued_turn == 0
+                || grant.issued_turn > self.turn_sequence()
+                || (grant.until_controller_next_turn
+                    && grant.scope != TemporaryCastTimingScope::SorcerySpells)
+                || ((grant.scope == TemporaryCastTimingScope::NextChosenType)
+                    != grant.chosen_subtype.is_some())
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "temporary cast timing grant is malformed",
+                ));
+            }
+        }
+        for receipt in self
+            .play_permissions
+            .one_owned_graveyard_creature_casts
+            .iter()
+            .chain(&self.play_permissions.linked_exile_creature_casts)
+        {
+            if receipt.issued_turn == 0 || receipt.issued_turn > self.turn_sequence() {
+                return Err(StateError::InvalidSnapshot(
+                    "turn cast receipt escaped its valid turn window",
+                ));
+            }
+        }
+        for grant in &self.play_permissions.library_top_life_plays {
+            if grant.issued_turn == 0 || grant.issued_turn > self.turn_sequence() {
+                return Err(StateError::InvalidSnapshot(
+                    "library-top life play grant escaped its valid turn window",
                 ));
             }
         }
@@ -1759,7 +2550,7 @@ mod tests {
             )
             .unwrap();
         state
-            .grant_resolution_graveyard_cast(alice, opp_card, true, false, true, true, false)
+            .grant_resolution_graveyard_cast(alice, opp_card, true, false, true, true, false, false)
             .unwrap();
         assert!(state.resolution_graveyard_cast(alice, opp_card).is_some());
         assert!(!state.has_spell_cast_lock_this_turn(alice));
@@ -1772,5 +2563,54 @@ mod tests {
         assert!(!state.clear_stack_exile_on_departure(opp_card.id));
         state.expire_play_permissions_at_cleanup(alice, 1);
         assert!(!state.has_spell_cast_lock_this_turn(alice));
+    }
+
+    #[test]
+    fn resolution_free_cast_lifecycle_hand_and_command() {
+        let mut state = super::super::tests::match_state(305, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = alice;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let hand_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        let cmdr = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Command,
+                    tapped: false,
+                    commander: true,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        assert!(state.grant_resolution_free_cast(bob, hand_card, Zone::Hand).is_err());
+        state
+            .grant_resolution_free_cast(alice, hand_card, Zone::Hand)
+            .unwrap();
+        state
+            .grant_resolution_free_cast(alice, cmdr, Zone::Command)
+            .unwrap();
+        assert!(state.resolution_free_cast(alice, hand_card).is_some());
+        assert!(state.resolution_free_cast(alice, cmdr).is_some());
+        assert!(state.consume_resolution_free_cast(alice, hand_card).is_some());
+        assert!(state.resolution_free_cast(alice, hand_card).is_none());
+        state.expire_play_permissions_at_cleanup(alice, 1);
+        assert!(state.resolution_free_cast(alice, cmdr).is_none());
     }
 }

@@ -264,6 +264,7 @@ impl<'a> CharacteristicRead<'a> {
         Ok(active_source_abilities(self, source)?.is_some_and(|active| {
             active.programs.iter().any(|program| program.id == ability)
                 && modifiers::station_ability_active(card, active.registry_owner, ability)
+                && modifiers::class_level_ability_active(card, active.registry_owner, ability)
         }))
     }
 }
@@ -393,6 +394,60 @@ pub(crate) fn active_source_abilities_for_intrinsic_mana<'a>(
         &[]
     };
     Ok(Some((owner, programs)))
+}
+
+/// CR 602 / 305.6 / 305.7 / 613.1f: whether a live, phased-in battlefield permanent
+/// currently has an activated ability with `{T}` in its cost (printed, copied,
+/// synthesized intrinsic basic-land mana ability, or Layer-6 granted `{T}` ability).
+/// Summoning sickness does not remove the ability; Layer-6 ability loss suppresses
+/// printed/prior abilities while preserving newer grants and CR 305.7 intrinsic mana.
+pub(crate) fn has_active_activated_tap_ability(
+    read: &CharacteristicRead<'_>,
+    source: ObjectRef,
+    facts: &CharacteristicFacts,
+) -> Result<bool, Error> {
+    let Some(card) = battlefield_card(read.state, source)? else {
+        return Ok(false);
+    };
+    if card.face_down {
+        return Ok(false);
+    }
+    let early = early_facts(read.state, read.catalog, card)?;
+    if early.ability_loss_at.is_none()
+        && let Some(owner) = early.printed
+        && owner.abilities.iter().any(|ability| {
+            matches!(
+                &ability.kind,
+                AbilityKind::Activated { activation } if activation.cost.tap_source
+            ) && modifiers::station_ability_active(card, owner, &ability.id)
+                && modifiers::class_level_ability_active(card, owner, &ability.id)
+                && modifiers::leveler_ability_active(card, owner, &ability.id)
+        })
+    {
+        return Ok(true);
+    }
+    if crate::game::artifacts::land_type_override::intrinsic_mana_survives_ability_loss(
+        early.ability_loss_at,
+        early.basic_land_type_override_at,
+    ) && facts.has_type(CardType::Land)
+        && facts.subtypes.iter().any(|subtype| {
+            matches!(
+                subtype.to_ascii_lowercase().as_str(),
+                "plains" | "island" | "swamp" | "mountain" | "forest"
+            )
+        })
+    {
+        return Ok(true);
+    }
+    let sources = read.static_sources()?;
+    let values = modifiers::current_values(read.state, card, &early, sources)?;
+    Ok(values.granted_abilities.iter().any(|granted| {
+        matches!(
+            granted,
+            crate::game::artifacts::continuous::GrantedAbility::ActivatedManaTap { .. }
+                | crate::game::artifacts::continuous::GrantedAbility::TapActivated { .. }
+        )
+    }))
 }
 
 pub(crate) fn activation_available(

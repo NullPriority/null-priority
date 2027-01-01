@@ -48,6 +48,120 @@ fn is_damage_dealt_trigger_event(ctx: &LoweringContext<'_>) -> bool {
         .is_some_and(|ab| matches!(ab.event.as_str(), "damage.dealt" | "damage.dealt.self"))
 }
 
+fn parse_mill_player_slot_ref(
+    raw: &str,
+    ctx: &LoweringContext<'_>,
+    targets: &[TargetRequirement],
+) -> Option<u8> {
+    if let Some(rest) = raw.strip_prefix("$target.") {
+        let idx: usize = rest.parse().ok()?;
+        return matches!(
+            targets.get(idx),
+            Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+        )
+        .then(|| u8::try_from(idx).ok())
+        .flatten();
+    }
+    let rest = raw.strip_prefix("$target_group.")?;
+    let (group_id, member_str) = rest.split_once('.')?;
+    if group_id.is_empty() || member_str != "0" {
+        return None;
+    }
+    let groups = ctx
+        .current_ability?
+        .target_schema
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|schema| schema.get("groups"))
+        .and_then(Value::as_array)?;
+    if groups.len() != targets.len() {
+        return None;
+    }
+    let (idx, group_val) = groups.iter().enumerate().find(|(_, group)| {
+        group
+            .as_object()
+            .and_then(|g| g.get("id"))
+            .and_then(Value::as_str)
+            == Some(group_id)
+    })?;
+    let group_obj = group_val.as_object()?;
+    let single_mandatory = match (
+        group_obj.get("count").and_then(Value::as_u64),
+        group_obj.get("min").and_then(Value::as_u64),
+        group_obj.get("max").and_then(Value::as_u64),
+    ) {
+        (Some(1), None, None) | (None, Some(1), Some(1)) => true,
+        _ => false,
+    };
+    if !single_mandatory {
+        return None;
+    }
+    matches!(
+        targets.get(idx),
+        Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+    )
+    .then(|| u8::try_from(idx).ok())
+    .flatten()
+}
+
+pub(crate) fn lower_mill_target_group(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("target-group mill requires schema version 6+"));
+    }
+    require_library_event_zone(ctx, "mill")?;
+    if !ctx.has_capability("zone.mill.fixed") {
+        return Err(err("mill lacks zone.mill.fixed capability"));
+    }
+    if target_groups.len() != 1
+        || !matches!(
+            target_groups[0].requirement,
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        )
+    {
+        return Err(err(
+            "target-group mill requires exactly one player target group",
+        ));
+    }
+    if !exact_keys(map, &["op", "players", "count"])
+        || str_field(map, "players") != Some("$targets")
+    {
+        return Err(err(
+            "mill shape or target binding is outside the closed LibraryInstruction contract",
+        ));
+    }
+    if let Some(count) = as_positive_u16(&map["count"]) {
+        let instruction = LibraryInstruction::Mill {
+            count,
+            player: MillPlayer::TargetGroup { group: 0 },
+        };
+        instruction
+            .clone()
+            .validate()
+            .map_err(|e| err(format!("invalid target-group Mill instruction: {e}")))?;
+        return Ok(Operation::Library { instruction });
+    }
+    if let Some(count_map) = map["count"].as_object() {
+        if exact_keys(count_map, &["kind", "schema_version"])
+            && str_field(count_map, "kind") == Some("mill_selected_player_graveyard_count")
+            && as_u16(&count_map["schema_version"]) == Some(1)
+        {
+            let instruction = LibraryInstruction::MillTargetGroupEachGraveyard { group: 0 };
+            instruction
+                .clone()
+                .validate()
+                .map_err(|e| err(format!("invalid MillTargetGroupEachGraveyard instruction: {e}")))?;
+            return Ok(Operation::Library { instruction });
+        }
+    }
+    Err(err(
+        "mill shape or target binding is outside the closed LibraryInstruction contract",
+    ))
+}
+
 fn lower_filtered_milled_selector(selector: &str) -> LoweringResult<ObjectPredicate> {
     let graveyard = vec![Zone::Graveyard];
     let predicate = match selector {
@@ -170,7 +284,7 @@ pub(crate) fn lower_mill(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 4 {
         return Err(err("mill requires schema version 4+"));
@@ -188,20 +302,104 @@ pub(crate) fn lower_mill(
                     as_positive_u16(&map["count"]),
                     map["followup"].as_object(),
                 ) {
-                    if exact_keys(followup_map, &["kind", "schema_version"])
-                        && str_field(followup_map, "kind")
-                            == Some("choose_up_to_two_creature_or_land_to_hand")
+                    let followup = if exact_keys(followup_map, &["kind", "schema_version"]) {
+                        match (
+                            str_field(followup_map, "kind"),
+                            as_u16(&followup_map["schema_version"]),
+                        ) {
+                            (Some("choose_up_to_two_creature_or_land_to_hand"), Some(1)) => {
+                                Some(MillFollowup::FilteredMilledToHand {
+                                    minimum: 0,
+                                    maximum: 2,
+                                    predicate: lower_filtered_milled_selector("creature or land")?,
+                                })
+                            }
+                            (Some("play_committed_public_milled_cards_this_turn"), Some(1)) => {
+                                Some(MillFollowup::PlayMilledThisTurn)
+                            }
+                            (Some("all_adventure_to_hand"), Some(1)) => {
+                                Some(MillFollowup::AllAdventureMilledToHand)
+                            }
+                            (Some("choose_one_permanent_to_battlefield"), Some(1)) => {
+                                Some(MillFollowup::FilteredMilledToBattlefield {
+                                    minimum: 1,
+                                    maximum: 1,
+                                    tapped: false,
+                                    predicate: ObjectPredicate {
+                                        zones: vec![Zone::Graveyard],
+                                        types_any: vec![
+                                            CardType::Creature,
+                                            CardType::Enchantment,
+                                            CardType::Land,
+                                        ],
+                                        ..ObjectPredicate::default()
+                                    },
+                                })
+                            }
+                            (Some("require_one_creature_to_hand"), Some(3)) => {
+                                Some(MillFollowup::FilteredMilledToHand {
+                                    minimum: 1,
+                                    maximum: 1,
+                                    predicate: lower_filtered_milled_selector("creature")?,
+                                })
+                            }
+                            (Some("required_owned_creature_after_mill"), Some(1)) => {
+                                Some(MillFollowup::ReturnFromOwnGraveyard {
+                                    minimum: 1,
+                                    maximum: 1,
+                                    tapped: true,
+                                    predicate: lower_filtered_milled_selector("creature")?,
+                                })
+                            }
+                            (Some("optional_owned_land_after_mill"), Some(1)) => {
+                                Some(MillFollowup::ReturnFromOwnGraveyard {
+                                    minimum: 0,
+                                    maximum: 1,
+                                    tapped: true,
+                                    predicate: lower_filtered_milled_selector("land")?,
+                                })
+                            }
+                            (Some("choose_one_milled_land_to_hand_with_town_life"), Some(1)) => {
+                                Some(MillFollowup::FilteredMilledToHandTownLife { life_gain: 2 })
+                            }
+                            _ => None,
+                        }
+                    } else if exact_keys(followup_map, &["kind", "schema_version", "token"])
+                        && str_field(followup_map, "kind") == Some("public_creature_card_tokens")
                         && as_u16(&followup_map["schema_version"]) == Some(1)
                     {
-                        let predicate = lower_filtered_milled_selector("creature or land")?;
+                        let token_def =
+                            crate::lowering::tokens::lower_fixed_token(ctx, &followup_map["token"])?;
+                        let token = crate::lowering::tokens::register_token(derivatives, token_def);
+                        Some(MillFollowup::TokenPerMilledCreature { token })
+                    } else if exact_keys(
+                        followup_map,
+                        &["kind", "reflexive_program", "schema_version"],
+                    ) && str_field(followup_map, "kind") == Some("mill_land_return_reflexive")
+                        && as_u16(&followup_map["schema_version"]) == Some(1)
+                    {
+                        if let Some(prog_map) = followup_map["reflexive_program"].as_object() {
+                            let trigger =
+                                crate::lowering::triggers::reflexive::parse_reflexive_program_v4(
+                                    ctx,
+                                    prog_map,
+                                    targets,
+                                    derivatives,
+                                )?;
+                            Some(MillFollowup::ReflexiveWhenMilled {
+                                trigger: Box::new(trigger),
+                            })
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(followup) = followup {
                         let instruction = LibraryInstruction::MillAndFollowup {
                             count,
                             player: MillPlayer::Controller,
-                            followup: MillFollowup::FilteredMilledToHand {
-                                minimum: 0,
-                                maximum: 2,
-                                predicate,
-                            },
+                            followup,
                         };
                         instruction
                             .clone()
@@ -338,6 +536,22 @@ pub(crate) fn lower_mill(
     }
     let count = parse_count_or_dynamic_gap(map, "mill", "LibraryInstruction::Mill")?;
     if exact_keys(map, &["op", "player", "count"]) {
+        if ctx.schema_version >= 6 {
+            if let Some(player_map) = map["player"].as_object() {
+                if exact_keys(player_map, &["kind", "schema_version"])
+                    && str_field(player_map, "kind") == Some("occurrence_controller_information")
+                    && as_u16(&player_map["schema_version"]) == Some(1)
+                    && is_attack_trigger_event(ctx)
+                {
+                    return Ok(Operation::Library {
+                        instruction: LibraryInstruction::Mill {
+                            count,
+                            player: MillPlayer::AttackingCreatureController,
+                        },
+                    });
+                }
+            }
+        }
         match str_field(map, "player") {
             Some("$controller") => {
                 return Ok(Operation::Library {
@@ -373,9 +587,10 @@ pub(crate) fn lower_mill(
                     },
                 });
             }
-            Some("$target.current_controller.0")
-                if ctx.schema_version >= 6 && is_non_player_target_slot0(targets) =>
-            {
+            Some("$target.current_controller.0") if ctx.schema_version >= 6 => {
+                if !is_non_player_target_slot0(targets) {
+                    return Err(err("mill TargetCurrentController0 requires a non-player target at slot 0"));
+                }
                 return Ok(Operation::Library {
                     instruction: LibraryInstruction::Mill {
                         count,
@@ -392,6 +607,22 @@ pub(crate) fn lower_mill(
                         player: MillPlayer::DefendingPlayer,
                     },
                 });
+            }
+            Some(player)
+                if ctx.schema_version >= 6
+                    && (player.starts_with("$target_group.") || player.starts_with("$target.")) =>
+            {
+                if let Some(slot) = parse_mill_player_slot_ref(player, ctx, targets) {
+                    return Ok(Operation::Library {
+                        instruction: LibraryInstruction::Mill {
+                            count,
+                            player: MillPlayer::Target { slot },
+                        },
+                    });
+                }
+                return Err(err(
+                    "mill target binding is outside the closed LibraryInstruction::Mill contract",
+                ));
             }
             Some(player) if player.starts_with("$target_group.") => {
                 return Err(err(
@@ -762,7 +993,12 @@ mod tests {
             )
             .is_err()
         );
-        assert!(lower_mill(&ctx, tcc_mill.as_object().unwrap(), &[], &mut derivs).is_err());
+        assert_eq!(
+            lower_mill(&ctx, tcc_mill.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message,
+            "mill TargetCurrentController0 requires a non-player target at slot 0"
+        );
 
         // DefendingPlayer ($context.defending_player): e.g. Nemesis of Reason
         let def_mill = json!({ "op": "mill", "player": "$context.defending_player", "count": 10 });

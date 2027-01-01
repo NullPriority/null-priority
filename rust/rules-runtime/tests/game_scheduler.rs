@@ -3964,9 +3964,6 @@ mod v6_scheduler_witnesses {
             min_modes: None,
             max_modes: None,
             allow_repeat_modes: false,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -4296,6 +4293,86 @@ mod v6_scheduler_witnesses {
             .find(|c| c.owner == owner && c.zone == zone && c.definition == definition)
             .unwrap()
             .reference()
+    }
+
+    #[test]
+    fn targeted_combat_skip_binds_extra_turn_after_priority_and_restore() {
+        use _np_rules_native::game::artifacts::instruction::TurnSkipScope;
+        let catalog = fixture_catalog_v6(vec![
+            sorcery_def(EXTRA_TURN, "Extra Turn", Operation::ExtraTurn {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }),
+            sorcery_def(SKIP_TURN, "Skip Combats", Operation::ScheduleTurnSkip {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                boundary: SkippableBoundary::CombatPhase,
+                scope: TurnSkipScope::AllOfNextTurn,
+                count: 1,
+            }),
+            mountain_def(),
+        ]);
+        let mut cards = vec![
+            card(SKIP_TURN, A, Zone::Hand, false),
+            card(EXTRA_TURN, A, Zone::Hand, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+        ];
+        for seat in [A, B, C] {
+            cards.extend(std::iter::repeat_n(card(MOUNTAIN, seat, Zone::Library, false), 5));
+        }
+        let mut game = game_with(Arc::clone(&catalog), 3, cards);
+        for definition in [SKIP_TURN, EXTRA_TURN] {
+            let land = game.trusted_state().cards()
+                .find(|c| c.owner == A && c.zone == Zone::Battlefield && !c.tapped)
+                .unwrap().reference();
+            submit_matching(&mut game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                Vec::new());
+            assert!(scheduler::stack(game.trusted_state()).is_empty());
+            let spell = find_ref(&game, A, Zone::Hand, definition);
+            submit_matching(
+                &mut game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+                vec![ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+                }],
+            );
+            assert_eq!(scheduler::stack(game.trusted_state()).len(), 1);
+            pass(&mut game);
+            assert_eq!(game.decision_owner(), Some(B));
+            assert!(scheduler::extra_turns(game.trusted_state()).next().is_none());
+            if definition == SKIP_TURN {
+                assert!(!events::journal(game.trusted_state()).iter()
+                    .any(|e| matches!(e.kind, EventKind::Scheduler(SchedulerEvent::BoundarySkipScheduled { .. }))));
+            }
+            game = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+            pass_round(&mut game, &[B, C]);
+            assert!(scheduler::stack(game.trusted_state()).is_empty());
+        }
+        assert_eq!(scheduler::extra_turns(game.trusted_state()).next().unwrap().player, B);
+        game = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+        let mut combats = Vec::new();
+        let mut skipped = Vec::new();
+        for _ in 0..150 {
+            let transition = pass(&mut game);
+            for event in transition.events {
+                match event.kind {
+                    EventKind::Scheduler(SchedulerEvent::BoundarySkipConsumed {
+                        player, boundary: SkippableBoundary::CombatPhase, turn_number, ..
+                    }) => {
+                        skipped.push((player, turn_number));
+                        game = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+                    }
+                    EventKind::Scheduler(SchedulerEvent::StepBegan {
+                        active, step: Step::BeginningCombat,
+                    }) => combats.push((active, game.trusted_state().turn_sequence())),
+                    _ => {}
+                }
+            }
+            if combats.len() >= 2 { break; }
+        }
+        assert_eq!(skipped, [(B, 2)]);
+        assert_eq!(combats, [(A, 1), (B, 3)]);
     }
 
     #[test]

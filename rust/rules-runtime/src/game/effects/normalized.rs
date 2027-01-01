@@ -49,7 +49,7 @@ pub(super) fn execute(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<Option<EffectProgress>, Error> {
-    use canonical::PreparedCanonicalEffect::{Damage, Destruction, Draw, Life};
+    use canonical::PreparedCanonicalEffect::{Damage, Destruction, Draw, DrawMany, Life};
 
     Ok(match prepare(state, catalog, entry, path)? {
         Some(Damage(proposals)) => {
@@ -81,6 +81,18 @@ pub(super) fn execute(
                 Some(super::draws::start(state, catalog, entry, seat, amount)?)
             } else {
                 publish_draws_to(state, catalog, entry, seat, amount)?;
+                Some(completed(true))
+            }
+        }
+        Some(DrawMany { plan }) => {
+            if plan.is_empty() {
+                Some(completed(false))
+            } else if catalog.schema_version() >= 5 {
+                Some(super::draws::start_many(state, catalog, entry, plan)?)
+            } else {
+                for (seat, amount) in plan {
+                    publish_draws_to(state, catalog, entry, seat, amount)?;
+                }
                 Some(completed(true))
             }
         }
@@ -297,6 +309,7 @@ pub(crate) fn prepare_reanimate_targets(
         entry_counters,
         cause: cause(entry),
         library_positions: Vec::new(),
+        milled: false,
         enters_transformed: Vec::new(),
     };
     Ok((proposals, zone_options))
@@ -350,7 +363,11 @@ pub(crate) fn execute_reanimate_targets(
                     })
                     .collect();
                 if !legs.is_empty() {
-                    let prepared = events::prepare_resolved_counters(state, legs)
+                    let prepared = events::prepare_resolved_counters_with_actor(
+                        state,
+                        legs,
+                        Some(entry.object.controller),
+                    )
                         .map_err(|error| effect_error(entry, error))?;
                     events::commit_counters(state, prepared)
                         .map_err(|error| effect_error(entry, error))?;

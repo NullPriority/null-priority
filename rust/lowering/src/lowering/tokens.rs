@@ -463,6 +463,26 @@ fn zero_or_generic_cost(generic: u16, tap_source: bool) -> ActivationCost {
     }
 }
 
+/// Emit the canonical predefined Treasure ability token for `ctx` and return its id.
+pub(crate) fn lower_predefined_treasure_token(
+    ctx: &LoweringContext<'_>,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<CardId> {
+    let raw_chars = serde_json::json!({
+        "type_line": "Token Artifact \u{2014} Treasure",
+        "literal_token_name_version": 1,
+        "activated_ability_profile": "tap_sac_any_color_mana_v1",
+        "display_text": "{T}, Sacrifice this token: Add one mana of any color.",
+    });
+    let chars = raw_chars
+        .as_object()
+        .expect("canonical Treasure characteristics must be an object");
+    let token = lower_predefined_ability_token(ctx, chars, "Treasure Token", &raw_chars)?;
+    let id = token.id.clone();
+    derivatives.push(token);
+    Ok(id)
+}
+
 fn lower_predefined_ability_token(
     ctx: &LoweringContext<'_>,
     chars: &Map<String, Value>,

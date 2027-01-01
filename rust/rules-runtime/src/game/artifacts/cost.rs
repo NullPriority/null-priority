@@ -40,6 +40,8 @@ impl CostSlotId {
     pub const CASUALTY_SACRIFICE: Self = Self(u16::MAX - 4);
     /// Reserved for CR 602.2b / 701.9c random-discard activation cost payments.
     pub const RANDOM_DISCARD: Self = Self(u16::MAX - 5);
+    /// Reserved for CR 702.47 Splice nonmana cost payments (tap / zone-change).
+    pub const SPLICE_COST: Self = Self(u16::MAX - 6);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -51,6 +53,9 @@ pub struct CostSpec {
     pub objects: Vec<ObjectCost>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub x_units: u16,
+    /// Minimum value required for an announced X activation cost (e.g. "X can't be 0").
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub x_min: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicker: Option<ManaCost>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -84,6 +89,24 @@ pub struct CostSpec {
     /// Fixed number of cards discarded at random from the payer's hand (CR 602.2b / 701.9c).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub random_discard: u16,
+    /// Optional upper bound on the announced value of `X` (CR 107.3a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_limit: Option<AnnouncedXLimit>,
+}
+
+/// Optional CR 107.3a upper bound on the announced value of `X`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnnouncedXLimit {
+    /// `X` can't be greater than the number of players currently in the game
+    /// (e.g. *Open the Way*).
+    PlayersInGame,
+}
+
+impl AnnouncedXLimit {
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
 }
 
 /// Repeatable modal choice budget attached to a `CostSpec` (e.g., confluences / seasons).
@@ -540,6 +563,21 @@ pub struct SpliceTapCostSpec {
     pub colors_all: Vec<String>,
     pub count: u16,
     pub permanent_types: Vec<String>,
+}
+
+/// One revealed CR 702.47 Splice card payment committed onto a host spell.
+///
+/// `source` is the exact hand-card incarnation (which remains in its owner's
+/// hand per CR 702.47d), `card` is its definition id for resolution lookup, and
+/// `cost_objects` records any distinct objects tapped or moved to pay a
+/// nonmana splice cost.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplicePayment {
+    pub source: ObjectRef,
+    pub card: super::CardId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cost_objects: Vec<ObjectRef>,
 }
 
 /// Typed Splice static ability specification (CR 702.47).
@@ -1229,6 +1267,12 @@ pub enum ObjectCost {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         predicate: Option<ObjectPredicate>,
     },
+    /// Put `amount` -1/-1 counters on one controlled creature matching
+    /// `predicate` (CR 701.67 Blight N activation cost).
+    Blight {
+        amount: u32,
+        predicate: ObjectPredicate,
+    },
     /// Choose one of two alternative additional costs (selected via `CostDeclaration::alternative_option`).
     Alternative {
         options: Box<[AlternativeCostOption; 2]>,
@@ -1242,7 +1286,10 @@ impl ObjectCost {
             Self::TapMultiple { count, .. }
             | Self::ExileFromGraveyard { count, .. }
             | Self::DiscardMultiple { count, .. } => *count,
-            Self::Sacrifice { .. } | Self::Discard | Self::TapOther { .. } => 1,
+            Self::Sacrifice { .. }
+            | Self::Discard
+            | Self::TapOther { .. }
+            | Self::Blight { .. } => 1,
             Self::LifePayment { .. }
             | Self::AnnouncedXLife
             | Self::RemoveCounter { .. }
@@ -1289,6 +1336,7 @@ impl ObjectCost {
                 | Self::TapOther { .. }
                 | Self::TapMultiple { .. }
                 | Self::RemoveCounter { .. }
+                | Self::Blight { .. }
         )
     }
 
@@ -1341,6 +1389,7 @@ impl ObjectCost {
             | Self::LifePayment { .. }
             | Self::AnnouncedXLife
             | Self::RemoveCounter { .. }
+            | Self::Blight { .. }
             | Self::Alternative { .. } => None,
         }
     }
@@ -1479,6 +1528,34 @@ impl ObjectCost {
                             "RemoveCounter predicate changes its scoped payer or source",
                         ));
                     }
+                }
+                Ok(())
+            }
+            Self::Blight { amount, predicate } => {
+                if !activation {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "Blight cost is only admitted on activated abilities",
+                    ));
+                }
+                if *amount == 0 || *amount > i32::MAX as u32 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Blight cost requires a positive bounded counter amount",
+                    ));
+                }
+                predicate.validate()?;
+                let creature = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::Any,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                };
+                if predicate != &creature {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Blight requires one creature controlled by the payer without extra filters",
+                    ));
                 }
                 Ok(())
             }
@@ -1748,6 +1825,12 @@ impl CostSpec {
             && self.payment_modifiers.is_empty()
             && !has_extended_mana
             && !has_spell_only_modal_or_gift;
+        if self.x_min > 0 && (!activation || self.x_units == 0) {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Announced X minimum requires an activation with x_units > 0",
+            ));
+        }
         if self.random_discard > 0
             && (!activation
                 || !self.objects.is_empty()
@@ -1846,6 +1929,12 @@ impl CostSpec {
         if let Some(limit) = &self.cast_mode_limit {
             limit.validate()?;
         }
+        if self.x_limit.is_some() && (activation || self.x_units == 0) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "AnnouncedXLimit requires a spell CostSpec with positive x_units",
+            ));
+        }
         if let Some(replicate) = &self.replicate {
             replicate.validate()?;
             if !self.addons.iter().any(|addon| addon.slot == replicate.slot) {
@@ -1931,7 +2020,9 @@ impl CostSpec {
                 .as_ref()
                 .is_some_and(PaidEntryCopyCostSpec::requires_v6)
             || self.casualty.iter().any(CasualtyCostSpec::requires_v6)
+            || self.x_min > 0
             || self.random_discard > 0
+            || self.x_limit.is_some_and(AnnouncedXLimit::requires_v6)
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
@@ -1989,6 +2080,7 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
         | ManaOutput::Scalar { .. }
         | ManaOutput::OneEachFromDomain { .. } => output.validate().is_ok(),
         ManaOutput::ChosenColor
+        | ManaOutput::ChosenColorOption { .. }
         | ManaOutput::LandPotential { .. }
         | ManaOutput::LandPlayThisTurn { .. } => false,
     };
@@ -2064,6 +2156,8 @@ pub struct CostDeclaration {
     pub bargain_sacrifice: Option<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub casualty_paid: Vec<CasualtyPayment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub splice_paid: Vec<SplicePayment>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2192,6 +2286,9 @@ impl CostDeclaration {
             || self.announced_y.is_some() && self.announced_x.is_none()
             || self.announced_x.is_some()
                 != cost.is_some_and(|spec| spec.x_units > 0 || spec.has_announced_x_life())
+            || cost.is_some_and(|spec| {
+                spec.x_min > 0 && self.announced_x.is_some_and(|x| x < u32::from(spec.x_min))
+            })
             || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
             || self.entwine_paid && !cost.is_some_and(|spec| spec.entwine.is_some())
             || self.gift_recipient.is_some() && !cost.is_some_and(|spec| spec.gift.is_some())
@@ -2292,6 +2389,31 @@ impl CostDeclaration {
                         ErrorCode::InvalidSelection,
                         "Conspire payment cannot reuse a creature already committed to a cost",
                     ));
+                }
+            }
+        }
+        if !self.splice_paid.is_empty() {
+            let mut seen_splice = BTreeSet::new();
+            for payment in &self.splice_paid {
+                if payment.card.trim().is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "splice_paid requires a non-empty card definition id",
+                    ));
+                }
+                if !seen_splice.insert(payment.source.id) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "The same card cannot be spliced onto a spell more than once",
+                    ));
+                }
+                for &cost_obj in &payment.cost_objects {
+                    if !physical_sources.insert(cost_obj.id) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Splice cost payment cannot reuse an object already committed to a cost",
+                        ));
+                    }
                 }
             }
         }
@@ -2530,6 +2652,10 @@ impl PaidCostReceipt {
 
     pub fn casualty_paid(&self) -> &[CasualtyPayment] {
         &self.declaration.casualty_paid
+    }
+
+    pub fn splice_paid(&self) -> &[SplicePayment] {
+        &self.declaration.splice_paid
     }
 
     /// Verify the link structure after restore. Scheduler/event authority
@@ -4726,5 +4852,102 @@ mod tests {
             ..CostSpec::default()
         };
         assert!(with_object.validate_for_activation().is_err());
+    }
+
+    #[test]
+    fn announced_x_bounds_are_scoped_to_their_price_kind() {
+        let activation = CostSpec {
+            x_units: 1,
+            x_min: 1,
+            ..CostSpec::default()
+        };
+        assert!(activation.validate_for_activation().is_ok());
+        assert!(activation.validate().is_err());
+        assert!(activation.requires_v6());
+        for x in [0, 1, 2] {
+            let declaration = CostDeclaration {
+                announced_x: Some(x),
+                ..CostDeclaration::default()
+            };
+            assert_eq!(declaration.validate_for(Some(&activation)).is_ok(), x >= 1);
+        }
+        let spell = CostSpec {
+            x_units: 1,
+            x_limit: Some(AnnouncedXLimit::PlayersInGame),
+            ..CostSpec::default()
+        };
+        assert!(spell.validate().is_ok());
+        assert!(spell.validate_for_activation().is_err());
+        assert!(spell.requires_v6());
+    }
+
+    #[test]
+    fn blight_object_cost_validates_activation_only_and_roundtrips() {
+        let creature_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::Any,
+            types_any: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let blight = ObjectCost::Blight {
+            amount: 2,
+            predicate: creature_pred.clone(),
+        };
+        assert_eq!(blight.count(), 1);
+        assert!(blight.requires_v6());
+        assert!(!blight.requires_object_departure());
+        assert!(!blight.is_tap_payment());
+        assert!(blight.to_selected_cost().is_none());
+        for types_any in [vec![], vec![CardType::Land], vec![CardType::Creature, CardType::Land]] {
+            let invalid = ObjectCost::Blight {
+                amount: 2,
+                predicate: ObjectPredicate {
+                    types_any,
+                    ..creature_pred.clone()
+                },
+            };
+            assert!(invalid.validate(true).is_err());
+        }
+        let spec = CostSpec {
+            objects: vec![blight.clone()],
+            ..CostSpec::default()
+        };
+        assert!(spec.validate_for_activation().is_ok());
+        assert!(spec.validate().is_err());
+
+        let encoded = serde_json::to_string(&spec).unwrap();
+        let decoded: CostSpec = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, spec);
+
+        assert!(
+            ObjectCost::Blight {
+                amount: 0,
+                predicate: creature_pred.clone(),
+            }
+            .validate(true)
+            .is_err()
+        );
+        assert!(
+            ObjectCost::Blight {
+                amount: 1,
+                predicate: ObjectPredicate {
+                    exclude_source: true,
+                    ..creature_pred.clone()
+                },
+            }
+            .validate(true)
+            .is_err()
+        );
+        assert!(
+            ObjectCost::Blight {
+                amount: 1,
+                predicate: ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    ..creature_pred
+                },
+            }
+            .validate(true)
+            .is_err()
+        );
     }
 }

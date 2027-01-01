@@ -501,6 +501,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                saddled: false,
             }],
         }),
     };
@@ -535,6 +536,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                saddled: false,
             }],
         }),
     };
@@ -557,6 +559,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                saddled: false,
             }],
         }),
     };
@@ -601,6 +604,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                saddled: false,
             }],
         }),
     };
@@ -626,6 +630,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                saddled: false,
             }],
         }),
     };

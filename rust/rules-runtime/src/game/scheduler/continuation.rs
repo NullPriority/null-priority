@@ -359,9 +359,13 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         let overload = entry.paid_cost.as_ref().is_some_and(|paid| {
                             paid.declaration.cast_method == CastMethod::Overload
                         });
-                        matches!(ability.kind, AbilityKind::Spell) && !overload
+                        let cleave = entry.paid_cost.as_ref().is_some_and(|paid| {
+                            paid.declaration.cast_method == CastMethod::Cleave
+                        });
+                        matches!(ability.kind, AbilityKind::Spell) && !overload && !cleave
                             || matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
                                 && overload
+                            || matches!(ability.kind, AbilityKind::CleavedSpell { .. }) && cleave
                     }
                     StackKind::TriggeredAbility => {
                         matches!(ability.kind, AbilityKind::Triggered { .. })
@@ -388,7 +392,8 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     validate_paid_action(catalog, state, entry, ability, source_damage)?;
                     r_body.len()
                 } else {
-                    crate::game::actions::validate_stack_declaration(entry, ability)?;
+                    let instructions =
+                        crate::game::actions::validate_stack_declaration(catalog, entry, ability)?;
                     let parts = crate::game::actions::bound_mode_parts_for_entry(ability, entry)?;
                     let source_damage = parts
                         .iter()
@@ -396,11 +401,7 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         .any(crate::game::artifacts::Operation::uses_damage_source);
                     placement::validate_stack_receipt(catalog, state, entry, ability)?;
                     validate_paid_action(catalog, state, entry, ability, source_damage)?;
-                    parts.iter().try_fold(0usize, |count, part| {
-                        count
-                            .checked_add(part.instructions.len())
-                            .ok_or_else(|| invalid_state("Announced instruction count overflow"))
-                    })?
+                    instructions
                 }
             }
             None => return Err(invalid_state("Stack object has no executable ability")),
@@ -677,6 +678,32 @@ fn validate_paid_action(
                     _ => {
                         return Err(invalid_state(
                             "Counter removal cost receipt does not match its committed event",
+                        ));
+                    }
+                }
+            }
+            Some(ObjectCost::Blight { amount, .. }) => {
+                if choice.tap_paid {
+                    return Err(invalid_state(
+                        "Blight cost receipt must not be marked tap-paid",
+                    ));
+                }
+                match events::event_at(state, choice.departure_event).map(|row| &row.kind) {
+                    Some(events::EventKind::CounterPlaced {
+                        subject,
+                        counter,
+                        amount: placed,
+                        actor,
+                    }) if *subject == choice.object
+                        && *actor == Some(paid.payer)
+                        && counter == "-1/-1"
+                        && *placed == *amount =>
+                    {
+                        continue;
+                    }
+                    _ => {
+                        return Err(invalid_state(
+                            "Blight cost receipt does not match its committed counter placement",
                         ));
                     }
                 }
@@ -961,6 +988,9 @@ fn validate_paid_action(
         }
     }
     let _ = crate::game::actions::ninjutsu::validate_paid_ninjutsu_return(
+        state, catalog, entry, ability, paid, action.id,
+    )?;
+    crate::game::actions::splice::validate_paid_splice(
         state, catalog, entry, ability, paid, action.id,
     )?;
     if let Some(payment) = paid.source_payment {

@@ -198,6 +198,7 @@ pub(crate) fn classify_cast_method(
     match opt {
         "normal" | "printed" => Ok(Some(CastMethod::Printed)),
         "overload" => Ok(Some(CastMethod::Overload)),
+        "cleave" => Ok(Some(CastMethod::Cleave)),
         "flashback" => Ok(Some(CastMethod::Flashback)),
         "escape" => Ok(Some(CastMethod::Escape)),
         "evoke" => Ok(Some(CastMethod::Evoke)),

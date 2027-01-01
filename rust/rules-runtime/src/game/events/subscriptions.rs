@@ -27,7 +27,7 @@ pub enum SourceRoster {
 }
 
 impl SourceRoster {
-    pub(super) fn zone(self) -> Zone {
+    pub(in crate::game) fn zone(self) -> Zone {
         match self {
             Self::Battlefield => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
@@ -449,6 +449,7 @@ pub enum AttackSubject {
     SourceAttackingOpponentWithMostLife,
     AttachedAttackingAlone,
     DefendingRecipient { opponent_only: bool },
+    DefendingPlayerOrPlaneswalker,
     QualifiedControlled { predicate: ObjectPredicate },
     QualifiedControlledAlone { predicate: ObjectPredicate },
     QualifiedBatch { predicate: ObjectPredicate, controller_only: bool },
@@ -467,6 +468,13 @@ pub enum AttackSubject {
         min_attackers: u32,
         per_player: bool,
     },
+    /// CR 508.3c / CR 508.3d: fires once per attack declaration when a matching
+    /// player declares at least `min_attackers` total attacking creatures
+    /// regardless of defending player, planeswalker, or battle.
+    PlayerAttacks {
+        attacker: PlayerAttackedAttacker,
+        min_attackers: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -479,6 +487,7 @@ pub enum BlockSubject {
     Controlled,
     ControlledWithKeyword { keyword: crate::game::artifacts::Keyword },
     AttachedCreature,
+    AttachedBlocker,
 }
 
 /// Subject scope for per-attacker `creature.becomes_blocked` triggers (CR 509.1h).
@@ -662,6 +671,13 @@ pub enum InterveningCondition {
     EvolveEntrantLarger,
     SourceNotRenowned,
     SourceRenowned,
+    SourceInZone {
+        zone: Zone,
+    },
+    SourceHasTypes {
+        zone: Zone,
+        types_all: Vec<CardType>,
+    },
     SourceEntryCast {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Zone>,
@@ -893,7 +909,16 @@ impl InterveningCondition {
             | Self::EntrantNameAbsent
             | Self::EvolveEntrantLarger
             | Self::SourceNotRenowned
-            | Self::SourceRenowned => return Ok(()),
+            | Self::SourceRenowned
+            | Self::SourceInZone { .. } => return Ok(()),
+            Self::SourceHasTypes { types_all, .. } => {
+                if types_all.is_empty() {
+                    return Err(EventError::Unsupported(
+                        "intervening source-type condition requires at least one card type",
+                    ));
+                }
+                return Ok(());
+            }
             Self::SourceEntryCast { origin, .. } => {
                 if origin.is_some_and(|zone| {
                     !matches!(
@@ -969,6 +994,33 @@ impl InterveningCondition {
                     .source
                     .is_some_and(|source| state.is_renowned(source)));
             }
+            Self::SourceInZone { zone } => {
+                return Ok(context.source.is_some_and(|source| {
+                    state.object(source).is_ok_and(|card| {
+                        card.zone == *zone
+                            && (*zone != Zone::Graveyard || card.owner == context.controller)
+                    })
+                }));
+            }
+            Self::SourceHasTypes { zone, types_all } => {
+                return Ok(match context.source {
+                    Some(source) => {
+                        let ok_zone = state.object(source).is_ok_and(|card| {
+                            card.zone == *zone && !card.face_down && !card.phased_out
+                        });
+                        if !ok_zone {
+                            false
+                        } else {
+                            crate::game::layers::current_characteristics(state, catalog, source)
+                                .map_err(EventError::Dependency)?
+                                .is_some_and(|facts| {
+                                    types_all.iter().all(|ty| facts.has_type(*ty))
+                                })
+                        }
+                    }
+                    None => false,
+                });
+            }
             Self::SourceCounterAtLeast { counter, minimum } => {
                 return Ok(source_counter_count(state, context.source, counter)
                     .is_some_and(|count| count >= *minimum));
@@ -1013,6 +1065,8 @@ impl InterveningCondition {
             | Self::EvolveEntrantLarger
             | Self::SourceNotRenowned
             | Self::SourceRenowned
+            | Self::SourceInZone { .. }
+            | Self::SourceHasTypes { .. }
             | Self::SourceEntryCast { .. }
             | Self::SourceEntryDeclaredCastCost { .. }
             | Self::SourceCounterAtLeast { .. }
@@ -1064,7 +1118,8 @@ impl Subscription {
                         | BlockSubject::Any
                         | BlockSubject::Controlled
                         | BlockSubject::ControlledWithKeyword { .. }
-                        | BlockSubject::AttachedCreature,
+                        | BlockSubject::AttachedCreature
+                        | BlockSubject::AttachedBlocker,
                 }
                 | Timing::BecomesBlocked { .. }
                 | Timing::BecomesBlockedBy { .. }
@@ -1114,6 +1169,7 @@ impl Subscription {
                         | AttackSubject::SourceAttackingOpponentWithMostLife
                         | AttackSubject::AttachedAttackingAlone
                         | AttackSubject::DefendingRecipient { .. }
+                        | AttackSubject::DefendingPlayerOrPlaneswalker
                         | AttackSubject::QualifiedControlled { .. }
                         | AttackSubject::QualifiedControlledAlone { .. }
                         | AttackSubject::QualifiedBatch { .. }
@@ -1126,7 +1182,8 @@ impl Subscription {
                         | AttackSubject::SelfWithLegendaryCoAttacker
                         | AttackSubject::SourceOrControlledCommanderAlone
                         | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
-                        | AttackSubject::PlayerAttacked { .. },
+                        | AttackSubject::PlayerAttacked { .. }
+                        | AttackSubject::PlayerAttacks { .. },
                 }
                 | Timing::Unblocked { .. }
                 | Timing::Zone {
@@ -1150,6 +1207,8 @@ impl Subscription {
                         | InterveningCondition::SourceCounterAbsent { .. }
                         | InterveningCondition::SourceNotRenowned
                         | InterveningCondition::SourceRenowned
+                        | InterveningCondition::SourceInZone { .. }
+                        | InterveningCondition::SourceHasTypes { .. }
                 )
             )
             || matches!(
@@ -1264,7 +1323,9 @@ impl Subscription {
                     | InterveningCondition::SourceCounterAtLeast { .. }
                     | InterveningCondition::SourceCounterAbsent { .. }
                     | InterveningCondition::SourceNotRenowned
-                    | InterveningCondition::SourceRenowned => true,
+                    | InterveningCondition::SourceRenowned
+                    | InterveningCondition::SourceInZone { .. }
+                    | InterveningCondition::SourceHasTypes { .. } => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
                     | InterveningCondition::BattlefieldCountAtLeast { quantity, .. } => {
                         quantity.requires_v4()
@@ -1323,6 +1384,8 @@ impl Subscription {
                             | AttackSubject::SelfWithMinAttackers { .. },
                     } | Timing::SpellCast { .. }
                 ),
+                InterveningCondition::SourceInZone { .. }
+                | InterveningCondition::SourceHasTypes { .. } => false,
                 InterveningCondition::SourceCounterAtLeast { .. }
                 | InterveningCondition::SourceCounterAbsent { .. } => {
                     matches!(
@@ -1934,6 +1997,7 @@ impl Subscription {
                         | AttackSubject::ControlledFirstCombat { minimum: 0 }
                         | AttackSubject::AttachedWithMinAttackers { minimum: 0 }
                         | AttackSubject::PlayerAttacked { min_attackers: 0, .. }
+                        | AttackSubject::PlayerAttacks { min_attackers: 0, .. }
                 );
                 let valid_subtype = match subject {
                     AttackSubject::SelfWithoutOtherControlledSubtype { subtype } => {
@@ -1948,6 +2012,7 @@ impl Subscription {
                     Cardinality::EachMember => !matches!(
                         subject,
                         AttackSubject::PlayerAttacked { per_player: false, .. }
+                            | AttackSubject::PlayerAttacks { .. }
                             | AttackSubject::ControlledFirstCombat { .. }
                     ),
                     Cardinality::OneOrMore => matches!(
@@ -1959,11 +2024,15 @@ impl Subscription {
                             | AttackSubject::QualifiedControlled { .. }
                             | AttackSubject::QualifiedBatch { .. }
                             | AttackSubject::PlayerAttacked { per_player: false, .. }
+                            | AttackSubject::PlayerAttacks { .. }
                     ),
                 };
                 let battlefield_only = matches!(
                     subject,
-                    AttackSubject::PlayerAttacked { .. }
+                    AttackSubject::SourceSaddled
+                        | AttackSubject::DefendingPlayerOrPlaneswalker
+                        | AttackSubject::PlayerAttacked { .. }
+                        | AttackSubject::PlayerAttacks { .. }
                         | AttackSubject::ControlledFirstCombat { .. }
                         | AttackSubject::AttachedFirstCombat
                         | AttackSubject::SourceFirstDeclaredAttackThisTurn
@@ -2331,6 +2400,8 @@ pub struct ZoneDetails {
     pub equipped: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sacrificed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub milled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) participants: Option<super::event_context::ZoneChangeParticipants>,
 }
@@ -2351,6 +2422,7 @@ impl ZoneDetails {
             paid_entry_copy: None,
             equipped,
             sacrificed: false,
+            milled: false,
             participants,
         }
     }
@@ -3205,6 +3277,7 @@ pub fn matches_counter_placed(
     subject_facts: &CharacteristicFacts,
     counter: &str,
     amount: u32,
+    actor: Option<SeatId>,
 ) -> bool {
     let Timing::CounterPlaced {
         subject,
@@ -3212,12 +3285,15 @@ pub fn matches_counter_placed(
         counter: required,
         per_counter: _,
         threshold: _,
-        actor_controller: _,
+        actor_controller,
     } = timing
     else {
         return false;
     };
     if amount == 0 {
+        return false;
+    }
+    if *actor_controller && actor != Some(controller) {
         return false;
     }
     let relative = MatchContext {
@@ -3953,6 +4029,7 @@ mod tests {
             &subject_facts,
             "+1/+1",
             1,
+            None,
         ));
         assert!(!matches_counter_placed(
             &counter_timing,
@@ -3961,6 +4038,7 @@ mod tests {
             &subject_facts,
             "-1/-1",
             1,
+            None,
         ));
         assert!(!matches_counter_placed(
             &counter_timing,
@@ -3969,6 +4047,45 @@ mod tests {
             &subject_facts,
             "+1/+1",
             0,
+            None,
+        ));
+        let actor_timing = Timing::CounterPlaced {
+            subject: SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..Default::default()
+            },
+            counter: Some("+1/+1".into()),
+            per_counter: false,
+            threshold: None,
+            actor_controller: true,
+        };
+        assert!(matches_counter_placed(
+            &actor_timing,
+            reference(9, 1),
+            controller,
+            &subject_facts,
+            "+1/+1",
+            1,
+            Some(controller),
+        ));
+        assert!(!matches_counter_placed(
+            &actor_timing,
+            reference(9, 1),
+            controller,
+            &subject_facts,
+            "+1/+1",
+            1,
+            Some(SeatId(1)),
+        ));
+        assert!(!matches_counter_placed(
+            &actor_timing,
+            reference(9, 1),
+            controller,
+            &subject_facts,
+            "+1/+1",
+            1,
+            None,
         ));
 
         let attach_timing = Timing::AttachmentChanged {
@@ -4099,6 +4216,7 @@ mod tests {
         for subject in [
             AttackSubject::SourceAttackingMostLife,
             AttackSubject::SourceWithStrongerCoAttacker,
+            AttackSubject::DefendingPlayerOrPlaneswalker,
         ] {
             let sub = Subscription {
                 source: SourceRoster::Battlefield,
@@ -4120,6 +4238,7 @@ mod tests {
             BlockSubject::Any,
             BlockSubject::Controlled,
             BlockSubject::AttachedCreature,
+            BlockSubject::AttachedBlocker,
         ] {
             let sub = Subscription {
                 source: SourceRoster::Battlefield,
@@ -5483,9 +5602,13 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&saddled).unwrap()).unwrap();
         assert_eq!(decoded_saddled, saddled);
 
-        let mut saddled_batch = saddled;
+        let mut saddled_batch = saddled.clone();
         saddled_batch.cardinality = Cardinality::OneOrMore;
         assert!(saddled_batch.validate().is_err());
+
+        let mut saddled_graveyard = saddled;
+        saddled_graveyard.source = SourceRoster::Graveyard;
+        assert!(saddled_graveyard.validate().is_err());
     }
 
     #[test]
@@ -6835,6 +6958,42 @@ mod tests {
                 source: SourceRoster::Battlefield,
                 timing: Timing::Attack {
                     subject: AttackSubject::ControlledFirstCombat { minimum: 0 },
+                },
+                cardinality: Cardinality::OneOrMore,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Any,
+                        min_attackers: 0,
+                    },
+                },
+                cardinality: Cardinality::OneOrMore,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Controller,
+                        min_attackers: 1,
+                    },
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Graveyard,
+                timing: Timing::Attack {
+                    subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Any,
+                        min_attackers: 3,
+                    },
                 },
                 cardinality: Cardinality::OneOrMore,
                 limit: None,

@@ -20,7 +20,7 @@ use crate::game::layers::{
 use crate::game::scheduler::{StackEntry, StackKind};
 use std::collections::BTreeSet;
 
-use crate::game::state::{Card, FaceState, ObjectRef, Player, SeatId, State, Zone};
+use crate::game::state::{Card, FaceState, ObjectRef, PermittedPlayPrice, Player, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Offer, Target};
 
 pub(super) struct CastQuote<'a> {
@@ -31,6 +31,23 @@ pub(super) struct CastQuote<'a> {
     pub spend_scope: SpendScope,
     pub default_destination: Zone,
     pub path: CastPath<'a>,
+}
+
+/// Preserve increases when declaration terms are recomputed for a payment
+/// prefix or for commitment. The alternative cost replaces only the base.
+fn quoted_prices(
+    base: &ManaCost,
+    prior: u32,
+    increase: i64,
+    reduction: i64,
+    permission: Option<PermittedPlayPrice>,
+) -> (Price, Price) {
+    let tax = match permission {
+        Some(PermittedPlayPrice::PrintedPlusGenericTax { generic }) => i64::from(generic),
+        _ => 0,
+    };
+    let before = Price::new(base, prior).add_generic(increase).add_generic(tax);
+    (before, apply_generic_reduction(before, reduction))
 }
 
 pub(super) fn cast_quotes<'a>(
@@ -108,17 +125,31 @@ pub(super) fn cast_quotes_with_targets<'a>(
             Some(id) => abilities
                 .iter()
                 .find(|program| {
-                    program.id == id && matches!(program.kind, AbilityKind::OverloadedSpell { .. })
+                    program.id == id
+                        && matches!(
+                            program.kind,
+                            AbilityKind::OverloadedSpell { .. } | AbilityKind::CleavedSpell { .. }
+                        )
                 })
                 .ok_or_else(|| {
                     Error::new(
                         ErrorCode::InvalidArtifact,
-                        "Missing bound overloaded spell program",
+                        if path.method == crate::game::artifacts::cast_permissions::CastMethod::Cleave {
+                            "Missing bound cleaved spell program"
+                        } else {
+                            "Missing bound overloaded spell program"
+                        },
                     )
                 })?,
         };
-        let before_reduction = Price::new(&path.base, prior);
-        let price = ordered_total_mana_price(&path.base, prior, increase, reduction, None);
+        let permission = path.permission().map(|id| {
+            state.play_permission(player.id, card.reference())
+                .filter(|grant| grant.id == id)
+                .map(|grant| grant.price)
+                .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Cast lost its quoted play permission"))
+        }).transpose()?;
+        let (before_reduction, price) =
+            quoted_prices(&path.base, prior, increase, reduction, permission);
         quotes.push(CastQuote {
             ability,
             price,
@@ -292,6 +323,9 @@ fn declared_target_matches_predicate(
         {
             continue;
         }
+        if predicate.target_predicate.is_some() {
+            continue;
+        }
         return Ok(true);
     }
     Ok(false)
@@ -389,7 +423,20 @@ fn generic_reduction(
         })
         .map(|source| (source, false));
     for (source, own_spell) in std::iter::once((card, true)).chain(ambient) {
-        for modifier in definition(catalog, source)?.cast_cost_modifiers() {
+        let source_def = definition(catalog, source)?;
+        for ability in &source_def.abilities {
+            let AbilityKind::CastCost { modifier } = &ability.kind else {
+                continue;
+            };
+            if !own_spell
+                && !crate::game::layers::class_level_ability_active(
+                    source,
+                    source_def,
+                    &ability.id,
+                )
+            {
+                continue;
+            }
             if modifier.applies_to_self != own_spell {
                 continue;
             }
@@ -486,6 +533,16 @@ fn generic_reduction(
             )?;
             total_reduction = total_reduction.saturating_add(discount.generic_reduction);
         }
+    }
+    if state.has_live_next_spell_cost_grants(player.id) {
+        if subject.is_none() {
+            subject = Some(casting()?);
+        }
+        let facts = subject
+            .as_ref()
+            .expect("next-spell cost grant prepares spell facts");
+        let granted = state.next_spell_cost_reduction(player.id, facts, card.face_down);
+        total_reduction = total_reduction.saturating_add(granted);
     }
     Ok((total_increase, total_reduction, spend_scope, default_destination))
 }
@@ -653,6 +710,37 @@ pub(crate) fn validate_escape_graveyard_cost(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleave_price_keeps_permission_tax_and_increases_through_commit() {
+        use crate::game::actions::cast_paths::OriginAuthority;
+        use crate::game::actions::declaration::Terms;
+        use crate::game::artifacts::cast_permissions::CastMethod;
+        let base = ManaCost { generic: 2, colored: [0, 1, 0, 0, 0, 0] };
+        let ability = crate::game::artifacts::fixture_ability(
+            "test:alternate", AbilityKind::CleavedSpell { mana: base }, vec![], vec![],
+        );
+        for (permission, expected) in [
+            (None, 3),
+            (Some(PermittedPlayPrice::Printed), 3),
+            (Some(PermittedPlayPrice::PrintedPlusGenericTax { generic: 2 }), 5),
+        ] {
+            let (before_reduction, price) = quoted_prices(&base, 0, 2, 1, permission);
+            let quote = CastQuote {
+                ability: &ability, price, before_reduction, reduction: 1,
+                spend_scope: SpendScope::Other, default_destination: Zone::Graveyard,
+                path: CastPath {
+                    method: CastMethod::Cleave, authority: OriginAuthority::Ordinary, base,
+                    alternate_ability: Some(&ability.id), face: FaceState::Front,
+                },
+            };
+            assert_eq!(quote.price.advice(), ([0, 1, 0, 0, 0, 0], expected));
+            let actual = Terms::default().checked_price(&quote).unwrap();
+            assert_eq!(actual.advice(), quote.price.advice());
+            let reduced = quoted_prices(&base, 0, 2, 99, permission).1;
+            assert_eq!(reduced.advice(), ([0, 1, 0, 0, 0, 0], 0));
+        }
+    }
 
     #[test]
     fn ordered_total_mana_price_follows_cr_601_2f_without_reducing_colored_pips() {

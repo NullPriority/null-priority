@@ -309,6 +309,9 @@ fn validate_life_amount(
             "{label} captured binding `SourceEntryX` is not supported by w7_inst_life"
         ))),
         AmountExpr::FractionOfSubject { .. } => Ok(()),
+        AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
+            "{label} cannot bind a context player query for life changes"
+        ))),
         AmountExpr::Captured(other) => Err(err(format!(
             "{label} captured binding `{other:?}` is not supported by w7_inst_life"
         ))),
@@ -664,7 +667,7 @@ fn lower_set_life_total_value_w7(raw: &Value, label: &str) -> LoweringResult<Set
         }
         "controlled_creature_toughness" => {
             require_exact_keys(value_map, &["kind", "schema_version"], label)?;
-            Ok(SetLifeTotalValue::ControlledCreatureMaxToughness)
+            Ok(SetLifeTotalValue::ControlledCreatureTotalToughness)
         }
         "source_charge_life_total" => {
             require_exact_keys(value_map, &["kind", "schema_version"], label)?;
@@ -1531,7 +1534,7 @@ mod tests {
             ),
             (
                 json!({"kind": "controlled_creature_toughness", "schema_version": 1}),
-                SetLifeTotalValue::ControlledCreatureMaxToughness,
+                SetLifeTotalValue::ControlledCreatureTotalToughness,
             ),
             (
                 json!({"kind": "source_charge_life_total", "schema_version": 1}),

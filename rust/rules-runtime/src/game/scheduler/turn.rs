@@ -141,24 +141,86 @@ pub(crate) fn schedule_turn_skip(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<bool, Error> {
+    use crate::game::artifacts::instruction::TurnSkipScope;
     let source = resolving_turn_source(state, entry, path)?;
-    let Some((player, count)) = effects::turn_skip_plan(state, catalog, entry, path)? else {
+    let Some((players, boundary, count, scope)) =
+        effects::turn_skip_request(state, catalog, entry, path)?
+    else {
         return Ok(false);
     };
-    if !live(state, player) {
+    let live_players: Vec<SeatId> = players.into_iter().filter(|&p| live(state, p)).collect();
+    if live_players.is_empty() {
         return Ok(false);
     }
-    let grant = active_agenda(state)?.schedule_skip(player, count, |seat| seat == player)?;
-    super::record(
-        state,
-        SchedulerEvent::TurnSkipScheduled {
-            player,
-            grant: grant.id,
-            count,
-            source,
-        },
-    )?;
+    if boundary == SkippableBoundary::NextTurn && scope == TurnSkipScope::Next {
+        let mut scheduled = false;
+        for player in live_players {
+            let grant =
+                active_agenda(state)?.schedule_skip(player, count, |seat| seat == player)?;
+            super::record(
+                state,
+                SchedulerEvent::TurnSkipScheduled {
+                    player,
+                    grant: grant.id,
+                    count,
+                    source: source.clone(),
+                },
+            )?;
+            scheduled = true;
+        }
+        return Ok(scheduled);
+    }
+    let turn_number = turn(state).number;
+    for player in live_players {
+        let grant = if scope == TurnSkipScope::Next {
+            active_agenda(state)?.schedule_boundary_skip(
+                player,
+                boundary,
+                count,
+                Some(source.clone()),
+                |seat| seat == player,
+            )?
+        } else {
+            active_agenda(state)?.schedule_scoped_combat_skip(
+                player,
+                scope,
+                turn_number,
+                Some(source.clone()),
+                |seat| seat == player,
+            )?
+        };
+        super::record(
+            state,
+            SchedulerEvent::BoundarySkipScheduled {
+                player,
+                grant,
+                boundary,
+                count,
+                scope,
+                turn_number,
+                source: source.clone(),
+            },
+        )?;
+    }
     Ok(true)
+}
+
+pub(super) fn note_turn_began(state: &mut State, player: SeatId, turn_number: u64) {
+    if let Some(agenda) = &mut state.scheduler.turn_agenda {
+        agenda.note_turn_began(player, turn_number);
+    }
+}
+
+pub(super) fn consume_scheduled_boundary_skip(
+    state: &mut State,
+    player: SeatId,
+    boundary: SkippableBoundary,
+    turn_number: u64,
+) -> Result<Option<u64>, Error> {
+    let Some(agenda) = &mut state.scheduler.turn_agenda else {
+        return Ok(None);
+    };
+    agenda.consume_scheduled_boundary_skip(player, boundary, turn_number)
 }
 
 pub(super) fn resolving_turn_source(
@@ -300,6 +362,7 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
     let mut begun = None;
     let mut departed = BTreeSet::new();
     let mut grants = BTreeSet::new();
+    let mut skip_grants = BTreeMap::new();
     let mut departures = BTreeMap::new();
     let mut visited_extra = BTreeSet::new();
     let mut visited_normal = BTreeSet::new();
@@ -344,6 +407,8 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                     | SchedulerEvent::TurnDepartureReconciled { .. }
                     | SchedulerEvent::DepartedTurnVisited { .. }
                     | SchedulerEvent::TurnSkipScheduled { .. }
+                    | SchedulerEvent::BoundarySkipScheduled { .. }
+                    | SchedulerEvent::BoundarySkipConsumed { .. }
                     | SchedulerEvent::TurnOrderReversed { .. }
             ) {
                 return Err(invalid_state("Turn work was recorded before its agenda"));
@@ -351,6 +416,19 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
             continue;
         };
         let live_at_event = |seat| state.player(seat).is_ok() && !departed.contains(&seat);
+        // One authored skip can affect several opponents, each exactly once.
+        // All recipients must share the same turn, count, boundary and scope.
+        let mut register_skip = |source: &TurnGrantSource, player: SeatId, count, target| {
+            let key = (source.stack, source.instruction.clone());
+            if grants.contains(&key) {
+                return false;
+            }
+            let request = (elapsed, source.object, count, target);
+            let (first, recipients) = skip_grants
+                .entry(key)
+                .or_insert_with(|| (request, BTreeSet::new()));
+            *first == request && recipients.insert(player)
+        };
         match kind {
             SchedulerEvent::TurnBegan { active, number } => {
                 if begun.replace((*active, *number)).is_some() {
@@ -362,7 +440,9 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                     .source
                     .clone()
                     .ok_or_else(|| invalid_state("Extra turn has no authored source"))?;
-                if !grants.insert((source.stack, source.instruction.clone())) {
+                if skip_grants.contains_key(&(source.stack, source.instruction.clone()))
+                    || !grants.insert((source.stack, source.instruction.clone()))
+                {
                     return Err(invalid_state(
                         "An instruction scheduled its extra turn twice",
                     ));
@@ -382,14 +462,70 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                 source,
             } => {
                 if !super::turn_agenda::source_is_well_formed(source)
-                    || !grants.insert((source.stack, source.instruction.clone()))
+                    || !(1..=10).contains(count)
+                    || !register_skip(source, *player, *count, None)
                     || agenda.schedule_skip(*player, *count, live_at_event)?.id != *grant
                 {
                     return Err(invalid_state("Saved turn skip differs from its grant"));
                 }
             }
+            SchedulerEvent::BoundarySkipScheduled {
+                player,
+                grant,
+                boundary,
+                count,
+                scope,
+                turn_number,
+                source,
+            } => {
+                use crate::game::artifacts::instruction::TurnSkipScope;
+                if !super::turn_agenda::source_is_well_formed(source)
+                    || *turn_number != elapsed
+                    || *count != 1
+                    || (*scope != TurnSkipScope::Next && *boundary != SkippableBoundary::CombatPhase)
+                    || !register_skip(source, *player, *count, Some((*boundary, *scope)))
+                {
+                    return Err(invalid_state("Saved boundary skip lost its unique source"));
+                }
+                let replayed = if *scope == TurnSkipScope::Next {
+                    agenda.schedule_boundary_skip(
+                        *player,
+                        *boundary,
+                        *count,
+                        Some(source.clone()),
+                        live_at_event,
+                    )?
+                } else {
+                    agenda.schedule_scoped_combat_skip(
+                        *player,
+                        *scope,
+                        *turn_number,
+                        Some(source.clone()),
+                        live_at_event,
+                    )?
+                };
+                if replayed != *grant {
+                    return Err(invalid_state("Saved boundary skip differs from its grant"));
+                }
+            }
+            SchedulerEvent::BoundarySkipConsumed {
+                player,
+                grant,
+                boundary,
+                turn_number,
+            } => {
+                if *turn_number != elapsed
+                    || *player != agenda.current().player
+                    || !live_at_event(*player)
+                    || agenda.consume_scheduled_boundary_skip(*player, *boundary, elapsed)?
+                        != Some(*grant)
+                {
+                    return Err(invalid_state("Saved boundary skip changed its active grant"));
+                }
+            }
             SchedulerEvent::TurnOrderReversed { count, source } => {
                 if !super::turn_agenda::source_is_well_formed(source)
+                    || skip_grants.contains_key(&(source.stack, source.instruction.clone()))
                     || !grants.insert((source.stack, source.instruction.clone()))
                 {
                     return Err(invalid_state("Saved turn reversal lost its actual source"));
@@ -409,6 +545,7 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                     return Err(invalid_state("Saved agenda began a different turn"));
                 }
                 elapsed = *number;
+                agenda.note_turn_began(entry.player, *number);
                 if matches!(entry.id, TurnEntryId::Normal(_)) {
                     agenda.bind_normal_boundary(entry, row.id)?;
                 }
@@ -822,6 +959,13 @@ fn collect_additional_land_play_sources(
                 continue;
             };
             for ability in abilities.programs {
+                if !crate::game::layers::class_level_ability_active(
+                    card,
+                    abilities.registry_owner,
+                    &ability.id,
+                ) {
+                    continue;
+                }
                 if let crate::game::artifacts::AbilityKind::StaticActionPermission {
                     permission: permission @ StaticActionPermission::AdditionalLandPlay { .. },
                 } = ability.kind

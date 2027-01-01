@@ -85,6 +85,7 @@ fn current_instruction(
             || matches!(
                 expected,
                 LibraryInstruction::MillAmount { .. }
+                    | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
                     | LibraryInstruction::RevealUntil { .. }
                     | LibraryInstruction::ExileTop { .. }
             ))
@@ -169,6 +170,18 @@ pub(super) fn move_library_cards_with_cause(
     destination: Zone,
     move_cause: Option<events::EventId>,
 ) -> Result<Vec<ZoneArrival>, Error> {
+    move_library_cards_with_options(state, catalog, entry, cards, destination, move_cause, false)
+}
+
+fn move_library_cards_with_options(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cards: &[ObjectRef],
+    destination: Zone,
+    move_cause: Option<events::EventId>,
+    milled: bool,
+) -> Result<Vec<ZoneArrival>, Error> {
     if cards.is_empty() {
         return Ok(Vec::new());
     }
@@ -185,6 +198,7 @@ pub(super) fn move_library_cards_with_cause(
         proposals,
         events::ZoneOptions {
             cause: move_cause,
+            milled,
             ..events::ZoneOptions::default()
         },
     )
@@ -203,6 +217,207 @@ pub(super) fn move_library_cards_with_cause(
     .map_err(|error| effect_error(entry, error))
 }
 
+fn move_graveyard_cards_to_battlefield(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cards: &[ObjectRef],
+    controller: SeatId,
+    tapped: bool,
+) -> Result<(), Error> {
+    if cards.is_empty() {
+        return Ok(());
+    }
+    let proposals = cards
+        .iter()
+        .map(|&object| {
+            ZoneProposal::for_object(state, object, Zone::Battlefield, Some(controller))
+                .map_err(|error| effect_error(entry, error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let options = events::ZoneOptions {
+        enters_tapped: if tapped {
+            cards.to_vec()
+        } else {
+            Vec::new()
+        },
+        cause: cause(entry),
+        ..events::ZoneOptions::default()
+    };
+    let ZoneProgress::Complete(draft) =
+        events::prepare_zone_with_options(state, catalog, proposals, options)
+            .map_err(|error| effect_error(entry, error))?
+    else {
+        return Err(invalid_state(
+            "mill followup battlefield move encountered an unrepresented destination choice",
+        ));
+    };
+    events::commit_zone_change_with_demands(
+        state,
+        catalog,
+        draft,
+        std::collections::BTreeMap::new(),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(())
+}
+
+fn finish_or_pend_mill_followup(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    instruction: LibraryInstruction,
+    milled: &[ObjectRef],
+    followup: &MillFollowup,
+) -> Result<LibraryProgress, Error> {
+    match followup {
+        MillFollowup::PlayMilledThisTurn => {
+            for &object in milled {
+                if state
+                    .object(object)
+                    .is_ok_and(|card| card.zone == Zone::Graveyard && !card.face_down)
+                {
+                    state
+                        .grant_resolution_graveyard_cast(
+                            entry.object.controller,
+                            object,
+                            false,
+                            false,
+                            false,
+                            false,
+                            true,
+                            true,
+                        )
+                        .map_err(|error| effect_error(entry, error))?;
+                }
+            }
+            Ok(LibraryProgress::Complete)
+        }
+        MillFollowup::AllAdventureMilledToHand => {
+            let adventures: Vec<ObjectRef> = milled
+                .iter()
+                .copied()
+                .filter(|&object| {
+                    state.object(object).ok().is_some_and(|card| {
+                        card.zone == Zone::Graveyard
+                            && catalog.card(&card.definition).is_some_and(|def| {
+                                def.layout == crate::game::artifacts::CardLayout::Adventure
+                            })
+                    })
+                })
+                .collect();
+            if !adventures.is_empty() {
+                move_library_cards_with_cause(
+                    state,
+                    catalog,
+                    entry,
+                    &adventures,
+                    Zone::Hand,
+                    cause(entry),
+                )?;
+            }
+            Ok(LibraryProgress::Complete)
+        }
+        MillFollowup::TokenPerMilledCreature { token } => {
+            let creature_pred = ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            let creatures = filter_milled_candidates(state, catalog, entry, milled, &creature_pred)?;
+            if !creatures.is_empty() {
+                let count = u32::try_from(creatures.len())
+                    .map_err(|_| invalid_state("milled creature token count overflow"))?;
+                super::tokens::create(
+                    state,
+                    catalog,
+                    entry,
+                    token,
+                    entry.object.controller,
+                    count,
+                    false,
+                )?;
+            }
+            Ok(LibraryProgress::Complete)
+        }
+        MillFollowup::ReflexiveWhenMilled { trigger } => {
+            if !milled.is_empty() {
+                let _ = super::enqueue_reflexive_operation(state, catalog, entry, trigger)?;
+            }
+            Ok(LibraryProgress::Complete)
+        }
+        MillFollowup::FilteredMilledToHand {
+            maximum, predicate, ..
+        }
+        | MillFollowup::FilteredMilledToBattlefield {
+            maximum, predicate, ..
+        } => {
+            if *maximum == 0 || milled.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            let candidates = filter_milled_candidates(state, catalog, entry, milled, predicate)?;
+            if candidates.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id,
+                actor: entry.object.controller,
+                path,
+                instruction,
+                inspected: candidates,
+                subject: None,
+            }))
+        }
+        MillFollowup::FilteredMilledToHandTownLife { .. } => {
+            if milled.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            let land_pred = ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            };
+            let candidates = filter_milled_candidates(state, catalog, entry, milled, &land_pred)?;
+            if candidates.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id,
+                actor: entry.object.controller,
+                path,
+                instruction,
+                inspected: candidates,
+                subject: None,
+            }))
+        }
+        MillFollowup::ReturnFromOwnGraveyard {
+            maximum, predicate, ..
+        } => {
+            if *maximum == 0 {
+                return Ok(LibraryProgress::Complete);
+            }
+            let owned: Vec<ObjectRef> = state
+                .objects_in(entry.object.controller, Zone::Graveyard)
+                .iter()
+                .filter_map(|&id| state.card(id).map(|card| card.reference()))
+                .collect();
+            let candidates = filter_milled_candidates(state, catalog, entry, &owned, predicate)?;
+            if candidates.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id,
+                actor: entry.object.controller,
+                path,
+                instruction,
+                inspected: candidates,
+                subject: None,
+            }))
+        }
+    }
+}
+
 fn resolve_mill_owners(
     state: &State,
     entry: &StackEntry,
@@ -216,6 +431,75 @@ fn resolve_mill_owners(
         MillPlayer::EventRecipient => RecipientRef::ContextPlayer,
         MillPlayer::TargetCurrentController { slot } => RecipientRef::TargetController { slot },
         MillPlayer::DefendingPlayer => RecipientRef::DeclaredAttack,
+        MillPlayer::AttackingCreatureController => {
+            let events::TriggerContext::Attack {
+                declaration,
+                attacker,
+                ..
+            } = &entry.trigger_context
+            else {
+                return Err(invalid_state(
+                    "attacking creature controller mill requires an attack trigger context",
+                ));
+            };
+            let seat = match state.object(*attacker) {
+                Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => card.controller,
+                _ => {
+                    let ev = events::event_at(state, *declaration).ok_or_else(|| {
+                        invalid_state("attack declaration event is missing from journal")
+                    })?;
+                    let events::EventKind::Combat(
+                        crate::game::combat::CombatEvent::AttackersDeclared {
+                            declaration: Some(decl),
+                            ..
+                        },
+                    ) = &ev.kind
+                    else {
+                        return Err(invalid_state(
+                            "attack declaration event carries no attacker snapshot",
+                        ));
+                    };
+                    decl.members
+                        .iter()
+                        .find(|member| member.facts.reference == *attacker)
+                        .map(|member| member.facts.controller)
+                        .ok_or_else(|| {
+                            invalid_state(
+                                "attacking creature is missing from declaration snapshot",
+                            )
+                        })?
+                }
+            };
+            return if state
+                .player(seat)
+                .map_err(|error| effect_error(entry, error))?
+                .in_game
+            {
+                Ok(vec![seat])
+            } else {
+                Ok(Vec::new())
+            };
+        }
+        MillPlayer::TargetGroup { group } => {
+            let targets = bindings::bound_target_group(entry, group)?;
+            let mut seats = Vec::with_capacity(targets.len());
+            for target in targets {
+                let Target::Player { seat } = *target else {
+                    return Err(invalid_state(
+                        "mill target group must contain player targets",
+                    ));
+                };
+                if state
+                    .player(seat)
+                    .map_err(|error| effect_error(entry, error))?
+                    .in_game
+                    && !seats.contains(&seat)
+                {
+                    seats.push(seat);
+                }
+            }
+            return Ok(seats);
+        }
     };
     bindings::bound_player_set(state, entry, &recipient)
 }
@@ -237,8 +521,15 @@ fn mill_players(
             .map_err(|error| effect_error(entry, error))?;
         cards.extend(top);
     }
-    let arrivals =
-        move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Graveyard, None)?;
+    let arrivals = move_library_cards_with_options(
+        state,
+        catalog,
+        entry,
+        &cards,
+        Zone::Graveyard,
+        cause(entry),
+        true,
+    )?;
     Ok(arrivals
         .into_iter()
         .filter(|arrival| arrival.destination == Zone::Graveyard)
@@ -279,8 +570,15 @@ fn mill_players_fraction(
     if cards.is_empty() {
         return Ok(Vec::new());
     }
-    let arrivals =
-        move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Graveyard, None)?;
+    let arrivals = move_library_cards_with_options(
+        state,
+        catalog,
+        entry,
+        &cards,
+        Zone::Graveyard,
+        cause(entry),
+        true,
+    )?;
     Ok(arrivals
         .into_iter()
         .filter(|arrival| arrival.destination == Zone::Graveyard)
@@ -354,7 +652,7 @@ fn filter_milled_candidates(
         let Ok(card) = state.object(object) else {
             continue;
         };
-        if card.zone != Zone::Graveyard {
+        if card.zone != Zone::Graveyard || card.face_down {
             continue;
         }
         let Some(facts) = layers::current_characteristics(state, catalog, object)
@@ -424,7 +722,7 @@ fn place_explore_counter(
     entry: &StackEntry,
     subject: ObjectRef,
 ) -> Result<(), Error> {
-    let prepared = events::prepare_resolved_counters(
+    let prepared = events::prepare_resolved_counters_with_actor(
         state,
         vec![ResolvedCounterLeg {
             object: subject,
@@ -433,6 +731,7 @@ fn place_explore_counter(
             amount: 1,
             cause: cause(entry),
         }],
+        Some(entry.object.controller),
     )
     .map_err(|error| effect_error(entry, error))?;
     events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
@@ -613,6 +912,7 @@ pub(super) fn begin(
             predicate_groups,
             selection,
             stop_count,
+            stop_count_expr,
             selected_destination,
             entry_tapped,
             remainder_destination,
@@ -627,6 +927,7 @@ pub(super) fn begin(
                 predicate_groups,
                 *selection,
                 *stop_count,
+                stop_count_expr.as_ref(),
                 *selected_destination,
                 *entry_tapped,
                 *remainder_destination,
@@ -672,40 +973,24 @@ pub(super) fn begin(
         LibraryInstruction::MillAndFollowup {
             count,
             player,
-            followup:
-                MillFollowup::FilteredMilledToHand {
-                    maximum,
-                    predicate,
-                    ..
-                },
+            followup,
         } => {
             let owners = resolve_mill_owners(state, entry, *player)?;
             let milled = mill_players(state, catalog, entry, &owners, usize::from(*count))?;
-            if *maximum == 0 {
-                return Ok(LibraryProgress::Complete);
-            }
-            let candidates = filter_milled_candidates(state, catalog, entry, &milled, predicate)?;
-            if candidates.is_empty() {
-                return Ok(LibraryProgress::Complete);
-            }
-            return Ok(LibraryProgress::Pending(LibraryRequest {
-                stack: entry.id,
-                actor: entry.object.controller,
+            return finish_or_pend_mill_followup(
+                state,
+                catalog,
+                entry,
                 path,
-                instruction: instruction.clone(),
-                inspected: candidates,
-                subject: None,
-            }));
+                instruction.clone(),
+                &milled,
+                followup,
+            );
         }
         LibraryInstruction::MillAmountAndFollowup {
             amount,
             player,
-            followup:
-                MillFollowup::FilteredMilledToHand {
-                    maximum,
-                    predicate,
-                    ..
-                },
+            followup,
         } => {
             let owners = resolve_mill_owners(state, entry, *player)?;
             let milled = if super::amounts::contains_fraction_of_subject(amount) {
@@ -715,28 +1000,50 @@ pub(super) fn begin(
                 let count = usize::try_from(count)
                     .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
                 if count == 0 {
-                    return Ok(LibraryProgress::Complete);
+                    Vec::new()
+                } else {
+                    mill_players(state, catalog, entry, &owners, count)?
                 }
-                mill_players(state, catalog, entry, &owners, count)?
             };
-            if milled.is_empty() {
-                return Ok(LibraryProgress::Complete);
-            }
-            if *maximum == 0 {
-                return Ok(LibraryProgress::Complete);
-            }
-            let candidates = filter_milled_candidates(state, catalog, entry, &milled, predicate)?;
-            if candidates.is_empty() {
-                return Ok(LibraryProgress::Complete);
-            }
-            return Ok(LibraryProgress::Pending(LibraryRequest {
-                stack: entry.id,
-                actor: entry.object.controller,
+            return finish_or_pend_mill_followup(
+                state,
+                catalog,
+                entry,
                 path,
-                instruction: instruction.clone(),
-                inspected: candidates,
-                subject: None,
-            }));
+                instruction.clone(),
+                &milled,
+                followup,
+            );
+        }
+        LibraryInstruction::MillTargetGroupEachGraveyard { group } => {
+            let owners =
+                resolve_mill_owners(state, entry, MillPlayer::TargetGroup { group: *group })?;
+            if owners.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            // Snapshot every target player's graveyard size before moving any cards (CR 608.2g / 701.13).
+            let mut cards = Vec::new();
+            for &owner in &owners {
+                let count = state.objects_in(owner, Zone::Graveyard).len();
+                if count > 0 {
+                    let top = state
+                        .scry_candidates(owner, count)
+                        .map_err(|error| effect_error(entry, error))?;
+                    cards.extend(top);
+                }
+            }
+            if !cards.is_empty() {
+                move_library_cards_with_options(
+                    state,
+                    catalog,
+                    entry,
+                    &cards,
+                    Zone::Graveyard,
+                    cause(entry),
+                    true,
+                )?;
+            }
+            return Ok(LibraryProgress::Complete);
         }
         LibraryInstruction::Explore { target } => {
             return begin_explore(state, catalog, entry, path, instruction.clone(), *target);
@@ -796,7 +1103,26 @@ impl LibraryRequest {
         &self.path
     }
 
-    pub(super) fn reveal_until_bottom_request(
+    /// A shortened but otherwise valid library prefix must not become a
+    /// different order request on restore. Recover the last public reveal
+    /// and retain exactly its still-live library occurrences, in order.
+    fn remainder_reveal_event(&self, state: &State, entry: &StackEntry) -> Result<events::EventId, Error> {
+        let (event, contents) = events::events_after(state, events::EventId(0))
+            .iter().rev().find_map(|row| match &row.kind {
+                events::EventKind::SelectedLibraryRevealed { owner, contents }
+                    if *owner == self.actor && row.cause == cause(entry) => Some((row.id, contents)),
+                _ => None,
+            }).ok_or_else(|| invalid_state("held remainder lost its public reveal"))?;
+        let live = contents.iter().map(|face| face.object).filter(|object| {
+            state.object(*object).is_ok_and(|card| card.zone == Zone::Library && card.owner == self.actor)
+        });
+        if !live.eq(self.inspected.iter().copied()) {
+            return Err(invalid_state("held remainder changed its revealed occurrences"));
+        }
+        Ok(event)
+    }
+
+    pub(super) fn reveal_until_order_request(
         entry: &StackEntry,
         actor: SeatId,
         path: InstructionPath,
@@ -845,16 +1171,63 @@ impl LibraryRequest {
             }
             return Ok(());
         }
-        if is_mill_followup(&self.instruction) {
+        if let LibraryInstruction::MillAndFollowup { followup, .. }
+        | LibraryInstruction::MillAmountAndFollowup { followup, .. } = &self.instruction
+        {
             let allowed: BTreeSet<ObjectRef> = self.inspected.iter().copied().collect();
+            let land = ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            };
+            let predicate = match followup {
+                MillFollowup::FilteredMilledToHand { predicate, .. }
+                | MillFollowup::FilteredMilledToBattlefield { predicate, .. } => predicate,
+                MillFollowup::FilteredMilledToHandTownLife { .. } => &land,
+                MillFollowup::ReturnFromOwnGraveyard { predicate, .. } => {
+                    if self.inspected.iter().any(|&object| {
+                        !state.object(object).is_ok_and(|card| card.owner == self.actor)
+                    }) {
+                        return Err(invalid_state("held return names a foreign graveyard"));
+                    }
+                    predicate
+                }
+                _ => return Err(invalid_state("mill followup has no selection")),
+            };
+            // Reconstruct the offered domain from actual arrivals. Checking
+            // only the stored candidates lets a replay substitute any older
+            // matching graveyard card or remove a mandatory choice.
+            let domain: Vec<ObjectRef> = if matches!(followup, MillFollowup::ReturnFromOwnGraveyard { .. }) {
+                state.objects_in(self.actor, Zone::Graveyard).iter()
+                    .filter_map(|&id| state.card(id).map(|card| card.reference()))
+                    .collect()
+            } else {
+                let anchor = cause(entry);
+                let committed: Vec<_> = events::events_after(
+                    state, anchor.unwrap_or(events::EventId(0)),
+                ).iter().filter_map(|event| match &event.kind {
+                    events::EventKind::ZoneChanged {
+                        origin: Zone::Library, destination: Zone::Graveyard, to: Some(object),
+                        details: Some(details), ..
+                    } if event.cause == anchor && details.milled => Some(*object),
+                    _ => None,
+                }).collect();
+                if self.path.root() == 0 && self.path.children().is_empty() {
+                    committed
+                } else {
+                    // One resolving cause may contain earlier mill steps.
+                    if self.inspected.iter().any(|id| !committed.contains(id)) {
+                        return Err(invalid_state("mill choice lacks a committed mill arrival"));
+                    }
+                    self.inspected.clone()
+                }
+            };
             if entry.object.controller != self.actor
+                || self.subject.is_some()
                 || self.inspected.is_empty()
                 || allowed.len() != self.inspected.len()
-                || self.inspected.iter().any(|&object| {
-                    !state
-                        .object(object)
-                        .is_ok_and(|card| card.zone == Zone::Graveyard)
-                })
+                || filter_milled_candidates(state, catalog, entry, &domain, predicate)?
+                    != self.inspected
             {
                 return Err(invalid_state(
                     "held mill followup no longer matches its actor or milled graveyard candidates",
@@ -862,7 +1235,13 @@ impl LibraryRequest {
             }
             return Ok(());
         }
-        if matches!(self.instruction, LibraryInstruction::RevealUntil { .. }) {
+        if let LibraryInstruction::RevealUntil { remainder_order, .. } = &self.instruction {
+            if *remainder_order != crate::game::artifacts::library::RemainderOrder::Chosen
+                || self.subject.is_some()
+            {
+                return Err(invalid_state("only chosen reveal remainders can suspend"));
+            }
+            self.remainder_reveal_event(state, entry)?;
             let allowed: BTreeSet<ObjectRef> = self.inspected.iter().copied().collect();
             if entry.object.controller != self.actor
                 || self.inspected.len() < 2
@@ -1030,20 +1409,28 @@ impl LibraryRequest {
                     u16::from(!candidates.is_empty()),
                 )])
             }
-            LibraryInstruction::MillAndFollowup {
-                followup:
+            LibraryInstruction::MillAndFollowup { ref followup, .. }
+            | LibraryInstruction::MillAmountAndFollowup { ref followup, .. } => {
+                let (minimum, maximum) = match followup {
                     MillFollowup::FilteredMilledToHand {
                         minimum, maximum, ..
-                    },
-                ..
-            }
-            | LibraryInstruction::MillAmountAndFollowup {
-                followup:
-                    MillFollowup::FilteredMilledToHand {
+                    }
+                    | MillFollowup::FilteredMilledToBattlefield {
                         minimum, maximum, ..
-                    },
-                ..
-            } => {
+                    }
+                    | MillFollowup::ReturnFromOwnGraveyard {
+                        minimum, maximum, ..
+                    } => (*minimum, *maximum),
+                    MillFollowup::FilteredMilledToHandTownLife { .. } => (0, 1),
+                    MillFollowup::PlayMilledThisTurn
+                    | MillFollowup::AllAdventureMilledToHand
+                    | MillFollowup::TokenPerMilledCreature { .. }
+                    | MillFollowup::ReflexiveWhenMilled { .. } => {
+                        return Err(invalid_state(
+                            "current mill followup has no player selection offer",
+                        ));
+                    }
+                };
                 let candidates_len = u16::try_from(self.inspected.len())
                     .map_err(|_| invalid_state("mill followup candidates exceed issued bound"))?;
                 let min = minimum.min(candidates_len);
@@ -1066,7 +1453,13 @@ impl LibraryRequest {
                     invalid_state("reveal-until bottom order exceeds issued bound")
                 })?;
                 Ok(vec![ChoiceSlot {
-                    id: super::reveal_until::REVEAL_UNTIL_BOTTOM.into(),
+                    id: if matches!(self.instruction, LibraryInstruction::RevealUntil {
+                        remainder_destination: crate::game::artifacts::LibraryRestDestination::Graveyard, ..
+                    }) {
+                        super::reveal_until::REVEAL_UNTIL_GRAVEYARD.into()
+                    } else {
+                        super::reveal_until::REVEAL_UNTIL_BOTTOM.into()
+                    },
                     min: count,
                     max: count,
                     options: self
@@ -1308,20 +1701,36 @@ impl LibraryRequest {
                     usize::from(chosen.is_some()),
                 )
             }
-            LibraryInstruction::MillAndFollowup {
-                followup:
+            LibraryInstruction::MillAndFollowup { followup, .. }
+            | LibraryInstruction::MillAmountAndFollowup { followup, .. } => {
+                let (minimum, maximum, to_battlefield, tapped, town_life_gain) = match followup {
                     MillFollowup::FilteredMilledToHand {
                         minimum, maximum, ..
-                    },
-                ..
-            }
-            | LibraryInstruction::MillAmountAndFollowup {
-                followup:
-                    MillFollowup::FilteredMilledToHand {
-                        minimum, maximum, ..
-                    },
-                ..
-            } => {
+                    } => (minimum, maximum, false, false, None),
+                    MillFollowup::FilteredMilledToBattlefield {
+                        minimum,
+                        maximum,
+                        tapped,
+                        ..
+                    }
+                    | MillFollowup::ReturnFromOwnGraveyard {
+                        minimum,
+                        maximum,
+                        tapped,
+                        ..
+                    } => (minimum, maximum, true, tapped, None),
+                    MillFollowup::FilteredMilledToHandTownLife { life_gain } => {
+                        (0, 1, false, false, Some(life_gain))
+                    }
+                    MillFollowup::PlayMilledThisTurn
+                    | MillFollowup::AllAdventureMilledToHand
+                    | MillFollowup::TokenPerMilledCreature { .. }
+                    | MillFollowup::ReflexiveWhenMilled { .. } => {
+                        return Err(invalid_state(
+                            "current mill followup has no player selection reply",
+                        ));
+                    }
+                };
                 let candidates_len = self.inspected.len();
                 let min = usize::from(minimum).min(candidates_len);
                 let max = usize::from(maximum).min(candidates_len);
@@ -1375,19 +1784,78 @@ impl LibraryRequest {
                     ));
                 }
                 if !chosen.is_empty() {
-                    move_library_cards_with_cause(
-                        state,
-                        catalog,
-                        entry,
-                        &chosen,
-                        Zone::Hand,
-                        cause(entry),
-                    )?;
+                    if to_battlefield {
+                        move_graveyard_cards_to_battlefield(
+                            state,
+                            catalog,
+                            entry,
+                            &chosen,
+                            self.actor,
+                            tapped,
+                        )?;
+                    } else {
+                        let is_town = if town_life_gain.is_some() {
+                            let mut matched = false;
+                            for &object in &chosen {
+                                if let Some(facts) =
+                                    layers::current_characteristics(state, catalog, object)
+                                        .map_err(|error| effect_error(entry, error))?
+                                {
+                                    if facts
+                                        .subtypes
+                                        .iter()
+                                        .any(|subtype| subtype.eq_ignore_ascii_case("town"))
+                                    {
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            matched
+                        } else {
+                            false
+                        };
+                        let arrivals = move_library_cards_with_cause(
+                            state,
+                            catalog,
+                            entry,
+                            &chosen,
+                            Zone::Hand,
+                            cause(entry),
+                        )?;
+                        if let Some(life_gain) = town_life_gain {
+                            if is_town
+                                && arrivals
+                                    .iter()
+                                    .any(|arrival| arrival.destination == Zone::Hand)
+                            {
+                                let source = bindings::source_facts(state, catalog, entry)?;
+                                events::apply_life_gain(
+                                    state, catalog, self.actor, life_gain, source,
+                                )
+                                .map_err(|error| effect_error(entry, error))?;
+                            }
+                        }
+                    }
                 }
                 Ok(())
             }
+            LibraryInstruction::RevealUntil {
+                remainder_destination: crate::game::artifacts::LibraryRestDestination::Graveyard, ..
+            } => {
+                let mut order = super::reveal_until::decode_remainder_order(
+                    super::reveal_until::REVEAL_UNTIL_GRAVEYARD, selection, &self.inspected,
+                )?;
+                // The chooser supplies top first. Graveyard insertion pushes the last card on top.
+                order.reverse();
+                let reveal = self.remainder_reveal_event(state, entry)?;
+                move_library_cards_with_cause(state, catalog, entry, &order, Zone::Graveyard, Some(reveal))?;
+                Ok(())
+            }
             LibraryInstruction::RevealUntil { .. } => {
-                let bottom = super::reveal_until::decode_bottom_order(selection, &self.inspected)?;
+                let bottom = super::reveal_until::decode_remainder_order(
+                    super::reveal_until::REVEAL_UNTIL_BOTTOM, selection, &self.inspected,
+                )?;
                 state
                     .finish_scry(self.actor, self.inspected.len(), &self.inspected, &[], &bottom)
                     .map_err(|error| effect_error(entry, error))
@@ -1716,6 +2184,9 @@ mod tests {
             },
         };
         let (catalog, mut state, entry) = mill_fixture(2, instruction.clone(), vec![]);
+        let foreign = state.objects_in(SeatId(1), Zone::Library)[0];
+        let foreign_ref = state.card(foreign).unwrap().reference();
+        let old = state.move_object(foreign_ref, Zone::Graveyard, None).unwrap();
         let progress = begin(
             &mut state,
             &catalog,
@@ -1728,6 +2199,19 @@ mod tests {
             panic!("expected pending mill amount followup request");
         };
         assert_eq!(request.inspected.len(), 2);
+        assert!(request.authorized_prompt(&state, &catalog, &entry, SeatId(1)).is_err());
+        let mut substituted = request.clone();
+        substituted.inspected[0] = old;
+        assert!(substituted.slots(&state, &catalog, &entry).is_err());
+        let mut shortened = request.clone();
+        shortened.inspected.pop();
+        assert!(shortened.slots(&state, &catalog, &entry).is_err());
+        let wire = serde_json::to_vec(&request).unwrap();
+        let replay: LibraryRequest = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(replay.slots(&state, &catalog, &entry).unwrap(), request.slots(&state, &catalog, &entry).unwrap());
+        let mut duplicate = request.clone();
+        duplicate.inspected[1] = request.inspected[0];
+        assert!(duplicate.slots(&state, &catalog, &entry).is_err());
         let offered = request.slots(&state, &catalog, &entry).unwrap();
         assert_eq!(offered.len(), 1);
         assert_eq!(offered[0].id, MILL_FOLLOWUP_CARDS);

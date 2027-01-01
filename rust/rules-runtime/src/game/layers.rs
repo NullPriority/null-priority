@@ -49,11 +49,12 @@ pub use facts::{
 };
 pub(crate) use facts::{
     CharacteristicRead, activation_available, active_granted_triggers, active_source_abilities,
-    active_source_abilities_for_intrinsic_mana,
+    active_source_abilities_for_intrinsic_mana, has_active_activated_tap_ability,
 };
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
-    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, keywords_unique,
+    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords,
+    class_level_ability_active, has_granted_enchant_creature, keywords_unique,
     station_ability_active,
 };
 pub use modifiers::{
@@ -61,6 +62,7 @@ pub use modifiers::{
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
     add_card_types_until_end_of_turn, add_copy_values_for_duration, add_switch_pt_for_duration, add_creature_subtype_persistent,
     add_declaration_restriction_until_end_of_turn, add_land_creature_animation_persistent,
+    become_aura_enchant_creature_persistent,
     add_quantity_until_end_of_turn,
     add_quantity_until_end_of_turn_set, add_until_end_of_turn, add_until_end_of_turn_set,
     apply_modify_if_no_abilities, evaluate_layer7_stats, evaluate_recipient_quantity_delta,

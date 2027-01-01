@@ -340,7 +340,16 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         | InterveningCondition::EntrantNameAbsent
         | InterveningCondition::EvolveEntrantLarger
         | InterveningCondition::SourceNotRenowned
-        | InterveningCondition::SourceRenowned => return Ok(()),
+        | InterveningCondition::SourceRenowned
+        | InterveningCondition::SourceInZone { .. } => return Ok(()),
+        InterveningCondition::SourceHasTypes { types_all, .. } => {
+            if types_all.is_empty() {
+                return Err(unsupported(
+                    "conditions.intervening: source-type condition requires at least one card type",
+                ));
+            }
+            return Ok(());
+        }
         InterveningCondition::SourceCounterAtLeast { counter, minimum } => {
             if !is_valid_counter_name(counter) || *minimum == 0 {
                 return Err(unsupported(
@@ -569,6 +578,10 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::ControllerHasCitysBlessing => {
             Err(unsupported("conditions.public.controller_has_citys_blessing"))
         }
+        // Restored card facts lack the live catalog and effective mana symbols.
+        PublicCondition::ControllerDevotionAtLeastLibrarySize { .. } => Err(unsupported(
+            "conditions.public.controller_devotion_at_least_library_size",
+        )),
         PublicCondition::ControllerMaxSpeed => {
             Err(unsupported("conditions.public.controller_max_speed"))
         }
@@ -782,6 +795,7 @@ fn matches_restored_predicate(
         || !predicate.keywords_all.is_empty()
         || !predicate.keywords_none.is_empty()
         || predicate.legendary.is_some()
+        || predicate.target_predicate.is_some()
         || predicate.power.is_some()
     {
         return Err(unsupported("conditions.predicate.axis"));

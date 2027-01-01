@@ -524,6 +524,26 @@ pub(super) fn validate_mode_bounds_for_rule(
     Ok(())
 }
 
+pub(super) fn exact_x_destroy_group(ability: &AbilityDefinition) -> Option<&TargetGroup> {
+    use crate::game::artifacts::AbilityKind;
+    use crate::game::artifacts::activation::ActivationResult;
+    use crate::game::artifacts::action_targets::TargetCount;
+
+    let [group] = ability.target_groups.as_slice() else { return None };
+    (matches!(&ability.kind, AbilityKind::Activated { activation }
+        if activation.result == ActivationResult::Stack)
+        && ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0)
+        && ability.targets.is_empty() && ability.modes.is_empty()
+        && matches!(ability.instructions.as_slice(),
+            [Operation::DestroyTargets { targets, announced_target_count: true, .. }]
+                if targets.is_empty())
+        && group.requirement.is_battlefield_object()
+        && group.division.is_none() && group.division_spec.is_none()
+        && matches!(group.count, TargetCount::AnnouncedX {
+            coefficient: 1, minimum: 0, up_to: false,
+        })).then_some(group)
+}
+
 /// Shared offer dispatch for both spell casts and stack activations so both
 /// honor `target_groups`, `modes`, and plain `targets` uniformly.
 pub(super) fn offer_ability_targets(
@@ -531,7 +551,13 @@ pub(super) fn offer_ability_targets(
     context: TargetContext,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    if !ability.target_groups.is_empty() {
+    if let Some(group) = exact_x_destroy_group(ability) {
+        // Only the initial domain spans zero through capacity. The paid quote,
+        // declaration and restored frame all use the original exact X group.
+        let mut domain = group.clone();
+        domain.count = crate::game::artifacts::action_targets::TargetCount::UpTo(u16::MAX);
+        grouped_targets::group_slots(frame, context, None, &[domain])
+    } else if !ability.target_groups.is_empty() {
         grouped_targets::group_slots(frame, context, None, &ability.target_groups)
     } else if ability.modes.is_empty() {
         target_slots_in(frame, context, ability)
@@ -695,11 +721,17 @@ fn offer_in_with_rule(
     let bounds = rule.bounds;
     if bounds.max == 0
         || bounds.min > bounds.max
-        || options.is_empty()
         || (!rule.allow_repeat && options.len() < usize::from(bounds.min))
         || (rule.require_all && options.len() != ability.modes.len())
     {
         return Ok(None);
+    }
+    if options.is_empty() {
+        return if bounds.min == 0 {
+            Ok(Some(Vec::new()))
+        } else {
+            Ok(None)
+        };
     }
     let max = if rule.allow_repeat {
         bounds.max
@@ -817,7 +849,25 @@ fn quote_modes_with_rule(
     rule: ModeRule,
     prefix: &Selection,
 ) -> Result<GroupQuote, Error> {
+    quote_modes_with_used(state, catalog, context, trigger, ability, rule, None, prefix)
+}
+
+fn quote_modes_with_used(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    rule: ModeRule,
+    used_modes: Option<&BTreeSet<ModeId>>,
+    prefix: &Selection,
+) -> Result<GroupQuote, Error> {
     let selected = select_modes_with_rule(ability, prefix, rule, false)?;
+    if let Some(used) = used_modes {
+        if selected.iter().any(|branch| used.contains(&branch.id)) {
+            return Err(invalid("That mode has already been chosen this turn"));
+        }
+    }
     let frame = CharacteristicRead::new(state, catalog);
     let bounds = rule.bounds;
     let complete =
@@ -827,8 +877,11 @@ fn quote_modes_with_rule(
         updates: Vec::new(),
         complete,
     };
-    let envelope = offer_in_with_rule(&frame, context, trigger, ability, rule)?
-        .ok_or_else(|| illegal("The authored modes no longer have enough eligible branches"))?;
+    let envelope = match used_modes {
+        Some(used) => offer_distinct_trigger_modes_in(&frame, context, trigger, ability, used, rule)?,
+        None => offer_in_with_rule(&frame, context, trigger, ability, rule)?,
+    }
+    .ok_or_else(|| illegal("The authored modes no longer have enough eligible branches"))?;
     if selected.len() < usize::from(bounds.min) {
         result
             .next
@@ -897,6 +950,12 @@ pub(super) fn modal_quote(
     ability: &AbilityDefinition,
     prefix: &Selection,
 ) -> Result<GroupQuote, Error> {
+    if exact_x_destroy_group(ability).is_some() {
+        let frame = CharacteristicRead::new(state, catalog);
+        return grouped_targets::quote_groups(
+            &frame, context, None, &ability.target_groups, &[], prefix,
+        );
+    }
     modal_quote_with_entwine(state, catalog, context, ability, false, prefix)
 }
 
@@ -981,7 +1040,25 @@ fn declare_in_with_rule(
     rule: ModeRule,
     selection: &Selection,
 ) -> Result<ModalAnnouncement, Error> {
+    declare_in_with_used(state, catalog, context, trigger, ability, rule, None, selection)
+}
+
+fn declare_in_with_used(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    rule: ModeRule,
+    used_modes: Option<&BTreeSet<ModeId>>,
+    selection: &Selection,
+) -> Result<ModalAnnouncement, Error> {
     let branches = select_modes_with_rule(ability, selection, rule, true)?;
+    if let Some(used) = used_modes {
+        if branches.iter().any(|branch| used.contains(&branch.id)) {
+            return Err(invalid("That mode has already been chosen this turn"));
+        }
+    }
     let mut result = ModalAnnouncement {
         modes: Vec::new(),
         targets: Vec::new(),
@@ -1186,6 +1263,20 @@ pub(crate) fn trigger_declaration_slots(
     let context = trigger_context(trigger);
     let frame = CharacteristicRead::new(state, catalog);
     if !ability.modes.is_empty() {
+        if ability.distinct_trigger_modes_this_turn() {
+            let source = trigger.source.ok_or_else(|| {
+                saved("Distinct-this-turn modal trigger lost its source object")
+            })?;
+            let used = state.distinct_trigger_modes_used(source, &ability.id);
+            return offer_distinct_trigger_modes_in(
+                &frame,
+                context,
+                Some(trigger),
+                ability,
+                &used,
+                ModeRule::from_ability(ability),
+            );
+        }
         return offer_in(&frame, context, Some(trigger), ability);
     }
     if !ability.target_groups.is_empty() {
@@ -1208,7 +1299,24 @@ pub(crate) fn quote_trigger_targets(
 ) -> Result<PaymentQuote, Error> {
     let context = trigger_context(trigger);
     let quote = if !ability.modes.is_empty() {
-        quote_modes(state, catalog, context, Some(trigger), ability, prefix)?
+        if ability.distinct_trigger_modes_this_turn() {
+            let source = trigger.source.ok_or_else(|| {
+                saved("Distinct-this-turn modal trigger lost its source object")
+            })?;
+            let used = state.distinct_trigger_modes_used(source, &ability.id);
+            quote_modes_with_used(
+                state,
+                catalog,
+                context,
+                Some(trigger),
+                ability,
+                ModeRule::from_ability(ability),
+                Some(&used),
+                prefix,
+            )?
+        } else {
+            quote_modes(state, catalog, context, Some(trigger), ability, prefix)?
+        }
     } else if !ability.target_groups.is_empty() {
         grouped_targets::quote_groups(
             &CharacteristicRead::new(state, catalog),
@@ -1247,7 +1355,24 @@ pub(crate) fn announced_trigger_declaration(
 ) -> Result<DeclaredTriggerTargets, Error> {
     let context = trigger_context(trigger);
     if !ability.modes.is_empty() {
-        let result = declare_in(state, catalog, context, Some(trigger), ability, selection)?;
+        let result = if ability.distinct_trigger_modes_this_turn() {
+            let source = trigger.source.ok_or_else(|| {
+                saved("Distinct-this-turn modal trigger lost its source object")
+            })?;
+            let used = state.distinct_trigger_modes_used(source, &ability.id);
+            declare_in_with_used(
+                state,
+                catalog,
+                context,
+                Some(trigger),
+                ability,
+                ModeRule::from_ability(ability),
+                Some(&used),
+                selection,
+            )?
+        } else {
+            declare_in(state, catalog, context, Some(trigger), ability, selection)?
+        };
         return Ok(DeclaredTriggerTargets {
             modes: result.modes,
             targets: result.targets,
@@ -1420,10 +1545,13 @@ pub(crate) fn stack_mode_ids(entry: &StackEntry) -> &[ModeId] {
     }
 }
 
+/// Validate all announced operands and return the complete instruction span,
+/// including the ordered spell text contributed by splice payments.
 pub(crate) fn validate_stack_declaration(
+    catalog: &Catalog,
     entry: &StackEntry,
     ability: &AbilityDefinition,
-) -> Result<(), Error> {
+) -> Result<usize, Error> {
     if !entry.triggered_modes.is_empty()
         && entry
             .paid_cost
@@ -1467,7 +1595,10 @@ pub(crate) fn validate_stack_declaration(
     let mut target_cursor = 0usize;
     let mut group_cursor = 0usize;
     let mut share_cursor = 0usize;
+    let mut instructions = 0usize;
     for body in parts {
+        instructions = instructions.checked_add(body.instructions.len())
+            .ok_or_else(|| saved("Saved instruction count overflow"))?;
         if body.target_groups.is_empty() {
             target_cursor = target_cursor
                 .checked_add(body.targets.len())
@@ -1522,6 +1653,17 @@ pub(crate) fn validate_stack_declaration(
         group_cursor = group_end;
         share_cursor = share_end;
     }
+    if let Some(paid) = &entry.paid_cost {
+        for payment in &paid.declaration.splice_paid {
+            let spell = catalog.card(&payment.card)
+                .and_then(super::splice::splice_body)
+                .ok_or_else(|| saved("Saved splice lacks a bound spell body"))?;
+            target_cursor = target_cursor.checked_add(spell.targets.len())
+                .ok_or_else(|| saved("Saved splice target count overflow"))?;
+            instructions = instructions.checked_add(spell.instructions.len())
+                .ok_or_else(|| saved("Saved splice instruction count overflow"))?;
+        }
+    }
     if target_cursor != entry.object.targets.len()
         || group_cursor != groups.len()
         || share_cursor != shares.len()
@@ -1530,7 +1672,7 @@ pub(crate) fn validate_stack_declaration(
             "Saved activation includes unbound targets, groups or shares",
         ));
     }
-    Ok(())
+    Ok(instructions)
 }
 
 pub(crate) fn surviving_targets(
@@ -1584,6 +1726,7 @@ mod tests {
                         amount: u32::from(id) + 1,
                     }],
                     target_groups: Vec::new(),
+                    distinct_this_turn: false,
                 })
                 .collect(),
             mode_count,

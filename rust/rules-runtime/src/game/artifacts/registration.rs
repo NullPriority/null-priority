@@ -235,7 +235,7 @@ impl CardPrinting {
     }
 }
 
-fn is_basic_land(card: &CardDefinition) -> bool {
+pub(super) fn is_basic_land(card: &CardDefinition) -> bool {
     card.basic && card.has_type(CardType::Land) && card.card_types.len() == 1
 }
 
@@ -354,17 +354,11 @@ fn validate_constructed_private<'a>(
     }
     let mut copies = BTreeMap::new();
     for (id, quantity) in main {
-        let card = catalog
-            .card(id)
-            .expect("validated original registration card");
-        let (count, basic_only) = copies.entry(card.name.as_str()).or_insert((0_usize, true));
-        *count += quantity;
-        *basic_only &= is_basic_land(card);
+        catalog.card(id)
+            .expect("validated original registration card")
+            .record_deck_copies(&mut copies, quantity, 4);
     }
-    if copies
-        .values()
-        .any(|(quantity, basic_only)| *quantity > 4 && !*basic_only)
-    {
+    if copies.values().any(|(quantity, limit)| quantity > limit) {
         return Err(invalid(
             "private Constructed copy limit exceeded across canonical card names",
         ));
@@ -865,6 +859,72 @@ mod tests {
             allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
+
+        // Copy exceptions apply to both formats and to every slot with
+        // this name, including the physical card designated as commander.
+        let mut repeatable = card_base(CMD_B, "Many", vec![CardType::Creature]);
+        repeatable.legendary = true;
+        repeatable.color_identity = vec![ManaColor::White];
+        repeatable.power = Some(2);
+        repeatable.toughness = Some(2);
+        let mut spell = commander.abilities[0].clone();
+        spell.id = format!("{CMD_B}:spell");
+        let mut rule = spell.clone();
+        rule.id = format!("{CMD_B}:copies");
+        rule.kind = AbilityKind::DeckConstructionRule {
+            rule: super::super::DeckConstructionRule::copy_limit("Many".into(), None),
+        };
+        repeatable.abilities = vec![spell, rule];
+        let mut finite = repeatable.clone();
+        finite.abilities[1].kind = AbilityKind::DeckConstructionRule {
+            rule: super::super::DeckConstructionRule::copy_limit("Many".into(), Some(7)),
+        };
+        let seven = super::super::fixture_catalog_v6_with_tokens(
+            vec![finite.clone(), plains.clone()], vec![],
+        ).unwrap();
+        let unlimited = super::super::fixture_catalog_v6_with_tokens(
+            vec![repeatable.clone(), plains.clone()], vec![],
+        ).unwrap();
+        let registered = |scope, quantity: u16| {
+            let commander = scope == RegistrationScope::Commander;
+            let mut entries = vec![
+                RegisteredDeckEntry {
+                    slot: 0, card: CMD_B.into(), quantity: 3,
+                    role: RegistrationRole::Main, printing: None,
+                },
+                RegisteredDeckEntry {
+                    slot: 1, card: CMD_B.into(), quantity: quantity - 3,
+                    role: RegistrationRole::Main, printing: None,
+                },
+                RegisteredDeckEntry {
+                    slot: 2, card: LAND_ID.into(), quantity: (if commander { 99 } else { 60 }) - quantity,
+                    role: RegistrationRole::Main, printing: None,
+                },
+            ];
+            if commander {
+                entries.push(RegisteredDeckEntry {
+                    slot: 3, card: CMD_B.into(), quantity: 1,
+                    role: RegistrationRole::Commander { ordinal: 0 }, printing: None,
+                });
+            }
+            let mut deck = RegisteredDeck {
+                id: String::new(), name: "Copy Limits".into(), scope, entries, commander_pairing: None,
+            };
+            deck.id = format!("deck:{}", fingerprint(&deck, "id").unwrap());
+            deck
+        };
+        for (scope, allowed) in [
+            (RegistrationScope::Commander, 6),
+            (RegistrationScope::ConstructedPrivate, 7),
+        ] {
+            assert!(registered(scope, allowed).validate(&seven).is_ok());
+            assert!(registered(scope, allowed + 1).validate(&seven).is_err());
+            assert!(registered(scope, 12).validate(&unlimited).is_ok());
+        }
+        let mut conflicting = finite.abilities[1].clone();
+        conflicting.id = format!("{CMD_B}:other-copy-limit");
+        repeatable.abilities.push(conflicting);
+        assert!(super::super::fixture_catalog_v6_with_tokens(vec![repeatable], vec![]).is_err());
 
         let catalog = super::super::fixture_catalog_v6_with_tokens(vec![commander, plains], vec![])
             .expect("valid v6 catalog");

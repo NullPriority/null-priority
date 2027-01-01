@@ -267,6 +267,25 @@ pub(super) fn lower_attached_quantity(
         }
         return Ok((quantity, true));
     }
+    // Attached Auras/Equipment may encode "other creatures you control" with
+    // `exclude_source: true` on a `named_counter_total` query (e.g. Gleam of
+    // Authority). Bind that exclusion to the attached recipient, not the Aura.
+    if schema_version >= 6
+        && let Some(map) = raw.as_object()
+        && map.get("reduction").and_then(Value::as_str) == Some("named_counter_total")
+        && map.get("exclude_source").and_then(Value::as_bool) == Some(true)
+        && map.get("exclude_attached_object").and_then(Value::as_bool) == Some(false)
+    {
+        let mut cloned = map.clone();
+        cloned.insert("exclude_source".to_string(), Value::Bool(false));
+        let quantity = lower_continuous_query(&Value::Object(cloned), schema_version)?;
+        if quantity.domain != QueryDomain::Battlefield {
+            return Err(LoweringError::native(
+                "named_counter_total recipient exclusion requires a battlefield quantity domain",
+            ));
+        }
+        return Ok((quantity, true));
+    }
     Ok((lower_continuous_query(raw, schema_version)?, false))
 }
 
@@ -777,4 +796,19 @@ pub(super) fn lower_fixed_query_target(
     query.insert("predicate".to_string(), map["predicate"].clone());
     query.insert("exclude_source".to_string(), map["exclude_source"].clone());
     Ok(Value::Object(query))
+}
+
+#[cfg(test)]
+mod attached_quantity_tests {
+    use super::*;
+
+    #[test]
+    fn named_counter_exclusion_requires_both_flags() {
+        for raw in [
+            serde_json::json!({"reduction":"named_counter_total"}),
+            serde_json::json!({"reduction":"named_counter_total","exclude_source":true}),
+        ] {
+            assert!(lower_attached_quantity(&raw, 6).is_err());
+        }
+    }
 }

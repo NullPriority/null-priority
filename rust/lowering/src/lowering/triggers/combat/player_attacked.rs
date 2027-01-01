@@ -292,6 +292,133 @@ pub(crate) fn lower_player_attacked_subscription(
     spec.into_ability_kind().map(Some)
 }
 
+/// Typed parsed representation of a `player.attacks` trigger condition
+/// (CR 508.3c / CR 508.3d).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PlayerAttacksSpec {
+    pub attacker: PlayerAttackedAttacker,
+    pub min_attackers: u32,
+}
+
+impl PlayerAttacksSpec {
+    pub(crate) fn into_ability_kind(self) -> LoweringResult<AbilityKind> {
+        let timing = Timing::Attack {
+            subject: AttackSubject::PlayerAttacks {
+                attacker: self.attacker,
+                min_attackers: self.min_attackers,
+            },
+        };
+        build_subscription(SourceRoster::Battlefield, timing, true, None, None)
+    }
+}
+
+/// Strictly parse the `event_condition` JSON for a `player.attacks` trigger.
+pub(crate) fn parse_player_attacks_spec(
+    condition: Option<&Value>,
+    has_fixed_event_coverage: bool,
+    has_fixed_event_capability: bool,
+) -> LoweringResult<PlayerAttacksSpec> {
+    let Some(condition) = condition else {
+        if has_fixed_event_coverage && has_fixed_event_capability {
+            return Ok(PlayerAttacksSpec {
+                attacker: PlayerAttackedAttacker::Any,
+                min_attackers: 1,
+            });
+        }
+        return Err(LoweringError::native(
+            "player.attacks without event_condition requires fixed-typed-event-effect-trigger coverage and trigger.effect.fixed_event capability",
+        ));
+    };
+    let obj = condition.as_object().ok_or_else(|| {
+        LoweringError::native("player.attacks event_condition must be an object")
+    })?;
+    if exact_keys(obj, &["all"]) {
+        return Err(LoweringError::native(
+            "player.attacks conjunct event_condition (e.g. source_is_tapped intervening-if) is not yet supported",
+        ));
+    }
+    if !exact_keys(obj, &["field", "op", "value"]) {
+        return Err(LoweringError::native(
+            "player.attacks event_condition has unexpected keys",
+        ));
+    }
+    let field = exact_str(&obj["field"], "player.attacks.event_condition.field")?;
+    let op = exact_str(&obj["op"], "player.attacks.event_condition.op")?;
+    let value = &obj["value"];
+    match (field, op) {
+        ("player", "eq") => {
+            let target = exact_str(value, "player.attacks.player")?;
+            if target != "$source.controller" {
+                return Err(LoweringError::native(format!(
+                    "player.attacks player expected `$source.controller`, got `{target}`"
+                )));
+            }
+            Ok(PlayerAttacksSpec {
+                attacker: PlayerAttackedAttacker::Controller,
+                min_attackers: 1,
+            })
+        }
+        ("attacker_count", "gte") => {
+            let min_attackers = exact_u32(value, "player.attacks.attacker_count")?;
+            if min_attackers == 0 {
+                return Err(LoweringError::native(
+                    "player.attacks attacker_count minimum must be >= 1",
+                ));
+            }
+            Ok(PlayerAttacksSpec {
+                attacker: PlayerAttackedAttacker::Any,
+                min_attackers,
+            })
+        }
+        _ => Err(LoweringError::native(format!(
+            "player.attacks unsupported event_condition field `{field}` with op `{op}`"
+        ))),
+    }
+}
+
+/// Lower a `player.attacks` trigger ability envelope into a native
+/// `AbilityKind::Triggered` subscription (CR 508.3c / CR 508.3d).
+///
+/// Returns `Ok(None)` when the ability is not a `player.attacks` battlefield
+/// trigger or when `schema_version < 6`.
+pub(crate) fn lower_player_attacks_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event != "player.attacks" {
+        return Ok(None);
+    }
+    if schema_version < 6 || ability.active_zone != "battlefield" {
+        return Ok(None);
+    }
+    if non_null_opt(&ability.trigger_limit).is_some() {
+        return Err(LoweringError::native(
+            "player.attacks trigger_limit is not yet supported",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_BATCH) {
+        return Err(LoweringError::native(
+            "player.attacks does not accept batch coverage",
+        ));
+    }
+    if ability.has_coverage(super::super::COVERAGE_INTERVENING) {
+        return Err(LoweringError::native(
+            "player.attacks does not support intervening conditions",
+        ));
+    }
+    let has_fixed_event_coverage = ability.has_coverage("fixed-typed-event-effect-trigger");
+    let has_fixed_event_capability = ability
+        .capability_dependencies
+        .iter()
+        .any(|cap| cap == "trigger.effect.fixed_event");
+    let spec = parse_player_attacks_spec(
+        condition_opt(ability),
+        has_fixed_event_coverage,
+        has_fixed_event_capability,
+    )?;
+    spec.into_ability_kind().map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +669,126 @@ mod tests {
             &[],
         );
         assert!(lower_player_attacked_subscription(6, &wrong_op).is_err());
+    }
+
+    fn make_attacks_ability(
+        condition: Option<Value>,
+        coverage: &[&str],
+        caps: &[&str],
+    ) -> AbilityIR {
+        AbilityIR {
+            event: "player.attacks".to_owned(),
+            active_zone: "battlefield".to_owned(),
+            event_condition: condition,
+            coverage: coverage.iter().map(|s| (*s).to_owned()).collect(),
+            capability_dependencies: caps.iter().map(|s| (*s).to_owned()).collect(),
+            ..AbilityIR::default()
+        }
+    }
+
+    #[test]
+    fn lowers_player_attacks_controller_count_and_unconditional() {
+        // Rite of Ascension / Shaun / etc.: Whenever you attack
+        let you = make_attacks_ability(
+            Some(json!({ "field": "player", "op": "eq", "value": "$source.controller" })),
+            &[],
+            &[],
+        );
+        assert!(matches!(
+            lower_player_attacks_subscription(6, &you).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } if sub.cardinality == Cardinality::OneOrMore
+                && sub.timing == Timing::Attack {
+                    subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Controller,
+                        min_attackers: 1,
+                    }
+                }
+        ));
+
+        // Aurelia, the Law Above: Whenever a player attacks with N or more creatures
+        for min_attackers in [3u32, 5u32] {
+            let aurelia = make_attacks_ability(
+                Some(json!({ "field": "attacker_count", "op": "gte", "value": min_attackers })),
+                &["fixed-typed-event-effect-trigger"],
+                &["trigger.effect.fixed_event"],
+            );
+            assert!(matches!(
+                lower_player_attacks_subscription(6, &aurelia).unwrap().unwrap(),
+                AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                } if sub.cardinality == Cardinality::OneOrMore
+                    && sub.timing == Timing::Attack {
+                        subject: AttackSubject::PlayerAttacks {
+                            attacker: PlayerAttackedAttacker::Any,
+                            min_attackers,
+                        }
+                    }
+            ));
+        }
+
+        // Avatar Roku, Firebender: Whenever a player attacks (unconditional)
+        let roku = make_attacks_ability(
+            None,
+            &["fixed-typed-event-effect-trigger"],
+            &["trigger.effect.fixed_event"],
+        );
+        assert!(matches!(
+            lower_player_attacks_subscription(6, &roku).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } if sub.cardinality == Cardinality::OneOrMore
+                && sub.timing == Timing::Attack {
+                    subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Any,
+                        min_attackers: 1,
+                    }
+                }
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_player_attacks_fail_closed() {
+        // Tactical Officer shape: null condition without fixed-typed-event-effect-trigger
+        let tactical = make_attacks_ability(None, &["p2-b5-10"], &[]);
+        assert!(lower_player_attacks_subscription(6, &tactical).is_err());
+
+        // Tahngarth shape: conjunct with source_is_tapped intervening-if
+        let tahngarth = make_attacks_ability(
+            Some(json!({
+                "all": [
+                    { "field": "player_is_source_opponent", "op": "eq", "value": true },
+                    { "field": "source_is_tapped", "op": "eq", "value": true }
+                ]
+            })),
+            &["intervening_condition"],
+            &[],
+        );
+        assert!(lower_player_attacks_subscription(6, &tahngarth).is_err());
+
+        // Zero attacker count rejected
+        let zero = make_attacks_ability(
+            Some(json!({ "field": "attacker_count", "op": "gte", "value": 0 })),
+            &[],
+            &[],
+        );
+        assert!(lower_player_attacks_subscription(6, &zero).is_err());
+
+        // Batch coverage rejected (already OneOrMore)
+        let batch = make_attacks_ability(
+            Some(json!({ "field": "player", "op": "eq", "value": "$source.controller" })),
+            &[COVERAGE_BATCH],
+            &[],
+        );
+        assert!(lower_player_attacks_subscription(6, &batch).is_err());
+
+        // Pre-v6 returns Ok(None)
+        let you = make_attacks_ability(
+            Some(json!({ "field": "player", "op": "eq", "value": "$source.controller" })),
+            &[],
+            &[],
+        );
+        assert!(lower_player_attacks_subscription(5, &you).unwrap().is_none());
     }
 }

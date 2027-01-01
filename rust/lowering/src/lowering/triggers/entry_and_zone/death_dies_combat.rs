@@ -369,6 +369,7 @@ pub(crate) fn lower_zone_subscription_exact(
                 owner: DiesOwnerRelation::SourceOwner,
                 ..DiesObserverFilter::default()
             },
+            intervening: None,
         };
         return if event.is_closed() {
             Ok(Some(event))
@@ -597,6 +598,7 @@ mod tests {
                     owner: DiesOwnerRelation::SourceOwner,
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             })
         );
 

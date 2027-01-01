@@ -86,11 +86,21 @@ pub(crate) fn lower_graveyard_transition_hook(
         return Ok(None);
     };
     if let Some(subs) = extract_event_subscriptions(condition) {
+        if ability.event == "creature.dies"
+            && !subs.iter().any(|entry| entry.get("event").and_then(Value::as_str) == Some("creature.dies"))
+        {
+            return Ok(None);
+        }
         let mut ready = Vec::with_capacity(subs.len());
         for entry in subs {
             let Some(map) = entry.as_object() else {
                 return Ok(None);
             };
+            if ability.event == "creature.dies"
+                && map.keys().any(|key| !matches!(key.as_str(), "event" | "condition"))
+            {
+                return Ok(None);
+            }
             let Some(event_name) = map.get("event").and_then(Value::as_str) else {
                 return Ok(None);
             };
@@ -1866,6 +1876,9 @@ fn lower_departure_branch(
                 return Ok(None);
             }
         }
+    }
+    if transition == ZoneTiming::Dies && predicate.types_any.is_empty() {
+        predicate.types_any.push(CardType::Creature);
     }
     let timing = if from_zone.is_some() || !to_zones.is_empty() {
         Timing::ZoneFiltered {

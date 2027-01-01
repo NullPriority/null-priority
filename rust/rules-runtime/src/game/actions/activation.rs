@@ -37,7 +37,7 @@ use crate::game::events::{
     PaidDepartureKind, ResolvedCounterLeg, ZoneProposal, can_pay_life_with_catalog, commit_counters,
     commit_mana_production_with_undo, counter_name, damage_source_for_object, mana_modes,
     move_zone, move_zone_for_cost, pay_activation_life, pay_selected_tap, prepare_counter_payment,
-    prepare_mana_production, prepare_resolved_counters, publish_action_event,
+    prepare_mana_production, prepare_resolved_counters_with_actor, publish_action_event,
 };
 use crate::game::layers::{
     CharacteristicRead, MatchContext, ReadStage, active_source_abilities,
@@ -626,6 +626,13 @@ fn collect_static_permissions(
             continue;
         };
         for program in active.programs {
+            if !crate::game::layers::class_level_ability_active(
+                card,
+                active.registry_owner,
+                &program.id,
+            ) {
+                continue;
+            }
             if let AbilityKind::StaticActionPermission { permission } = program.kind {
                 sources.push(StaticPermissionSource {
                     source: card.reference(),
@@ -1326,8 +1333,22 @@ fn apply_global_activation_cost_modifiers(
         let Ok(provider_def) = definition(catalog, provider) else {
             continue;
         };
-        let modifiers: Vec<&ActivationCostModifier> =
-            provider_def.activation_cost_modifiers().collect();
+        let modifiers: Vec<&ActivationCostModifier> = provider_def
+            .abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::ActivationCost { modifier }
+                    if crate::game::layers::class_level_ability_active(
+                        provider,
+                        provider_def,
+                        &ability.id,
+                    ) =>
+                {
+                    Some(modifier)
+                }
+                _ => None,
+            })
+            .collect();
         if modifiers.is_empty() {
             continue;
         }
@@ -1816,6 +1837,7 @@ fn available_price_slots(
     discovered: &[FundingGroup],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     let x_units = costs.map_or(0, |cost| cost.x_units);
+    let x_min = costs.map_or(0, |cost| cost.x_min);
     if !has_price_options(spec) {
         let payment = window(state, player, catalog, card, spec, discovered)?;
         if !payment.payable() {
@@ -1834,6 +1856,9 @@ fn available_price_slots(
                 x_units,
                 discovered,
             )?;
+            if max_x < u32::from(x_min) {
+                return Ok(None);
+            }
             if max_x > 0 {
                 let max_extra = i64::from(max_x).saturating_mul(i64::from(x_units));
                 super::declaration::merge_payment_slots(
@@ -1855,7 +1880,17 @@ fn available_price_slots(
             }
             slots.insert(
                 0,
-                super::declaration::numeric_slot(super::declaration::X_SLOT.into(), max_x),
+                if x_min > 0 {
+                    super::payment::number_range_slot(
+                        super::declaration::X_SLOT.into(),
+                        1,
+                        u32::from(x_min),
+                        max_x,
+                        Some(u32::from(x_min)),
+                    )
+                } else {
+                    super::declaration::numeric_slot(super::declaration::X_SLOT.into(), max_x)
+                },
             );
         }
         return Ok(Some(slots));
@@ -1880,8 +1915,6 @@ fn available_price_slots(
             discovered,
         )?;
         if window.payable() {
-            options.push(price_value(choice));
-            super::declaration::merge_payment_slots(&mut slots, window.slots()?);
             if x_units > 0 {
                 let option_max_x = max_affordable_x(
                     state,
@@ -1894,7 +1927,12 @@ fn available_price_slots(
                     x_units,
                     discovered,
                 )?;
+                if option_max_x < u32::from(x_min) {
+                    continue;
+                }
                 max_x = max_x.max(option_max_x);
+                options.push(price_value(choice));
+                super::declaration::merge_payment_slots(&mut slots, window.slots()?);
                 if option_max_x > 0 {
                     let max_extra = i64::from(option_max_x).saturating_mul(i64::from(x_units));
                     super::declaration::merge_payment_slots(
@@ -1914,6 +1952,9 @@ fn available_price_slots(
                         .slots()?,
                     );
                 }
+            } else {
+                options.push(price_value(choice));
+                super::declaration::merge_payment_slots(&mut slots, window.slots()?);
             }
         }
     }
@@ -1923,7 +1964,17 @@ fn available_price_slots(
     if x_units > 0 {
         slots.insert(
             0,
-            super::declaration::numeric_slot(super::declaration::X_SLOT.into(), max_x),
+            if x_min > 0 {
+                super::payment::number_range_slot(
+                    super::declaration::X_SLOT.into(),
+                    1,
+                    u32::from(x_min),
+                    max_x,
+                    Some(u32::from(x_min)),
+                )
+            } else {
+                super::declaration::numeric_slot(super::declaration::X_SLOT.into(), max_x)
+            },
         );
     }
     slots.insert(
@@ -2117,6 +2168,22 @@ pub(super) fn offer_choices(
             else {
                 return Ok(None);
             };
+            let mut payment = payment;
+            if modal_targets::exact_x_destroy_group(ability).is_some() {
+                let [targets] = choices.as_slice() else { return Ok(None) };
+                let capacity = u32::from(targets.max);
+                let Some(index) = payment.iter().position(|slot| slot.id == super::declaration::X_SLOT)
+                else { return Ok(None) };
+                let mut x = payment.remove(index);
+                let [ChoiceValue::NumberRange { minimum, maximum, suggested }] = x.options.as_mut_slice()
+                else { return Ok(None) };
+                *maximum = (*maximum).min(capacity);
+                if *maximum < *minimum { return Ok(None) }
+                if let Some(value) = suggested {
+                    *value = (*value).clamp(*minimum, *maximum);
+                }
+                choices.insert(0, x);
+            }
             if let Some(costs) = ability.costs.as_ref() {
                 let Some(slots) =
                     super::object_payment::offer_slots(frame, player.id, card.reference(), costs)?
@@ -2648,7 +2715,7 @@ fn commit_stack_source_costs(
                 });
             }
         } else if delta > 0 {
-            let prepared = prepare_resolved_counters(
+            let prepared = prepare_resolved_counters_with_actor(
                 state,
                 vec![ResolvedCounterLeg {
                     object: source,
@@ -2657,6 +2724,7 @@ fn commit_stack_source_costs(
                     amount: delta as u32,
                     cause: None,
                 }],
+                Some(actor),
             )?;
             commit_counters(state, prepared)?;
         }
@@ -3303,7 +3371,7 @@ pub(super) fn commit_payment_with_receipt(
     }
     let pool = live_player(state, actor)?.mana;
     let spending_modes = active_mana_spending_modes(state, catalog, actor)?;
-    let for_creature = plan.restricted_spent != [0; 6] || plan.snow_creature_only != [0; 6];
+    let for_creature = plan.scope.context().allows_creature_only();
     let actual_spent =
         resolve_static_mana_spend(pool, plan.spent, &spending_modes, for_creature);
     let actual_remaining = if actual_spent == plan.spent {
@@ -3328,27 +3396,18 @@ pub(super) fn commit_payment_with_receipt(
         }
         next
     };
-    let sources = if state.rules_profile().edition()
-        == crate::game::rules_profile::RulesEdition::StateAuthority
-    {
-        state.spend_mana_with_snow_receipt(
+    let collect = state.rules_profile().edition()
+        == crate::game::rules_profile::RulesEdition::StateAuthority;
+    let sources = if collect || catalog.schema_version() >= 4 {
+        state.debit_mana(
             actor,
             actual_spent,
             plan.restricted_spent,
             plan.snow_unrestricted,
             plan.snow_creature_only,
+            collect,
+            &|rule| plan.scope.permits_restriction(rule),
         )?
-    } else if catalog.schema_version() >= 4 {
-        state
-            .spend_mana_with_snow(
-                actor,
-                actual_spent,
-                plan.restricted_spent,
-                plan.snow_unrestricted,
-                plan.snow_creature_only,
-            )
-            .map_err(Error::from)?;
-        Vec::new()
     } else {
         state.set_mana(actor, actual_remaining).map_err(Error::from)?;
         Vec::new()
@@ -5730,6 +5789,67 @@ mod tests {
             .map(|&id| state.card(id).expect("battlefield card").reference())
             .collect();
         (state, refs)
+    }
+
+    #[test]
+    fn exact_x_destroy_offer_and_quote_bind_zero_and_two_distinct_objects() {
+        use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId, TargetRequirement};
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6, CostSpec, Operation};
+        use crate::game::wire::{ChoiceInput, Target};
+
+        let id = "93000000-0000-0000-0000-000000000001";
+        let catalog = fixture_catalog_v6(vec![skirk_prospector_def(id, &format!("{id}:ab1"))]).unwrap();
+        let (state, refs) = sel_mana_fixture_state(&catalog, "two-objects", &[id, id]);
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let context = TargetContext::announcing(SeatId(0), refs[0]);
+        let mut spec = loyalty_spec(1);
+        spec.cost.loyalty_delta = None;
+        spec.cost.tap_source = true;
+        let mut ability = fixture_ability(
+            format!("{id}:ab2"), AbilityKind::Activated { activation: spec }, vec![],
+            vec![Operation::DestroyTargets {
+                targets: vec![], announced_target_count: true, regeneration: RegenerationPolicy::Allowed,
+            }],
+        );
+        ability.costs = Some(CostSpec { x_units: 2, ..Default::default() });
+        ability.target_groups.push(TargetGroup::new(
+            TargetGroupId(0), TargetRequirement::Creature,
+            TargetCount::AnnouncedX { coefficient: 1, minimum: 0, up_to: false },
+        ));
+        let slots = modal_targets::offer_ability_targets(&frame, context, &ability).unwrap().unwrap();
+        assert_eq!((slots[0].min, slots[0].max), (0, 2));
+        let quote = |selection: &Selection| modal_targets::modal_quote(
+            &state, &catalog, context, &ability, selection,
+        );
+        let select = |x, objects: &[ObjectRef]| {
+            let mut choices = vec![ChoiceInput {
+                slot: super::super::declaration::X_SLOT.into(),
+                values: vec![ChoiceValue::Number { value: x }],
+            }];
+            if !objects.is_empty() {
+                choices.push(ChoiceInput {
+                    slot: slots[0].id.clone(),
+                    values: objects.iter().map(|&object| ChoiceValue::Target {
+                        target: Target::Object { object },
+                    }).collect(),
+                });
+            }
+            Selection { choices }
+        };
+        assert!(!quote(&Selection { choices: vec![] }).unwrap().complete);
+        assert!(quote(&select(0, &[])).unwrap().complete);
+        assert!(quote(&select(0, &refs[..1])).is_err());
+        assert!(!quote(&select(2, &refs[..1])).unwrap().complete);
+        assert!(quote(&select(2, &[refs[0], refs[0]])).is_err());
+        assert!(quote(&select(2, &refs)).unwrap().complete);
+        assert!(quote(&select(3, &[])).is_err());
+        let announce = |selection: &Selection| modal_targets::declare_ability_targets(
+            &state, &catalog, &frame, context, &ability, &[], selection,
+        );
+        assert!(announce(&select(0, &refs[..1])).is_err());
+        assert!(announce(&select(2, &refs[..1])).is_err());
+        assert_eq!(announce(&select(2, &refs)).unwrap().1.len(), 2);
     }
 
     fn sel_mana_cost_choice(objects: Vec<ObjectRef>) -> Selection {

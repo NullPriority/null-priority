@@ -56,6 +56,8 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::BeginningPhaseScheduled { .. }
             | S::ExtraCombatScheduled { .. }
             | S::TurnSkipScheduled { .. }
+            | S::BoundarySkipScheduled { .. }
+            | S::BoundarySkipConsumed { .. }
             | S::TurnOrderReversed { .. }
             | S::StepBegan { .. }
             | S::PriorityPassed { .. }

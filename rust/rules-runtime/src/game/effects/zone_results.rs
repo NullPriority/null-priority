@@ -59,6 +59,14 @@ pub(super) fn departure_demands(
     let Some(current) = super::current_instruction(catalog, entry)? else {
         return Ok(BTreeMap::new());
     };
+    if entry.object.kind == crate::game::scheduler::StackKind::Spell && !entry.is_copy
+        && matches!(current.body.get(path.root()..), Some([Operation::MoveSourceToOwnerZone {
+            destination: Zone::Library, position: Some(LibraryPosition::Shuffle | LibraryPosition::Bottom),
+        }]))
+    {
+        let source = entry.object.source.ok_or_else(|| invalid_state("terminal spell has no source"))?;
+        return Ok(BTreeMap::from([(source, DepartureDemand::default())]));
+    }
     let Some((target, quantities)) =
         departure_demands_for_body(current.body.get(path.root()..).unwrap_or_default())
     else {
@@ -79,7 +87,9 @@ pub(super) fn departure_demands(
 fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDemand>)> {
     let (target, quantities) = match body {
         [
-            Operation::Exile { target },
+            Operation::Exile { target }
+            | Operation::Destroy { target }
+            | Operation::MoveToOwnerLibrary { target, .. },
             Operation::GainLifeAmount {
                 recipient: RecipientRef::TargetController { slot },
                 amount:
@@ -92,6 +102,16 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
         ] if target == slot && slot == stat_slot => {
             (*target, vec![QuantityDemand::SourceStat(*characteristic)])
         }
+        [
+            Operation::Exile { target }
+            | Operation::Destroy { target }
+            | Operation::MoveToOwnerLibrary { target, .. },
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::TargetController { slot },
+                amount: AmountExpr::Fixed(_),
+            },
+            ..,
+        ] if target == slot => (*target, Vec::new()),
         [
             Operation::Exile { target },
             Operation::DrawFor {
@@ -2734,12 +2754,25 @@ mod tests {
         ];
         assert_eq!(departure_demands_for_body(&mismatched_slot), None);
 
-        // Adjacent reject: TargetController (fixed amount) does not match TargetOwner arm.
-        let wrong_recipient = [
+        // TargetController (fixed amount) records a departure receipt with no extra stat demand.
+        let controller_life = [
             Operation::Destroy { target: 0 },
             Operation::GainLifeAmount {
                 amount: AmountExpr::Fixed(4),
                 recipient: RecipientRef::TargetController { slot: 0 },
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&controller_life),
+            Some((0, Vec::new()))
+        );
+
+        // Adjacent reject: Controller recipient does not request a departure receipt.
+        let wrong_recipient = [
+            Operation::Destroy { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::Controller,
             },
         ];
         assert_eq!(departure_demands_for_body(&wrong_recipient), None);

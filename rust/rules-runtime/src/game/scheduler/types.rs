@@ -330,6 +330,21 @@ pub enum SchedulerEvent {
         count: u32,
         source: super::turn_agenda::TurnGrantSource,
     },
+    BoundarySkipScheduled {
+        player: SeatId,
+        grant: u64,
+        boundary: super::turn_agenda::SkippableBoundary,
+        count: u32,
+        scope: crate::game::artifacts::instruction::TurnSkipScope,
+        turn_number: u64,
+        source: super::turn_agenda::TurnGrantSource,
+    },
+    BoundarySkipConsumed {
+        player: SeatId,
+        grant: u64,
+        boundary: super::turn_agenda::SkippableBoundary,
+        turn_number: u64,
+    },
     TurnOrderReversed {
         count: u64,
         source: super::turn_agenda::TurnGrantSource,

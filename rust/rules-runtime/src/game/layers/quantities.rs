@@ -16,6 +16,7 @@ use crate::game::artifacts::quantity::{
     PublicCondition, QuantityModifier, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope, is_valid_card_name, is_valid_player_maximum_subtype,
 };
+use crate::game::artifacts::instruction::CounterKind;
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::attachments::current_object_attachment;
 use crate::game::combat::CombatEvent;
@@ -52,6 +53,7 @@ pub enum ExtendedReduction {
     MaximumManaValue,
     SumManaValue,
     DistinctManaValues,
+    NamedCounterTotal(CounterKind),
 }
 
 impl From<QueryReduction> for ExtendedReduction {
@@ -70,6 +72,7 @@ impl From<QueryReduction> for ExtendedReduction {
             QueryReduction::MaximumManaValue => Self::MaximumManaValue,
             QueryReduction::SumManaValue => Self::SumManaValue,
             QueryReduction::DistinctManaValues => Self::DistinctManaValues,
+            QueryReduction::NamedCounterTotal(counter) => Self::NamedCounterTotal(counter),
         }
     }
 }
@@ -138,7 +141,20 @@ pub fn read_quantity_wide(
         | QueryDomain::OpponentPoisonCounters
         | QueryDomain::ControllerLifeTotal
         | QueryDomain::ControllerCommanderCastCount
-        | QueryDomain::PlayersAtOrBelowHalfStartingLife => true,
+        | QueryDomain::PlayersAtOrBelowHalfStartingLife
+        | QueryDomain::OpponentsWithMoreLands
+        | QueryDomain::OpponentsBelowHalfStartingLife
+        | QueryDomain::ControllerTransformedPermanents
+        | QueryDomain::ControlledCreatureAuras
+        | QueryDomain::ControllerUnspentMana
+        | QueryDomain::AttachedObjectTotalCounters
+        | QueryDomain::AttachedObjectManaValue
+        | QueryDomain::OwnedCommandersMaxManaValue
+        | QueryDomain::SourceLinkedExile
+        | QueryDomain::LinkedOpponentHand
+        | QueryDomain::Sum { .. }
+        | QueryDomain::CreaturesAttackingController
+        | QueryDomain::PlayersControllingMoreLands => true,
         domain => domain
             .expected_zone()
             .is_some_and(|expected| quantity.predicate.zones.as_slice() == [expected]),
@@ -487,6 +503,310 @@ pub fn read_quantity_wide(
                 )
             })
         }
+        // The controller never controls strictly more lands than themself.
+        // Both wordings count the same set of other live players.
+        QueryDomain::OpponentsWithMoreLands | QueryDomain::PlayersControllingMoreLands => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "opponents with more lands requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let controller_lands =
+                count_controlled_type(state, catalog, controller, CardType::Land)?;
+            let mut count = 0i64;
+            for player in state
+                .players()
+                .iter()
+                .filter(|player| player.in_game && player.id != controller)
+            {
+                if count_controlled_type(state, catalog, player.id, CardType::Land)?
+                    > controller_lands
+                {
+                    count = count.checked_add(1).ok_or_else(|| {
+                        invalid_state(
+                            "opponents with more lands exceeds the supported integer range",
+                        )
+                    })?;
+                }
+            }
+            Ok(Some(count))
+        }
+        QueryDomain::OpponentsBelowHalfStartingLife => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "opponent half starting life count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let starting_life = i64::from(state.config().starting_life);
+            let count = state
+                .players()
+                .iter()
+                .filter(|player| {
+                    player.in_game
+                        && player.id != controller
+                        && i64::from(player.life) * 2 < starting_life
+                })
+                .count();
+            i64::try_from(count).map(Some).map_err(|_| {
+                invalid_state(
+                    "opponents below half starting life exceeds the supported integer range",
+                )
+            })
+        }
+        QueryDomain::ControllerTransformedPermanents => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "transformed permanent count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let count = state
+                .battlefield()
+                .filter(|card| {
+                    card.controller == controller
+                        && !card.phased_out
+                        && state.is_transformed(card.reference())
+                })
+                .count();
+            i64::try_from(count).map(Some).map_err(|_| {
+                invalid_state("transformed permanent count exceeds the supported integer range")
+            })
+        }
+        QueryDomain::ControlledCreatureAuras => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "controlled creature aura count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let mut count = 0i64;
+            for card in state
+                .battlefield()
+                .filter(|card| card.controller == controller && !card.phased_out)
+            {
+                let early = early_facts(state, catalog, card)?;
+                if !early.has_subtype("aura") {
+                    continue;
+                }
+                let Some(link) = current_object_attachment(state, card.reference())? else {
+                    continue;
+                };
+                let Some(recipient) = battlefield_object(state, link.recipient)? else {
+                    continue;
+                };
+                if recipient.phased_out {
+                    continue;
+                }
+                if early_facts(state, catalog, recipient)?.has_type(CardType::Creature) {
+                    count = checked_add_i64(
+                        count,
+                        1,
+                        "controlled creature aura count exceeds the supported integer range",
+                    )?;
+                }
+            }
+            Ok(Some(count))
+        }
+        QueryDomain::ControllerUnspentMana => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "unspent mana count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let player = state
+                .player(controller)
+                .map_err(|_| invalid_state("unspent mana count requires a known controller"))?;
+            let total = player.mana.iter().try_fold(0i64, |acc, &amount| {
+                checked_add_i64(
+                    acc,
+                    i64::from(amount),
+                    "unspent mana count exceeds the supported integer range",
+                )
+            })?;
+            Ok(Some(total))
+        }
+        QueryDomain::AttachedObjectTotalCounters => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(link) = current_object_attachment(state, source)? else {
+                return Ok(None);
+            };
+            let Some(recipient) = battlefield_object(state, link.recipient)? else {
+                return Ok(None);
+            };
+            if recipient.phased_out {
+                return Ok(None);
+            }
+            let count = recipient
+                .counters
+                .values()
+                .copied()
+                .fold(0u32, u32::saturating_add);
+            Ok(Some(i64::from(count)))
+        }
+        QueryDomain::AttachedObjectManaValue => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(link) = current_object_attachment(state, source)? else {
+                return Ok(None);
+            };
+            let Some(recipient) = battlefield_object(state, link.recipient)? else {
+                return Ok(None);
+            };
+            if recipient.phased_out {
+                return Ok(None);
+            }
+            let mv = early_facts(state, catalog, recipient)?.mana_value();
+            Ok(Some(i64::from(mv)))
+        }
+        QueryDomain::OwnedCommandersMaxManaValue => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "owned commander mana value requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let mut max_mv: Option<u32> = None;
+            for card in state.cards().filter(|card| {
+                card.owner == controller
+                    && card.commander.is_some()
+                    && card.zone != Zone::Outside
+                    && !(card.zone == Zone::Battlefield && card.phased_out)
+            }) {
+                let mv = early_facts(state, catalog, card)?.mana_value();
+                max_mv = Some(max_mv.map_or(mv, |prior| prior.max(mv)));
+            }
+            Ok(Some(i64::from(max_mv.unwrap_or(0))))
+        }
+        QueryDomain::SourceLinkedExile => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            if battlefield_object(state, source)?.is_none() {
+                return Ok(None);
+            }
+            let mut seen = BTreeSet::new();
+            let mut count = 0i64;
+            for link in state.all_exile_links() {
+                if link.source != source || !seen.insert(link.subject) {
+                    continue;
+                }
+                if state
+                    .object(link.subject)
+                    .is_ok_and(|card| card.zone == Zone::Exile)
+                {
+                    count = checked_add_i64(
+                        count,
+                        1,
+                        "source linked exile count exceeds the supported integer range",
+                    )?;
+                }
+            }
+            Ok(Some(count))
+        }
+        QueryDomain::LinkedOpponentHand => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(opponent) = state.chosen_opponent(source) else {
+                return Ok(None);
+            };
+            if !state.player(opponent).is_ok_and(|player| player.in_game) {
+                return Ok(None);
+            }
+            i64::try_from(state.objects_in(opponent, Zone::Hand).len())
+                .map(Some)
+                .map_err(|_| {
+                    invalid_state("linked opponent hand count exceeds the supported integer range")
+                })
+        }
+        QueryDomain::Sum { terms } => {
+            quantity.validate()?;
+            let mut total = 0i64;
+            for term in terms {
+                let term_stage = if term.needs_completed_stats() {
+                    if stage == ReadStage::StablePublic {
+                        return Err(unsupported(
+                            "sum quantity term requires completed stats at stable public stage",
+                        ));
+                    }
+                    ReadStage::Complete
+                } else {
+                    stage
+                };
+                let Some(value) = read_quantity_wide(state, catalog, term, context, term_stage)?
+                else {
+                    return Ok(None);
+                };
+                total = checked_add_i64(
+                    total,
+                    value,
+                    "sum quantity exceeds the supported integer range",
+                )?;
+            }
+            Ok(Some(total))
+        }
+        QueryDomain::CreaturesAttackingController => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "creatures attacking controller requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let mut count = 0usize;
+            for attack in state.combat.attacks() {
+                if attack.defender != controller || attack.permanent.is_some() {
+                    continue;
+                }
+                let Some(card) = battlefield_object(state, attack.attacker)? else {
+                    continue;
+                };
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if facts.has_type(CardType::Creature) {
+                    count += 1;
+                }
+            }
+            i64::try_from(count).map(Some).map_err(|_| {
+                invalid_state(
+                    "creatures attacking controller exceeds the supported integer range",
+                )
+            })
+        }
         QueryDomain::Battlefield => reduce_extended(
             &frame,
             &quantity.predicate,
@@ -765,6 +1085,7 @@ pub(crate) fn reduce_extended<'a>(
     let mut maximum_mana_value: Option<u32> = None;
     let mut sum_mana_value = 0i64;
     let mut distinct_mana_values = BTreeSet::<u32>::new();
+    let mut named_counter_total = 0i64;
     for member in members {
         let Some(card) = member? else { continue };
         let (completed, stable) = match stage {
@@ -902,6 +1223,18 @@ pub(crate) fn reduce_extended<'a>(
                 };
                 distinct_mana_values.insert(value);
             }
+            ExtendedReduction::NamedCounterTotal(counter) => {
+                let count = card
+                    .counters
+                    .get(counter_name(counter))
+                    .copied()
+                    .unwrap_or(0);
+                named_counter_total = checked_add_i64(
+                    named_counter_total,
+                    i64::from(count),
+                    "named counter total overflow",
+                )?;
+            }
             ExtendedReduction::Maximum(characteristic)
             | ExtendedReduction::Minimum(characteristic)
             | ExtendedReduction::Sum(characteristic)
@@ -934,7 +1267,8 @@ pub(crate) fn reduce_extended<'a>(
                     | ExtendedReduction::DistinctPublicNames
                     | ExtendedReduction::MaximumManaValue
                     | ExtendedReduction::SumManaValue
-                    | ExtendedReduction::DistinctManaValues => {
+                    | ExtendedReduction::DistinctManaValues
+                    | ExtendedReduction::NamedCounterTotal(_) => {
                         unreachable!()
                     }
                 }
@@ -963,6 +1297,7 @@ pub(crate) fn reduce_extended<'a>(
         ExtendedReduction::SumManaValue => sum_mana_value,
         ExtendedReduction::DistinctManaValues => i64::try_from(distinct_mana_values.len())
             .map_err(|_| invalid_state("distinct mana values count overflow"))?,
+        ExtendedReduction::NamedCounterTotal(_) => named_counter_total,
     })
 }
 
@@ -1053,7 +1388,20 @@ pub fn public_condition_holds(
                 | QueryDomain::OpponentPoisonCounters
                 | QueryDomain::ControllerLifeTotal
                 | QueryDomain::ControllerCommanderCastCount
-                | QueryDomain::PlayersAtOrBelowHalfStartingLife => context.source,
+                | QueryDomain::PlayersAtOrBelowHalfStartingLife
+                | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::OpponentsBelowHalfStartingLife
+                | QueryDomain::ControllerTransformedPermanents
+                | QueryDomain::ControlledCreatureAuras
+                | QueryDomain::ControllerUnspentMana
+                | QueryDomain::AttachedObjectTotalCounters
+                | QueryDomain::AttachedObjectManaValue
+                | QueryDomain::OwnedCommandersMaxManaValue
+                | QueryDomain::SourceLinkedExile
+                | QueryDomain::LinkedOpponentHand
+                | QueryDomain::Sum { .. }
+                | QueryDomain::CreaturesAttackingController
+                | QueryDomain::PlayersControllingMoreLands => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -2276,7 +2624,9 @@ fn require_bound_scope(scope: ZoneScope) -> Result<(), Error> {
 
 fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
     match metric {
-        TurnMetric::OpponentsAttacked | TurnMetric::ControlsGreatestPowerCreature => None,
+        TurnMetric::OpponentsAttacked
+        | TurnMetric::ControlsGreatestPowerCreature
+        | TurnMetric::PlayersWhoDiscarded => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
         | TurnMetric::NoncreatureSpellsCast { scope }
@@ -3141,6 +3491,22 @@ fn read_turn_history(
             }
             i64::try_from(discarded.len())
                 .map_err(|_| invalid_state("cards discarded count overflow"))?
+        }
+        TurnMetric::PlayersWhoDiscarded => {
+            let mut players = BTreeSet::new();
+            for row in turn_rows {
+                match &row.kind {
+                    EventKind::EffectDiscarded { owner, .. } => {
+                        players.insert(*owner);
+                    }
+                    EventKind::Cycled { seat, .. } => {
+                        players.insert(*seat);
+                    }
+                    _ => {}
+                }
+            }
+            i64::try_from(players.len())
+                .map_err(|_| invalid_state("players who discarded count overflow"))?
         }
         TurnMetric::CardsLeftGraveyard { scope } => {
             let mut count = 0i64;
@@ -4275,6 +4641,198 @@ mod tests {
             read_nonhand(ZoneScope::AllPlayers),
             Some(2)
         );
+
+        let read_discarded = |s: &State| {
+            read_quantity_wide(
+                s,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::PlayersWhoDiscarded),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap()
+        };
+        assert_eq!(read_discarded(&state), Some(0));
+        events::emit(
+            &mut state,
+            EventKind::EffectDiscarded {
+                actor: A,
+                owner: A,
+                members: vec![events::EventId(1)],
+            },
+        )
+        .unwrap();
+        events::emit(
+            &mut state,
+            EventKind::EffectDiscarded {
+                actor: A,
+                owner: A,
+                members: vec![events::EventId(2)],
+            },
+        )
+        .unwrap();
+        assert_eq!(read_discarded(&state), Some(1));
+        events::emit(
+            &mut state,
+            EventKind::Cycled {
+                seat: B,
+                source: ObjectRef {
+                    id: ObjectId(903),
+                    incarnation: 1,
+                },
+                ability: "cycle:903".into(),
+                discard_event: events::EventId(3),
+            },
+        )
+        .unwrap();
+        assert_eq!(read_discarded(&state), Some(2));
+    }
+
+    #[test]
+    fn linked_hand_count_is_scalar_and_bound_to_one_source_incarnation() {
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            SMALL_CREATURE, "Fixture", vec![CardType::Creature], vec![], vec![ManaColor::Green],
+            Some(ManaCost { generic: 0, colored: [0, 0, 0, 0, 1, 0] }),
+            Some((1, 1)), AbilityKind::Spell,
+        )]).unwrap();
+        let c = SeatId(2);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "linked-hand-count".into(), seed: 12, first_player: A,
+            config: GameConfig::default(),
+            players: ["Alice", "Bob", "Carol"].into_iter()
+                .map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [A, B, B, c].into_iter().map(|owner| FixtureCard {
+                definition: SMALL_CREATURE.into(), owner, controller: owner, zone: Zone::Hand,
+                tapped: false, commander: false,
+            }).collect(),
+        }).unwrap();
+        let card = state.card(state.objects_in(A, Zone::Hand)[0]).unwrap().reference();
+        let source = state.move_object(card, Zone::Battlefield, Some(A)).unwrap();
+        state.install_entry_opponent(source, B).unwrap();
+        let read = |state: &State, source| read_quantity(
+            state, &catalog,
+            &QueryQuantity {
+                domain: QueryDomain::LinkedOpponentHand,
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            MatchContext { controller: A, source: Some(source) },
+            ReadStage::StablePublic,
+        ).unwrap();
+        assert_eq!(read(&state, source), Some(2));
+        let mut inspected = QueryQuantity {
+            domain: QueryDomain::LinkedOpponentHand,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        inspected.predicate.types_any = vec![CardType::Creature];
+        assert!(inspected.validate().is_err());
+        let departed = state.move_object(source, Zone::Exile, None).unwrap();
+        let returned = state.move_object(departed, Zone::Battlefield, Some(A)).unwrap();
+        assert_eq!(read(&state, source), None);
+        assert_eq!(read(&state, returned), None);
+        state.install_entry_opponent(returned, c).unwrap();
+        assert_eq!(read(&state, returned), Some(1));
+        state.eliminate_many(&[c]).unwrap();
+        assert_eq!(read(&state, returned), None);
+    }
+
+    #[test]
+    fn opponents_with_more_lands_counts_live_phased_in_opponents() {
+        const PLAINS_ID: &str = "30000000-0000-0000-0000-000000000091";
+        let seat_c = SeatId(2);
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            PLAINS_ID,
+            "Plains",
+            vec![CardType::Land],
+            vec!["plains"],
+            vec![],
+            None,
+            None,
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::White),
+            },
+        )])
+        .unwrap();
+        let land = |owner: SeatId| FixtureCard {
+            definition: PLAINS_ID.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let make_state = |cards: Vec<FixtureCard>| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "fixture-opponents-more-lands".into(),
+                    seed: 19,
+                    first_player: A,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Alice".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Bob".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Carol".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .unwrap()
+        };
+        let read_more = |state: &State, controller: SeatId| {
+            read_quantity(
+                state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::OpponentsWithMoreLands,
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                MatchContext {
+                    controller,
+                    source: None,
+                },
+                ReadStage::StablePublic,
+            )
+            .unwrap()
+        };
+
+        // Tie (1 each) -> 0.
+        let tied = make_state(vec![land(A), land(B), land(seat_c)]);
+        assert_eq!(read_more(&tied, A), Some(0));
+
+        // B has 2, C has 3, A has 1 -> 2 opponents ahead; B sees 1 (C); C sees 0.
+        let mut ahead = make_state(vec![
+            land(A),
+            land(B),
+            land(B),
+            land(seat_c),
+            land(seat_c),
+            land(seat_c),
+        ]);
+        assert_eq!(read_more(&ahead, A), Some(2));
+        assert_eq!(read_more(&ahead, B), Some(1));
+        assert_eq!(read_more(&ahead, seat_c), Some(0));
+
+        // Eliminated opponent is excluded; eliminated controller returns None.
+        ahead.player_mut(seat_c).unwrap().in_game = false;
+        assert_eq!(read_more(&ahead, A), Some(1));
+        ahead.player_mut(A).unwrap().in_game = false;
+        assert_eq!(read_more(&ahead, A), None);
     }
 
     #[test]

@@ -72,8 +72,9 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::quantity::AmountExpr;
 use _np_rules_native::game::artifacts::{
-    BasicLandDestination, LandPlacement, LandSearch, LandSelector, LibraryCardFilter,
+    BasicLandDestination, CardType, LandPlacement, LandSearch, LandSelector, LibraryCardFilter,
     LibraryInstruction, LibrarySearchDestination, LibrarySelection, ManaColor, TokenDefinition,
 };
 
@@ -153,6 +154,7 @@ const ALLOWED_SEARCH_OP_KEYS: &[&str] = &[
     "shuffle_before_placement",
     "enters_tapped_override",
     "reveal",
+    "bound",
     "schema_version",
 ];
 
@@ -179,13 +181,16 @@ fn is_admitted_all_eligible_schema_version(sv: u16) -> bool {
 }
 
 /// Validated untargeted library search envelope shared by `SearchLibrary` lowering.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ValidatedSearchEnvelope<'a> {
     pub(crate) min_count: u16,
     pub(crate) max_count: u16,
+    pub(crate) max_count_expr: Option<AmountExpr>,
     pub(crate) selector: &'a Map<String, Value>,
     pub(crate) destination: LibrarySearchDestination,
     pub(crate) reveal: bool,
+    pub(crate) ordered: bool,
+    pub(crate) exile_free_cast_this_turn: bool,
 }
 
 fn require_event_zone_in(
@@ -674,6 +679,9 @@ fn try_lower_qualified_keyword_search_v6(
         max_count,
         destination,
         reveal,
+        max_count_expr: None,
+        ordered: false,
+        exile_free_cast_this_turn: false,
     };
     selection.validate().map_err(|e| err(e.detail))?;
     Ok(Some(Operation::Library {
@@ -751,6 +759,9 @@ fn try_lower_degenerate_battlefield_allocation(
         max_count,
         destination,
         reveal: false,
+        max_count_expr: None,
+        ordered: false,
+        exile_free_cast_this_turn: false,
     };
     selection.validate().map_err(|e| err(e.detail))?;
     Ok(Some(Operation::Library {
@@ -806,8 +817,13 @@ pub(crate) fn lower_existing_land_search_fast_path(
     let max = match as_u16(count.get("maximum").unwrap_or(&Value::Null)) {
         Some(value) => value,
         None => {
+            let max_val = count.get("maximum").unwrap_or(&Value::Null);
+            let is_dynamic_candidate = max_val.as_str() == Some("all_eligible")
+                || (max_val.is_null()
+                    && (map.contains_key("bound")
+                        || map.get("schema_version").and_then(as_u16) == Some(78)));
             if ctx.schema_version >= 6
-                && count.get("maximum").and_then(Value::as_str) == Some("all_eligible")
+                && is_dynamic_candidate
                 && targets.is_empty()
                 && str_field(map, "zone") == Some("library")
             {
@@ -1033,7 +1049,21 @@ pub(crate) fn try_lower_search_library_v6(
         ));
     }
     let env = validate_search_op_envelope(ctx, map, targets)?;
-    let (filter, uses_announced_x) = lower_library_card_filter(env.selector)?;
+    let (filter, uses_announced_x) = if env.exile_free_cast_this_turn
+        && env.selector.len() == 1
+        && str_field(env.selector, "predicate") == Some("colorless_nonland")
+    {
+        (
+            LibraryCardFilter {
+                colorless: Some(true),
+                excluded_types: vec![CardType::Land],
+                ..Default::default()
+            },
+            false,
+        )
+    } else {
+        lower_library_card_filter(env.selector)?
+    };
     if uses_announced_x {
         require_spell_announced_x(ctx)?;
     }
@@ -1041,8 +1071,11 @@ pub(crate) fn try_lower_search_library_v6(
     let selection = LibrarySelection::SearchLibrary {
         filter,
         max_count: env.max_count,
+        max_count_expr: env.max_count_expr,
         destination: env.destination,
         reveal: env.reveal,
+        ordered: env.ordered,
+        exile_free_cast_this_turn: env.exile_free_cast_this_turn,
     };
     selection.validate().map_err(|e| err(e.detail))?;
 
@@ -1072,37 +1105,93 @@ pub(crate) fn validate_search_op_envelope<'a>(
         .ok_or_else(|| err("search count bounds must be an object"))?;
     let min_count = as_u16(count.get("minimum").unwrap_or(&Value::Null))
         .ok_or_else(|| err("search minimum must be u16"))?;
-    let (max_count, is_all_eligible) = match as_u16(count.get("maximum").unwrap_or(&Value::Null)) {
-        Some(max) => (max, false),
-        None if count.get("maximum").and_then(Value::as_str) == Some("all_eligible") => {
-            (u16::MAX, true)
-        }
-        None => return Err(err("search maximum must be u16")),
-    };
-    if max_count == 0 || min_count > max_count {
-        return Err(err(format!(
-            "search count bounds ({min_count}..={max_count}) are invalid"
-        )));
-    }
-
     let op_sv = match map.get("schema_version") {
         None => None,
         Some(sv_val) => {
             Some(as_u16(sv_val).ok_or_else(|| err("search op schema_version must be u16"))?)
         }
     };
-    if is_all_eligible {
-        if min_count != 0
-            || !op_sv.is_some_and(is_admitted_all_eligible_schema_version)
-            || map.get("shuffle_after").and_then(Value::as_bool) != Some(true)
-        {
-            return Err(err("search maximum must be u16"));
+    let max_raw = count.get("maximum").unwrap_or(&Value::Null);
+    let mut max_count_expr: Option<AmountExpr> = None;
+    let mut ordered = false;
+    let mut exile_free_cast_this_turn = false;
+    let max_count = match as_u16(max_raw) {
+        Some(max) => {
+            if map.contains_key("bound") {
+                return Err(err("search bound requires count.maximum: null"));
+            }
+            if let Some(sv) = op_sv
+                && !(1..=MAX_PLAIN_SEARCH_OP_SCHEMA_VERSION).contains(&sv)
+            {
+                return Err(err(format!(
+                    "search op schema_version {sv} exceeds admitted plain SearchLibrary version"
+                )));
+            }
+            max
         }
-    } else if let Some(sv) = op_sv
-        && !(1..=MAX_PLAIN_SEARCH_OP_SCHEMA_VERSION).contains(&sv)
-    {
+        None if max_raw.as_str() == Some("all_eligible") => {
+            if map.contains_key("bound") || min_count != 0 {
+                return Err(err("search maximum must be u16"));
+            }
+            if op_sv == Some(12)
+                && str_field(map, "destination") == Some("library_top")
+                && map.get("reveal").and_then(Value::as_bool) == Some(true)
+                && map.get("shuffle_after").and_then(Value::as_bool) == Some(false)
+                && map.get("shuffle_before_placement").and_then(Value::as_bool) == Some(true)
+            {
+                // Dwarven Recruiter / Goblin Recruiter: ordered placement on library top.
+                ordered = true;
+                u16::MAX
+            } else if op_sv.is_some_and(is_admitted_all_eligible_schema_version)
+                && map.get("shuffle_after").and_then(Value::as_bool) == Some(true)
+            {
+                u16::MAX
+            } else {
+                return Err(err("search maximum must be u16"));
+            }
+        }
+        None if max_raw.is_null() => {
+            if min_count != 0 {
+                return Err(err("search maximum must be u16"));
+            }
+            if let Some(bound_val) = map.get("bound") {
+                if op_sv != Some(8)
+                    || map.get("shuffle_after").and_then(Value::as_bool) != Some(true)
+                {
+                    return Err(err("search maximum must be u16"));
+                }
+                let expr =
+                    crate::lowering::quantities::lower_amount(bound_val, ctx.schema_version)
+                        .map_err(|e| err(e.to_string()))?;
+                max_count_expr = Some(expr);
+                u16::MAX
+            } else if op_sv == Some(78)
+                && str_field(map, "destination") == Some("exile")
+                && map.get("reveal").and_then(Value::as_bool) == Some(false)
+                && map.get("shuffle_after").and_then(Value::as_bool) == Some(true)
+            {
+                // Ugin, Eye of the Storms (-11): exile any number of colorless nonland
+                // cards, then shuffle; cast them this turn without paying mana costs.
+                let selector_obj = map
+                    .get("selector")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| err("search selector must be an object"))?;
+                if selector_obj.len() != 1
+                    || str_field(selector_obj, "predicate") != Some("colorless_nonland")
+                {
+                    return Err(err("search maximum must be u16"));
+                }
+                exile_free_cast_this_turn = true;
+                u16::MAX
+            } else {
+                return Err(err("search maximum must be u16"));
+            }
+        }
+        None => return Err(err("search maximum must be u16")),
+    };
+    if max_count == 0 || min_count > max_count {
         return Err(err(format!(
-            "search op schema_version {sv} exceeds admitted plain SearchLibrary version"
+            "search count bounds ({min_count}..={max_count}) are invalid"
         )));
     }
 
@@ -1116,9 +1205,12 @@ pub(crate) fn validate_search_op_envelope<'a>(
     Ok(ValidatedSearchEnvelope {
         min_count,
         max_count,
+        max_count_expr,
         selector,
         destination,
         reveal,
+        ordered,
+        exile_free_cast_this_turn,
     })
 }
 
@@ -1215,6 +1307,26 @@ pub(crate) fn validate_search_destination(
             }
             Ok((LibrarySearchDestination::Graveyard, false))
         }
+        "exile" => {
+            if map.get("shuffle_after").and_then(Value::as_bool) != Some(true) {
+                return Err(err(
+                    "search requires untargeted library search with shuffle_after: true",
+                ));
+            }
+            if let Some(sbp) = map.get("shuffle_before_placement")
+                && sbp.as_bool() != Some(false)
+            {
+                return Err(err(
+                    "land search shuffle_before_placement must be false when present",
+                ));
+            }
+            if enters_tapped.is_some() {
+                return Err(err(
+                    "search enters_tapped_override is only valid for battlefield destination",
+                ));
+            }
+            Ok((LibrarySearchDestination::Exile, explicit_reveal.unwrap_or(false)))
+        }
         "library_top" | "library_third" => {
             if enters_tapped.is_some() {
                 return Err(err(
@@ -1243,7 +1355,6 @@ pub(crate) fn validate_search_destination(
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::artifacts::CardType;
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
@@ -1407,6 +1518,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1490,6 +1604,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::BattlefieldTapped,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1538,6 +1655,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::BattlefieldTapped,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1623,6 +1743,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1684,6 +1807,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1727,6 +1853,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -1990,6 +2119,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::LibraryTop,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -2018,6 +2150,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::LibraryThird,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -2048,6 +2183,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Graveyard,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -2095,6 +2233,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchLibrary {
                     filter, destination: LibrarySearchDestination::LibraryTop, reveal: false, max_count: 1,
+                    ..
                 }
             }} if filter.is_empty()
         ));
@@ -2111,6 +2250,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchLibrary {
                     filter, destination: LibrarySearchDestination::Hand, reveal: false, max_count: 1,
+                    ..
                 }
             }} if filter.is_empty()
         ));
@@ -2127,6 +2267,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchLibrary {
                     filter, destination: LibrarySearchDestination::Graveyard, reveal: false, max_count: 1,
+                    ..
                 }
             }} if filter.is_empty()
         ));
@@ -2143,6 +2284,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchLibrary {
                     filter, destination: LibrarySearchDestination::Graveyard, reveal: false, max_count: 1,
+                    ..
                 }
             }} if filter.is_empty()
         ));
@@ -2171,6 +2313,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Graveyard,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2191,6 +2336,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchLibrary {
                     filter, max_count: 1, destination: LibrarySearchDestination::Hand, reveal: true,
+                    ..
                 }
             }} if filter.types_all == vec![CardType::Artifact] && filter.any_of.len() == 2
         ));
@@ -2214,6 +2360,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2237,6 +2386,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::BattlefieldTapped,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2269,6 +2421,9 @@ mod tests {
                         max_count: 2,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2298,6 +2453,9 @@ mod tests {
                         max_count: 2,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2339,6 +2497,9 @@ mod tests {
                             max_count: 1,
                             destination: LibrarySearchDestination::Battlefield,
                             reveal: false,
+                            max_count_expr: None,
+                            ordered: false,
+                            exile_free_cast_this_turn: false,
                         }
                     }
                 },
@@ -2365,6 +2526,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2434,6 +2598,9 @@ mod tests {
                             max_count: 1,
                             destination: LibrarySearchDestination::BattlefieldTapped,
                             reveal: false,
+                            max_count_expr: None,
+                            ordered: false,
+                            exile_free_cast_this_turn: false,
                         }
                     }
                 },
@@ -2521,6 +2688,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2559,6 +2729,9 @@ mod tests {
                             ..Default::default()
                         },
                         max_count: u16::MAX,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
                     }
@@ -2585,6 +2758,9 @@ mod tests {
                             ..Default::default()
                         },
                         max_count: u16::MAX,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
                     }
@@ -2611,6 +2787,9 @@ mod tests {
                             ..Default::default()
                         },
                         max_count: u16::MAX,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                         destination: LibrarySearchDestination::Graveyard,
                         reveal: false,
                     }
@@ -2636,6 +2815,9 @@ mod tests {
                             ..Default::default()
                         },
                         max_count: u16::MAX,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
                     }
@@ -2661,6 +2843,9 @@ mod tests {
                             ..Default::default()
                         },
                         max_count: u16::MAX,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
                     }
@@ -2668,7 +2853,7 @@ mod tests {
             }
         );
 
-        // Reject sv=12 (Goblin Recruiter: requires ordered library_top placement).
+        // Admit sv=12 (Goblin Recruiter / Dwarven Recruiter: ordered library_top placement).
         let goblin_recruiter = json!({
             "op": "search", "zone": "library",
             "count": { "minimum": 0, "maximum": "all_eligible" },
@@ -2677,9 +2862,22 @@ mod tests {
             "shuffle_after": false, "shuffle_before_placement": true,
             "schema_version": 12,
         });
-        assert!(
-            lower("permanent.enter.self", "battlefield", None, 6, goblin_recruiter, &[]).is_err()
-        );
+        assert!(matches!(
+            lower("permanent.enter.self", "battlefield", None, 6, goblin_recruiter, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        max_count: u16::MAX,
+                        max_count_expr: None,
+                        destination: LibrarySearchDestination::LibraryTop,
+                        reveal: true,
+                        ordered: true,
+                        exile_free_cast_this_turn: false,
+                        ..
+                    }
+                }
+            }
+        ));
 
         // Reject sv=86 (Nissa, Who Shakes the World: enters tapped missing in corpus JSON).
         let nissa_who = json!({
@@ -2732,6 +2930,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2772,6 +2973,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::LibraryTop,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2810,6 +3014,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::Hand,
                         reveal: true,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2871,6 +3078,9 @@ mod tests {
                         max_count: 2,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     }
                 }
             }
@@ -2920,5 +3130,116 @@ mod tests {
             "shuffle_after": false, "shuffle_before_placement": false,
         });
         assert!(lower("permanent.enter.self", "battlefield", None, 6, claim_jumper, &[]).is_err());
+    }
+
+    #[test]
+    fn lowers_w9_dynamic_search_bounds_and_ugin_exile_free_cast() {
+        // Point the Way (sv=8, controller_speed bound).
+        let point_the_way = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 0, "maximum": null },
+            "bound": {
+                "binding_id": null, "characteristic": null, "coefficient": 1,
+                "history_fact": null, "kind": "scalar_effect_amount",
+                "origin": "controller_speed", "schema_version": 1
+            },
+            "destination": "battlefield", "enters_tapped_override": true,
+            "reveal": false, "schema_version": 8,
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "shuffle_after": true, "shuffle_before_placement": false,
+        });
+        assert!(matches!(
+            lower("activate", "battlefield", None, 6, point_the_way, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        max_count: u16::MAX,
+                        max_count_expr: Some(_),
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
+                        ..
+                    }
+                }
+            }
+        ));
+
+        // Traverse the Outlands (sv=8, greatest power aggregate v1).
+        let traverse = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 0, "maximum": null },
+            "bound": {
+                "aggregate": {
+                    "characteristic": "power", "controller_relation": "source_controller",
+                    "query": { "types_all": ["creature"], "zones": ["battlefield"] },
+                    "reduction": "maximum", "schema_version": 1
+                },
+                "binding_id": null, "characteristic": null, "coefficient": 1,
+                "history_fact": null, "kind": "scalar_effect_amount",
+                "origin": "public_characteristic_aggregate", "schema_version": 3
+            },
+            "destination": "battlefield", "enters_tapped_override": true,
+            "reveal": false, "schema_version": 8,
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "shuffle_after": true, "shuffle_before_placement": false,
+        });
+        assert!(lower("resolve", "stack", Some("{4}{G}"), 6, traverse, &[]).is_ok());
+
+        // Celebrate the Harvest (sv=8, distinct_count aggregate v2).
+        let celebrate = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 0, "maximum": null },
+            "bound": {
+                "aggregate": {
+                    "characteristic": "power", "controller_relation": "source_controller",
+                    "query": { "types_all": ["creature"], "zones": ["battlefield"] },
+                    "reduction": "distinct_count", "schema_version": 2
+                },
+                "binding_id": null, "characteristic": null, "coefficient": 1,
+                "history_fact": null, "kind": "scalar_effect_amount",
+                "origin": "public_characteristic_aggregate", "schema_version": 3
+            },
+            "destination": "battlefield", "enters_tapped_override": true,
+            "reveal": false, "schema_version": 8,
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "shuffle_after": true, "shuffle_before_placement": false,
+        });
+        assert!(lower("resolve", "stack", Some("{3}{G}"), 6, celebrate, &[]).is_ok());
+
+        // Ugin, Eye of the Storms (-11, sv=78, colorless_nonland exile free-cast this turn).
+        let ugin = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 0, "maximum": null },
+            "destination": "exile", "reveal": false, "schema_version": 78,
+            "selector": { "predicate": "colorless_nonland" },
+            "shuffle_after": true,
+        });
+        assert!(matches!(
+            lower("activate", "battlefield", None, 6, ugin, &[]).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        ref filter,
+                        max_count: u16::MAX,
+                        max_count_expr: None,
+                        destination: LibrarySearchDestination::Exile,
+                        reveal: false,
+                        ordered: false,
+                        exile_free_cast_this_turn: true,
+                    }
+                }
+            } if filter.colorless == Some(true) && filter.excluded_types == vec![CardType::Land]
+        ));
+
+        // Reject sv=78 with unexpected selector or bound with non-null maximum.
+        let bad_ugin = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 0, "maximum": null },
+            "destination": "exile", "reveal": false, "schema_version": 78,
+            "selector": { "predicate": "other" },
+            "shuffle_after": true,
+        });
+        assert!(lower("activate", "battlefield", None, 6, bad_ugin, &[]).is_err());
     }
 }

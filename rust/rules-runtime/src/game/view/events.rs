@@ -358,6 +358,18 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 format!("{} will skip a turn.", player(*seat)),
                 1,
             ),
+            SchedulerEvent::BoundarySkipScheduled { player: seat, .. } => (
+                "turn.boundary_skip_scheduled",
+                actor(*seat),
+                format!("{} will skip an upcoming step or phase.", player(*seat)),
+                1,
+            ),
+            SchedulerEvent::BoundarySkipConsumed { player: seat, .. } => (
+                "turn.boundary_skip_consumed",
+                actor(*seat),
+                format!("{} skipped a step or phase.", player(*seat)),
+                1,
+            ),
             SchedulerEvent::TurnOrderReversed { .. } => {
                 ("turn.reverse", None, "The turn order reversed.".into(), 1)
             }

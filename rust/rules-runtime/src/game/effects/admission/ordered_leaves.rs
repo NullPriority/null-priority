@@ -29,14 +29,15 @@ pub(super) fn validate_mill_player(
 ) -> Result<(), Error> {
     match player {
         crate::game::artifacts::library::MillPlayer::Target { slot } => {
-            if slot != 0
+            let slot_ok = slot == 0 || version >= 6;
+            if !slot_ok
                 || !matches!(
                     targets.get(usize::from(slot)),
                     Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
                 )
             {
                 return Err(invalid_artifact(
-                    "targeted mill requires a declared player target at slot 0",
+                    "targeted mill requires a declared player target at the referenced slot",
                 ));
             }
         }
@@ -66,10 +67,27 @@ pub(super) fn validate_mill_player(
                 )));
             }
         }
-        crate::game::artifacts::library::MillPlayer::DefendingPlayer => {
+        crate::game::artifacts::library::MillPlayer::DefendingPlayer
+        | crate::game::artifacts::library::MillPlayer::AttackingCreatureController => {
             if version < 6 || !is_attack_occurrence_binding(version, &ability.kind) {
                 return Err(invalid_artifact(format!(
                     "ability {} lacks an attack occurrence binding for mill",
+                    ability.id
+                )));
+            }
+        }
+        crate::game::artifacts::library::MillPlayer::TargetGroup { group } => {
+            if version < 6
+                || group != 0
+                || !ability.target_groups.get(usize::from(group)).is_some_and(|g| {
+                    matches!(
+                        g.requirement,
+                        TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                    )
+                })
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} target-group mill requires a v6+ declared player target group at slot 0",
                     ability.id
                 )));
             }
@@ -119,6 +137,7 @@ pub(super) fn validate_ordered_leaf(
                         | LibraryInstruction::MillAndFollowup { .. }
                         | LibraryInstruction::MillAmount { .. }
                         | LibraryInstruction::MillAmountAndFollowup { .. }
+                        | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
                         | LibraryInstruction::ExileTop { .. }
                         | LibraryInstruction::ExileTopAndPermit {
                             count: 1..,
@@ -127,6 +146,17 @@ pub(super) fn validate_ordered_leaf(
                         }
                     )))
                 && (matches!(ability.kind, AbilityKind::Spell)
+                    || (version >= 6
+                        && matches!(ability.kind, AbilityKind::CleavedSpell { .. })
+                        && depth == 0 && !has_siblings && targets.is_empty()
+                        && ability.target_groups.is_empty()
+                        && matches!(instruction, LibraryInstruction::Selection {
+                            selection: crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary {
+                                filter, max_count: 1, max_count_expr: None,
+                                destination: crate::game::artifacts::private_selection::LibrarySearchDestination::Hand,
+                                reveal: false, ordered: false, exile_free_cast_this_turn: false,
+                            },
+                        } if filter.is_empty()))
                     || stack_activation(&ability.kind)
                     || version >= 5 && matches!(ability.kind, AbilityKind::Triggered { .. })
                     || version >= 6 && matches!(ability.kind, AbilityKind::OpeningHandReveal { .. })) =>
@@ -147,6 +177,69 @@ pub(super) fn validate_ordered_leaf(
             | LibraryInstruction::ExileTop { player, .. } = instruction
             {
                 validate_mill_player(ability, targets, *player, version)?;
+            }
+            if let LibraryInstruction::MillTargetGroupEachGraveyard { group } = instruction {
+                validate_mill_player(
+                    ability,
+                    targets,
+                    crate::game::artifacts::library::MillPlayer::TargetGroup { group: *group },
+                    version,
+                )?;
+            }
+            if let LibraryInstruction::MillAndFollowup {
+                followup:
+                    crate::game::artifacts::library::MillFollowup::ReflexiveWhenMilled { trigger },
+                ..
+            }
+            | LibraryInstruction::MillAmountAndFollowup {
+                followup:
+                    crate::game::artifacts::library::MillFollowup::ReflexiveWhenMilled { trigger },
+                ..
+            } = instruction
+            {
+                // The reflexive target is announced after milling and belongs to
+                // the new trigger, never to the original entry ability.
+                if version >= 6
+                    && depth == 0
+                    && !has_siblings
+                    && targets.is_empty()
+                    && ability.target_groups.is_empty()
+                    && !ability.has_mode_shape()
+                    && ability.costs.is_none()
+                    && matches!(ability.kind, AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+                    })
+                    && matches!(instruction, LibraryInstruction::MillAndFollowup {
+                        player: crate::game::artifacts::library::MillPlayer::Controller,
+                        count: 1.., ..
+                    })
+                    && let Operation::ReflexiveTrigger {
+                        controller: RecipientRef::Controller,
+                        target_schema_present: true,
+                        targets: inner,
+                        target_groups,
+                        body,
+                        paid_x_binding: false,
+                        ..
+                    } = trigger.as_ref()
+                    && target_groups.is_empty()
+                    && let [TargetRequirement::OwnGraveyard {
+                        predicate, maximum_mana_value: None,
+                    }] = inner.as_slice()
+                    && predicate == &(crate::game::artifacts::ObjectPredicate {
+                        zones: vec![crate::game::state::Zone::Graveyard],
+                        types_any: vec![crate::game::artifacts::CardType::Land],
+                        ..Default::default()
+                    })
+                    && matches!(body.as_slice(), [Operation::ReanimateTargets {
+                        targets: slots, tapped: true, entry_counter: None,
+                    }] if slots.as_slice() == [0])
+                {
+                    // MillAndFollowup::validate checked the wrapper and child.
+                    // The regular reference pass also checks slot 0 against inner.
+                    return Ok(());
+                }
+                validate_ordered_leaf(ability, targets, trigger, depth + 1, false, version)?;
             }
             if let LibraryInstruction::Selection {
                 selection:
@@ -311,7 +404,9 @@ pub(super) fn validate_ordered_leaf(
         | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
         | Operation::ReanimateGraveyardTargetsWithSelfDamage
         | Operation::ExileDiscardedCardForPlay { .. }
+        | Operation::BoundedHandCast { .. }
         | Operation::CastTargetedGraveyardSpell { .. }
+        | Operation::GrantCastPermission { .. }
         | Operation::ExileTopAndChooseForPlay { .. }
         | Operation::GrantDeclarationRestriction { .. }
         | Operation::GrantSetDeclarationRestriction { .. }
@@ -321,6 +416,7 @@ pub(super) fn validate_ordered_leaf(
         | Operation::AttachSourceToEntry
         | Operation::AttachEntryToTarget { .. }
         | Operation::CopyUntilEndOfTurn { .. }
+        | Operation::GrantNextSpellCostReduction { .. }
         | Operation::SwitchPowerToughness { .. }
         | Operation::MultiplyStats { .. }
         | Operation::ChooseGraveyardCardToZone { .. }
@@ -429,6 +525,17 @@ pub(super) fn validate_ordered_leaf(
                 && matches!(ability.kind, AbilityKind::Triggered { .. })
                 && modifier.is_valid() => {}
         Operation::PlaceCountersOnSet { .. } if version >= 6 && depth > 0 => {}
+        Operation::DoubleCountersOnSet { .. } if version >= 6 && depth > 0 => {}
+        Operation::DoubleCountersOnTargets {
+            targets: double_targets,
+            announced_target_count: false,
+            ..
+        } if version >= 6
+            && depth > 0
+            && !double_targets.is_empty()
+            && double_targets
+                .iter()
+                .all(|slot| usize::from(*slot) < targets.len()) => {}
         Operation::GainControlSet { .. } if version >= 6 && depth > 0 => {}
         Operation::AddCountersAmount { .. }
         | Operation::AddSourceCountersAmount { .. }
@@ -579,6 +686,7 @@ pub(super) fn life_batch_recipients_admitted(
                 | RecipientRef::TargetController { .. }
                 | RecipientRef::DeclaredAttack
                 | RecipientRef::ContextPlayer
+                | RecipientRef::OccurrenceController
         )
         && match &batch.gain {
             crate::game::artifacts::recipient::CompanionGain::None => true,

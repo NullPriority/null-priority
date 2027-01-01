@@ -103,6 +103,7 @@ pub(crate) fn lower_attached_permanent_graveyard_observer(
             source_dealt_damage_this_turn: false,
             ..DiesObserverFilter::default()
         },
+        intervening: None,
     };
     if !event.is_closed() {
         return Ok(None);
@@ -145,6 +146,7 @@ mod tests {
                     types_any: vec![CardType::Land],
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             })
         );
 
@@ -165,6 +167,7 @@ mod tests {
                     types_any: vec![CardType::Artifact],
                     ..DiesObserverFilter::default()
                 },
+                intervening: None,
             })
         );
     }

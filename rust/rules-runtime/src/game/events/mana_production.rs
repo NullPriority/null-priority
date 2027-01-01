@@ -265,6 +265,39 @@ pub(crate) fn mana_modes(
             chosen = state.chosen_color(source);
             chosen.as_slice()
         }
+        ManaOutput::ChosenColorOption {
+            amount: output_amount,
+            fixed_alternative,
+        } => {
+            let mut modes = Vec::new();
+            if let Some(bundle) = fixed_alternative {
+                let mut nonzero = bundle.iter().enumerate().filter(|&(_, &q)| q > 0);
+                let mode_id = match (nonzero.next(), nonzero.next()) {
+                    (Some((idx, _)), None) => ManaModeId::Color(ManaColor::ALL[idx]),
+                    _ => ManaModeId::Bundle(*bundle),
+                };
+                modes.push((mode_id, *bundle));
+            }
+            if let Some(color) = state.chosen_color(source) {
+                let mut bundle = [0; 6];
+                bundle[color.index()] = *output_amount;
+                let mode_id = if modes
+                    .iter()
+                    .any(|(id, _)| *id == ManaModeId::Color(color))
+                {
+                    ManaModeId::Bundle(bundle)
+                } else {
+                    ManaModeId::Color(color)
+                };
+                if !modes.iter().any(|(_, existing)| existing == &bundle) {
+                    modes.push((mode_id, bundle));
+                }
+            }
+            if modes.is_empty() {
+                return Ok(vec![(ManaModeId::Zero, [0; 6])]);
+            }
+            return Ok(modes);
+        }
         ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity) => {
             commander = state
                 .commander_colors(catalog, actor)
@@ -956,6 +989,9 @@ fn prepare_mana_production_inner(
             "departed mana source must be paid solely by its supplemental sacrifice cost",
         ));
     }
+    if matches!(output, ManaOutput::StorageSplit { .. }) && spec.spend_restriction.is_some() {
+        return Err(EventError::Unsupported("restricted storage split lacks a payable choice"));
+    }
     validate_paid_supplemental_costs(state, proposal, ability_costs, paid_objects)?;
     if spec.cost.tap_source != proposal.paid_tap {
         return Err(EventError::Unsupported(
@@ -1148,11 +1184,27 @@ fn prepare_mana_production_inner(
     };
     let mut lots = Vec::new();
     if positive(&base_bundle) {
+        let base_restriction =
+            if proposal.restriction == Some(ManaSpendRestriction::ChosenMonocoloredSpell) {
+                let Some(color) = state.chosen_color(proposal.source) else {
+                    return Err(EventError::Invalid(
+                        "chosen monocolored mana restriction requires a chosen color",
+                    ));
+                };
+                if color == ManaColor::Colorless {
+                    return Err(EventError::Invalid(
+                        "chosen monocolored mana restriction requires an actual color",
+                    ));
+                }
+                Some(ManaSpendRestriction::MonocoloredSpellOfColor(color))
+            } else {
+                proposal.restriction.clone()
+            };
         lots.push(ManaLotSpec {
             provider: proposal.source,
             ability: proposal.ability.clone(),
             bundle: base_bundle,
-            restriction: proposal.restriction.clone(),
+            restriction: base_restriction,
             snow: base_snow,
             treasure: base_treasure,
         });
@@ -1909,7 +1961,14 @@ pub fn commit_mana_production_with_undo(
         ability: production.ability.clone(),
         bundle: prepared.base_bundle,
         input_spent: production.input_spent,
-        restriction: production.restriction.clone(),
+        restriction: if positive(&prepared.base_bundle) {
+            prepared
+                .lots
+                .first()
+                .and_then(|lot| lot.restriction.clone())
+        } else {
+            production.restriction.clone()
+        },
         snow: prepared.base_snow,
         treasure: prepared.base_treasure,
     };
@@ -1942,7 +2001,7 @@ pub fn commit_mana_production_with_undo(
         if prepared.sacrifice.is_some() {
             return Err(EventError::Unsupported("sacrificial skip-actor-untap mana"));
         }
-        state.prohibit_next_untap(production.source, 1)?;
+        state.prohibit_actor_untap(production.source, production.actor)?;
     }
     let observed_ordinary_tap = match (prepared.tap.as_ref(), tap, sacrifice) {
         (Some(plan), Some(tap), None) => {
@@ -4744,5 +4803,228 @@ mod tests {
         )
         .unwrap();
         assert_eq!(inactive_prep.lots()[0].bundle, [0, 0, 0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn chosen_color_option_modes_and_monocolored_lot_binding() {
+        use crate::game::artifacts::{
+            ActivationCost, ActivationRequirements, ActivationSpec, CardDefinition, ManaCost,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        const GATE_ID: &str = "60000000-0000-4000-8000-000000000100";
+        const CITADEL_ID: &str = "60000000-0000-4000-8000-000000000101";
+        const THRONE_ID: &str = "60000000-0000-4000-8000-000000000102";
+
+        let chosen_card = |id: &str,
+                           name: &str,
+                           card_types: Vec<CardType>,
+                           rule: crate::game::artifacts::EntryRule,
+                           output: ManaOutput,
+                           spend_restriction: Option<ManaSpendRestriction>| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{id}:entry"),
+                    AbilityKind::Entry { rule },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{id}:mana"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                untap_source: false,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                discard_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
+                            },
+                            result: ActivationResult::Mana(output),
+                            spend_restriction,
+                            requirements: ActivationRequirements::default(),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+
+        let mut throne_card = chosen_card(
+            THRONE_ID,
+            "Throne of Eldraine",
+            vec![CardType::Artifact],
+            crate::game::artifacts::EntryRule::ChooseColor,
+            ManaOutput::ChosenColorOption {
+                amount: 4,
+                fixed_alternative: None,
+            },
+            Some(ManaSpendRestriction::ChosenMonocoloredSpell),
+        );
+        throne_card.abilities.insert(
+            0,
+            fixture_ability(
+                format!("{THRONE_ID}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            ),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            chosen_card(
+                GATE_ID,
+                "Citadel Gate",
+                vec![CardType::Land],
+                crate::game::artifacts::EntryRule::ChooseColorExcluding {
+                    excluded: ManaColor::White,
+                },
+                ManaOutput::ChosenColorOption {
+                    amount: 1,
+                    fixed_alternative: Some([1, 0, 0, 0, 0, 0]),
+                },
+                None,
+            ),
+            chosen_card(
+                CITADEL_ID,
+                "Sunken Citadel",
+                vec![CardType::Land],
+                crate::game::artifacts::EntryRule::ChooseColor,
+                ManaOutput::ChosenColorOption {
+                    amount: 2,
+                    fixed_alternative: None,
+                },
+                Some(ManaSpendRestriction::AbilityTypesAny(vec![CardType::Land])),
+            ),
+            throne_card,
+        ])
+        .unwrap();
+
+        let make = |def: &str| FixtureCard {
+            definition: def.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Hand,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "chosen-color-option-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(GATE_ID), make(CITADEL_ID), make(THRONE_ID)],
+            },
+        )
+        .unwrap();
+        let fresh: Vec<_> = state.objects_in(SeatId(0), Zone::Hand).iter()
+            .map(|id| state.card(*id).unwrap().reference()).collect();
+        let mut arrive = |index: usize| {
+            state.move_object(fresh[index], Zone::Battlefield, Some(SeatId(0))).unwrap()
+        };
+        let gate = arrive(0);
+        let citadel = arrive(1);
+        let throne = arrive(2);
+
+        // Without chosen color: Gate still offers its fixed {W}; Citadel/Throne offer Zero.
+        let gate_output = ManaOutput::ChosenColorOption {
+            amount: 1,
+            fixed_alternative: Some([1, 0, 0, 0, 0, 0]),
+        };
+        assert_eq!(
+            mana_modes(&state, &catalog, SeatId(0), gate, &gate_output).unwrap(),
+            vec![(ManaModeId::Color(ManaColor::White), [1, 0, 0, 0, 0, 0])]
+        );
+        let citadel_output = ManaOutput::ChosenColorOption {
+            amount: 2,
+            fixed_alternative: None,
+        };
+        assert_eq!(
+            mana_modes(&state, &catalog, SeatId(0), citadel, &citadel_output).unwrap(),
+            vec![(ManaModeId::Zero, [0; 6])]
+        );
+
+        // Install chosen colors and verify offered modes and bound lot restriction.
+        state.install_entry_color(gate, ManaColor::Blue).unwrap();
+        state.install_entry_color(citadel, ManaColor::Green).unwrap();
+        state.install_entry_color(throne, ManaColor::Red).unwrap();
+
+        assert_eq!(
+            mana_modes(&state, &catalog, SeatId(0), gate, &gate_output).unwrap(),
+            vec![
+                (ManaModeId::Color(ManaColor::White), [1, 0, 0, 0, 0, 0]),
+                (ManaModeId::Color(ManaColor::Blue), [0, 1, 0, 0, 0, 0]),
+            ]
+        );
+        assert_eq!(
+            mana_modes(&state, &catalog, SeatId(0), citadel, &citadel_output).unwrap(),
+            vec![(ManaModeId::Color(ManaColor::Green), [0, 0, 0, 0, 2, 0])]
+        );
+
+        let throne_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: throne,
+                ability: format!("{THRONE_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 4, 0, 0],
+                input_spent: None,
+                restriction: Some(ManaSpendRestriction::ChosenMonocoloredSpell),
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(throne_prep.lots().len(), 1);
+        assert_eq!(throne_prep.lots()[0].bundle, [0, 0, 0, 4, 0, 0]);
+        assert_eq!(
+            throne_prep.lots()[0].restriction,
+            Some(ManaSpendRestriction::MonocoloredSpellOfColor(ManaColor::Red))
+        );
     }
 }

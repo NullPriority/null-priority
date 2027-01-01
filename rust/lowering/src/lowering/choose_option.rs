@@ -17,6 +17,8 @@
 
 pub(crate) mod apnap_draw_hand;
 pub(crate) mod apnap_sacrifice;
+#[cfg(test)]
+mod bounded_hand_cast;
 pub(crate) mod damage_source;
 pub(crate) mod designations;
 pub(crate) mod dungeon;
@@ -1696,6 +1698,7 @@ pub(super) fn lower_controlled_return(
         predicate,
         count: maximum,
         count_expr: None,
+        alternative_discard: None,
         minimum: Some(minimum),
         hidden: false,
         action: ApnapAction::ReturnToHand,
@@ -2038,6 +2041,7 @@ mod tests {
                     },
                     count: 1,
                     count_expr: None,
+                    alternative_discard: None,
                     minimum: Some(1),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,
@@ -2075,6 +2079,7 @@ mod tests {
                     },
                     count: 2,
                     count_expr: None,
+                    alternative_discard: None,
                     minimum: Some(0),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,
@@ -2110,6 +2115,7 @@ mod tests {
                     },
                     count: 1,
                     count_expr: None,
+                    alternative_discard: None,
                     minimum: Some(0),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,

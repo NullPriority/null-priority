@@ -93,6 +93,9 @@ pub(crate) fn lower_search_library_ext_w8(
                         max_count: s.count.maximum,
                         destination,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             })
@@ -204,6 +207,9 @@ mod tests {
                         max_count: 1,
                         destination: LibrarySearchDestination::BattlefieldTapped,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }
@@ -232,6 +238,9 @@ mod tests {
                         max_count: 2,
                         destination: LibrarySearchDestination::Battlefield,
                         reveal: false,
+                        max_count_expr: None,
+                        ordered: false,
+                        exile_free_cast_this_turn: false,
                     },
                 },
             }

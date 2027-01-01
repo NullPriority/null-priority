@@ -595,9 +595,25 @@ pub fn multiply_draw_amount(
     base_amount: u32,
     specs: &[DrawReplacementSpec],
 ) -> Result<u32, EventError> {
+    let skip_first = is_own_draw_step(state, seat) && own_draw_step_draws_this_turn(state, seat) == 0;
+    multiply_from_first_draw(base_amount, specs, skip_first)
+}
+
+/// Revalidate the amount at the start of this player's leg, before any of
+/// its successful attempts advanced the first-draw exemption.
+pub(crate) fn effective_draw_amount_before_attempts(
+    state: &State, catalog: &Catalog, seat: SeatId, base_amount: u32, drawn: usize,
+) -> Result<u32, EventError> {
+    let specs = active_draw_multipliers(state, catalog, seat);
+    let skip_first = is_own_draw_step(state, seat)
+        && own_draw_step_draws_this_turn(state, seat) as usize == drawn;
+    multiply_from_first_draw(base_amount, &specs, skip_first)
+}
+
+fn multiply_from_first_draw(
+    base_amount: u32, specs: &[DrawReplacementSpec], skip_first: bool,
+) -> Result<u32, EventError> {
     let mut total = base_amount;
-    let skip_first =
-        is_own_draw_step(state, seat) && own_draw_step_draws_this_turn(state, seat) == 0;
     for &spec in specs {
         spec.validate()?;
         let DrawReplacementSpec::MultiplyDraws {

@@ -17,7 +17,7 @@ use super::stabilization::{
 use super::turn::{
     directed_from, drive_boundary, initialize_v6_agenda, record_turn_entry, successor_step,
 };
-use super::turn_agenda::{DelayedCleanupKind, TurnBoundary};
+use super::turn_agenda::{DelayedCleanupKind, SkippableBoundary, TurnBoundary};
 use super::types::{AfterChecks, OpeningRound, PendingDecision, PendingKind};
 use super::{
     NativeDecisionReceipt, SchedulerEvent, StackConclusion, StackEntry, StackKind, Step,
@@ -169,7 +169,10 @@ pub(super) fn run_response(
             }
             let proposals = cards
                 .into_iter()
-                .map(|card| ZoneProposal::for_object(state, card, Zone::Graveyard, None))
+                .map(|card| {
+                    ZoneProposal::for_object(state, card, Zone::Graveyard, None)?
+                        .with_discard_actor(actor)
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let arrivals = events::move_zones(state, catalog, proposals)?;
             if !arrivals.is_empty() {
@@ -676,6 +679,7 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
     layers::expire_on_turn_advance(state);
     record(state, SchedulerEvent::TurnBegan { active, number })?;
     if let Some(entry) = entry {
+        super::turn::note_turn_began(state, active, number);
         record_turn_entry(state, SchedulerEvent::TurnEntryBegan { entry, number })?;
     } else if catalog.schema_version() >= 6 {
         initialize_v6_agenda(state)?;
@@ -752,6 +756,44 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             };
             return Ok(Work::Enter(next));
         }
+        let boundary = match step {
+            Step::Untap => Some(SkippableBoundary::UntapStep),
+            Step::Upkeep => Some(SkippableBoundary::UpkeepStep),
+            Step::Draw => Some(SkippableBoundary::DrawStep),
+            Step::BeginningCombat => Some(SkippableBoundary::CombatPhase),
+            _ => None,
+        };
+        if let Some(boundary) = boundary
+            && live(state, active)
+            && let Some(consumed) =
+                super::turn::consume_scheduled_boundary_skip(state, active, boundary, number)?
+        {
+            record(
+                state,
+                SchedulerEvent::BoundarySkipConsumed {
+                    player: active,
+                    grant: consumed,
+                    boundary,
+                    turn_number: number,
+                },
+            )?;
+            let next = if boundary == SkippableBoundary::CombatPhase {
+                super::phase_insertion::after_skipped_combat(
+                    &mut state.scheduler.extra_combats,
+                    active,
+                    number,
+                )?
+            } else {
+                match super::phase_insertion::advance_inserted_beginning(state, step)? {
+                    Some(next) => next,
+                    None => boundary
+                        .skip_target_step()
+                        .or_else(|| successor_step(step))
+                        .ok_or_else(|| invalid_state("No successor for skipped turn step"))?,
+                }
+            };
+            return Ok(Work::Enter(next));
+        }
     }
     state.scheduler.turn.step = step;
     policies::note_step(state)?;
@@ -790,7 +832,7 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             Ok(check_priority(active))
         }
         Step::BeginningCombat => {
-            if super::phase_insertion::should_untap_turn_attackers_at_beginning_combat(state) {
+            if super::should_untap_turn_attackers_at_beginning_combat(state) {
                 crate::game::effects::untap_turn_attackers(state, catalog)?;
             }
             if catalog.schema_version() >= 5 {
@@ -916,7 +958,7 @@ fn advance_active_player_sagas(
     if legs.is_empty() {
         return Ok(());
     }
-    let prepared = events::prepare_resolved_counters(state, legs)?;
+    let prepared = events::prepare_resolved_counters_with_actor(state, legs, Some(active))?;
     events::commit_counters_with_catalog(state, catalog, prepared)?;
     Ok(())
 }
@@ -1452,6 +1494,10 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
     if catalog.schema_version() >= 6 {
         apply_untap_step_rules(catalog, state, active, &mut eligible)?;
     }
+    // Even a permanent now controlled by another player can be included
+    // by an additional untap rule. Expire restrictions on the actual step.
+    let prohibited = state.expire_actor_untap(active);
+    eligible.retain(|object| !prohibited.contains(object));
     let (untapping, stun_removals) = partition_untap_targets(state, eligible)?;
     let stun_legs = stun_removals
         .into_iter()
@@ -1688,6 +1734,11 @@ fn finish_resolution(
 ) -> Result<Work, Error> {
     if stack(state).last() != Some(entry) {
         return Err(invalid_state("Only the top item can finish resolving"));
+    }
+    if resolved && let Some(arrival) = effects::terminal_library_arrival(state, catalog, entry)? {
+        // Self-shuffling and bottom placement already moved this exact stack
+        // incarnation. Retire against that receipt instead of proposing a second move.
+        return retire_resolved_stack(catalog, state, entry, Some(&arrival), true);
     }
     let arrival = if entry.object.kind == StackKind::Spell {
         let artifact = catalog.card(&entry.object.program.card).ok_or_else(|| {
@@ -2367,6 +2418,51 @@ mod tests {
     }
 
     #[test]
+    fn distinct_mode_history_survives_repeated_cleanup_until_the_next_turn() {
+        use crate::game::artifacts::cost::ModeId;
+        let id = "20000000-0000-0000-0000-000000000004";
+        let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "cleanup-mode-ledger".into(),
+                seed: 4,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: id.into(),
+                    owner: a,
+                    controller: b,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        state.record_distinct_trigger_mode(target, "trigger", ModeId(1));
+        for _ in 0..2 {
+            finish_cleanup(&mut state).unwrap();
+            assert!(state.distinct_trigger_modes_used(target, "trigger").contains(&ModeId(1)));
+        }
+        state.begin_player_turn(b).unwrap();
+        assert!(state.distinct_trigger_modes_used(target, "trigger").is_empty());
+    }
+
+    #[test]
     fn finish_cleanup_expires_end_of_turn_control_effect() {
         let id = "20000000-0000-0000-0000-000000000004";
         let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
@@ -2508,6 +2604,26 @@ mod tests {
         untap_battlefield(&catalog, &mut state, a).unwrap();
         assert!(state.object(locked_ref).unwrap().tapped);
         assert!(!state.object(muse_ref).unwrap().tapped);
+
+        // An actor-relative restriction expires even after changing control.
+        state.object_mut(muse_ref).unwrap().tapped = true;
+        state.prohibit_actor_untap(muse_ref, b).unwrap();
+        state.change_control(muse_ref, a).unwrap();
+        untap_battlefield(&catalog, &mut state, a).unwrap();
+        assert!(!state.object(muse_ref).unwrap().tapped);
+        assert!(state.object(muse_ref).unwrap().skip_untap_for.contains(&b));
+        state.object_mut(muse_ref).unwrap().tapped = true;
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(state.object(muse_ref).unwrap().tapped);
+        assert!(state.object(muse_ref).unwrap().skip_untap_for.is_empty());
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(!state.object(muse_ref).unwrap().tapped);
+
+        assert!(state.prohibit_actor_untap(muse_ref, SeatId(99)).is_err());
+        state.prohibit_actor_untap(muse_ref, a).unwrap();
+        let departed = state.move_object(muse_ref, Zone::Graveyard, None).unwrap();
+        assert!(state.object(departed).unwrap().skip_untap_for.is_empty());
+        assert!(state.prohibit_actor_untap(departed, a).is_err());
     }
 
     #[test]

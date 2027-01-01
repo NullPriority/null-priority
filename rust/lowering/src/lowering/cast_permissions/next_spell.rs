@@ -4,7 +4,9 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{
+    CastPermissionGrant, LinkedDeathCastPhase, Operation, TemporaryCastTimingScope,
+};
 use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, str_field};
@@ -37,7 +39,7 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str]) -> LoweringRe
 pub(crate) fn lower_grant_cast_permission_extended(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
@@ -64,18 +66,272 @@ pub(crate) fn lower_grant_cast_permission_extended(
         return Ok(Operation::AdditionalLandPlay);
     }
 
-    let shape = if map.contains_key("temporary_cast_timing") {
-        "temporary_cast_timing"
-    } else if map.contains_key("controlled_subtype_death_cast") {
-        "controlled_subtype_death_cast"
-    } else if map.contains_key("artifact_graveyard_cast_version") {
-        "artifact_graveyard_cast_version"
-    } else if map.contains_key("one_owned_graveyard_creature_cast") {
-        "one_owned_graveyard_creature_cast"
-    } else if map.contains_key("loyalty_graveyard_cast") {
+    if map.contains_key("temporary_cast_timing") {
+        if !targets.is_empty() || str_field(map, "player") != Some("$controller") {
+            return Err(err(
+                "temporary_cast_timing requires untargeted `$controller` scope",
+            ));
+        }
+        let version = map
+            .get("schema_version")
+            .and_then(as_u16)
+            .ok_or_else(|| err("temporary_cast_timing requires integer schema_version"))?;
+        let raw_scope = str_field(map, "temporary_cast_timing")
+            .ok_or_else(|| err("temporary_cast_timing requires string scope"))?;
+        let scope = match raw_scope {
+            "spells" => TemporaryCastTimingScope::Spells,
+            "creature_spells" => TemporaryCastTimingScope::CreatureSpells,
+            "sorcery_spells" => TemporaryCastTimingScope::SorcerySpells,
+            "next_sorcery" => TemporaryCastTimingScope::NextSorcery,
+            "next_creature_card" => TemporaryCastTimingScope::NextCreatureCard,
+            "next_chosen_type" => TemporaryCastTimingScope::NextChosenType,
+            other => {
+                return Err(err(format!(
+                    "unsupported temporary_cast_timing scope `{other}`"
+                )));
+            }
+        };
+        if !ctx.has_capability("timing.cast.temporary_controller_permission") {
+            return Err(err(
+                "temporary_cast_timing lacks `timing.cast.temporary_controller_permission`",
+            ));
+        }
+        let until_controller_next_turn = match version {
+            1 => {
+                require_exact_keys(
+                    map,
+                    &["op", "player", "schema_version", "temporary_cast_timing"],
+                )?;
+                if scope == TemporaryCastTimingScope::NextChosenType {
+                    return Err(err(
+                        "next_chosen_type temporary_cast_timing requires schema_version 3",
+                    ));
+                }
+                if scope == TemporaryCastTimingScope::NextCreatureCard
+                    && !ctx.has_capability("timing.play.next_creature_card")
+                {
+                    return Err(err(
+                        "next_creature_card lacks `timing.play.next_creature_card`",
+                    ));
+                }
+                false
+            }
+            2 => {
+                require_exact_keys(
+                    map,
+                    &["op", "player", "schema_version", "temporary_cast_timing"],
+                )?;
+                if scope != TemporaryCastTimingScope::SorcerySpells
+                    || !ctx.has_capability("continuous.resolution.until_controller_next_turn")
+                    || !ctx.has_capability("timing.cast.sorcery_until_controller_next_turn")
+                {
+                    return Err(err(
+                        "v2 temporary_cast_timing requires sorcery_spells and next-turn capabilities",
+                    ));
+                }
+                true
+            }
+            3 => {
+                require_exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "player",
+                        "predicate",
+                        "schema_version",
+                        "temporary_cast_timing",
+                    ],
+                )?;
+                if scope != TemporaryCastTimingScope::NextChosenType
+                    || str_field(map, "predicate") != Some("source_chosen_creature_type")
+                    || !ctx.has_capability("zone.entry.public_designation")
+                {
+                    return Err(err(
+                        "v3 temporary_cast_timing requires next_chosen_type and source_chosen_creature_type",
+                    ));
+                }
+                false
+            }
+            other => {
+                return Err(err(format!(
+                    "unsupported temporary_cast_timing schema_version `{other}`"
+                )));
+            }
+        };
+        if require_admitted_source_frame(ctx, true, true).is_err() {
+            return Err(err("temporary_cast_timing lacks admitted source frame"));
+        }
+        return Ok(Operation::GrantCastPermission {
+            grant: CastPermissionGrant::TemporaryTiming {
+                scope,
+                until_controller_next_turn,
+            },
+        });
+    }
+
+    if map.contains_key("one_owned_graveyard_creature_cast") {
+        require_exact_keys(map, &["op", "one_owned_graveyard_creature_cast", "player"])?;
+        if !targets.is_empty()
+            || map
+                .get("one_owned_graveyard_creature_cast")
+                .and_then(as_u16)
+                != Some(1)
+            || str_field(map, "player") != Some("$controller")
+            || !ctx.has_capability("casting.permission.resolved_one_owned_graveyard_creature")
+            || require_admitted_source_frame(ctx, false, true).is_err()
+        {
+            return Err(err(
+                "one_owned_graveyard_creature_cast lacks exact controller, capability, or source frame",
+            ));
+        }
+        return Ok(Operation::GrantCastPermission {
+            grant: CastPermissionGrant::OneOwnedGraveyardCreature,
+        });
+    }
+
+    if map.contains_key("artifact_graveyard_cast_version") {
+        require_exact_keys(
+            map,
+            &[
+                "artifact_graveyard_cast_version",
+                "card",
+                "op",
+                "owned_only",
+                "source",
+                "types_any",
+                "zone",
+            ],
+        )?;
+        let version = map
+            .get("artifact_graveyard_cast_version")
+            .and_then(as_u16)
+            .ok_or_else(|| err("artifact_graveyard_cast_version must be an integer"))?;
+        let expected_type = match version {
+            1 => "Artifact",
+            2 => "Creature",
+            other => {
+                return Err(err(format!(
+                    "unsupported artifact_graveyard_cast_version `{other}`"
+                )));
+            }
+        };
+        let types_ok = map
+            .get("types_any")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.len() == 1 && arr[0].as_str() == Some(expected_type)
+            });
+        let target_ok = matches!(targets, [TargetRequirement::OwnGraveyard { .. }]);
+        if !target_ok
+            || !types_ok
+            || str_field(map, "card") != Some("$target.0")
+            || str_field(map, "source") != Some("$source")
+            || str_field(map, "zone") != Some("graveyard")
+            || map.get("owned_only").and_then(Value::as_bool) != Some(true)
+            || !ctx.has_capability("casting.permission.activated_artifact_graveyard")
+            || require_admitted_source_frame(ctx, false, true).is_err()
+        {
+            return Err(err(
+                "artifact_graveyard_cast_version lacks exact owned graveyard card target or capability",
+            ));
+        }
+        // The turn grant is removed at casting, but no consumed graveyard
+        // permission is retained on the stack. A printed-price cast cannot
+        // prove this authority on restore from the spell announcement alone.
+        return Err(err(
+            "targeted graveyard casting requires a consumed grant receipt for stack validation",
+        ));
+    }
+
+    if map.contains_key("library_top_life_play_turn") {
+        require_exact_keys(
+            map,
+            &["library_top_life_play_turn", "op", "player", "schema_version"],
+        )?;
+        let frame_ok = require_admitted_source_frame(ctx, true, false).is_ok()
+            || ctx
+                .current_ability
+                .is_some_and(|ab| ab.event == "creature.attacks" && ab.active_zone == "battlefield");
+        if !targets.is_empty()
+            || map.get("library_top_life_play_turn").and_then(as_u16) != Some(1)
+            || map.get("schema_version").and_then(as_u16) != Some(1)
+            || str_field(map, "player") != Some("$controller")
+            || !ctx.has_capability("library.action.top.static")
+            || !ctx.has_capability("library.action.top.mana_value_life")
+            || !ctx.has_capability("library.visibility.top.static")
+            || !frame_ok
+        {
+            return Err(err(
+                "library_top_life_play_turn lacks exact controller, capabilities, or source frame",
+            ));
+        }
+        // A top-library life payment is not a consumed exile permission.
+        // The current WithoutManaCost receipt requires the latter.
+        return Err(err("top-library casting for life needs a dedicated payment receipt"));
+    }
+
+    if map.contains_key("controlled_subtype_death_cast") {
+        require_exact_keys(
+            map,
+            &[
+                "binding_id",
+                "controlled_subtype_death_cast",
+                "op",
+                "player",
+                "schema_version",
+            ],
+        )?;
+        if !targets.is_empty()
+            || str_field(map, "player") != Some("$controller")
+            || map.get("schema_version").and_then(as_u16) != Some(1)
+            || !ctx.has_capability("casting.permission.resolved_one_linked_exile_creature")
+        {
+            return Err(err(
+                "controlled_subtype_death_cast lacks exact controller or capability",
+            ));
+        }
+        let binding_id = str_field(map, "binding_id")
+            .ok_or_else(|| err("controlled_subtype_death_cast requires string binding_id"))?;
+        if binding_id.trim().is_empty() || binding_id.trim() != binding_id {
+            return Err(err(
+                "controlled_subtype_death_cast binding_id must be non-empty and trimmed",
+            ));
+        }
+        let phase = match str_field(map, "controlled_subtype_death_cast") {
+            Some("exile") => {
+                if ctx.current_ability.map(|ab| ab.event.as_str()) != Some("creature.dies") {
+                    return Err(err(
+                        "controlled_subtype_death_cast exile phase requires creature.dies trigger",
+                    ));
+                }
+                LinkedDeathCastPhase::Exile
+            }
+            Some("grant") => {
+                if require_admitted_source_frame(ctx, false, true).is_err() {
+                    return Err(err(
+                        "controlled_subtype_death_cast grant phase requires battlefield activation",
+                    ));
+                }
+                // A link is consumed after the cast. It currently leaves no
+                // retained origin proof on the spell for continuation checks.
+                return Err(err("linked exile casting needs a consumed link receipt"));
+            }
+            other => {
+                return Err(err(format!(
+                    "unsupported controlled_subtype_death_cast phase `{other:?}`"
+                )));
+            }
+        };
+        return Ok(Operation::GrantCastPermission {
+            grant: CastPermissionGrant::LinkedSubtypeDeathCast {
+                binding_id: binding_id.to_owned(),
+                phase,
+            },
+        });
+    }
+
+    let shape = if map.contains_key("loyalty_graveyard_cast") {
         "loyalty_graveyard_cast"
-    } else if map.contains_key("library_top_life_play_turn") {
-        "library_top_life_play_turn"
     } else {
         "unknown"
     };
@@ -203,6 +459,40 @@ mod tests {
     }
 
     #[test]
+    fn turn_cast_grants_without_committed_price_or_link_fail_closed() {
+        let (record, program) = make_record_and_program();
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        let attack = make_ability("creature.attacks", "battlefield", &[], &[
+            "library.action.top.static", "library.action.top.mana_value_life",
+            "library.visibility.top.static",
+        ]);
+        let activation = make_ability("activate", "battlefield", &[],
+            &["casting.permission.resolved_one_linked_exile_creature"]);
+        let death = make_ability("creature.dies", "battlefield", &[],
+            &["casting.permission.resolved_one_linked_exile_creature"]);
+        ctx.current_ability = Some(&attack);
+        let top = parse_obj(json!({"op":"grant_cast_permission","player":"$controller",
+            "schema_version":1,"library_top_life_play_turn":1}));
+        let err = lower_grant_cast_permission_extended(&ctx, &top, &[], &mut Vec::new()).unwrap_err();
+        assert!(err.message.contains("dedicated payment receipt"));
+        let mut link = parse_obj(json!({"op":"grant_cast_permission","player":"$controller",
+            "schema_version":1,"binding_id":"death-link","controlled_subtype_death_cast":"grant"}));
+        ctx.current_ability = Some(&activation);
+        let err = lower_grant_cast_permission_extended(&ctx, &link, &[], &mut Vec::new()).unwrap_err();
+        assert!(err.message.contains("consumed link receipt"));
+        link.insert("controlled_subtype_death_cast".into(), json!("exile"));
+        ctx.current_ability = Some(&death);
+        assert!(matches!(
+            lower_grant_cast_permission_extended(&ctx, &link, &[], &mut Vec::new()).unwrap(),
+            Operation::GrantCastPermission {
+                grant: CastPermissionGrant::LinkedSubtypeDeathCast {
+                    phase: LinkedDeathCastPhase::Exile, ..
+                }
+            }
+        ));
+    }
+
+    #[test]
     fn additional_land_play_accepts_exact_envelope_and_rejects_adjacent() {
         let (record, program) = make_record_and_program();
         let ab = make_ability(
@@ -293,15 +583,71 @@ mod tests {
             lower_grant_cast_permission_extended(&no_cap_ctx, &ok_map, &[], &mut derivs).is_err()
         );
 
-        // Adjacent reject: graveyard creature cast fails closed
+        // Lowering: Chainer, Nightmare Adept (one_owned_graveyard_creature_cast)
+        let chainer_ab = make_ability(
+            "activate",
+            "battlefield",
+            &[],
+            &["casting.permission.resolved_one_owned_graveyard_creature"],
+        );
+        let mut chainer_ctx = LoweringContext::new(&record, &program, 6);
+        chainer_ctx.current_ability = Some(&chainer_ab);
         let chainer = parse_obj(json!({
             "op": "grant_cast_permission",
             "one_owned_graveyard_creature_cast": 1,
             "player": "$controller"
         }));
+        assert_eq!(
+            lower_grant_cast_permission_extended(&chainer_ctx, &chainer, &[], &mut derivs).unwrap(),
+            Operation::GrantCastPermission {
+                grant: CastPermissionGrant::OneOwnedGraveyardCreature,
+            }
+        );
+
+        // Adjacent reject: unsupported loyalty_graveyard_cast fails closed
+        let loyalty_gy = parse_obj(json!({
+            "op": "grant_cast_permission",
+            "loyalty_graveyard_cast": 1,
+            "player": "$controller"
+        }));
         let err =
-            lower_grant_cast_permission_extended(&ctx, &chainer, &[], &mut derivs).unwrap_err();
-        assert!(err.message.contains("one_owned_graveyard_creature_cast"));
+            lower_grant_cast_permission_extended(&ctx, &loyalty_gy, &[], &mut derivs).unwrap_err();
+        assert!(err.message.contains("loyalty_graveyard_cast"));
+    }
+
+    #[test]
+    fn targeted_graveyard_cast_requires_retained_grant_authority() {
+        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+        use _np_rules_native::game::state::Zone;
+        let (record, program) = make_record_and_program();
+        let ability = make_ability("activate", "battlefield", &[],
+            &["casting.permission.activated_artifact_graveyard"]);
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        for (version, label, card_type) in [
+            (1, "Artifact", CardType::Artifact), (2, "Creature", CardType::Creature),
+        ] {
+            let target = TargetRequirement::OwnGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard], types_any: vec![card_type],
+                    ..ObjectPredicate::default()
+                },
+                maximum_mana_value: None,
+            };
+            let node = parse_obj(json!({
+                "op":"grant_cast_permission", "artifact_graveyard_cast_version":version,
+                "card":"$target.0","source":"$source","zone":"graveyard",
+                "owned_only":true,"types_any":[label]
+            }));
+            let error = lower_grant_cast_permission_extended(
+                &ctx, &node, &[target], &mut Vec::new(),
+            ).unwrap_err();
+            assert!(error.message.contains("consumed grant receipt"));
+            let malformed = lower_grant_cast_permission_extended(
+                &ctx, &node, &[TargetRequirement::Creature], &mut Vec::new(),
+            ).unwrap_err();
+            assert!(malformed.message.contains("exact owned graveyard card target"));
+        }
     }
 
     #[test]

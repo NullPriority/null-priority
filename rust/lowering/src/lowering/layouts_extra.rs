@@ -399,10 +399,8 @@ pub fn lower_extra_layout_ability(
             }
             if has_class_component_scope_handler(ability) {
                 let scope = validate_class_component_scope(ctx, ability)?;
-                return Err(LoweringError::native(format!(
-                    "Class level {} component scope ({:?}) requires ClassLevelScope ability gating in layers/actions/events",
-                    scope.minimum_level, scope.child_semantic_keys
-                )));
+                let kind = lower_class_component_scope(ctx, ability, &scope)?;
+                return Ok(Some((kind, Vec::new())));
             }
             if ability.event == EVENT_CLASS_LEVEL_CHANGED_SELF {
                 let _level = validate_class_level_change_trigger(ctx, ability)?;
@@ -1929,22 +1927,21 @@ pub fn validate_class_component_scope(
             "class component scope requires exactly one ability.static.component-scope.v1 handler",
         )
     })?;
-    let handler_obj = allow_keys(
-        handler,
-        &[
-            "handler_id",
-            "schema_version",
-            "event",
-            "fragment",
-            "parent_semantic_key",
-            "child_semantic_keys",
-            "keywords",
-            "applicability",
-        ],
-        "class component scope",
-    )?;
-    require_version_one(&handler_obj["schema_version"], "class component scope")?;
-    let obj = if let Some(fragment) = handler_obj.get("fragment") {
+    if ability.handlers.len() != 1 {
+        return Err(LoweringError::native("class scope must be the only handler"));
+    }
+    require_version_one(&handler["schema_version"], "class component scope")?;
+    let obj = if let Some(fragment) = handler.get("fragment") {
+        let envelope = has_exact_keys(
+            handler,
+            &["handler_id", "schema_version", "event", "fragment"],
+            "class component scope",
+        )?;
+        if ability.event != EVENT_CHARACTERISTICS_EVALUATE
+            || envelope["event"].as_str() != Some(EVENT_CHARACTERISTICS_EVALUATE)
+        {
+            return Err(LoweringError::native("class scope event mismatch"));
+        }
         let frag_obj = has_exact_keys(fragment, &["kind", "value"], "class scope.fragment")?;
         if exact_str(&frag_obj["kind"], "class scope.fragment.kind")? != "static_component_scope" {
             return Err(LoweringError::native(
@@ -1965,6 +1962,9 @@ pub fn validate_class_component_scope(
         require_version_one(&inner["schema_version"], "class scope.fragment.value")?;
         inner
     } else {
+        if ability.event != "continuous" {
+            return Err(LoweringError::native("flat class scope requires continuous event"));
+        }
         has_exact_keys(
             handler,
             &[
@@ -2033,6 +2033,82 @@ pub fn validate_class_component_scope(
         parent_semantic_key,
         child_semantic_keys,
         keywords,
+    })
+}
+
+/// Strictly lower `ability.static.component-scope.v1` onto
+/// `AbilityKind::ClassLevelScope { minimum_level, child_ability_ids }` (CR 716.2; schema-v6+).
+pub fn lower_class_component_scope(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    scope: &ValidatedClassScope,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native("ClassLevelScope requires schema-v6"));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(format!(
+            "class component scope requires active_zone \"battlefield\" (got {:?})",
+            ability.active_zone
+        )));
+    }
+    if !ability.effects.is_empty()
+        || !ability.modes.is_empty()
+        || ability.target_schema.is_some()
+        || ability.cost_schema.is_some()
+        || ability.event_condition.is_some()
+        || ability.destination.is_some()
+        || ability.trigger_limit.is_some()
+    {
+        return Err(LoweringError::native(
+            "class component scope must be an empty static shell without effects, modes, targets, costs, or trigger limits",
+        ));
+    }
+    if !scope.keywords.is_empty() {
+        return Err(LoweringError::native(format!(
+            "class component scope does not support granted keywords ({:?}) yet",
+            scope.keywords
+        )));
+    }
+    if scope.parent_semantic_key != ability.key {
+        return Err(LoweringError::native(format!(
+            "class component scope parent_semantic_key ({:?}) must match ability key ({:?})",
+            scope.parent_semantic_key, ability.key
+        )));
+    }
+    for child_key in &scope.child_semantic_keys {
+        if child_key == &ability.key {
+            return Err(LoweringError::native(format!(
+                "class component scope cannot reference itself ({child_key:?})"
+            )));
+        }
+        let Some(child) = ctx.program.abilities.iter().find(|ab| ab.key == *child_key) else {
+            return Err(LoweringError::native(format!(
+                "class component scope references missing sibling ability {child_key:?}"
+            )));
+        };
+        if child.resolved_face_id() != ability.resolved_face_id() {
+            return Err(LoweringError::native(format!(
+                "class component scope references another face {child_key:?}"
+            )));
+        }
+        // EntryRule::ModifiesEntryCounters only runs at entry precommit.
+        // Class replacements for ordinary placements (including player
+        // counters) must not be projected as entry-only effects.
+        if child.event == "counter.place" {
+            return Err(LoweringError::native(
+                "Class counter placement requires a level-aware non-entry replacement owner",
+            ));
+        }
+        if has_class_component_scope_handler(child) {
+            return Err(LoweringError::native(format!(
+                "class component scope cannot gate another class component scope ({child_key:?})"
+            )));
+        }
+    }
+    Ok(AbilityKind::ClassLevelScope {
+        minimum_level: scope.minimum_level,
+        child_ability_ids: scope.child_semantic_keys.clone(),
     })
 }
 
@@ -3409,16 +3485,27 @@ mod tests {
             Some(2)
         );
 
+        let mut scope_prog = program.clone();
+        scope_prog.abilities.push(AbilityIR {
+            key: "trigger:front:n4".to_string(),
+            ability_id: "ab4".to_string(),
+            face_id: Some("front".to_string()),
+            event: EVENT_CLASS_LEVEL_CHANGED_SELF.to_string(),
+            active_zone: "battlefield".to_string(),
+            event_condition: Some(json!({"field": "level", "op": "eq", "value": 2})),
+            ..AbilityIR::default()
+        });
+        let scope_ctx = LoweringContext::new(&record, &scope_prog, 6);
         let scope = AbilityIR {
             key: "static:front:n3".to_string(),
             ability_id: "ab3".to_string(),
             face_id: Some("front".to_string()),
             event: "continuous".to_string(),
-            active_zone: "all".to_string(),
+            active_zone: "battlefield".to_string(),
             handlers: vec![json!({
                 "handler_id": HANDLER_COMPONENT_SCOPE,
                 "schema_version": 1,
-                "parent_semantic_key": "ability:ab3",
+                "parent_semantic_key": "static:front:n3",
                 "child_semantic_keys": ["trigger:front:n4"],
                 "keywords": [],
                 "applicability": {
@@ -3430,17 +3517,42 @@ mod tests {
             ..AbilityIR::default()
         };
         assert_eq!(
-            validate_class_component_scope(&ctx, &scope)
+            validate_class_component_scope(&scope_ctx, &scope)
                 .unwrap()
                 .minimum_level,
             2
         );
-        assert!(
-            lower_extra_layout_ability(&ctx, &scope)
-                .unwrap_err()
-                .message
-                .contains("ClassLevelScope")
+        assert_eq!(
+            lower_extra_layout_ability(&scope_ctx, &scope).unwrap(),
+            Some((
+                AbilityKind::ClassLevelScope {
+                    minimum_level: 2,
+                    child_ability_ids: vec!["trigger:front:n4".to_string()],
+                },
+                Vec::new(),
+            ))
         );
+        let mut placements = scope_prog.clone();
+        let placement = placements.abilities.last_mut().unwrap();
+        placement.event = "counter.place".into();
+        placement.event_condition = None;
+        let placement_ctx = LoweringContext::new(&record, &placements, 6);
+        let denied = lower_extra_layout_ability(&placement_ctx, &scope).unwrap_err();
+        assert!(denied.to_string().contains("non-entry replacement owner"));
+        let mut other_face = scope_prog.clone();
+        other_face.abilities.last_mut().unwrap().face_id = Some("back".to_owned());
+        let other_ctx = LoweringContext::new(&record, &other_face, 6);
+        assert!(lower_extra_layout_ability(&other_ctx, &scope).is_err());
+        let mut mixed_scope = scope.clone();
+        mixed_scope.handlers.push(json!({"handler_id": "unexpected"}));
+        assert!(lower_extra_layout_ability(&scope_ctx, &mixed_scope).is_err());
+        // Empty child_semantic_keys stays strictly fail-closed.
+        let mut empty_scope = scope.clone();
+        empty_scope.handlers[0]["child_semantic_keys"] = json!([]);
+        assert!(lower_extra_layout_ability(&scope_ctx, &empty_scope).is_err());
+        // Missing sibling fails closed.
+        let missing_ctx = LoweringContext::new(&record, &program, 6);
+        assert!(lower_extra_layout_ability(&missing_ctx, &scope).is_err());
 
         let trigger = AbilityIR {
             key: "trigger:front:n4".to_string(),
