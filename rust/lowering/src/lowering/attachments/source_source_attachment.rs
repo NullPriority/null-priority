@@ -64,17 +64,17 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::RecipientBinding;
+use np_card_program::artifacts::instruction::{
     CounterKind, Operation, SourceAttachmentRelation,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, ManaColor, ObjectPredicate, TokenDefinition,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use crate::lowering::combat_restrictions::lower_declaration_restriction;
 use crate::lowering::context::{

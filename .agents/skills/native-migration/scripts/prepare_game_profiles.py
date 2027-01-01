@@ -26,6 +26,7 @@ STARTER_INPUTS = (
 REGISTRATION_INPUTS = (Path("quorune/deck.py"), Path("quorune/carddb.py"))
 RULES = Path("rust/rules-runtime")
 RECORD = Path("rust/game-api")
+ADAPTER = Path("rust/python")
 RECEIPT_KIND = "null-priority-game-profiles"
 
 BASE_ROSTERS = ("interaction-roster.json", "mechanic-roster.json", "stateful-roster.json")
@@ -162,11 +163,10 @@ def producer_sources(repo: Path, plans: list) -> list[Path]:
 
 
 def cargo_sources(repo: Path) -> list[Path]:
-    inputs = [repo / "Cargo.toml", repo / "Cargo.lock"]
+    source_paths = runpy.run_path(str(repo / "rust/migration/build_native.py"))["source_paths"]
+    inputs = set()
     for crate in (repo / RULES, repo / RECORD):
-        inputs.append(crate / "Cargo.toml")
-        for directory in (crate / "src", crate / "tests"):
-            inputs.extend(path for path in directory.rglob("*") if path.is_file())
+        inputs.update(source_paths(repo, crate, include_tests=True))
     return sorted(inputs)
 
 
@@ -531,7 +531,7 @@ def existing_inputs(pairs: list[str], repo: Path, suite: str) -> dict[str, dict]
 def run_adapter(repo: Path, output: Path, env: dict[str, str], receipt: Path, prepared: dict) -> dict:
     receipt_input = seal(receipt)
     build = json.loads(receipt.read_bytes())
-    if build["source_commit"] != prepared["source_commit"] or build["features"] != ["python", "native-game"]:
+    if build["source_commit"] != prepared["source_commit"] or build["features"] != ["native-game"]:
         raise ValueError("Adapter differs from the expected source or feature selection")
     library = Path(build["library"]).resolve(strict=True)
     module_directory = Path(build["module_directory"]).resolve(strict=True)
@@ -542,7 +542,7 @@ def run_adapter(repo: Path, output: Path, env: dict[str, str], receipt: Path, pr
             or library_input["sha256"] != build["binary_sha256"]):
         raise ValueError("Adapter does not match the separate verified binary")
     source_digests = runpy.run_path(str(repo / "rust/migration/build_native.py"))["source_digests"]
-    if source_digests(repo, repo / RULES) != build["source_sha256"]:
+    if source_digests(repo, repo / ADAPTER) != build["source_sha256"]:
         raise ValueError("Adapter build inputs differ from the checkout")
     cases = [("NP_NATIVE_GAME_PACK_V3", ADAPTER_TESTS)]
     if "NP_NATIVE_GAME_PACK_V4" in env:

@@ -3,14 +3,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     DestroyAllFollowup, Operation, RecipientRef,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+use np_card_program::artifacts::TokenDefinition;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, is_spell_source,
@@ -190,18 +190,18 @@ fn fail_closed_destroy_w8(
 fn lower_entry_destroy_or_exile(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
-    use _np_rules_native::game::artifacts::CombatStateFilter;
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::CombatStateFilter;
     let creature = |predicate: &ObjectPredicate| {
         let mut expected = ObjectPredicate {
             zones: vec![Zone::Battlefield], combat_state: Some(CombatStateFilter::Attacking),
             ..Default::default()
         };
-        expected.types_all = vec![_np_rules_native::game::artifacts::CardType::Creature];
+        expected.types_all = vec![np_card_program::artifacts::CardType::Creature];
         if predicate == &expected { return true; }
         expected.types_all.clear();
-        expected.types_any = vec![_np_rules_native::game::artifacts::CardType::Creature];
+        expected.types_any = vec![np_card_program::artifacts::CardType::Creature];
         predicate == &expected
     };
     let expected = serde_json::json!({"op":"destroy","card":"$target.0",
@@ -279,7 +279,7 @@ pub(crate) fn lower_destroy(
             return Err(err("damage-received destruction lacks its declared regeneration prohibition"));
         }
         return Ok(Operation::DestroyEventObject {
-            ref_kind: _np_rules_native::game::artifacts::instruction::EventObjectRef::DamagedPermanent,
+            ref_kind: np_card_program::artifacts::instruction::EventObjectRef::DamagedPermanent,
             regeneration,
         });
     }
@@ -288,9 +288,9 @@ pub(crate) fn lower_destroy(
         && is_event_zone(ctx, "resolve", "stack")
         && ctx.has_capability("permanent.destroy.target_artifact_treasure_result")
     {
-        use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::instruction::DestroyAllFollowup;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::CardType;
         require_exact_keys(map, &["op","card","followup"], "artifact destruction followup")?;
         let expected = ObjectPredicate { zones: vec![Zone::Battlefield],
             types_any: vec![CardType::Land, CardType::Artifact], ..ObjectPredicate::default() };
@@ -335,7 +335,7 @@ pub(crate) fn lower_destroy(
     if ctx.schema_version >= 6 && (map.contains_key("revolt_mana_value_destruction_version")
         || map.contains_key("conditional_destroy_target_state"))
     {
-        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        use np_card_program::artifacts::instruction::CreatureDestructionCondition;
         if !crate::lowering::targets::is_creature_target_list(targets)
             || str_field(map, "op") != Some("destroy")
             || str_field(map, "card") != Some("$target.0")
@@ -719,7 +719,7 @@ fn lower_destroy_all_with_followup(
 /// and V6+ `followup` selectors into `Operation::DestroyAllWithFollowup`.
 /// The destroy clause is independent of the subsequent controller untap restriction.
 pub(crate) fn is_all_creature_destroy_clause(ctx: &LoweringContext<'_>, value: &Value) -> bool {
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     let Some(map) = value.as_object() else { return false; };
     if str_field(map,"op") != Some("destroy_all") { return false; }
     matches!(lower_destroy_all(&ctx.for_instruction(0), map, &[], &mut Vec::new()),
@@ -783,11 +783,11 @@ pub(crate) fn lower_destroy_all(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::instruction::PublicZoneSelection;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::instruction::PublicZoneSelection;
     use super::*;
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         PublicZoneRelationAxis, PublicZoneSeatScope,
     };
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
@@ -797,7 +797,7 @@ pub(crate) mod tests {
     use serde_json::json;
     #[test]
     fn targeted_artifact_destruction_counts_only_committed_artifacts_for_treasure() {
-        use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
+        use np_card_program::artifacts::instruction::DestroyAllFollowup;
         let effect = json!({"op":"destroy","card":"$target.0","followup":{"schema_version":1,"token":{
             "op":"create_token","controller":"$controller","name":"Treasure Token","quantity":1,
             "characteristics":{"type_line":"Token Artifact — Treasure","literal_token_name_version":1,
@@ -835,7 +835,7 @@ pub(crate) mod tests {
 
     #[test]
     fn tapped_creature_requirement_is_a_destruction_result_guard() {
-        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        use np_card_program::artifacts::instruction::CreatureDestructionCondition;
         let effect = json!({"op":"destroy","card":"$target.0",
             "conditional_destroy_target_state":1,"target_condition":{"has_any_counter":false,
                 "queries_any":[{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
@@ -860,7 +860,7 @@ pub(crate) mod tests {
 
     #[test]
     fn revolt_destruction_checks_threshold_at_resolution_and_rejects_wrong_sources() {
-        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        use np_card_program::artifacts::instruction::CreatureDestructionCondition;
         let effect = json!({"op":"destroy","card":"$target.0","revolt_mana_value_destruction_version":1});
         let (record, mut program) = make_ctx_data("resolve","stack",vec![
             "condition.history.fixed_public_query","permanent.destroy.effect",
@@ -977,7 +977,7 @@ pub(crate) mod tests {
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].card_types, [CardType::Artifact]);
         assert_eq!(tokens[0].subtypes, ["treasure"]);
-        use _np_rules_native::game::artifacts::{AbilityKind, ActivationResult, ManaColor, ManaColorDomain, ManaOutput};
+        use np_card_program::artifacts::{AbilityKind, ActivationResult, ManaColor, ManaColorDomain, ManaOutput};
         assert!(matches!(tokens[0].abilities.as_slice(), [ability]
             if matches!(&ability.kind, AbilityKind::Activated { activation }
                 if activation.cost.tap_source && activation.cost.sacrifice_source
@@ -1476,7 +1476,7 @@ pub(crate) mod tests {
 
     #[test]
     fn received_damage_destruction_preserves_declared_regeneration_policy() {
-        use _np_rules_native::game::artifacts::instruction::EventObjectRef;
+        use np_card_program::artifacts::instruction::EventObjectRef;
         let raw = json!({"op":"destroy","card":"$event.permanent_object","regeneration_prohibited":true});
         let (record, mut program) = make_ctx_data("damage.received","battlefield",vec![
             "resolution.event_object.fixed_result",
@@ -1534,7 +1534,7 @@ pub(crate) mod tests {
         assert_eq!(
             lower_destroy(&ctx, as_map(&attach_destroy), &[], &mut derivs).unwrap(),
             Operation::DestroySourceAttachment {
-                relation: _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation::EnchantedObject,
+                relation: np_card_program::artifacts::instruction::SourceAttachmentRelation::EnchantedObject,
                 required_card_type: Some(CardType::Creature),
             }
         );
@@ -1559,9 +1559,9 @@ pub(crate) mod tests {
         let entry_error = "entry removal requires the exact attacking creature and Demon replacement";
         assert_eq!(err_fu.message, entry_error);
 
-        use _np_rules_native::game::artifacts::CombatStateFilter;
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use np_card_program::artifacts::CombatStateFilter;
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::quantity::PublicCondition;
         let (entry_record, mut entry_program) = make_ctx_data(
             "permanent.enter.self", "battlefield",
             vec!["permanent.destroy.conditional_subtype_exile", "permanent.destroy.effect",

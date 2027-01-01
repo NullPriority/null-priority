@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn lower(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
 
     let ability = require_ability(ctx)?;
     let condition = serde_json::json!({"all":[

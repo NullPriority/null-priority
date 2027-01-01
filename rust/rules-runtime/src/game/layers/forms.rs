@@ -1,5 +1,6 @@
 //! Copiable and earlier-layer facts of an exact current occurrence.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
@@ -132,82 +133,9 @@ fn has_all_creature_types_cda_for_card(
     }
 }
 
-/// True for closed CR 205.3i land subtypes (basic and nonbasic).
-pub(super) fn is_land_subtype(subtype: &str) -> bool {
-    let lower = subtype.trim().to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "plains"
-            | "island"
-            | "swamp"
-            | "mountain"
-            | "forest"
-            | "desert"
-            | "gate"
-            | "lair"
-            | "locus"
-            | "mine"
-            | "power-plant"
-            | "sphere"
-            | "tower"
-            | "urza's"
-            | "cave"
-            | "town"
-            | "planet"
-    )
-}
-
-/// A type-set effect grants precisely the pinned creature subtypes.
-/// Unknown subtypes must not match by omission from a noncreature list.
-pub(super) fn is_creature_subtype(subtype: &str) -> bool {
-    crate::game::effects::CREATURE_SUBTYPES
-        .binary_search(&subtype.to_ascii_lowercase().as_str())
-        .is_ok()
-}
-
-pub(crate) fn is_enchantment_subtype(subtype: &str) -> bool {
-    matches!(subtype.trim().to_ascii_lowercase().as_str(),
-        "aura" | "saga" | "curse" | "shrine" | "rune" | "cartouche" | "case"
-            | "class" | "role" | "room" | "background")
-}
-
-/// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
-pub(crate) fn is_non_creature_subtype(subtype: &str) -> bool {
-    if is_land_subtype(subtype) || is_enchantment_subtype(subtype) {
-        return true;
-    }
-    let lower = subtype.trim().to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        // Artifact subtypes (CR 205.3g)
-            | "equipment"
-            | "fortification"
-            | "vehicle"
-            | "treasure"
-            | "clue"
-            | "food"
-            | "blood"
-            | "map"
-            | "powerstone"
-            | "vibranium"
-            | "gold"
-            | "junk"
-            | "contraption"
-            | "attraction"
-            | "bobblehead"
-            | "spacecraft"
-            | "incubator"
-            | "shard"
-            // Spell subtypes (CR 205.3k)
-            | "arcane"
-            | "lesson"
-            | "trap"
-            | "adventure"
-            | "omen"
-            // Battle subtypes (CR 205.3p)
-            | "siege"
-    )
-}
+pub(crate) use np_card_program::vocabulary::{
+    is_creature_subtype, is_enchantment_subtype, is_land_subtype, is_non_creature_subtype,
+};
 
 fn apply_printed_subtype_definitions(facts: &mut EarlyFacts<'_>, abilities: &[AbilityDefinition]) {
     use crate::game::artifacts::CharacteristicDefinition;

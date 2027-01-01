@@ -1,11 +1,11 @@
 //! Source-local threshold color changes and their granted destruction activation.
 
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationResult, ActivationSpec, ActivationTiming,
 };
-use _np_rules_native::game::artifacts::continuous::AttachedFormChange;
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
-use _np_rules_native::game::artifacts::{AbilityKind, ManaColor, ManaCost};
+use np_card_program::artifacts::continuous::AttachedFormChange;
+use np_card_program::artifacts::quantity::PublicCondition;
+use np_card_program::artifacts::{AbilityKind, ManaColor, ManaCost};
 use serde_json::{Value, json};
 
 use super::common::{

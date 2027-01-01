@@ -1,18 +1,18 @@
 use super::{AbilityDefinition, AbilityIR, AbilityKind, BTreeSet, Operation, exact_span};
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationResult, ActivationTiming,
 };
-use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-use _np_rules_native::game::artifacts::deck_construction::{
+use np_card_program::artifacts::continuous::RecipientBinding;
+use np_card_program::artifacts::deck_construction::{
     ConstructionGrant, DeckConstructionRuleKind,
 };
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     CreatureClauseAction, MultiTargetCounterAmount, SupportSourceContext,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, QueryDomain, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{CounterKind, RecipientRef};
+use np_card_program::artifacts::{CounterKind, RecipientRef};
 
 pub(super) fn reconcile(
     text: &str,
@@ -140,10 +140,10 @@ fn reinforce_x(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> b
 }
 
 fn resolves_mass_subtype_transform(ability: &AbilityDefinition, source: &AbilityIR) -> bool {
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
     };
-    use _np_rules_native::game::artifacts::DamagePreventionScope;
+    use np_card_program::artifacts::DamagePreventionScope;
     source.template_id() == Some("fixed-effect-clause-sequence-v1")
         && source.event == "resolve" && source.active_zone == "stack"
         && ["damage.prevention.persistent_amount", "permanent.transform.face_change",
@@ -167,9 +167,9 @@ fn resolves_mass_subtype_transform(ability: &AbilityDefinition, source: &Ability
 /// A typed attachment grant may account for metadata without placing those
 /// keywords on the enchantment itself.
 fn attached_fixed_growth_keywords(ability: &AbilityDefinition, source: &AbilityIR) -> Option<Vec<String>> {
-    use _np_rules_native::game::artifacts::continuous::AttachedFormChange;
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::continuous::AttachedFormChange;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     let AbilityKind::QualifiedContinuous { modifier } = &ability.kind else { return None };
     let [handler] = source.handlers.as_slice() else { return None };
     if source.event != "characteristics.evaluate" || source.active_zone != "battlefield"
@@ -227,9 +227,9 @@ fn counts_transformed_permanents(
 fn closes_support_control_spell(
     text: &str, line: &str, ability: &AbilityDefinition, source: &AbilityIR,
 ) -> bool {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, TargetRequirement};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::{CardType, ObjectPredicate, TargetRequirement};
+    use np_game_types::object::Zone;
     const SUPPORT: &str = "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)";
     const CONTROL: &str = "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.";
     if line != SUPPORT
@@ -326,8 +326,8 @@ fn support(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> bool 
 }
 
 fn saga_domain(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> bool {
-    use _np_rules_native::game::artifacts::quantity::ZoneScope;
-    use _np_rules_native::game::artifacts::{Keyword, TriggerEvent};
+    use np_card_program::artifacts::quantity::ZoneScope;
+    use np_card_program::artifacts::{Keyword, TriggerEvent};
     if line
         != "III — Domain — Target creature you control gets +X/+X and gains trample until end of turn, where X is the number of basic land types among lands you control."
         || !source.has_capability("counter.producer.saga_lore")
@@ -353,7 +353,7 @@ fn saga_domain(ability: &AbilityDefinition, source: &AbilityIR, line: &str) -> b
 }
 
 pub(super) fn tap_escalate(text: &str, ability: &AbilityDefinition, source: &AbilityIR) -> bool {
-    use _np_rules_native::game::artifacts::cost::EscalateKind;
+    use np_card_program::artifacts::cost::EscalateKind;
     if !matches!(ability.kind, AbilityKind::Spell) || source.event != "resolve" || source.active_zone != "stack"
         || source.trust_level != "trusted" || source.requires_arbiter
         || !text.lines().any(|line| line == "Escalate—Tap an untapped creature you control. (Pay this cost for each mode chosen beyond the first.)")
@@ -387,7 +387,7 @@ pub(super) fn tap_escalate(text: &str, ability: &AbilityDefinition, source: &Abi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::DeckConstructionRule;
+    use np_card_program::artifacts::DeckConstructionRule;
     use serde_json::json;
 
     #[test]
@@ -396,7 +396,7 @@ mod tests {
         use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
         use crate::lowering::instructions::library_hand::lower_entry_clash;
         use crate::lowering::triggers::lower_trigger;
-        use _np_rules_native::game::artifacts::{TargetRequirement, TriggerEvent};
+        use np_card_program::artifacts::{TargetRequirement, TriggerEvent};
 
         let line = format!("{ENTRY_CLASH_CLAUSE} (Clash reminder.)");
         let first_line = "This creature can't block.";
@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn variable_reinforce_witness_binds_discard_and_announced_counter_amount() {
-        use _np_rules_native::game::artifacts::{ActivationSpec, CostSpec, TargetRequirement};
+        use np_card_program::artifacts::{ActivationSpec, CostSpec, TargetRequirement};
         let source: AbilityIR = serde_json::from_value(json!({
             "event":"activate", "active_zone":"hand",
             "capability_dependencies":[
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn multiline_support_requires_separate_executed_creature_groups() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup};
         let support_line = "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)";
         let text = format!("{support_line}
 Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.");
@@ -582,10 +582,10 @@ Gain control of target creature until end of turn. Untap that creature. It gains
 
     #[test]
     fn mass_transform_witness_requires_the_completed_prevention_clause() {
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
         };
-        use _np_rules_native::game::artifacts::DamagePreventionScope;
+        use np_card_program::artifacts::DamagePreventionScope;
         let source: AbilityIR = serde_json::from_value(json!({
             "event":"resolve","active_zone":"stack",
             "capability_dependencies":["damage.prevention.persistent_amount",
@@ -614,7 +614,7 @@ Gain control of target creature until end of turn. Untap that creature. It gains
 
     #[test]
     fn attached_fixed_growth_witness_credits_only_the_exact_granted_keywords() {
-        use _np_rules_native::game::artifacts::continuous::QualifiedContinuousModifier;
+        use np_card_program::artifacts::continuous::QualifiedContinuousModifier;
         let mut source: AbilityIR = serde_json::from_value(json!({
             "event":"characteristics.evaluate","active_zone":"battlefield",
             "capability_dependencies":["continuous.attached.fixed_characteristics"],
@@ -642,7 +642,7 @@ Gain control of target creature until end of turn. Untap that creature. It gains
 
     #[test]
     fn transformed_query_witness_rejects_an_unfiltered_permanent_count() {
-        use _np_rules_native::game::artifacts::continuous::QualifiedContinuousModifier;
+        use np_card_program::artifacts::continuous::QualifiedContinuousModifier;
         let source: AbilityIR = serde_json::from_value(json!({"capability_dependencies":[
             "continuous.characteristics.query_count_modifier","quantity_expression.controlled_transformed_permanents"
         ]})).unwrap();
@@ -678,9 +678,9 @@ Gain control of target creature until end of turn. Untap that creature. It gains
 
     #[test]
     fn saga_domain_witness_binds_both_stat_axes_and_the_chapter() {
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryQuantity, ZoneScope};
-        use _np_rules_native::game::artifacts::{Keyword, ObjectPredicate, TriggerEvent};
-        use _np_rules_native::game::layers::Modifier;
+        use np_card_program::artifacts::quantity::{ObjectRead, QueryQuantity, ZoneScope};
+        use np_card_program::artifacts::{Keyword, ObjectPredicate, TriggerEvent};
+        use np_card_program::layer_spec::Modifier;
         let source: AbilityIR = serde_json::from_value(json!({"capability_dependencies":[
             "counter.producer.saga_lore","quantity_expression.public_query_effect_amount"
         ]}))
@@ -733,7 +733,7 @@ Gain control of target creature until end of turn. Untap that creature. It gains
 
     #[test]
     fn tap_escalate_proves_the_inline_price_and_all_executable_modes() {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             CostSpec, ModeDefinition, ModeId,
             cost::{EscalateCostSpec, EscalateKind},
         };
@@ -832,9 +832,9 @@ pub(in crate::lowering) fn vacant_reverse_attachment_transform(
     program: &super::CardProgram,
     primary: &str,
     abilities: &[AbilityDefinition],
-    reverse: &_np_rules_native::game::artifacts::CardFaceDefinition,
+    reverse: &np_card_program::artifacts::CardFaceDefinition,
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction::{AttachmentReturnGraveyardScope, AttachmentReturnTiming};
+    use np_card_program::artifacts::instruction::{AttachmentReturnGraveyardScope, AttachmentReturnTiming};
     if reverse.face_id == primary || reverse.card_types != [super::super::CardType::Creature]
         || !reverse.abilities.is_empty() || !reverse.keywords.is_empty()
         || reverse.power.is_none() || reverse.toughness.is_none()

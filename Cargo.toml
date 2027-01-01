@@ -1,8 +1,12 @@
 [workspace]
 resolver = "3"
 members = [
+    "rust/game-types",
+    "rust/mana",
+    "rust/card-program",
     "rust/rules-runtime",
     "rust/lowering",
+    "rust/engine-conformance",
     "rust/ai",
     "rust/sim",
     "rust/python",
@@ -20,6 +24,9 @@ rust-version = "1.101"
 publish = false
 
 [workspace.dependencies]
+np-game-types = { path = "rust/game-types" }
+np-mana = { path = "rust/mana" }
+np-card-program = { path = "rust/card-program" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
 null-priority-game-api = { path = "rust/game-api", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -49,6 +56,19 @@ codegen-units = 16
 overflow-checks = true
 lto = false
 panic = "unwind"
+
+# Opt-in edit/build iteration with the same release optimization settings.
+# Use the ordinary release profile for reference performance measurements.
+[profile.release-incremental]
+inherits = "release"
+incremental = true
+
+# Keep release optimization settings while retaining symbols for sampling profilers.
+# This profile does not enable the optional native-profile instrumentation feature.
+[profile.profiling]
+inherits = "release"
+debug = 1
+strip = "none"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -1,5 +1,6 @@
 //! One source-qualified production proposal for quote, payment and commit.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::library_disclosure::emit_optional_cause;
 use super::tap::{
     CommittedTapCause, TapPlan, append_committed_tap, has_tap_observers, publish_tap_observers,

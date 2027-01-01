@@ -5,15 +5,15 @@ mod reanimated_forms;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{EntryCounterOperand, Operation};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{EntryCounterOperand, Operation};
+use np_card_program::artifacts::{
     AttachmentReturnGraveyardScope, AttachmentReturnTiming, CardType, ReanimateDelayedDeparture,
     ReanimateDeparture, ReanimateEndStep, ReanimateFollowup, ReanimateHasteDuration,
     ReanimateReturnController, ReanimateSubtypeBonusTokens, ReanimateTransformOverride,
     TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, card_type_from_name, err, is_spell_source, keyword_from_name,
@@ -824,14 +824,14 @@ pub(crate) fn lower_reanimate(
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use crate::lowering::instructions::zone_moves::exile_reanimate_gy::{
         lower_exile_from_graveyard, lower_exile_graveyard,
     };
     use crate::lowering::instructions::zone_moves::graveyard_return_reanimate_gy::lower_return_from_graveyard;
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
@@ -1210,7 +1210,7 @@ mod tests {
             .contains("reanimation form requires its exact target, timing and entry characteristics")
         );
 
-        use _np_rules_native::game::artifacts::instruction::ReanimatedForm;
+        use np_card_program::artifacts::instruction::ReanimatedForm;
         let (rec, mut prog) = make_ctx("resolve", "stack", vec![
             CAP_REANIMATE_FIXED_TARGET,
             "target.revalidate_resolution",
@@ -1504,7 +1504,7 @@ mod tests {
 
     #[test]
     fn reanimate_subtype_bonus_registers_a_path_bound_elf_warrior() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
 
         let (rec, prog) = make_ctx("resolve", "stack", vec![CAP_REANIMATE_FIXED_TARGET]);
         let ctx = LoweringContext::new(&rec, &prog, 6)
@@ -1685,7 +1685,7 @@ mod tests {
             "schema_version": 109,
             "tapped": false
         });
-        use _np_rules_native::game::artifacts::instruction::ReanimatedForm;
+        use np_card_program::artifacts::instruction::ReanimatedForm;
         assert!(lower_reanimate(&ctx_v6, as_map(&fu_sv109), &[own_gy_creature()], &mut derivs).is_err());
 
         let (attack_card, mut attack_program) = make_ctx("creature.attacks", "battlefield", vec![
@@ -1902,7 +1902,7 @@ mod tests {
 pub(crate) fn is_subtype_entry_counter(map: &Map<String, Value>) -> bool {
     map.get("entry_counter").and_then(|counter| counter.get("required_entry_type"))
         .and_then(Value::as_str)
-        .is_some_and(|name| _np_rules_native::game::effects::CREATURE_SUBTYPES.binary_search(&name).is_ok())
+        .is_some_and(|name| np_card_program::vocabulary::CREATURE_SUBTYPES.binary_search(&name).is_ok())
 }
 
 pub(crate) fn lower_subtype_entry_counter(
@@ -1910,7 +1910,7 @@ pub(crate) fn lower_subtype_entry_counter(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+    use np_card_program::artifacts::object_predicate::ManaValueFilter;
     let invalid = || crate::lowering::context::LoweringError::native("subtype entry counters require exact targeted reanimation");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let subtype = map.get("entry_counter").and_then(|counter| counter.get("required_entry_type"))
@@ -1924,7 +1924,7 @@ pub(crate) fn lower_subtype_entry_counter(
         return Err(invalid());
     }
     if count == 2 {
-        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::ObjectPredicate;
         let printed = ctx.face.and_then(|face| ability.source_line().and_then(|line| line.checked_sub(1))
             .and_then(|index| face.oracle_text.lines().nth(index as usize)));
         let expected = TargetRequirement::OwnGraveyard { predicate: ObjectPredicate {
@@ -1965,7 +1965,7 @@ pub(crate) fn lower_subtype_entry_counter(
 #[cfg(test)]
 mod subtype_entry_tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::{ManaValueFilter,ObjectPredicate};
+    use np_card_program::artifacts::object_predicate::{ManaValueFilter,ObjectPredicate};
     use crate::lowering::input::{AbilityIR,CardRecord,CardProgram};
     use serde_json::json;
     #[test]

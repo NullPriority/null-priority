@@ -10,9 +10,9 @@ use crate::lowering::context::{
     LoweringResult, err, exact_bool, exact_str, exact_u16, exact_u32,
     require_v6_version as require_v6,
 };
-use _np_rules_native::game::artifacts::ManaCost;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::ManaCost;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::recipient::RecipientRef;
 
 // ---------------------------------------------------------------------------
 // Constants

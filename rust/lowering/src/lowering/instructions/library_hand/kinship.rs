@@ -14,10 +14,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, req_field, str_field};
 use crate::lowering::instructions::lower_instruction_with_derivatives;

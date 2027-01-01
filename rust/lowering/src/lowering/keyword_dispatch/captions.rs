@@ -1,20 +1,20 @@
 use super::super::{CardType, Keyword};
 use super::{AbilityDefinition, AbilityIR, AbilityKind, Operation, caption, exact_span};
-use _np_rules_native::game::artifacts::ControllerRelation;
-use _np_rules_native::game::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
-use _np_rules_native::game::artifacts::activation::{ActivationResult, ActivationSpec};
-use _np_rules_native::game::artifacts::activation_requirements::{
+use np_card_program::artifacts::ControllerRelation;
+use np_card_program::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
+use np_card_program::artifacts::activation::{ActivationResult, ActivationSpec};
+use np_card_program::artifacts::activation_requirements::{
     ActivationUseLimit, AttachmentActivation,
 };
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     GrantedAbility, RecipientBinding, RecipientQuantityKind,
 };
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::ZoneScope;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::ZoneScope;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, TurnMetric,
 };
-use _np_rules_native::game::events::{LifeReplacementPlayerScope, LifeReplacementRule};
+use np_card_program::event_spec::{LifeReplacementPlayerScope, LifeReplacementRule};
 use std::collections::BTreeSet;
 
 pub(super) fn reconcile(
@@ -112,9 +112,9 @@ fn gift_of_chaos_caption(
     line: &str,
     clause: &str,
 ) -> bool {
-    use _np_rules_native::game::artifacts::activation::{ActivationCost, ActivationTiming};
-    use _np_rules_native::game::artifacts::instruction::CastBenefit;
-    use _np_rules_native::game::artifacts::{ActivationAccess, ManaCost};
+    use np_card_program::artifacts::activation::{ActivationCost, ActivationTiming};
+    use np_card_program::artifacts::instruction::CastBenefit;
+    use np_card_program::artifacts::{ActivationAccess, ManaCost};
     use serde_json::json;
 
     let Some(catalog_line) = line.strip_suffix(CASCADE_REMINDER) else {
@@ -187,7 +187,7 @@ fn checked_reminder_caption(
     ability: &AbilityDefinition, activation: &ActivationSpec, source: &AbilityIR,
     line: &str, clause: &str,
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction::CastBenefit;
+    use np_card_program::artifacts::instruction::CastBenefit;
     const GOAD_REMINDER: &str = " (Until your next turn, that creature attacks each combat if able and attacks a player other than you if able.)";
     const CREATURE_CASCADE_REMINDER: &str = " (When you next cast a creature spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)";
     let reminder = match ability.instructions.as_slice() {
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn reminder_caption_keeps_catalog_price_and_exact_goad_duration() {
         use crate::lowering::make_ability;
-        use _np_rules_native::game::artifacts::TargetRequirement;
+        use np_card_program::artifacts::TargetRequirement;
         use serde_json::json;
         let short = "Challenge — {1}: Goad target creature.";
         let reminder = " (Until your next turn, that creature attacks each combat if able and attacks a player other than you if able.)";
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn gift_of_chaos_caption_binds_exact_tap_price_and_noncreature_cascade() {
-        use _np_rules_native::game::artifacts::instruction::CastBenefit;
+        use np_card_program::artifacts::instruction::CastBenefit;
         let catalog_line =
             format!("Gift of Chaos — {NEXT_NONCREATURE_PRICE}: {NEXT_NONCREATURE_CASCADE}");
         let line = format!("{catalog_line}{CASCADE_REMINDER}");
@@ -548,8 +548,8 @@ mod tests {
 
     #[test]
     fn cost_caption_distinguishes_second_spell_from_self_attack_history() {
-        use _np_rules_native::game::artifacts::quantity::{QueryQuantity, QueryReduction};
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::quantity::{QueryQuantity, QueryReduction};
+        use np_card_program::artifacts::{
             ObjectPredicate, action_targets::CastCostModifier,
         };
 
@@ -603,9 +603,9 @@ mod tests {
 
     #[test]
     fn scoped_keyword_evidence_does_not_borrow_an_unrelated_live_grant() {
-        use _np_rules_native::game::artifacts::{ContinuousModifier, ObjectPredicate};
-        use _np_rules_native::game::layers::Modifier;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{ContinuousModifier, ObjectPredicate};
+        use np_card_program::layer_spec::Modifier;
+        use np_game_types::object::Zone;
 
         let line = "Enchantment creatures you control have deathtouch, lifelink, and hexproof.";
         let source = AbilityIR {
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn protection_caption_preserves_its_exact_upper_mana_value_bound() {
-        use _np_rules_native::game::artifacts::continuous::QualifiedContinuousModifier;
+        use np_card_program::artifacts::continuous::QualifiedContinuousModifier;
         let source = AbilityIR {
             handlers: vec![json!({"handler_id":"ability.static.protection.v1"})],
             ..Default::default()
@@ -678,7 +678,7 @@ mod tests {
             "base":{"recipients":{"kind":"source_object","predicate":{"zones":["battlefield"]}},
                 "modifier":{"power":0,"toughness":0}},
             "protection":[ProtectionQuality::Predicate(Box::new(
-                _np_rules_native::game::artifacts::protection::ProtectionPredicate {
+                np_card_program::artifacts::protection::ProtectionPredicate {
                     maximum_mana_value: Some(3), ..Default::default()
                 }
             ))]
@@ -793,8 +793,8 @@ pub(super) fn reconcile_untapped_legendary_ward(
 }
 
 fn has_untapped_legendary_ward(ability: &AbilityDefinition, cost: u32) -> bool {
-    use _np_rules_native::game::artifacts::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ObjectPredicate;
+    use np_game_types::object::Zone;
     let source_state = ObjectPredicate {
         zones: vec![Zone::Battlefield],
         tapped: Some(false),
@@ -818,8 +818,8 @@ fn has_untapped_legendary_ward(ability: &AbilityDefinition, cost: u32) -> bool {
 #[cfg(test)]
 #[test]
 fn ward_caption_uses_the_compiled_legendary_field_and_denies_self_or_tapped_scope() {
-    use _np_rules_native::game::artifacts::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ObjectPredicate;
+    use np_game_types::object::Zone;
     use serde_json::json;
     let kind: AbilityKind = serde_json::from_value(json!({"kind":"qualified_continuous","modifier":{
         "base":{"recipients":{"kind":"battlefield","predicate":{"zones":["battlefield"],

@@ -4,11 +4,11 @@
 pub(in crate::lowering) fn lower_prepare_target(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     map: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    _derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
     use crate::lowering::context::err;
-    use _np_rules_native::game::artifacts::Operation;
+    use np_card_program::artifacts::Operation;
     use serde_json::json;
 
     let fail = || err("target preparation requires its exact single battlefield creature activation");
@@ -40,7 +40,7 @@ pub(in crate::lowering) fn lower_prepare_target(
     Ok(Operation::PrepareTarget { target: 0 })
 }
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, CardFaceDefinition,
     Operation,
 };
@@ -191,9 +191,9 @@ fn conditional_creation_source(
     host: &AbilityDefinition,
     prepares_inset: impl Fn(&Value) -> bool,
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::quantity::{OpponentGreaterMetric, PublicCondition};
-    use _np_rules_native::game::artifacts::{RecipientRef, TargetRequirement, TriggerEvent};
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::quantity::{OpponentGreaterMetric, PublicCondition};
+    use np_card_program::artifacts::{RecipientRef, TargetRequirement, TriggerEvent};
 
     source.event == "permanent.enter.self"
         && source.has_capability("condition.player.opponent_greater_metric")
@@ -231,9 +231,9 @@ fn conditional_creation_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::quantity::{OpponentGreaterMetric, PublicCondition};
-    use _np_rules_native::game::artifacts::{RecipientRef, TargetRequirement, TriggerEvent};
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::quantity::{OpponentGreaterMetric, PublicCondition};
+    use np_card_program::artifacts::{RecipientRef, TargetRequirement, TriggerEvent};
     use serde_json::json;
 
     #[test]

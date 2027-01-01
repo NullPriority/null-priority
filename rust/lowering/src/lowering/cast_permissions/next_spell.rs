@@ -3,11 +3,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     CastPermissionGrant, LinkedDeathCastPhase, Operation, TemporaryCastTimingScope,
 };
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, str_field};
 use crate::lowering::instructions::control_stack_turns::outcome::require_admitted_source_frame;
@@ -374,7 +374,7 @@ pub(crate) fn lower_grant_cast_cascade(
     if map.get("schema_version").and_then(as_u16) != Some(1) {
         return Err(err("grant_cast_cascade requires `schema_version: 1`"));
     }
-    use _np_rules_native::game::artifacts::instruction::CastBenefit::*;
+    use np_card_program::artifacts::instruction::CastBenefit::*;
     use serde_json::json;
 
     if !closed_cast_grant_source(ctx, map)
@@ -441,7 +441,7 @@ pub(crate) fn lower_grant_next_spell_payment(
         && ctx.has_capability("casting.payment.next_spell_grant")
     {
         return Ok(Operation::GrantCastBenefits {
-            benefits: vec![_np_rules_native::game::artifacts::instruction::CastBenefit::Improvise],
+            benefits: vec![np_card_program::artifacts::instruction::CastBenefit::Improvise],
         });
     }
     Err(err(format!(
@@ -657,8 +657,8 @@ mod tests {
 
     #[test]
     fn targeted_graveyard_cast_requires_retained_grant_authority() {
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ObjectPredicate};
+        use np_game_types::object::Zone;
         let (record, program) = make_record_and_program();
         let ability = make_ability("activate", "battlefield", &[],
             &["casting.permission.activated_artifact_graveyard"]);
@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn temporary_cast_grants_lower_only_exact_single_source_and_scope() {
-        use _np_rules_native::game::artifacts::instruction::CastBenefit;
+        use np_card_program::artifacts::instruction::CastBenefit;
         let (record, program) = make_record_and_program();
         let cascade = json!({"op":"grant_cast_cascade","player":"$controller",
             "schema_version":1,"scopes":["noncreature"]});

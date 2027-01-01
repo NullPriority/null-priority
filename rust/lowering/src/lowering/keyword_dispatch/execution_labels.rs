@@ -1,12 +1,12 @@
 use super::{AbilityDefinition, AbilityIR, AbilityKind, BTreeSet, Operation, caption, exact_span};
-use _np_rules_native::game::artifacts::continuous::{GrantedAbility, RecipientBinding};
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::continuous::{GrantedAbility, RecipientBinding};
+use np_card_program::artifacts::instruction::{
     DelayedScheduleTiming, MultipliedStat, MultiplyStatsTarget, NextCastSpellScope,
     StackCopySource, StackCopyTargetMode,
 };
-use _np_rules_native::game::artifacts::{ControllerRelation, RecipientRef, TriggerEvent};
-use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{ControllerRelation, RecipientRef, TriggerEvent};
+use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+use np_game_types::object::Zone;
 
 pub(super) fn reconcile(
     text: &str,
@@ -274,7 +274,7 @@ fn tiered_triple(text: &str, line: &str, ability: &AbilityDefinition, source: &A
 mod tests {
     use super::*;
     use crate::lowering::make_ability;
-    use _np_rules_native::game::artifacts::continuous::QualifiedContinuousModifier;
+    use np_card_program::artifacts::continuous::QualifiedContinuousModifier;
     use serde_json::json;
 
     #[test]
@@ -376,8 +376,8 @@ mod tests {
 
     #[test]
     fn triple_tier_is_bound_to_its_paid_mode_and_not_a_neighbor() {
-        use _np_rules_native::game::artifacts::cost::ModeManaPriceSpec;
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::cost::ModeManaPriceSpec;
+        use np_card_program::artifacts::{
             CostSpec, ManaCost, ModeDefinition, ModeId, TargetRequirement,
         };
         let text = "Tiered (Choose one additional cost.)\n• Push — {0} — Target creature gets +2/+2 until end of turn.\n• Surge — {6}{G} — Triple target creature's power and toughness until end of turn.";
@@ -444,8 +444,8 @@ mod tests {
 
     #[test]
     fn graveyard_caption_binds_receipt_scope_and_only_the_optional_payment_body() {
-        use _np_rules_native::game::artifacts::{CardType, ManaCost, ObjectPredicate};
-        use _np_rules_native::game::events::{Cardinality, Subscription};
+        use np_card_program::artifacts::{CardType, ManaCost, ObjectPredicate};
+        use np_card_program::event_spec::{Cardinality, Subscription};
         let source = AbilityIR {
             active_zone: "graveyard".into(),
             capability_dependencies: vec!["zone.return.triggered_self_graveyard_hand".into()],

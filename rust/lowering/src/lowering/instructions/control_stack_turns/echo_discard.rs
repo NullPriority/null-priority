@@ -1,10 +1,10 @@
 //! Checked discard price for the existing intervening-if echo subscription.
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys};
 use crate::lowering::predicates::lower_object_predicate_ext;
-use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
-use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
-use _np_rules_native::game::artifacts::{Operation, RecipientRef, TargetRequirement};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction::OptionalPaymentCost;
+use np_card_program::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
+use np_card_program::artifacts::{Operation, RecipientRef, TargetRequirement};
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower(

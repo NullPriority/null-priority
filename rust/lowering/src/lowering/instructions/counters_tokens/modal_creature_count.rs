@@ -36,14 +36,14 @@ pub(super) fn lower(
     if !matches!(&amount, AmountExpr::TargetPlayerBattlefieldCount { slot: 0, predicate }
         if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield],
             controller: ControllerRelation::ContextController,
-            types_all: vec![_np_rules_native::game::artifacts::CardType::Creature], ..Default::default() })
+            types_all: vec![np_card_program::artifacts::CardType::Creature], ..Default::default() })
     {
         return Err(fail());
     }
     let mut fixed = map.clone();
     fixed.insert("quantity".into(), Value::from(1));
     let definition = lower_fixed_token(ctx, &Value::Object(fixed))?;
-    if definition.card_types != [_np_rules_native::game::artifacts::CardType::Creature] {
+    if definition.card_types != [np_card_program::artifacts::CardType::Creature] {
         return Err(fail());
     }
     Ok(Operation::CreateTokenAmount {

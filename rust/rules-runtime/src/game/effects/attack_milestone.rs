@@ -10,29 +10,7 @@ use crate::game::scheduler::StackEntry;
 use crate::game::state::{State, Zone};
 use crate::game::wire::Error;
 
-pub(super) fn valid(catalog: &Catalog, ability: &AbilityDefinition) -> bool {
-    catalog.schema_version() == 6
-        && ability.instructions == [Operation::WinOnAttackTotals]
-        && ability.targets.is_empty()
-        && ability.target_groups.is_empty()
-        && !ability.has_mode_shape()
-        && ability.costs.is_none()
-        && matches!(
-            &ability.kind,
-            AbilityKind::Triggered {
-                event: TriggerEvent::SelfAttacked
-                    | TriggerEvent::Subscription(Subscription {
-                        source: SourceRoster::Battlefield,
-                        timing: Timing::Attack {
-                            subject: AttackSubject::Source
-                        },
-                        cardinality: Cardinality::EachMember,
-                        intervening: None,
-                        limit: None,
-                    }),
-            }
-        )
-}
+pub(super) use np_card_program::vocabulary::attack_milestone::valid;
 
 pub(super) fn threshold_met(state: &State, entry: &StackEntry) -> Result<bool, Error> {
     let TriggerContext::Attack {

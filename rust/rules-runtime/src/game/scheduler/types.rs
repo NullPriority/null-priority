@@ -18,82 +18,7 @@ use crate::game::sba::{CommanderZoneDecision, SbaContinuation};
 use crate::game::state::{GameResult, ObjectRef, SeatId, StackId};
 use crate::game::wire::{DecisionId, Target};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Step {
-    #[default]
-    Opening,
-    Untap,
-    Upkeep,
-    Draw,
-    PrecombatMain,
-    BeginningCombat,
-    DeclareAttackers,
-    DeclareBlockers,
-    CombatDamage,
-    EndCombat,
-    PostcombatMain,
-    End,
-    Cleanup,
-}
-
-impl Step {
-    /// Cursor into the ordinary turn steps. Re-entering a step reuses its
-    /// position and receives a new `step_occurrence`.
-    pub const fn phase_index(self) -> u8 {
-        match self {
-            Self::Opening | Self::Untap => 0,
-            Self::Upkeep => 1,
-            Self::Draw => 2,
-            Self::PrecombatMain => 3,
-            Self::BeginningCombat => 4,
-            Self::DeclareAttackers => 5,
-            Self::DeclareBlockers => 6,
-            Self::CombatDamage => 7,
-            Self::EndCombat => 8,
-            Self::PostcombatMain => 9,
-            Self::End => 10,
-            Self::Cleanup => 11,
-        }
-    }
-
-    pub const fn successor(self) -> Option<Self> {
-        Some(match self {
-            Self::Opening => Self::Untap,
-            Self::Untap => Self::Upkeep,
-            Self::Upkeep => Self::Draw,
-            Self::Draw => Self::PrecombatMain,
-            Self::PrecombatMain => Self::BeginningCombat,
-            Self::BeginningCombat => Self::DeclareAttackers,
-            Self::DeclareAttackers => Self::DeclareBlockers,
-            Self::DeclareBlockers => Self::CombatDamage,
-            Self::CombatDamage => Self::EndCombat,
-            Self::EndCombat => Self::PostcombatMain,
-            Self::PostcombatMain => Self::End,
-            Self::End => Self::Cleanup,
-            Self::Cleanup => return None,
-        })
-    }
-
-    pub const fn is_combat(self) -> bool {
-        matches!(
-            self,
-            Self::BeginningCombat
-                | Self::DeclareAttackers
-                | Self::DeclareBlockers
-                | Self::CombatDamage
-                | Self::EndCombat
-        )
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Direction {
-    #[default]
-    Forward,
-    Reverse,
-}
+pub use np_game_types::turn::{Direction, Step};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -124,13 +49,7 @@ pub struct ProgramRef {
     pub ability: Option<AbilityId>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackKind {
-    Spell,
-    ActivatedAbility,
-    TriggeredAbility,
-}
+pub use np_game_types::turn::StackKind;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

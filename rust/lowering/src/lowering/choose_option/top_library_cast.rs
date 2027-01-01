@@ -4,7 +4,7 @@ use crate::lowering::{
     context::{LoweringContext, LoweringResult, err},
     input::AbilityIR,
 };
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement, instruction::TopLibraryCast};
+use np_card_program::artifacts::{Operation, TargetRequirement, instruction::TopLibraryCast};
 use serde_json::{Value, json};
 
 pub(crate) fn plan(ability: &AbilityIR) -> Option<TopLibraryCast> {

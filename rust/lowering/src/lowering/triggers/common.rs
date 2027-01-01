@@ -1,10 +1,10 @@
 //! Shared JSON, clause, shell, subscription, and scalar/field parsing helpers for triggers.
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ManaValueFilter, ObjectPredicate};
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, Subscription, Timing, UsageLimit};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ManaValueFilter, ObjectPredicate};
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{Cardinality, InterveningCondition, SourceRoster, Subscription, Timing, UsageLimit};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;

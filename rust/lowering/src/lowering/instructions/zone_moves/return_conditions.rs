@@ -54,9 +54,9 @@ pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_re
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use np_card_program::artifacts::action_targets::TargetGroup;
     let fail = || err("ordered return requires its declared battlefield and own graveyard roles");
     let ability = require_ability(ctx)?;
     let destroy = is_destroy_then_optional_graveyard_return(&ability.effects);
@@ -100,7 +100,7 @@ pub(in crate::lowering::instructions) fn lower_battlefield_then_own_graveyard_re
 pub(super) fn lower_return_to_hand_draw(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    check: _np_rules_native::game::artifacts::instruction_path::ReturnToHandCheck,
+    check: np_card_program::artifacts::instruction_path::ReturnToHandCheck,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6
         || !is_spell_source(ctx)
@@ -139,7 +139,7 @@ pub(in crate::lowering::instructions) fn lower_optional_target_owner_reanimation
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "card", "controller", "tapped"])?;
     if ctx.schema_version < 6
@@ -171,8 +171,8 @@ pub(in crate::lowering::instructions) fn lower_optional_target_owner_reanimation
 }
 
 pub(super) fn graveyard_life_return(ctx: &LoweringContext<'_>, first: bool) -> bool {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{LifeGainScope, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{LifeGainScope, SourceRoster, Subscription, Timing};
     let scope = if first {
         LifeGainScope::FirstForController
     } else {
@@ -194,8 +194,8 @@ pub(super) fn paid_graveyard_combat_return(
     ctx: &LoweringContext<'_>,
     effect: &Map<String, Value>,
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
 
     ctx.current_instruction_index == Some(0)
         && ctx.instruction_child_depth == 1

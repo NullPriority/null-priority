@@ -31,20 +31,20 @@ pub(crate) mod scoped_damage;
 pub(crate) mod targeted_damage;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::{TargetGroupId, TargetRequirement};
-use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
-use _np_rules_native::game::artifacts::cost::CostSlotId;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::{TargetGroupId, TargetRequirement};
+use np_card_program::artifacts::allocated_damage::AllocatedDamage;
+use np_card_program::artifacts::cost::CostSlotId;
+use np_card_program::artifacts::instruction::{
     ChooseDamageSourceOutcome, ChooseDamageSourcePredicate, DamagePreventionMode,
     DamagePreventionSubject, Operation, RecipientRef,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef, EffectiveStat};
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, DamageBatch, LifeBatch};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::combat::creature_damage::CreatureDamageMode;
-use _np_rules_native::game::layers::Duration;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef, EffectiveStat};
+use np_card_program::artifacts::recipient::{CompanionGain, DamageBatch, LifeBatch};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_card_program::combat_spec::creature_damage::CreatureDamageMode;
+use np_card_program::layer_spec::Duration;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringResult,
@@ -105,7 +105,7 @@ pub(crate) fn implicit_combat_damage_target(
     ability: &crate::lowering::input::AbilityIR,
 ) -> Option<TargetRequirement> {
     use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
-    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    use np_card_program::artifacts::object_predicate::CombatStateFilter;
     let raw = serde_json::json!({
         "op":"attacker_blocker_burn_freeze_activate", "player":"$controller",
         "damage_amount":3,"version":1,
@@ -244,7 +244,7 @@ pub(super) fn lower_damage(
         return lower_targeted_damage_with_life_gain(ctx, map, targets, derivatives);
     }
     if map.contains_key("exact_damage_recipient_v1") {
-        use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+        use np_card_program::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
         let ability = require_ability(ctx)?;
         let raw = serde_json::json!({"op":"damage","amount":2,"exact_damage_recipient_v1":1,
             "source":"$source","target":"$context.target","target_kind":"$context.target_kind",
@@ -487,9 +487,9 @@ fn require_previous_controller(
 fn bound_boast_sacrifice_damage(
     ctx: &LoweringContext<'_>, amount: &Value, targets: &[TargetRequirement],
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
-    use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_card_program::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
     let ability = require_ability(ctx)?;
     if ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
         || ctx.current_mode.is_some() || targets != [TargetRequirement::AnyTarget]
@@ -505,7 +505,7 @@ fn bound_boast_sacrifice_damage(
         if term.operation == SelectedOperation::Sacrifice && term.access == PayerAccess::ControlledBattlefield
             && term.source_relation == SourceRelation::Another && term.count == 1
             && term.predicate.as_ref().is_some_and(|p| p == &ObjectPredicate {
-                zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                zones: vec![np_game_types::object::Zone::Battlefield],
                 types_any: vec![CardType::Artifact, CardType::Creature], ..Default::default()
             })))
 }
@@ -516,7 +516,7 @@ fn bound_damage_amount(
     use crate::lowering::quantities::paid_object_activation::{
         lower_verified_paid_object_amount, resolve_verified_activation_paid_slot,
     };
-    use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+    use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
     let ability = require_ability(ctx)?;
     let invalid = || err("unsupported damage amount authority or target");
     let amount = match raw.get("origin").and_then(Value::as_str) {
@@ -557,7 +557,7 @@ fn bound_damage_amount(
                     0 => amount,
                     2 if bound_boast_sacrifice_damage(ctx, raw, targets)? => AmountExpr::Adjusted {
                         expr:Box::new(amount),
-                        arithmetic:_np_rules_native::game::artifacts::quantity::AmountArithmetic {
+                        arithmetic:np_card_program::artifacts::quantity::AmountArithmetic {
                             offset:2, ..Default::default()
                         },
                     },
@@ -743,8 +743,8 @@ fn lower_damage_base(
             "permanent.enter" if ctx.has_capability("quantity_expression.public_query_effect_amount") => {
                 let count = lower_amount_with_bindings(&map["amount"], None, None, ctx.schema_version)?;
                 if !matches!(&count, AmountExpr::PublicQuery { quantity, .. }
-                    if quantity.domain == _np_rules_native::game::artifacts::quantity::QueryDomain::Battlefield
-                        && quantity.reduction == _np_rules_native::game::artifacts::quantity::QueryReduction::Count
+                    if quantity.domain == np_card_program::artifacts::quantity::QueryDomain::Battlefield
+                        && quantity.reduction == np_card_program::artifacts::quantity::QueryReduction::Count
                         && quantity.predicate.controller == ControllerRelation::ContextController
                         && quantity.predicate.subtypes_all.len() == 1)
                 {
@@ -811,7 +811,7 @@ fn lower_damage_base(
         let guarded_damage = matches!(targets, [TargetRequirement::AnyTarget])
             && ctx.instruction_path().is_some_and(|path| path.root() == 0 && matches!(
                 path.children(), [child] if child.slot == 0
-                    && child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then))
+                    && child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Then))
             && matches!(ab.effects.as_slice(), [guard, hit]
                 if guard.get("op").and_then(Value::as_str) == Some("apply_if_public_condition")
                     && guard.pointer("/condition/kind").and_then(Value::as_str) == Some("controller_creature_numeric_exists")
@@ -944,8 +944,8 @@ fn lower_damage_base(
         {
             return Err(err("block counterpart damage requires a sealed per-pair trigger"));
         }
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::{Subscription, Timing};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::{Subscription, Timing};
         if !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
             Some(AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(Subscription {
@@ -1020,7 +1020,7 @@ fn lower_damage_base(
         && is_spell_source(ctx) && is_creature_target_list(targets)
         && ctx.current_instruction_index == Some(0)
         && ctx.instruction_path().is_some_and(|path| matches!(path.children(), [child]
-            if child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then
+            if child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Then
                 && child.slot == 1))
         && has_all_caps(ctx, &["resolution.effect.public_same_target_self_replacement",
             "resolution.effect.public_condition", "damage.source.stack_current_or_lki",
@@ -1104,7 +1104,7 @@ fn lower_damage_base(
             && ctx.has_capability("cost.sacrifice.fixed_source_resolution")
             && ctx.current_instruction_index == Some(0)
             && ctx.instruction_path().is_some_and(|path| matches!(path.children(), [child]
-                if child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then
+                if child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Then
                     && child.slot == 0))
             && let [offer] = require_ability(ctx)?.effects.as_slice()
             && offer.get("player").and_then(Value::as_str) == Some("$controller")
@@ -1184,7 +1184,7 @@ fn lower_damage_base(
         && ability.event == "activate"
         && ability.active_zone == "hand"
     {
-        use _np_rules_native::game::artifacts::CombatStateFilter;
+        use np_card_program::artifacts::CombatStateFilter;
         let combat = ctx.has_capability("state_query.permanent.public_state_predicate");
         let target_ok = match targets {
             [TargetRequirement::AnyTarget] => !combat && has_all_caps(ctx, &[
@@ -1220,7 +1220,7 @@ fn lower_damage_base(
             && matches!(targets, [TargetRequirement::Creature])
             && ctx.has_capability("quantity_expression.public_query_effect_amount")
         {
-            use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryReduction};
+            use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryReduction};
             let amount = lower_amount_with_bindings(&map["amount"], None, None, ctx.schema_version)?;
             if matches!(&amount, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
                 if quantity.domain == QueryDomain::Battlefield
@@ -1454,10 +1454,10 @@ fn lower_damage_batch_base(
         && has_all_caps(ctx, &["permanent.designation.monstrous",
             "trigger.event.normalized_permanent_designation", "damage.batch.fixed_set"])
         && matches!(crate::lowering::triggers::lower_trigger(ctx, require_ability(ctx)?),
-            Ok(Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                    _np_rules_native::game::events::Subscription {
-                        timing: _np_rules_native::game::events::Timing::SelfBecameMonstrous, ..
+            Ok(Some(np_card_program::artifacts::AbilityKind::Triggered {
+                event: np_card_program::artifacts::TriggerEvent::Subscription(
+                    np_card_program::event_spec::Subscription {
+                        timing: np_card_program::event_spec::Timing::SelfBecameMonstrous, ..
                     }),
             })));
     let qualified_graveyard_source = v6
@@ -1479,7 +1479,7 @@ fn lower_damage_batch_base(
     if let Some(outer) = map.get("amount").and_then(Value::as_object)
         && str_field(outer, "kind") == Some("per_player_public_query_damage_amount")
     {
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction};
+        use np_card_program::artifacts::quantity::{QueryDomain, QueryReduction};
         require_exact_keys(map, &["op", "source", "amount", "groups"])?;
         require_exact_keys(outer, &["amount", "kind", "relation", "schema_version"])?;
         let relation = req_str(outer, "relation")?;
@@ -1576,7 +1576,7 @@ fn lower_damage_batch_base(
                     vec![RecipientRef::Battlefield {
                         predicate: ObjectPredicate {
                             zones: vec![Zone::Battlefield],
-                            controller_seat: Some(_np_rules_native::game::artifacts::ControllerSeatBinding::DefendingPlayer),
+                            controller_seat: Some(np_card_program::artifacts::ControllerSeatBinding::DefendingPlayer),
                             types_all: vec![CardType::Creature],
                             ..Default::default()
                         },
@@ -2019,7 +2019,7 @@ pub(super) fn lower_creature_power_damage(
                 CreaturePowerDamageExtSpec, PowerDamageKind, PowerDamageSourceRef,
                 PowerDamageTargetRef, TargetedPowerDamageSpec, parse_creature_power_damage_ext_v6,
             };
-            use _np_rules_native::game::artifacts::instruction::PowerDamageParticipantRef;
+            use np_card_program::artifacts::instruction::PowerDamageParticipantRef;
 
             // The extension parser verifies the exact v4 reverse bite (including
             // null source LKI). It is valid only immediately after the forward hit.
@@ -2560,7 +2560,7 @@ fn lower_life_base(
     if ctx.schema_version >= 6 && targets.is_empty() && ctx.current_instruction_index == Some(1)
         && equipped_hand_pair(ctx)? && require_ability(ctx)?.effects[1].as_object() == Some(map)
     {
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+        use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
         return Ok(Operation::GainLifeAmount {
             amount: AmountExpr::PublicQuery {
                 quantity: QueryQuantity {
@@ -2615,7 +2615,7 @@ fn lower_life_base(
             "binding_id":null,"coefficient":1,"history_fact":null,"characteristic":"mana_value"
         }))
     {
-        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
         require_exact_keys(map, &["op", "player", "delta"])?;
         let ability = require_ability(ctx)?;
         if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.instruction_child_depth != 0
@@ -2882,7 +2882,7 @@ fn lower_lose_life_base(
             batch: LifeBatch {
                 amount: AmountExpr::FractionOfSubject {
                     divisor: 3,
-                    rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Up,
+                    rounding: np_card_program::artifacts::quantity::RoundingMode::Up,
                 },
                 losers: RecipientRef::AllPlayers,
                 gain: CompanionGain::None,
@@ -2893,7 +2893,7 @@ fn lower_lose_life_base(
     if let Some(per_player) = map.get("amount").and_then(Value::as_object)
         && str_field(per_player, "kind") == Some("per_player_public_query_life_loss_amount")
     {
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction};
+        use np_card_program::artifacts::quantity::{QueryDomain, QueryReduction};
         require_exact_keys(map, &["op", "scope", "amount"])?;
         require_exact_keys(per_player, &["kind", "schema_version", "relation", "amount"])?;
         if !targets.is_empty() || ability.target_schema.is_some()
@@ -3038,8 +3038,8 @@ fn lower_lose_life_base(
                 || ability.event != "card.discarded.opponent_effect.self"
                 || !ctx.has_capability("life.change.effect")
                 || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
-                    Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                        event: _np_rules_native::game::artifacts::TriggerEvent::SelfDiscardedByOpponentEffect,
+                    Some(np_card_program::artifacts::AbilityKind::Triggered {
+                        event: np_card_program::artifacts::TriggerEvent::SelfDiscardedByOpponentEffect,
                     }))
             {
                 return Err(err("causing-player loss requires one exact opposing-effect discard receipt"));
@@ -3192,10 +3192,10 @@ fn lower_life_batch_base(
         && str_field(map, "op") == Some("lose_life_each_opponent")
         && ctx.has_capability("life.change.effect")
         && matches!(crate::lowering::triggers::lower_trigger(ctx, require_ability(ctx)?)?,
-            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                event: _np_rules_native::game::artifacts::TriggerEvent::Subscriptions(subscriptions),
+            Some(np_card_program::artifacts::AbilityKind::Triggered {
+                event: np_card_program::artifacts::TriggerEvent::Subscriptions(subscriptions),
             }) if subscriptions.len() == 2 && subscriptions.iter().any(|sub| matches!(
-                sub.timing, _np_rules_native::game::events::Timing::Sacrificed { token: Some(true), .. }
+                sub.timing, np_card_program::event_spec::Timing::Sacrificed { token: Some(true), .. }
             )));
     if !token_v6 {
         require_resolving_source(ctx, ctx.schema_version >= 6, ctx.schema_version >= 6)?;
@@ -3376,10 +3376,10 @@ fn lower_draw_base(
             crate::lowering::triggers::combat::declared_attack_draw::lower_declaration_draw(
                 ctx.schema_version, ability,
             )?,
-            Some(_np_rules_native::game::artifacts::TriggerEvent::Subscription(sub))
-                if matches!(sub.timing, _np_rules_native::game::events::Timing::Attack {
-                    subject: _np_rules_native::game::events::AttackSubject::PlayerAttacks {
-                        attacker: _np_rules_native::game::events::PlayerAttackedAttacker::Opponent, min_attackers: 2,
+            Some(np_card_program::artifacts::TriggerEvent::Subscription(sub))
+                if matches!(sub.timing, np_card_program::event_spec::Timing::Attack {
+                    subject: np_card_program::event_spec::AttackSubject::PlayerAttacks {
+                        attacker: np_card_program::event_spec::PlayerAttackedAttacker::Opponent, min_attackers: 2,
                     },
                 })
         )
@@ -3466,7 +3466,7 @@ fn lower_draw_base(
             && matches!(
                 crate::lowering::triggers::combat::becomes_blocked::classify_becomes_blocked_by(
                     ctx.schema_version, ability,
-                )?, Some(_np_rules_native::game::events::Timing::BecomesBlockedBy {
+                )?, Some(np_card_program::event_spec::Timing::BecomesBlockedBy {
                     blocker: Some(predicate)
                 }) if predicate == creature
             )
@@ -3578,7 +3578,9 @@ fn lower_draw_base(
     }
 
     if str_field(map, "player") == Some("$context.controller") {
-        use _np_rules_native::game::{artifacts::AbilityKind, events::{Timing, ZoneTiming}};
+        use np_card_program::artifacts::AbilityKind;
+        use np_card_program::event_spec::Timing;
+        use np_card_program::event_spec::ZoneTiming;
         let ability = require_ability(ctx)?;
         if ctx.schema_version < 6 || !has_private || !targets.is_empty()
             || ability.target_schema.is_some()
@@ -3986,9 +3988,9 @@ mod tests {
         assert_eq!(lower(&ability, 0).unwrap(), Operation::LockControllerLifeTotalUntilEndOfTurn);
         assert!(matches!(lower(&ability, 1).unwrap(), Operation::ModifySelection { predicate, modifier }
             if predicate.zones == [Zone::Battlefield]
-                && predicate.controller == _np_rules_native::game::artifacts::ControllerRelation::ContextController
-                && modifier.keywords.contains(&_np_rules_native::game::artifacts::Keyword::Hexproof)
-                && modifier.keywords.contains(&_np_rules_native::game::artifacts::Keyword::Indestructible)));
+                && predicate.controller == np_card_program::artifacts::ControllerRelation::ContextController
+                && modifier.keywords.contains(&np_card_program::artifacts::Keyword::Hexproof)
+                && modifier.keywords.contains(&np_card_program::artifacts::Keyword::Indestructible)));
         ability.effects[1]["predicate"]["state_predicate"] = Value::Null;
         assert_eq!(lower(&ability, 0).unwrap(), Operation::LockControllerLifeTotalUntilEndOfTurn);
         ability.effects[1]["predicate"]["state_predicate"] = json!({"attacking":true});
@@ -4354,11 +4356,11 @@ mod tests {
             Operation::ChooseDamageSource {
                 prompt: "Choose the source whose damage will be prevented.".to_string(),
                 source_predicate:
-                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourcePredicate::SourceEntryDesignation {
+                    np_card_program::artifacts::instruction::ChooseDamageSourcePredicate::SourceEntryDesignation {
                         designation: "color".to_string(),
                     },
                 outcome:
-                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
+                    np_card_program::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
                         subject: DamagePreventionSubject::Controller,
                         mode: DamagePreventionMode::NextInstance,
                         duration: Some(Duration::UntilEndOfTurn),
@@ -4407,7 +4409,7 @@ mod tests {
             amt_op,
             Operation::ChooseDamageSource {
                 outcome:
-                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
+                    np_card_program::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
                         subject: DamagePreventionSubject::Target { slot: 0 },
                         mode: DamagePreventionMode::Amount {
                             amount: AmountExpr::Fixed(3),
@@ -4459,7 +4461,7 @@ mod tests {
             rd_op,
             Operation::ChooseDamageSource {
                 outcome:
-                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Redirection {
+                    np_card_program::artifacts::instruction::ChooseDamageSourceOutcome::Redirection {
                         subject: DamagePreventionSubject::Controller,
                         destination: DamagePreventionSubject::Target { slot: 0 },
                         duration: Some(Duration::UntilEndOfTurn),
@@ -4861,7 +4863,7 @@ mod tests {
 
     #[test]
     fn lower_lose_life_half_quantity_covers_all_player_bindings() {
-        use _np_rules_native::game::artifacts::quantity::RoundingMode;
+        use np_card_program::artifacts::quantity::RoundingMode;
         let mut derivs = Vec::new();
         let half_up = json!({
             "kind": "half_quantity",
@@ -5524,7 +5526,7 @@ mod tests {
 
     #[test]
     fn same_target_damage_only_follows_the_first_hit_in_the_true_branch() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (rec, mut prog) = life_ctx_data(Some("{5}{R}"), "resolve", "stack");
         let ab = &mut prog.abilities[0];
         ab.capability_dependencies = [
@@ -5546,7 +5548,7 @@ mod tests {
 
     #[test]
     fn damaged_player_followup_is_only_available_on_the_paid_sacrifice_arm() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (rec, mut prog) = life_ctx_data(None, "damage.dealt.self", "battlefield");
         let ab = &mut prog.abilities[0];
         ab.capability_dependencies = [
@@ -5814,7 +5816,7 @@ mod tests {
 
     #[test]
     fn conditional_damage_preserves_unpreventable_flag_only_for_its_bound_child() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (rec, mut prog) = life_ctx_data(Some("{3}{R}{R}"), "resolve", "stack");
         prog.abilities[0].capability_dependencies = vec![
             "resolution.effect.public_same_target_self_replacement".into(),

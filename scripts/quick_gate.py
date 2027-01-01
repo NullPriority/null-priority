@@ -60,10 +60,7 @@ _GENERATED_CHECK_ALIASES = frozenset(
 
 
 _RUST_TRIGGER_PREFIXES = (
-    "rust/rules-runtime/",
-    "rust/python/",
-    "rust/lowering/",
-    "rust/migration/",
+    "rust/",
     "xtask/",
 )
 _RUST_TRIGGER_PATHS = frozenset({
@@ -74,12 +71,17 @@ _RUST_TRIGGER_PATHS = frozenset({
 })
 _NATIVE_GAME_TRIGGER_PREFIXES = (
     ".agents/skills/native-migration/assets/",
+    "rust/mana/",
+    "rust/game-types/",
+    "rust/card-program/",
     "rust/rules-runtime/src/game/",
     "rust/rules-runtime/tests/game_",
     "scripts/native_pack/",
 )
 _LOWERING_TRIGGER_PREFIXES = (
     "rust/lowering/",
+    "rust/game-types/",
+    "rust/card-program/",
 )
 _LOWERING_TRIGGER_PATHS = frozenset({
     "Cargo.toml",
@@ -270,13 +272,34 @@ def _base_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
 def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     python_manifest = "rust/python/Cargo.toml"
     steps = []
-    if any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS for path in paths):
+    workspace_changed = any(path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}
+                            for path in paths)
+    cargo_paths = tuple(path for path in paths if path.endswith((".rs", "/Cargo.toml"))
+                        or path in _RUST_TRIGGER_PATHS or path.startswith("xtask/"))
+    shared_types_changed = any(path.startswith("rust/game-types/") for path in cargo_paths)
+    card_program_changed = any(path.startswith("rust/card-program/") for path in cargo_paths)
+    broad_consumers = workspace_changed or shared_types_changed or card_program_changed
+    if any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS
+           for path in cargo_paths):
         steps.extend((
             QuickStep("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
             QuickStep("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
+            QuickStep("rust-architecture", ("cargo", "run", "--locked", "-p", "xtask", "--", "arch")),
+            QuickStep("rust-mana", ("cargo", "test", "--locked", "-p", "np-mana")),
+            QuickStep("rust-game-types", ("cargo", "test", "--locked", "-p", "np-game-types")),
             QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
         ))
+    if broad_consumers:
+        steps.append(QuickStep("rust-card-program", (
+            "cargo", "test", "--locked", "-p", "np-card-program",
+        )))
+    if broad_consumers or any(path.startswith((
+        "rust/lowering/", "rust/rules-runtime/", "rust/engine-conformance/",
+    )) for path in paths):
+        steps.append(QuickStep("rust-engine-conformance", (
+            "cargo", "test", "--locked", "-p", "np-engine-conformance",
+        )))
     if any(path.startswith(_LOWERING_TRIGGER_PREFIXES) or path in _LOWERING_TRIGGER_PATHS for path in paths):
         steps.extend((
             QuickStep("rust-lowering-lib", (
@@ -314,6 +337,10 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
                 "cargo", "check", "--locked", "--manifest-path", python_manifest,
                 "--no-default-features", "--features", "native-game", "--lib",
             )),
+            QuickStep("rust-native-game-doc", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--doc",
+            )),
         ))
     if any(
         path in _NATIVE_RECORD_TRIGGER_PATHS or path.startswith("rust/game-api/src/native_record/")
@@ -327,6 +354,49 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
         steps.append(QuickStep("rust-native-profile", (
             "cargo", "check", "--locked", "-p", "np-rules-native",
             "--no-default-features", "--features", "native-profile", "--bin", "np_native",
+        )))
+    if any(path in {
+        "rust/migration/build_native.py",
+        "rust/migration/test_build_native.py",
+        ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
+        "scripts/ci_native.py",
+    } for path in paths):
+        steps.append(QuickStep("rust-build-tooling", (
+            python, "-m", "unittest", "rust.migration.test_build_native",
+        )))
+    # These consumers have independent contracts that a runtime-only test cannot cover.
+    # Keep their build/test selection narrow while every Rust change checks the graph.
+    consumer_checks = (
+        ("rust/ai/", "rust-ai", ("cargo", "test", "--locked", "-p", "np-ai")),
+        ("rust/sim/", "rust-sim", ("cargo", "test", "--locked", "-p", "np-sim")),
+        ("rust/browser-runtime/", "rust-browser", (
+            "cargo", "check", "--locked", "-p", "np-browser-rules",
+            "--all-features", "--target", "wasm32-unknown-unknown",
+        )),
+        ("rust/game-api/python-host/", "rust-python-host", (
+            "cargo", "check", "--locked", "-p", "null-priority-python-host",
+        )),
+        ("rust/game-api/bench-pyo3/", "rust-pyo3-benchmark", (
+            "cargo", "check", "--locked", "-p", "null-priority-pyo3-poc",
+        )),
+        ("xtask/", "rust-tooling", ("cargo", "test", "--locked", "-p", "xtask")),
+    )
+    for prefix, name, command in consumer_checks:
+        if broad_consumers or any(path.startswith(prefix) for path in cargo_paths):
+            steps.append(QuickStep(name, command))
+    if broad_consumers or any(path.startswith((
+        "rust/game-api/src/", "rust/game-api/tests/", "rust/game-api/examples/",
+    )) or path == "rust/game-api/Cargo.toml" for path in cargo_paths):
+        # This includes native_record, so avoid scheduling that binary a second time.
+        steps = [step for step in steps if step.name != "rust-native-record"]
+        steps.append(QuickStep("rust-game-api", (
+            "cargo", "test", "--locked", "-p", "null-priority-game-api",
+            "--features", "native-game", "--lib", "--tests", "--examples",
+        )))
+    elif any(path.startswith("rust/mana/") for path in cargo_paths):
+        steps.append(QuickStep("rust-game-api-mana", (
+            "cargo", "test", "--locked", "-p", "null-priority-game-api",
+            "--features", "native-game", "--test", "step_mana",
         )))
     return steps
 
@@ -565,6 +635,9 @@ def _run(plan: dict) -> int:
     database = Path(plan["database"])
     database.parent.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
+    # Match native CI for large typed fixture/snapshot libtest workers.
+    # Preserve an explicitly selected stack size for local diagnosis.
+    environment.setdefault("RUST_MIN_STACK", "16777216")
     # Only the generated-owner-plan child owns these pre-corpus step outputs.
     owner_output = environment.pop("GITHUB_OUTPUT", None) if plan.get("phase", "normal") == "pre-corpus" else None
     environment["MTG_CARD_DB"] = str(database)

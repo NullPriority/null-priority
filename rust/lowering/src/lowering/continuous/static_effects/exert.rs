@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::ExertAsAttacksSpec;
+use np_card_program::artifacts::ExertAsAttacksSpec;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_str, exact_u64, has_exact_keys,

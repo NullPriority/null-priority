@@ -2,15 +2,24 @@
 
 use serde_json::{Map, Value, json};
 
-use _np_rules_native::game::{
-    artifacts::{
-        ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
-        ActivationTiming, CardType, DevourMultiplier, DevourQuality, EntryRule, ManaColor,
-        ManaColorDomain, ManaCost, ManaOutput, ObjectPredicate, StackAbilityKind,
-        TargetRequirement,
-    },
-    state::Zone,
-};
+use np_card_program::artifacts::ActivationAccess;
+use np_card_program::artifacts::ActivationCost;
+use np_card_program::artifacts::ActivationRequirements;
+use np_card_program::artifacts::ActivationResult;
+use np_card_program::artifacts::ActivationSpec;
+use np_card_program::artifacts::ActivationTiming;
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::DevourMultiplier;
+use np_card_program::artifacts::DevourQuality;
+use np_card_program::artifacts::EntryRule;
+use np_card_program::artifacts::ManaColor;
+use np_card_program::artifacts::ManaColorDomain;
+use np_card_program::artifacts::ManaCost;
+use np_card_program::artifacts::ManaOutput;
+use np_card_program::artifacts::ObjectPredicate;
+use np_card_program::artifacts::StackAbilityKind;
+use np_card_program::artifacts::TargetRequirement;
+use np_game_types::object::Zone;
 use np_lowering::lowering::activations::mana::non_tap_mana_tap_free::{
     TapFreeManaOutput, TapFreeManaSpec, TapFreeSacrificeManaSpec, parse_tap_free_mana_ability,
 };

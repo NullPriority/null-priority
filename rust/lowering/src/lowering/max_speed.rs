@@ -1,7 +1,7 @@
 //! Binds a current Max Speed fragment to exactly one printed child.
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::AbilityKind;
+use np_card_program::artifacts::AbilityKind;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -137,7 +137,7 @@ pub(super) fn verify_child_scope(
     child: &AbilityIR,
     kind: Option<&AbilityKind>,
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::quantity::PublicCondition;
     let Some(line) = child.source_line() else {
         return Ok(false);
     };
@@ -343,7 +343,7 @@ mod tests {
         let AbilityKind::QualifiedContinuous { modifier } = &mut native else {
             panic!("expected a continuous effect")
         };
-        modifier.condition = Some(_np_rules_native::game::artifacts::quantity::PublicCondition::ControllerMoreLifeThanOpponent);
+        modifier.condition = Some(np_card_program::artifacts::quantity::PublicCondition::ControllerMoreLifeThanOpponent);
         assert!(verify_child_scope(&ctx, &broken, Some(&native)).is_err());
     }
 

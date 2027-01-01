@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{ConniveCardRef, ConnivePlayerRef, Operation};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{ConniveCardRef, ConnivePlayerRef, Operation};
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 use crate::lowering::targets::is_permanent_target_list;
@@ -34,8 +34,8 @@ pub(crate) fn lower_equipped_combat_connive(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::AbilityKind;
-    use _np_rules_native::game::events::Timing;
+    use np_card_program::artifacts::AbilityKind;
+    use np_card_program::event_spec::Timing;
     let invalid = || err("Equipped combat connive must use the exact wearer and committed damage");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
@@ -66,9 +66,9 @@ pub(crate) fn lower_first_surveil_damage_and_life(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, RecipientRef, quantity::AmountExpr,
+    use np_card_program::artifacts::{AbilityKind, RecipientRef, quantity::AmountExpr,
         recipient::DamageBatch};
-    use _np_rules_native::game::events::{LibraryTiming, Timing};
+    use np_card_program::event_spec::{LibraryTiming, Timing};
     let invalid = || err("First surveil damage and life requires the exact resolving controller occurrence");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     if ctx.instruction_child_depth != 0 || ctx.current_mode.is_some() || !targets.is_empty()

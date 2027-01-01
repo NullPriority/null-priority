@@ -2,11 +2,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost, TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
+use np_card_program::artifacts::{ManaColor, ManaCost, TokenDefinition};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, exact_keys as has_exact_keys, exact_str, exact_u64,

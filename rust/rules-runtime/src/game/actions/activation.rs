@@ -1,5 +1,6 @@
 //! Battlefield activations use one admission, payment and stack path.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::collections::BTreeSet;
 
 use super::funding::{FundingGroup, FundingStep};

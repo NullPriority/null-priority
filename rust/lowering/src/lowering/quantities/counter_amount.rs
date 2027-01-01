@@ -70,14 +70,15 @@ use crate::lowering::context::{
 };
 use crate::lowering::predicates::parse_card_type;
 use crate::lowering::quantities::{amount_binding_id, lower_amount_with_bindings, lower_counter_kind};
-use _np_rules_native::game::artifacts::cost::CostSlotId;
-use _np_rules_native::game::artifacts::instruction::{CounterKind, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::cost::CostSlotId;
+use np_card_program::artifacts::instruction::{CounterKind, RecipientRef};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
     QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::state::{PlayerCounterName, Zone};
+use np_game_types::counter::PlayerCounterName;
+use np_game_types::object::Zone;
 
 /// Exact sentinel string emitted for Woodland Champion's matched arrival count.
 pub(crate) const MATCHED_ARRIVAL_COUNT_SENTINEL: &str = "$event.matched_arrival_count";
@@ -1329,7 +1330,7 @@ pub(crate) fn plan_place_counters_on_set_amount(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::quantity::{BoundAmountRef, EffectiveStat};
+    use np_card_program::artifacts::quantity::{BoundAmountRef, EffectiveStat};
     use serde_json::json;
 
     #[test]
@@ -1984,8 +1985,8 @@ mod tests {
 
     #[test]
     fn batch5a_public_query_graveyard_cards_plan_source_counters_amount() {
-        use _np_rules_native::game::artifacts::CardType;
-        use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, ZoneScope};
+        use np_card_program::artifacts::CardType;
+        use np_card_program::artifacts::quantity::{AmountArithmetic, ZoneScope};
 
         // Moldgraf Millipede (48edac92-0dd8-4274-bf1b-122243770540)
         let moldgraf = json!({
@@ -2290,7 +2291,7 @@ mod tests {
 
     #[test]
     fn history_count_new_turn_metric_variants_lower() {
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::CardType;
 
         let cases: [(&str, &str, &str, Vec<&str>, Vec<&str>, Vec<&str>, TurnMetric); 10] = [
             (

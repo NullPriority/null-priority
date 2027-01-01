@@ -1,10 +1,10 @@
 //! Trusted cast-event adapters for fixed bodies over committed public facts.
 use crate::lowering::context::{LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::{CounterKind, Operation, TriggerEvent};
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::{CounterKind, Operation, TriggerEvent};
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
 use serde_json::json;
 
 pub(in crate::lowering) fn lower(

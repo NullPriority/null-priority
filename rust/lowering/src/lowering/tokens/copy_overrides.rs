@@ -5,16 +5,16 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     CopySpecOrigin,
     Operation,
     TokenCleanup,
     TokenCopyException,
     TokenKeywordDuration,
 };
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor, TokenDefinition};
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::{CardType, Keyword, ManaColor, TokenDefinition};
 
 use crate::lowering::context::{
     LoweringContext,
@@ -711,7 +711,7 @@ pub(crate) fn lower_copy_quantity(qty: &Value, schema_version: u16) -> LoweringR
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::{CardType, Keyword};
+    use np_card_program::artifacts::{CardType, Keyword};
     use serde_json::json;
 
     fn test_record_program(

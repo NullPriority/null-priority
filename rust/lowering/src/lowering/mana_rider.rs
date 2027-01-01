@@ -24,10 +24,10 @@ use super::context::{
     is_version_one,
 };
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::mana_rider::{
+use np_card_program::artifacts::mana_rider::{
     ControllerTapManaFilter, ImmediateManaRider, ManaRiderScope, ManaRiderSubject, TriggeredManaOutput,
 };
-use _np_rules_native::game::artifacts::{AbilityKind, ManaBundle, ManaColor};
+use np_card_program::artifacts::{AbilityKind, ManaBundle, ManaColor};
 
 const COLOR_SYMBOLS: [(&str, ManaColor); 6] = [
     ("W", ManaColor::White),

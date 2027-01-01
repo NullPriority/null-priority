@@ -3,22 +3,22 @@ use serde_json::Value;
 use super::super::context::LoweringContext;
 use super::super::input::AbilityIR;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, HandSizeScope, Keyword, ManaColor};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, HandSizeScope, Keyword, ManaColor};
+use np_card_program::artifacts::continuous::{
     AttachedFormChange, GrantedAbility, HexproofQuality, QualifiedContinuousModifier,
     RecipientBinding, RecipientQuantityKind,
 };
-use _np_rules_native::game::artifacts::entry::BasicLandType;
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::entry::BasicLandType;
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ObjectPredicate, ObjectStatePredicate, PowerBound,
 };
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryReduction,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_ATTACHED_FIXED, CAP_BASIC_LAND_TYPE_ADDITION, CAP_BASIC_LAND_TYPE_CREATURE_ADDITION,
@@ -625,7 +625,7 @@ fn zero_cycling_alternatives_do_not_lower_as_unconditional_reductions() {
 
 #[test]
 fn current_attack_permissions_preserve_subject_and_reject_riders() {
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
     let (rec, prog) = test_record_and_program("Creature", "");
     let ctx = LoweringContext::new(&rec, &prog, 6);
     let mut ability = base_ability("combat.attack.permission", "battlefield", "test",
@@ -2244,7 +2244,7 @@ fn lowers_pure_subtype_stat_anthem_and_rejects_keyword_grant() {
 
 #[test]
 fn controller_turn_hexproof_pair_requires_both_exact_source_roles() {
-    use _np_rules_native::game::artifacts::PlayerTargetProtection;
+    use np_card_program::artifacts::PlayerTargetProtection;
     let (record, program) = test_record_and_program("Creature", "");
     let ctx = LoweringContext::new(&record, &program, 6);
     let mut ability = base_ability(EVENT_EVALUATE, "battlefield",
@@ -2890,8 +2890,8 @@ fn self_creature_and_aura_bonus_preserves_both_counts_and_refuses_foreign_auras(
 
 #[test]
 fn dynamic_bushido_lowers_current_attackers_and_refuses_fixed_amount() {
-    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead};
+    use np_card_program::artifacts::object_predicate::CombatStateFilter;
+    use np_card_program::artifacts::quantity::{AmountExpr, ObjectRead};
     let (record, program) = test_record_and_program("Legendary Creature — Human Samurai", "");
     let ctx = LoweringContext::new(&record, &program, 6);
     let mut ability = base_ability(EVENT_CONTINUOUS, "battlefield", "attacking-creature-count-bushido-v1", &[CAP_BUSHIDO]);
@@ -2902,7 +2902,7 @@ fn dynamic_bushido_lowers_current_attackers_and_refuses_fixed_amount() {
         }},
     })];
     let effects = lower_printed_combat_keyword_triggers(&ctx, &ability).unwrap().unwrap();
-    let [_np_rules_native::game::artifacts::Operation::ModifySourceDynamic { power, toughness, keywords }] = effects[0].3.as_slice()
+    let [np_card_program::artifacts::Operation::ModifySourceDynamic { power, toughness, keywords }] = effects[0].3.as_slice()
         else { panic!("expected live combat amount"); };
     assert!(matches!(power, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
         if quantity.predicate.combat_state == Some(CombatStateFilter::Attacking)));
@@ -3283,7 +3283,7 @@ fn lowers_shared_creature_type_anthem_global_and_attached() {
 
 #[test]
 fn lowers_all_five_exact_legendary_banding_grants() {
-    use _np_rules_native::game::combat::BandQuality;
+    use np_card_program::combat_spec::BandQuality;
     let (record, program) = test_record_and_program("Land", "White legendary creatures you control have bands with other legendary creatures.");
     let ctx = LoweringContext::new(&record, &program, 6);
     for (symbol, color) in [
@@ -6450,7 +6450,7 @@ fn lowers_thorin_subtype_only_live_quantity_anthem() {
 
 #[test]
 fn doubled_public_definitions_admit_stable_domain_hand_and_graveyard_spell_counts() {
-    use _np_rules_native::game::artifacts::quantity::ZoneScope;
+    use np_card_program::artifacts::quantity::ZoneScope;
     let (rec,prog) = test_record_and_program("Creature", "");
     let lower = |query:Value, reduction:&str, version, multiplier| {
         let mut a = base_ability(EVENT_CONTINUOUS,"all","continuous-query-power-toughness-definition-v1",&[CAP_PT_DEF]);

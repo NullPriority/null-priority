@@ -1,16 +1,16 @@
 //! Exact keyword closure for authenticated rule results and occurrence observers.
 
 use super::{AbilityDefinition, AbilityIR, AbilityKind, BTreeSet, Operation, exact_span};
-use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationResult, ActivationTiming};
-use _np_rules_native::game::artifacts::cast_permissions::CastPermission;
-use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::activation::{ActivationAccess, ActivationResult, ActivationTiming};
+use np_card_program::artifacts::cast_permissions::CastPermission;
+use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use np_card_program::artifacts::{
     CardType, ControllerRelation, CounterKind, ObjectPredicate, RecipientBinding, TargetRequirement, TriggerEvent,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::events::LibraryTiming;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::event_spec::LibraryTiming;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 pub(super) fn reconcile(
     text: &str, line: &str, ability: &AbilityDefinition, source: &AbilityIR,
@@ -104,8 +104,8 @@ fn explore_observer(_line: &str, ability: &AbilityDefinition, source: &AbilityIR
 }
 
 fn connive_observer(line: &str, ability: &AbilityDefinition, source: &AbilityIR) -> bool {
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::trigger::PlayerRelation;
+    use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
     line == "Whenever a creature you control connives, put a +1/+1 counter on each Villain you control."
         && source.template_id() == Some("controlled-creature-connive-counter-each-villain-v1")
         && source.has_capability("trigger.connive.controlled_creature_counters_each_villain")
@@ -137,7 +137,7 @@ mod tests {
             "capability_dependencies":["card.preparation.target_creature","target.revalidate_resolution"],
             "effects":[{"op":"target_creature_become_prepared","card":"$target.0"}]
         })).unwrap();
-        let activation: _np_rules_native::game::artifacts::ActivationSpec = serde_json::from_value(json!({
+        let activation: np_card_program::artifacts::ActivationSpec = serde_json::from_value(json!({
             "timing":"priority", "cost":{"mana":{"generic":3,"colored":[0,0,0,0,0,0]},
                 "tap_source":true,"sacrifice_source":false}, "result":{"kind":"stack"}
         })).unwrap();

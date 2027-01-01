@@ -1,6 +1,6 @@
 //! Closed choices and modes that select a public creature set at resolution.
 use super::*;
-use _np_rules_native::game::artifacts::object_predicate::{ManaValueFilter, ObjectPredicate};
+use np_card_program::artifacts::object_predicate::{ManaValueFilter, ObjectPredicate};
 
 pub(crate) fn lower_parity_exile(
     ctx: &LoweringContext<'_>,
@@ -46,7 +46,7 @@ pub(crate) fn lower_parity_exile(
                         battlefield_tapped: false,
                         predicate: ObjectPredicate {
                             zones: vec![Zone::Battlefield],
-                            types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                            types_all: vec![np_card_program::artifacts::CardType::Creature],
                             mana_value: Some(filter),
                             ..Default::default()
                         },

@@ -1,11 +1,11 @@
 //! Tap subscriptions, triggered mana production, and untap-on-spell-cast validation.
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::mana_rider::{ImmediateManaRider, ManaRiderSubject};
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, TapManaScope, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::mana_rider::{ImmediateManaRider, ManaRiderSubject};
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, TapManaScope, Timing};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;
@@ -280,7 +280,7 @@ pub(super) fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -
             }
             acc.predicate.is_source_attached_object = Some(true);
             if equipped_tap_damage_amount(ability).is_some() {
-                acc.predicate.types_all.push(_np_rules_native::game::artifacts::CardType::Creature);
+                acc.predicate.types_all.push(np_card_program::artifacts::CardType::Creature);
             }
             continue;
         }

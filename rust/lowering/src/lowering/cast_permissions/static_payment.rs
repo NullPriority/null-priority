@@ -1,7 +1,7 @@
 //! Same-face binding of static Convoke, Improvise, and Delve grants.
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, static_payment::StaticCastPaymentGrant as Grant,
 };
 use serde_json::json;

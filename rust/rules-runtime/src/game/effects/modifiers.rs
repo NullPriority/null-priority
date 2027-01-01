@@ -248,12 +248,7 @@ pub(super) fn modify_target_quantity(
     )
 }
 
-pub(super) fn keywords_unique(keywords: &[Keyword]) -> bool {
-    keywords
-        .iter()
-        .enumerate()
-        .all(|(index, keyword)| !keywords[..index].contains(keyword))
-}
+pub(super) use np_card_program::vocabulary::keywords::keywords_unique;
 
 pub(super) fn modify_source(
     state: &mut State,

@@ -4,7 +4,7 @@ use crate::lowering::{
     context::{LoweringContext, LoweringResult, err},
     input::AbilityIR,
 };
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement};
+use np_card_program::artifacts::{Operation, TargetRequirement};
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower(

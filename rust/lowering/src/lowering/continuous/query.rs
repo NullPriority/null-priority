@@ -10,21 +10,21 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::lower_public_query;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword};
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ObjectPredicate, ObjectStatePredicate,
 };
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction, is_creature_predicate,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use super::CAP_FIXED_ANTHEM;
 use super::common::{

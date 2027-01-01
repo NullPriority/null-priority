@@ -1,10 +1,10 @@
 //! Discard, life, counter, attachment, turned-face-up, sacrificed, multi-event, and v5 timing lowerers.
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::trigger::{AttachmentChangeKind, LifeDirection, PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{AttachmentTargetKind, AttackSubject, BlockSubject, Cardinality, EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, UsageLimit, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::trigger::{AttachmentChangeKind, LifeDirection, PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{AttachmentTargetKind, AttackSubject, BlockSubject, Cardinality, EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, UsageLimit, ZoneTiming};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
@@ -154,7 +154,7 @@ fn lower_committed_life_gain(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::events::LifeGainScope;
+    use np_card_program::event_spec::LifeGainScope;
     if schema_version < 6
         || !eligible_shell(ability, &["graveyard", "battlefield"], true, false, false, false, false, false)
         || !ability.modes.is_empty()
@@ -749,7 +749,7 @@ fn lower_turned_face_up_subscription(
             false,
             None,
             Some(InterveningCondition::Public {
-                condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerTurn,
+                condition: np_card_program::artifacts::quantity::PublicCondition::ControllerTurn,
             }),
         ).map(Some);
     }
@@ -1837,7 +1837,7 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
 
 /// A source attack/block subtype guard is intervening on both event branches.
 fn source_permanent_subtype_guard(ability: &AbilityIR, raw: &Value) -> Option<InterveningCondition> {
-    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+    use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
 
     let guard = raw.as_object()?;
     if ability.template_id() != Some("fixed-typed-effect-public-multi-event-trigger-v1")
@@ -2123,12 +2123,12 @@ pub(super) fn lower_v5_timing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::object_predicate::PowerBound;
+    use np_card_program::artifacts::quantity::PublicCondition;
 
     #[test]
     fn committed_life_gain_distinguishes_first_gain_own_turn_and_opponent() {
-        use _np_rules_native::game::events::LifeGainScope;
+        use np_card_program::event_spec::LifeGainScope;
         let abilities = [
             ("life.first_gain", "graveyard", json!({"field":"player","op":"eq","value":"$source.owner"}),
                 LifeGainScope::FirstForController),
@@ -2269,7 +2269,7 @@ mod tests {
             Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
                 timing: Timing::TurnedFaceUp { subject: SubjectRelation::Source, .. },
                 intervening: Some(InterveningCondition::Public {
-                    condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerTurn
+                    condition: np_card_program::artifacts::quantity::PublicCondition::ControllerTurn
                 }), ..
             }) })));
         ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(1);

@@ -5,12 +5,12 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, RandomGraveyardCount, RandomGraveyardSubject,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::instructions::zone_moves::context_return::parse_return_context_card_lki_v2;
@@ -88,9 +88,9 @@ pub(crate) fn lower_recent_group(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     flat: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup};
     use serde_json::json;
     let [group] = groups else { return Err(err("recent arrivals require a single group")) };
     if ctx.schema_version < 6 || !flat.is_empty() {
@@ -100,7 +100,7 @@ pub(crate) fn lower_recent_group(
     if source == Some(("permanent.enter.self", "battlefield"))
         && group.count == TargetCount::up_to(1)
         && matches!(&group.requirement, TargetRequirement::OwnGraveyard { predicate, .. }
-            if predicate.target_predicate == Some(_np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter::CurrentTurnBattlefieldArrival))
+            if predicate.target_predicate == Some(np_card_program::artifacts::object_predicate::TargetPredicateFilter::CurrentTurnBattlefieldArrival))
         && effect == &json!({"op":"return_graveyard_card_to_owner_hand","card":"$target.0"})
     {
         return Ok(Operation::ReturnToHandTargets { targets: vec![0] });
@@ -534,11 +534,11 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use crate::lowering::instructions::library_hand::recycle_gy_exact_ops::lower_recycle_graveyards_into_libraries;
     use crate::lowering::instructions::zone_moves::exile_gy_exact_ops::lower_choose_target_player_graveyard_exile;
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::instruction::{
         RecipientRef, RecycleLibraryPlacement,
     };
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, schema_version: u16) -> (CardRecord, CardProgram) {

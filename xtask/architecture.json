@@ -1,25 +1,41 @@
 {
   "schema_version": 1,
-  "description": "Null Priority Rust workspace final tier graph and dependency boundary policy",
+  "description": "Null Priority Rust workspace dependency and crate ownership policy",
   "tiers": {
-    "np-rules-native": 0,
-    "xtask": 0,
-    "np-ai": 1,
-    "np-sim": 3,
-    "np-lowering": 1,
-    "null-priority-game-api": 1,
-    "np-browser-rules": 1,
-    "np-python": 1,
-    "null-priority-python-host": 2,
-    "null-priority-pyo3-poc": 2
+    "np-game-types": 0,
+    "np-mana": 0,
+    "np-card-program": 1,
+    "np-rules-native": 2,
+    "np-lowering": 2,
+    "np-ai": 3,
+    "np-sim": 4,
+    "np-engine-conformance": 3,
+    "null-priority-game-api": 3,
+    "np-browser-rules": 3,
+    "np-python": 3,
+    "null-priority-python-host": 4,
+    "null-priority-pyo3-poc": 4,
+    "xtask": 0
   },
   "allowed_edges": {
-    "np-rules-native": [],
+    "np-game-types": [],
+    "np-mana": [],
+    "np-rules-native": [
+      "np-card-program",
+      "np-game-types",
+      "np-mana"
+    ],
     "xtask": [],
-    "np-ai": ["np-rules-native"],
-    "np-sim": ["np-ai", "np-rules-native"],
-    "np-lowering": [
+    "np-ai": [
       "np-rules-native"
+    ],
+    "np-sim": [
+      "np-ai",
+      "np-rules-native"
+    ],
+    "np-lowering": [
+      "np-card-program",
+      "np-game-types"
     ],
     "null-priority-game-api": [
       "np-rules-native"
@@ -36,6 +52,15 @@
     ],
     "null-priority-pyo3-poc": [
       "null-priority-game-api"
+    ],
+    "np-card-program": [
+      "np-game-types"
+    ],
+    "np-engine-conformance": [
+      "np-lowering",
+      "np-rules-native",
+      "np-card-program",
+      "np-game-types"
     ]
   },
   "adapter_cdylib_crates": [
@@ -55,52 +80,52 @@
     {
       "from": "np-rules-native",
       "to": "np-lowering",
-      "reason": "engine core (T0) must not depend on the lowering compiler (T1)"
+      "reason": "engine core must not depend on the lowering compiler"
     },
     {
       "from": "np-rules-native",
       "to": "null-priority-game-api",
-      "reason": "engine core (T0) must not depend on the server/game-api crate (T1)"
+      "reason": "engine core must not depend on the server/game-api crate"
     },
     {
       "from": "np-rules-native",
       "to": "np-browser-rules",
-      "reason": "engine core (T0) must not depend on the browser adapter"
+      "reason": "engine core must not depend on the browser adapter"
     },
     {
       "from": "np-rules-native",
       "to": "np-python",
-      "reason": "engine core (T0) must not depend on the Python adapter"
+      "reason": "engine core must not depend on the Python adapter"
     },
     {
       "from": "np-rules-native",
       "to": "null-priority-python-host",
-      "reason": "engine core (T0) must not depend on the Python host adapter"
+      "reason": "engine core must not depend on the Python host adapter"
     },
     {
       "from": "np-rules-native",
       "to": "null-priority-pyo3-poc",
-      "reason": "engine core (T0) must not depend on the PyO3 benchmark adapter"
+      "reason": "engine core must not depend on the PyO3 benchmark adapter"
     },
     {
       "from": "np-rules-native",
       "to": "pyo3",
-      "reason": "engine core (T0) must never depend on PyO3"
+      "reason": "engine core must never depend on PyO3"
     },
     {
       "from": "np-lowering",
       "to": "null-priority-game-api",
-      "reason": "lowering compiler (T1) must not depend on the server/game-api crate"
+      "reason": "lowering compiler must not depend on the server/game-api crate"
     },
     {
       "from": "np-lowering",
       "to": "pyo3",
-      "reason": "lowering compiler (T1) must never depend on PyO3"
+      "reason": "lowering compiler must never depend on PyO3"
     },
     {
       "from": "null-priority-game-api",
       "to": "pyo3",
-      "reason": "game-api crate (T1) must never depend on PyO3"
+      "reason": "game-api crate must never depend on PyO3"
     },
     {
       "from": "np-browser-rules",
@@ -111,6 +136,26 @@
       "from": "xtask",
       "to": "pyo3",
       "reason": "xtask tooling must never depend on PyO3"
+    },
+    {
+      "from": "np-lowering",
+      "to": "np-rules-native",
+      "reason": "The offline compiler and its unit tests must not depend on game execution; composed tests belong to np-engine-conformance."
+    },
+    {
+      "from": "np-card-program",
+      "to": "np-rules-native",
+      "reason": "Immutable programs and admission must not depend on live game state or execution."
+    },
+    {
+      "from": "np-card-program",
+      "to": "np-lowering",
+      "reason": "Program validation cannot depend on the compiler that emits it."
+    },
+    {
+      "from": "np-card-program",
+      "to": "pyo3",
+      "reason": "Authored program contracts must remain independent of Python bindings."
     }
   ],
   "require_workspace_lints": true

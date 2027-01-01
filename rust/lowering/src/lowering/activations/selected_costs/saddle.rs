@@ -1,10 +1,10 @@
 //! Strict spec parsing and lowering for `saddle_threshold` (CR 702.171a).
 
-use _np_rules_native::game::artifacts::ManaCost;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::ManaCost;
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationResult, ActivationSpec, ActivationTiming,
 };
-use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
+use np_card_program::artifacts::activation_requirements::ActivationRequirements;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 

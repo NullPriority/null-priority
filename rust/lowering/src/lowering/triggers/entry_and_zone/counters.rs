@@ -18,10 +18,10 @@ use crate::lowering::triggers::common::{
 pub(in crate::lowering) fn lower_self_entry_counter_adjustment(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     ability: &crate::lowering::input::AbilityIR,
-) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+) -> crate::lowering::context::LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
     use crate::lowering::context::LoweringError;
     use crate::lowering::triggers::common::{battlefield_predicate, build_subscription, eligible_shell};
-    use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
     use serde_json::json;
 
     if !ability.has_coverage("etb-each-kind-counter-adjust") {
@@ -65,8 +65,8 @@ pub(in crate::lowering) fn lower_self_entry_counter_adjustment(
 fn counter_adjustment_binds_the_printed_self_entry_instead_of_any_arrival() {
     use crate::lowering::context::LoweringContext;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
     use serde_json::json;
 
     let mut record = CardRecord {
@@ -397,13 +397,13 @@ pub(crate) fn extract_counter_put_qualifiers<'a>(
 pub(crate) fn optional_event_result(
     version: u16,
     ability: &crate::lowering::input::AbilityIR,
-) -> Option<(_np_rules_native::game::events::Timing, _np_rules_native::game::artifacts::Operation)> {
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind,
+) -> Option<(np_card_program::event_spec::Timing, np_card_program::artifacts::Operation)> {
+    use np_card_program::artifacts::{CardType, ControllerRelation, CounterKind,
         ObjectPredicate, Operation, RecipientRef, trigger::{LifeDirection, PlayerRelation}};
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-    use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-    use _np_rules_native::game::events::{SubjectRelation, Timing};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::recipient::OptionalControlled;
+    use np_card_program::event_spec::{SubjectRelation, Timing};
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     if version < 6 || !super::super::common::eligible_shell(
@@ -492,13 +492,13 @@ pub(crate) fn optional_event_result(
 
 pub(crate) fn event_counter_quantity(
     version: u16, ability: &crate::lowering::input::AbilityIR,
-) -> Option<(_np_rules_native::game::artifacts::AbilityKind,
-    _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount)>
+) -> Option<(np_card_program::artifacts::AbilityKind,
+    np_card_program::artifacts::instruction::EventPlusOneCounterAmount)>
 {
-    use _np_rules_native::game::artifacts::{AbilityKind, DamageDealtFilter, DamageRecipientFilter,
+    use np_card_program::artifacts::{AbilityKind, DamageDealtFilter, DamageRecipientFilter,
         DamageSourceRelation, TriggerEvent};
-    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::instruction::EventPlusOneCounterAmount;
+    use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
     use serde_json::json;
 
     if version < 6 || !super::super::common::eligible_shell(

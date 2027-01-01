@@ -5,10 +5,10 @@
 //! `creature.blocks` / `Timing::Block` which matches blockers and may share
 //! `(observer, ability)` deduplication.
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::events::{BecomesBlockedSubject, SourceRoster, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::event_spec::{BecomesBlockedSubject, SourceRoster, Timing};
+use np_game_types::object::Zone;
 use serde_json::json;
 
 use crate::lowering::context::LoweringResult;
@@ -142,8 +142,8 @@ pub(crate) fn lower_becomes_blocked_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::{Cardinality, Subscription};
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::{Cardinality, Subscription};
     use serde_json::Value;
 
     fn make_ability(

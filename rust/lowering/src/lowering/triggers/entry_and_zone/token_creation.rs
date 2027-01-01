@@ -1,8 +1,8 @@
 //! Strict committed token-creation trigger shapes.
 
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Subscription, Timing,
 };
 use serde_json::json;

@@ -4,12 +4,13 @@ pub(super) mod mana_spend;
 
 mod external_tap_state;
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::EventError;
 use super::zone::{
     ZoneChoiceKind, ZoneDeparture, ZoneProposal, ZoneSelection, madness_discard_redirect,
 };
 use super::{EventKind, event_at};
-use crate::game::artifacts::cost::{KickerEntryCounterSpec, PaidCostReceipt};
+use crate::game::artifacts::cost::{KickerEntryCounterSpec, KickerEntryCounterSpecExt, PaidCostReceipt};
 use crate::game::artifacts::entry::{
     BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
     EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,

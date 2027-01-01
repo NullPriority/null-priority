@@ -3,7 +3,7 @@
 //! `quorune/oracle_ir` remains in Python; this module only deserializes already-captured
 //! V4/V5/V6 descriptors while preserving dynamic subtrees as `serde_json::Value`.
 
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost};
+use np_card_program::artifacts::{ManaColor, ManaCost};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -323,7 +323,7 @@ pub fn classify_mana_symbol(symbol: &str) -> Result<ManaSymbolKind, String> {
 /// into a fixed `artifacts::ManaCost` plus any valid non-fixed CR 107.4 complex symbols
 /// preserved in source order (canonical ASCII uppercase).
 ///
-/// Color array order matches `_np_rules_native::game::artifacts::ManaColor`: `[W, U, B, R, G, C]`.
+/// Color array order matches `np_card_program::artifacts::ManaColor`: `[W, U, B, R, G, C]`.
 pub fn parse_printed_mana_cost(raw: Option<&str>) -> Result<(ManaCost, Vec<String>), String> {
     let text = raw.unwrap_or("").trim();
     let mut cost = ManaCost {

@@ -5,12 +5,12 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, OptionalPaymentCost, RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+use np_card_program::artifacts::instruction_path::{EffectCondition, InstructionBranch};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source,
@@ -362,7 +362,7 @@ pub(crate) fn lower_upkeep_destroy_least_power_self_sac_guard(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use serde_json::json;
-    use _np_rules_native::game::artifacts::instruction::PublicObjectChoice;
+    use np_card_program::artifacts::instruction::PublicObjectChoice;
     let node = json!({"op":"upkeep_destroy_least_power_self_sac","upkeep_destroy_least_power_self_sac_version":1,
         "upkeep_destroy_least_power_self_sac":{"controller":"$controller","regeneration_prohibited":true,
             "tie_breaker":"controller_choice","untargeted":true}});
@@ -583,7 +583,7 @@ mod tests {
             op,
             Operation::OfferOptionalManaPayment {
                 payer: RecipientRef::Controller,
-                price: _np_rules_native::game::artifacts::ManaCost {
+                price: np_card_program::artifacts::ManaCost {
                     generic: 0,
                     colored: [0, 1, 0, 0, 0, 0],
                 },
@@ -628,9 +628,9 @@ pub(crate) fn lower_affected_sacrifice_alternative(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use serde_json::json;
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, RecipientRef};
-    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate, RecipientRef};
+    use np_card_program::artifacts::instruction::OptionalPaymentCost;
+    use np_game_types::object::Zone;
     let rejected = || err("scheduled sacrifice alternative needs its exact payer, branch, and price");
     let ability = ctx.current_ability.ok_or_else(rejected)?;
     let upkeep = serde_json::json!({"all":[

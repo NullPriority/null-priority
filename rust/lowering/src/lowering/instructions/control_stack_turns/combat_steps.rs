@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RemoveFromCombatSubject};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RemoveFromCombatSubject};
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
@@ -136,9 +136,9 @@ mod tests {
     #[test]
     fn activated_becomes_blocked_requires_the_exact_after_blockers_gate() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-        use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ObjectPredicate};
+        use np_card_program::artifacts::object_predicate::CombatStateFilter;
+        use np_game_types::object::Zone;
         use serde_json::json;
         let mut ability = AbilityIR {
             event: "activate".into(), active_zone: "battlefield".into(),

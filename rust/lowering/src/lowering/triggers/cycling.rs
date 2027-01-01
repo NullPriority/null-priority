@@ -1,10 +1,10 @@
 #![allow(dead_code)]
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::trigger::PlayerRelation;
 #[cfg(test)]
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::events::{SourceRoster, Timing, UsageLimit};
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::event_spec::{SourceRoster, Timing, UsageLimit};
 use serde_json::Value;
 
 use super::common::{
@@ -216,7 +216,7 @@ pub(super) fn lower_cycling_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::events::Cardinality;
+    use np_card_program::event_spec::Cardinality;
     use serde_json::json;
 
     fn make_cycling_ability(

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, exact_str, exact_u16, require_v6_version as require_v6,
 };

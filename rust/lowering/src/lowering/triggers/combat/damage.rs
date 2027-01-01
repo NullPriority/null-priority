@@ -81,15 +81,17 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::damage_filter::{
+use super::super::common::json_exact_eq;
+
+use np_card_program::artifacts::damage_filter::{
     DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
     ObjectStatePredicate, PowerBound, SeatRelation,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, Keyword};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
@@ -111,37 +113,6 @@ fn is_one_or_more_batch(ability: &AbilityIR) -> bool {
 
 /// Hard guard against pathological nesting in `{"all": [...]}` envelopes.
 const MAX_ALL_FLATTEN_DEPTH: usize = 8;
-
-/// Strict helper for constructing a native lowering failure.
-/// Strictly compare two JSON values without conflating `1`/`0` with `true`/`false`
-/// or integers with floats.
-fn json_exact_eq(actual: &Value, expected: &Value) -> bool {
-    match (actual, expected) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::Number(a), Value::Number(b)) => {
-            if let (Some(ai), Some(bi)) = (a.as_i64(), b.as_i64()) {
-                ai == bi
-            } else if let (Some(au), Some(bu)) = (a.as_u64(), b.as_u64()) {
-                au == bu
-            } else if let (Some(af), Some(bf)) = (a.as_f64(), b.as_f64()) {
-                a.is_f64() && b.is_f64() && af == bf
-            } else {
-                false
-            }
-        }
-        (Value::String(a), Value::String(b)) => a == b,
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(l, r)| json_exact_eq(l, r))
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && b.iter()
-                    .all(|(k, v)| a.get(k).is_some_and(|av| json_exact_eq(av, v)))
-        }
-        _ => false,
-    }
-}
 
 /// Recursively flatten nested `{"all": [...]}` conjuncts into a flat list of
 /// leaf clauses, failing closed on empty `all`, non-array `all`, extra sibling
@@ -1663,8 +1634,8 @@ pub(crate) fn lower_damage_dealt_filter_allowing_batch(
 /// blocking-creature status, base power 0, or graveyard active zone).
 pub(crate) fn lower_self_combat_return(
     version: u16, ability: &crate::lowering::input::AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
     if ability.event != "combat_damage_dealt" { return Ok(None); }
     if !is_self_combat_return(version, ability) {
         return Err(err("self combat return requires its exact source damage event and return effect"));

@@ -40,24 +40,25 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     CounterKind, Operation, PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection,
     RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::protection::{
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::protection::{
     ProtectionColorCount, ProtectionPredicate, ProtectionQuality,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, CardType, ManaColor, TokenDefinition,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use super::context::{
     LoweringContext, LoweringResult, card_type_from_name, err, keyword_from_name,
+    require_exact_fields_labeled as require_exact_keys_in_map,
 };
 use super::instructions::lower_instruction_with_derivatives;
 use super::predicates::lower_object_predicate_ext;
@@ -102,24 +103,6 @@ fn exact_positive_u32(value: &Value, label: &str) -> LoweringResult<u32> {
         return Err(err(format!("{label} must be positive")));
     }
     Ok(val)
-}
-
-fn require_exact_keys_in_map(
-    map: &Map<String, Value>,
-    expected: &[&str],
-    label: &str,
-) -> LoweringResult<()> {
-    for key in map.keys() {
-        if !expected.contains(&key.as_str()) {
-            return Err(err(format!("{label} has unsupported field `{key}`")));
-        }
-    }
-    for key in expected {
-        if !map.contains_key(*key) {
-            return Err(err(format!("{label} missing required field `{key}`")));
-        }
-    }
-    Ok(())
 }
 
 fn is_permanent_card_type(card_type: CardType) -> bool {
@@ -1678,7 +1661,7 @@ fn lower_landfall_ordinal(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         ObjectPredicate,
         instruction::ManaRetention,
         instruction_path::EffectCondition,
@@ -1779,7 +1762,7 @@ fn lower_paid_attacker_counter(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::{CounterKeyword, EventCounterBinding};
+    use np_card_program::artifacts::instruction::{CounterKeyword, EventCounterBinding};
     use serde_json::json;
     let effect = |counter: &str| {
         json!([{"amount":1,"card":"$context.card","counter":counter,
@@ -1952,8 +1935,8 @@ fn lower_collective_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer};
-    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+    use np_card_program::artifacts::{LibraryInstruction, MillPlayer};
+    use np_card_program::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
     use serde_json::json;
     let invalid = || err("invalid collective_source_damage audience, choice or fallback");
     let descriptor = map.get("collective_source_damage").ok_or_else(invalid)?;
@@ -1991,7 +1974,7 @@ fn lower_collective_damage(
                 "tapped":null,"token":null,"types_all":["creature"],"types_any":[],
                 "zones":["battlefield"]}}
         }) => Operation::DestructionBatch { batch: DestructionBatch {
-            recipients: RecipientRef::Battlefield { predicate: _np_rules_native::game::artifacts::ObjectPredicate {
+            recipients: RecipientRef::Battlefield { predicate: np_card_program::artifacts::ObjectPredicate {
                 zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
             }},
             regeneration: RegenerationPolicy::Prohibited,
@@ -2011,7 +1994,7 @@ fn lower_controlled_counter_choice(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+    use np_card_program::artifacts::instruction::CounterKeyword;
     if ctx.schema_version < 6 {
         return Err(err("controlled creature counter choices require schema 6+"));
     }
@@ -2060,7 +2043,7 @@ fn lower_controlled_counter_choice(
     let selection = ApnapSelection {
         players,
         zone: ApnapZone::Battlefield,
-        predicate: _np_rules_native::game::artifacts::ObjectPredicate {
+        predicate: np_card_program::artifacts::ObjectPredicate {
             zones: vec![Zone::Battlefield],
             controller: ControllerRelation::ContextController,
             types_all: vec![CardType::Creature],
@@ -2192,7 +2175,7 @@ pub(super) fn lower_controlled_return(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::ObjectPredicate;
+    use np_card_program::artifacts::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx_data(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
@@ -2246,7 +2229,7 @@ mod tests {
 
     #[test]
     fn paired_tap_state_source_keeps_distinct_fixed_groups_and_printed_order() {
-        use _np_rules_native::game::artifacts::TargetGroup;
+        use np_card_program::artifacts::TargetGroup;
         let (record, mut program) = make_ctx_data("resolve", "stack", vec![
             "permanent.tap_state.optional_choice", "permanent.tap.effect",
             "permanent.untap.effect", "target.revalidate_resolution",
@@ -3229,7 +3212,7 @@ mod tests {
 
     #[test]
     fn choose_option_scopes_instruction_path_for_branch_tokens() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionPath;
+        use np_card_program::artifacts::instruction_path::InstructionPath;
 
         let (record, program) = make_ctx_data(
             "permanent.enter.other",
@@ -4224,7 +4207,7 @@ mod tests {
 
     #[test]
     fn lowers_target_keyword_removal_choice_v1_and_rejects_invalid_shapes() {
-        use _np_rules_native::game::artifacts::Keyword;
+        use np_card_program::artifacts::Keyword;
 
         let (record, program) = make_ctx_data(
             "activate",

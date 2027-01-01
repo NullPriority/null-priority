@@ -4,10 +4,10 @@ use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32};
 use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationTiming};
-use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-use _np_rules_native::game::artifacts::cost::CostSpec;
-use _np_rules_native::game::artifacts::AbilityKind;
+use np_card_program::artifacts::activation::{ActivationAccess, ActivationCost, ActivationTiming};
+use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+use np_card_program::artifacts::cost::CostSpec;
+use np_card_program::artifacts::AbilityKind;
 
 use super::catalog::stack_activation;
 use super::selected_costs::lower_single_selected_choice;

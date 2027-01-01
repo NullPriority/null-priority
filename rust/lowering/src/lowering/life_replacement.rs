@@ -1,5 +1,5 @@
 //! Lower static life-change replacement rules (`event = "life.change"`) into
-//! `_np_rules_native::game::artifacts::AbilityKind::LifeReplacement`.
+//! `np_card_program::artifacts::AbilityKind::LifeReplacement`.
 
 use serde_json::Value;
 
@@ -21,8 +21,8 @@ fn require_keys(
     }
 }
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::{LifeReplacementPlayerScope, LifeReplacementRule};
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::{LifeReplacementPlayerScope, LifeReplacementRule};
 
 const EVENT_LIFE_CHANGE: &str = "life.change";
 const EVENT_LIFE_GAIN_PERMISSION: &str = "life.gain.permission";

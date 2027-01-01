@@ -10,15 +10,15 @@ use super::super::input::AbilityIR;
 use super::super::predicates::normalize_counter_name;
 use super::super::quantities::lower_counter_kind;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::continuous::{
     RecipientBinding, RecipientQuantityKind, RecipientQuantityModifier,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{
     QuantityModifier, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_CHOSEN_DESIGNATION, CAP_COMMANDER_DESIGNATION, CAP_FIXED_ANTHEM, CAP_FIXED_QUERY_GRANT,
@@ -47,7 +47,7 @@ pub(super) fn lower_subtype_goad_anthem(
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
     ctx.require_version(6, "subtype goad anthem")?;
     let map = require_handler(handler, "continuous.anthem.subtype-goad.v1", 1, EVENT_EVALUATE,
         &["schema_version", "handler_id", "event", "subtype", "power", "toughness"])?;
@@ -70,7 +70,7 @@ pub(super) fn lower_subtype_goad_anthem(
                 ..bare_creature_predicate()
             },
         },
-        _np_rules_native::game::layers::Modifier {
+        np_card_program::layer_spec::Modifier {
             power: exact_i32(&map["power"], "goad anthem power")?,
             toughness: exact_i32(&map["toughness"], "goad anthem toughness")?,
             ..empty_modifier()
@@ -89,7 +89,7 @@ pub(super) fn lower_drawn_this_turn_anthem(
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::quantity::{TurnMetric, ZoneScope};
+    use np_card_program::artifacts::quantity::{TurnMetric, ZoneScope};
 
     ctx.require_version(6, "cards-drawn anthem")?;
     require_handler(
@@ -856,7 +856,7 @@ pub(super) const HANDLER_CONDITIONAL_CHOSEN_DESIGNATION: &str =
 pub(super) fn lower_split_chosen_designation(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::quantity::PublicCondition;
     use serde_json::json;
     let fail = || LoweringError::native("chosen designation group requires the exact shared creature-type query");
     if ctx.schema_version != 6 { return Err(fail()) }
@@ -917,9 +917,9 @@ pub(super) fn lower_split_chosen_designation(
     let mut second = as_modifier(lower_chosen_anthem(ctx, ability, conditional_body)?)?;
     if first.base.recipients != second.base.recipients
         || !matches!(&first.base.recipients,
-            _np_rules_native::game::artifacts::RecipientBinding::BattlefieldOfChosenCreatureType { predicate }
-                if predicate == &_np_rules_native::game::artifacts::ObjectPredicate {
-                    controller:_np_rules_native::game::artifacts::ControllerRelation::ContextController,
+            np_card_program::artifacts::RecipientBinding::BattlefieldOfChosenCreatureType { predicate }
+                if predicate == &np_card_program::artifacts::ObjectPredicate {
+                    controller:np_card_program::artifacts::ControllerRelation::ContextController,
                     ..super::common::bare_creature_predicate()
                 })
     {
@@ -1106,7 +1106,7 @@ mod tests {
         assert!(modifiers[0].condition.is_none());
         assert_eq!(modifiers[0].base.modifier.power,1);
         assert_eq!(modifiers[1].condition,
-            Some(_np_rules_native::game::artifacts::quantity::PublicCondition::ControllerHasCitysBlessing));
+            Some(np_card_program::artifacts::quantity::PublicCondition::ControllerHasCitysBlessing));
         assert_eq!(modifiers[0].base.recipients,modifiers[1].base.recipients);
         let mut chosen_handler = ability.handlers[1].clone();
         chosen_handler["body"] = body;

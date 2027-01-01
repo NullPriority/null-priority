@@ -2,10 +2,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
@@ -561,8 +561,8 @@ mod tests {
         assert!(matches!(
             selection::lower_variable_library_selection(&ctx_v6, &var_sel, &[], &mut derivs)
                 .expect("variable_library_selection lowers closed cast_x shape in v6"),
-            _np_rules_native::game::artifacts::instruction::Operation::Library {
-                instruction: _np_rules_native::game::artifacts::LibraryInstruction::VariableSelection { .. },
+            np_card_program::artifacts::instruction::Operation::Library {
+                instruction: np_card_program::artifacts::LibraryInstruction::VariableSelection { .. },
             }
         ));
 
@@ -584,9 +584,9 @@ mod tests {
                 .expect("controller_chosen_impulse lowers to ExileTopAndChooseForPlay on v6");
         assert_eq!(
             lowered,
-            _np_rules_native::game::artifacts::instruction::Operation::ExileTopAndChooseForPlay {
+            np_card_program::artifacts::instruction::Operation::ExileTopAndChooseForPlay {
                 count: 2,
-                duration: _np_rules_native::game::artifacts::ImpulseDuration::ThisTurn,
+                duration: np_card_program::artifacts::ImpulseDuration::ThisTurn,
             }
         );
         let unrepresented = obj(json!({
@@ -624,8 +624,8 @@ mod tests {
             .expect("standard reveal_until_library_selection should lower to LibraryInstruction::RevealUntil");
         assert!(matches!(
             op,
-            _np_rules_native::game::artifacts::instruction::Operation::Library {
-                instruction: _np_rules_native::game::artifacts::LibraryInstruction::RevealUntil { .. }
+            np_card_program::artifacts::instruction::Operation::Library {
+                instruction: np_card_program::artifacts::LibraryInstruction::RevealUntil { .. }
             }
         ));
 
@@ -648,22 +648,22 @@ mod tests {
             .expect("choose_owner_library_position must lower to ChooseOption in v6");
         assert_eq!(
             op,
-            _np_rules_native::game::artifacts::instruction::Operation::ChooseOption {
-                player: _np_rules_native::game::artifacts::instruction::RecipientRef::TargetOwner {
+            np_card_program::artifacts::instruction::Operation::ChooseOption {
+                player: np_card_program::artifacts::instruction::RecipientRef::TargetOwner {
                     slot: 0,
                 },
                 target: Some(0),
                 options: vec![
                     vec![
-                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                        np_card_program::artifacts::instruction::Operation::MoveToOwnerLibrary {
                             target: 0,
-                            position: _np_rules_native::game::state::LibraryPosition::Top,
+                            position: np_game_types::object::LibraryPosition::Top,
                         },
                     ],
                     vec![
-                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                        np_card_program::artifacts::instruction::Operation::MoveToOwnerLibrary {
                             target: 0,
-                            position: _np_rules_native::game::state::LibraryPosition::Bottom,
+                            position: np_game_types::object::LibraryPosition::Bottom,
                         },
                     ],
                 ],
@@ -680,9 +680,9 @@ mod tests {
         assert_eq!(
             lowered,
             Operation::Library {
-                instruction: _np_rules_native::game::artifacts::LibraryInstruction::ExileTop {
+                instruction: np_card_program::artifacts::LibraryInstruction::ExileTop {
                     count: 1,
-                    player: _np_rules_native::game::artifacts::MillPlayer::EventRecipient,
+                    player: np_card_program::artifacts::MillPlayer::EventRecipient,
                     face_down: false,
                 },
             }

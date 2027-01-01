@@ -403,7 +403,7 @@ fn resolve_discarded_source_mana_value(
             .all(|player| card.revealed_to.contains(&player.id))
     });
     let face_down = arrival_card.is_some_and(|card| card.face_down);
-    let public_arrival = receipt.destination.is_public() && !face_down;
+    let public_arrival = crate::game::state::zone_is_public(receipt.destination) && !face_down;
     if !public_arrival && !revealed_to_all {
         return Ok(None);
     }
@@ -3073,7 +3073,7 @@ impl PrivateChoice {
                 return Err(invalid_state("recruit discard does not match its selected incarnation"));
             }
             let card = state.object(arrival.object).map_err(|error| effect_error(entry, error))?;
-            let defined = (card.zone.is_public() && !card.face_down)
+            let defined = (crate::game::state::zone_is_public(card.zone) && !card.face_down)
                 || state.players().iter().filter(|p| p.in_game).all(|p| card.revealed_to.contains(&p.id));
             if nonland && defined {
                 super::tokens::create(state,catalog,entry,&token,owner,1,false)?;

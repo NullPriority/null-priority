@@ -2,11 +2,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{CounterKind, Operation};
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::quantity::PublicCondition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6, str_field};
 

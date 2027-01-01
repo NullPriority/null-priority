@@ -1,7 +1,7 @@
 //! Exact authoring for a mandatory change of one announced stack target.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement};
+use np_card_program::artifacts::{Operation, TargetRequirement};
 use serde_json::{Map, Value, json};
 
 pub(crate) fn lower_single_change(

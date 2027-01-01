@@ -1,3 +1,4 @@
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::choices::validate_prefix;
 use super::{
     CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaProgress, SbaSelection, emit,
@@ -186,7 +187,7 @@ pub(super) fn capture(
         let Some(facts) = characteristics.current(object)? else {
             continue;
         };
-        if catalog.tracks_player_speed
+        if catalog.tracks_player_speed()
             && state.player(facts.controller)?.speed.is_none()
             && !basis.defeated.contains(&facts.controller)
             && let Some(active) = crate::game::layers::active_source_abilities(&characteristics, object)?

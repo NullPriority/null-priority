@@ -1,3 +1,5 @@
+use crate::game::artifacts::CardDefinitionExt as _;
+use super::subscriptions::{InterveningConditionRuntime, LibraryTimingRuntime};
 mod entry_cast_population;
 mod paid_entry_method;
 pub(crate) use paid_entry_method::{entered_using_escape, record_entry_paid_method};
@@ -6880,7 +6882,7 @@ pub fn publish_action_event(
                 },
             });
         }
-        if catalog.schema_version() >= 6 && catalog.tracks_permanent_activations {
+        if catalog.schema_version() >= 6 && catalog.tracks_permanent_activations() {
             let actor = *seat;
             if !crate::game::scheduler::stack(state).last().is_some_and(|entry| {
                 entry.object.kind == crate::game::scheduler::StackKind::ActivatedAbility
@@ -11029,61 +11031,11 @@ fn opponent_has_more_life(
         && other.id != controller && other.life < player.life))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum AttachedPlayerAttackReward {
-    Draw,
-    UntapNonland,
-    OptionalDiscardDraw,
-}
+pub(crate) use np_card_program::vocabulary::attachment_events::AttachedPlayerAttackReward;
 
-pub(crate) fn attached_player_attacked(sub: &super::Subscription) -> bool {
-    sub.source == super::SourceRoster::Battlefield
-        && sub.cardinality == super::Cardinality::EachMember
-        && sub.intervening.is_none() && sub.limit.is_none()
-        && matches!(sub.timing, super::Timing::Attack {
-            subject: AttackSubject::PlayerAttacked {
-                attacker: PlayerAttackedAttacker::Any,
-                defender: PlayerAttackedDefender::AttachedPlayer,
-                min_attackers: 1,
-                per_player: true,
-            },
-        })
-}
+pub(crate) use np_card_program::vocabulary::attachment_events::attached_player_attacked;
 
-pub(crate) fn attached_player_attack_reward(
-    ability: &AbilityDefinition,
-) -> Option<AttachedPlayerAttackReward> {
-    use crate::game::artifacts::{ObjectPredicate, Operation, RecipientRef};
-    if !matches!(&ability.kind, AbilityKind::Triggered {
-        event: TriggerEvent::Subscription(sub),
-    } if attached_player_attacked(sub))
-        || !ability.targets.is_empty() || !ability.target_groups.is_empty()
-        || ability.has_mode_shape() || ability.costs.is_some()
-    {
-        return None;
-    }
-    match ability.instructions.as_slice() {
-        [Operation::Draw { amount: 1 },
-            Operation::DrawFor { amount: 1, recipient: RecipientRef::ContextPlayer }] =>
-            Some(AttachedPlayerAttackReward::Draw),
-        [Operation::OfferOptionalPayment {
-            payer: RecipientRef::AttackingPlayer,
-            cost: crate::game::artifacts::instruction::OptionalPaymentCost::Discard { predicate, amount: 1 },
-            mandatory: false,
-            then_body,
-            else_body,
-        }] if *predicate == ObjectPredicate {
-                zones: vec![Zone::Hand],
-                known_to_actor: Some(true),
-                ..ObjectPredicate::default()
-            }
-            && then_body.as_slice() == [Operation::DrawFor { amount: 1, recipient: RecipientRef::AttackingPlayer }]
-            && else_body.is_empty() => Some(AttachedPlayerAttackReward::OptionalDiscardDraw),
-        body if body == Operation::attached_player_attack_untap_body() =>
-            Some(AttachedPlayerAttackReward::UntapNonland),
-        _ => None,
-    }
-}
+pub(crate) use np_card_program::vocabulary::attachment_events::attached_player_attack_reward;
 
 pub(crate) fn entry_attached_player_attack_reward(
     catalog: &Catalog,

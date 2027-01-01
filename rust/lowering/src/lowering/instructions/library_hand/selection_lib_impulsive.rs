@@ -1669,11 +1669,11 @@ mod tests {
 pub(crate) fn lower_public_library_piles(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     map: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::action_targets::TargetRequirement],
-    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    targets: &[np_card_program::artifacts::action_targets::TargetRequirement],
+    _derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
     use crate::lowering::context::{err, require_exact_fields_labeled, str_field};
-    use _np_rules_native::game::artifacts::Operation;
+    use np_card_program::artifacts::Operation;
     require_exact_fields_labeled(map, &["op", "player", "schema_version", "look_count", "opponent_role"], "public_library_piles")?;
     let opponent_divides = match str_field(map, "opponent_role") {
         Some("divider") => true,

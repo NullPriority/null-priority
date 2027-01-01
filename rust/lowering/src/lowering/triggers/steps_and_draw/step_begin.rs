@@ -25,21 +25,22 @@ use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::{parse_card_type, parse_zone};
 use crate::lowering::quantities::{lower_public_condition, lower_public_query};
 use crate::lowering::predicates::public_state::{AggregateControllerRelation, NumericCharacteristicKind, PowerAggregateReduction, parse_public_power_aggregate_at_least};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{
     ConditionSubject, EffectiveStat, HandCountComparison, MAX_PUBLIC_CONDITION_CHILDREN,
     MAX_PUBLIC_CONDITION_DEPTH, PowerAggregateReduction as NativePowerAggregateReduction,
     PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::artifacts::{AbilityKind, CardType, ManaColor};
+use np_card_program::event_spec::{
     Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation,
     Subscription, Timing, UsageLimit,
 };
-use _np_rules_native::game::scheduler::Step;
-use _np_rules_native::game::state::{SiegeMode, Zone};
+use np_game_types::turn::Step;
+use np_game_types::object::SiegeMode;
+use np_game_types::object::Zone;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -2131,7 +2132,7 @@ fn parse_history_count_spec(
             && types_all.is_empty()
             && types_any.is_empty()
             && excluded_types.is_empty()
-            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+            && np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
         {
             return Ok(StepBeginInterveningSpec::NativePublic(
                 PublicCondition::OtherPermanentSubtypeDiedThisTurn {
@@ -2155,7 +2156,7 @@ fn parse_history_count_spec(
             && types_all.is_empty()
             && types_any.is_empty()
             && excluded_types.is_empty()
-            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+            && np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
         {
             return Ok(StepBeginInterveningSpec::NativePublic(
                 PublicCondition::OtherPermanentSubtypeEnteredThisTurn {
@@ -2177,7 +2178,7 @@ fn parse_history_count_spec(
             && types_all.is_empty()
             && types_any.is_empty()
             && excluded_types.is_empty()
-            && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
+            && np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(subtype)
         {
             return Ok(StepBeginInterveningSpec::NativePublic(
                 PublicCondition::ArtifactSubtypeSacrificedThisTurn {
@@ -2665,7 +2666,7 @@ fn parse_graveyard_query_count(
     }
     let quantity: QueryQuantity = lower_public_query(&map["quantity"], schema_version)?;
     let cond = PublicCondition::QuantityAtLeast {
-        subject: _np_rules_native::game::artifacts::quantity::ConditionSubject::Source,
+        subject: np_card_program::artifacts::quantity::ConditionSubject::Source,
         quantity,
         minimum,
     };
@@ -3698,7 +3699,7 @@ mod tests {
 
     #[test]
     fn source_matches_query_attachment_flag_soundness_guard() {
-        use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+        use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
 
         let make_map = |state_pred: Value| -> Map<String, Value> {
             json!({

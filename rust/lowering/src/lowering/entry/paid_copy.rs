@@ -14,7 +14,7 @@ use crate::lowering::costs::additional::{
     expect_exact_keys, expect_instance_id, expect_obj, parse_exact_mana_map,
     validate_cast_cost_envelope,
 };
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 
 pub(crate) const PAID_ENTRY_COPY_HANDLER_ID: &str = "casting.additional.paid-entry-copy.v1";
 

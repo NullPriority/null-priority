@@ -1,5 +1,5 @@
 use super::*;
-use _np_rules_native::game::artifacts::ManaColor;
+use np_card_program::artifacts::ManaColor;
 
 pub(crate) const HANDLER: &str = "modification.cast-cost.optional-life-color.v1";
 

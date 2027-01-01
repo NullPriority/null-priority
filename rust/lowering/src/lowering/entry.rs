@@ -1,7 +1,7 @@
 //! Closed V3â€“V6 self-entry replacement, counter-replacement, and intrinsic card-form counter lowering.
 //!
 //! Faithfully mirrors `scripts/native_pack/entry.py`, `entry_extensions.py`, and
-//! `quorune/` entry descriptors directly into `_np_rules_native::game::artifacts::entry::EntryRule`.
+//! `quorune/` entry descriptors directly into `np_card_program::artifacts::entry::EntryRule`.
 
 mod external_tap_state;
 pub(crate) mod paid_copy;
@@ -17,20 +17,20 @@ use super::costs::checked_mana_vector;
 use super::input::AbilityIR;
 use super::predicates::lower_object_predicate_ext;
 use super::quantities::{lower_counter_kind, lower_public_query};
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::cost::{KickerEntryCounterSpec, KickerEntryKeyword};
-use _np_rules_native::game::artifacts::entry::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::cost::{KickerEntryCounterSpec, KickerEntryKeyword};
+use np_card_program::artifacts::entry::{
     BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
     EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
     ExternalEntryCounterAmount, ExternalEntryRelation, ExternalEntrySubjectQuery,
     GraveyardExileScope, IntrinsicCounterType, LandCountMetric,
 };
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::{ManaColor, ObjectPredicate};
+use np_card_program::artifacts::{ManaColor, ObjectPredicate};
 
 const MAX_NATIVE_INT: u32 = i32::MAX as u32;
 const MAX_DYNAMIC_COEFFICIENT: u32 = 10;
@@ -726,7 +726,7 @@ fn lower_entry_state_fixed_condition(
     let subject = has_exact_keys(&map["subject"], &["types_all"], "fixed entry-state subject")?;
     let subject_types = parse_normalized_string_list(&subject["types_all"], "subject.types_all")?;
     let expected_subject = match metric.expected_subject_type() {
-        _np_rules_native::game::artifacts::CardType::Creature => "creature",
+        np_card_program::artifacts::CardType::Creature => "creature",
         _ => "land",
     };
     if subject_types.as_slice() != [expected_subject] {
@@ -1663,7 +1663,7 @@ fn lower_dynamic_self_entry_counter(
         require_keys(&map["amount_spec"], &allowed, "dynamic amount_spec")?;
         allow_keys(&map["amount_spec"], &allowed, "dynamic amount_spec")?;
         if !mana_color.is_null() {
-            use _np_rules_native::game::artifacts::entry::{
+            use np_card_program::artifacts::entry::{
                 ThresholdEntryComparison, ThresholdEntrySource,
             };
             if rule_id != "614.1c"
@@ -1697,7 +1697,7 @@ fn lower_dynamic_self_entry_counter(
 
     let calculation = exact_str(&spec_obj["calculation"], "dynamic counter calculation")?;
     if calculation == "fixed_if_below" {
-        use _np_rules_native::game::artifacts::entry::{ThresholdEntryComparison, ThresholdEntrySource};
+        use np_card_program::artifacts::entry::{ThresholdEntryComparison, ThresholdEntrySource};
         use crate::lowering::instructions::counters_tokens::placement::{
             FixedIfBelowSource, validate_fixed_if_below_self_entry,
         };
@@ -1712,7 +1712,7 @@ fn lower_dynamic_self_entry_counter(
         });
     }
     if calculation == "fixed_if_at_least" {
-        use _np_rules_native::game::artifacts::entry::{
+        use np_card_program::artifacts::entry::{
             ThresholdEntryComparison, ThresholdEntrySource,
         };
         use crate::lowering::instructions::counters_tokens::placement::FixedIfAtLeastSource;
@@ -1760,7 +1760,7 @@ fn lower_dynamic_self_entry_counter(
     }
 
     let value_source = exact_str(&spec_obj["value_source"], "dynamic counter value_source")?;
-    use _np_rules_native::game::artifacts::entry::EntryCounterMeasure as Measure;
+    use np_card_program::artifacts::entry::EntryCounterMeasure as Measure;
     let measure = match value_source {
         "mana_colors_spent" if coefficient == 2 => Some((Measure::TwicePaidColors, None)),
         "mana_colors_spent" if counter == CounterKind::Crystal => Some((Measure::PaidColors, None)),
@@ -2422,7 +2422,7 @@ pub fn lower_entry(
             )?)
         }
         "replacement.zone.keyword-counter-entry-choice.v1" => {
-            use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+            use np_card_program::artifacts::instruction::CounterKeyword;
             let map = has_exact_keys(handler,
                 &["handler_id", "schema_version", "rule_id", "event", "counter_names"],
                 "keyword counter entry choice")?;
@@ -3853,7 +3853,7 @@ mod tests {
             lower_entry(&ctx, &madness).unwrap(),
             Some(AbilityKind::Entry {
                 rule: EntryRule::MadnessDiscard {
-                    mana: _np_rules_native::game::artifacts::ManaCost {
+                    mana: np_card_program::artifacts::ManaCost {
                         generic: 0,
                         colored: [0, 0, 0, 1, 0, 0],
                     }
@@ -3920,7 +3920,7 @@ mod tests {
 
     #[test]
     fn keyword_counter_choice_preserves_order_and_rejects_missing_capabilities() {
-        use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+        use np_card_program::artifacts::instruction::CounterKeyword;
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ctx = test_ctx(&record, &program);
@@ -4290,7 +4290,7 @@ mod tests {
             lower_entry(&ctx, &zero_madness).unwrap(),
             Some(AbilityKind::Entry {
                 rule: EntryRule::MadnessDiscard {
-                    mana: _np_rules_native::game::artifacts::ManaCost {
+                    mana: np_card_program::artifacts::ManaCost {
                         generic: 0,
                         colored: [0; 6],
                     }
@@ -4692,7 +4692,7 @@ mod tests {
         let scaled = converge_ability(2, 0, "+1/+1", Value::Null);
         assert!(matches!(lower_entry(&ctx, &scaled).unwrap(),
             Some(AbilityKind::Entry { rule: EntryRule::MeasuredCounters {
-                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
+                measure: np_card_program::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
             } })));
         assert!(lower_entry(&ctx, &converge_ability(3, 0, "+1/+1", Value::Null)).is_err());
         assert!(lower_entry(&ctx, &converge_ability(2, 0, "charge", Value::Null)).is_err());
@@ -5053,9 +5053,9 @@ mod tests {
             }) if quantity == (QueryQuantity {
                 domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
                 predicate: ObjectPredicate {
-                    zones: vec![_np_rules_native::game::state::Zone::Graveyard],
-                    types_any: vec![_np_rules_native::game::artifacts::CardType::Instant,
-                        _np_rules_native::game::artifacts::CardType::Sorcery],
+                    zones: vec![np_game_types::object::Zone::Graveyard],
+                    types_any: vec![np_card_program::artifacts::CardType::Instant,
+                        np_card_program::artifacts::CardType::Sorcery],
                     token: Some(false), ..Default::default()
                 },
                 reduction: QueryReduction::SumManaValue,
@@ -5336,7 +5336,7 @@ mod tests {
         );
         assert_eq!(lower_entry(&ctx, &glinting).unwrap(), Some(AbilityKind::Entry {
             rule: EntryRule::MeasuredCounters {
-                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
+                measure: np_card_program::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
             },
         }));
 
@@ -5361,7 +5361,7 @@ mod tests {
         );
         assert_eq!(lower_entry(&ctx, &prism_array).unwrap(), Some(AbilityKind::Entry {
             rule: EntryRule::MeasuredCounters {
-                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::PaidColors,
+                measure: np_card_program::artifacts::entry::EntryCounterMeasure::PaidColors,
             },
         }));
 
@@ -5390,9 +5390,9 @@ mod tests {
                 rule: EntryRule::ThresholdCounters {
                     counter: CounterKind::PlusOnePlusOne,
                     amount: 4,
-                    source: _np_rules_native::game::artifacts::entry::ThresholdEntrySource::CreaturesDied,
+                    source: np_card_program::artifacts::entry::ThresholdEntrySource::CreaturesDied,
                     minimum: 1,
-                    comparison: _np_rules_native::game::artifacts::entry::ThresholdEntryComparison::AtLeast,
+                    comparison: np_card_program::artifacts::entry::ThresholdEntryComparison::AtLeast,
                 }
             })
         );
@@ -5422,9 +5422,9 @@ mod tests {
                 rule: EntryRule::ThresholdCounters {
                     counter: CounterKind::PlusOnePlusOne,
                     amount: 1,
-                    source: _np_rules_native::game::artifacts::entry::ThresholdEntrySource::Escaped,
+                    source: np_card_program::artifacts::entry::ThresholdEntrySource::Escaped,
                     minimum: 1,
-                    comparison: _np_rules_native::game::artifacts::entry::ThresholdEntryComparison::AtLeast,
+                    comparison: np_card_program::artifacts::entry::ThresholdEntryComparison::AtLeast,
                 }
             })
         );
@@ -5460,9 +5460,9 @@ mod tests {
                 rule: EntryRule::ThresholdCounters {
                     counter: CounterKind::PlusOnePlusOne,
                     amount: 1,
-                    source: _np_rules_native::game::artifacts::entry::ThresholdEntrySource::ManaOfColorSpent(color),
+                    source: np_card_program::artifacts::entry::ThresholdEntrySource::ManaOfColorSpent(color),
                     minimum: 3,
-                    comparison: _np_rules_native::game::artifacts::entry::ThresholdEntryComparison::AtLeast,
+                    comparison: np_card_program::artifacts::entry::ThresholdEntryComparison::AtLeast,
                 }
             }));
         }
@@ -5844,9 +5844,9 @@ mod tests {
                 rule: EntryRule::ThresholdCounters {
                     counter: CounterKind::PlusOnePlusOne,
                     amount: 4,
-                    source: _np_rules_native::game::artifacts::entry::ThresholdEntrySource::CreaturesDied,
+                    source: np_card_program::artifacts::entry::ThresholdEntrySource::CreaturesDied,
                     minimum: 1,
-                    comparison: _np_rules_native::game::artifacts::entry::ThresholdEntryComparison::AtLeast,
+                    comparison: np_card_program::artifacts::entry::ThresholdEntryComparison::AtLeast,
                 }
             })
         );

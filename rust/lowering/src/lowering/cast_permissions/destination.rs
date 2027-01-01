@@ -1,7 +1,7 @@
 //! Schema-v6-gated validator for terminal spell destinations backed by
 //! `w8_search_library_ext::parse_spell_destination`.
 
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::instructions::library_hand::search_search_library_ext::SpellTerminalDestination;

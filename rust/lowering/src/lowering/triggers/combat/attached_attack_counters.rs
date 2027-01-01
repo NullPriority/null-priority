@@ -2,8 +2,8 @@
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::instruction::EventCounterBinding;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::EventCounterBinding;
+use np_card_program::artifacts::{
     CounterKind, Operation, TargetRequirement, TokenDefinition,
 };
 use serde_json::{Map, Value, json};

@@ -3,9 +3,9 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::tokens::{lower_fixed_token, register_token};
 use crate::lowering::triggers::combat::damage::lower_damage_dealt_filter;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{
     DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation, TokenDefinition,
 };
 use serde_json::{Map, Value, json};
@@ -50,7 +50,7 @@ pub(super) fn lower_artifact_treasures(
     let mut raw = map.clone();
     raw.insert("quantity".into(), json!(1));
     let token = lower_fixed_token(ctx, &Value::Object(raw))?;
-    if token.card_types != [_np_rules_native::game::artifacts::CardType::Artifact]
+    if token.card_types != [np_card_program::artifacts::CardType::Artifact]
         || !matches!(token.subtypes.as_slice(), [kind] if kind.eq_ignore_ascii_case("treasure"))
     {
         return Err(invalid());

@@ -12,7 +12,7 @@ use crate::lowering::context::{
     is_version_one,
 };
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::turn_step_skip_rule::{
+use np_card_program::artifacts::turn_step_skip_rule::{
     TurnStepSkipRule, TurnStepSkipScope, TurnStepSkipTarget,
 };
 

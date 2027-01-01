@@ -1,5 +1,5 @@
 use super::*;
-use _np_rules_native::game::artifacts::{ManaColor, instruction::FlexibleManaPrice};
+use np_card_program::artifacts::{ManaColor, instruction::FlexibleManaPrice};
 
 pub(super) fn lower(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
@@ -47,7 +47,7 @@ pub(super) fn lower(
             ]}))
             && wrapper(serde_json::json!({"amount":1,"kind":"mana_life","predicate":null,
                 "requirements":mana_life,"schema_version":21}), &draw).as_object() == Some(map) => (
-                FlexibleManaPrice::ManaAndLife { mana: _np_rules_native::game::artifacts::ManaCost {
+                FlexibleManaPrice::ManaAndLife { mana: np_card_program::artifacts::ManaCost {
                     generic: 1, colored: [0; 6],
                 }, life: 1 }, draw,
             ),

@@ -4,7 +4,7 @@ use crate::lowering::{
     context::{LoweringContext, LoweringResult, err},
     input::AbilityIR,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     Operation, TargetGroup, TargetRequirement, instruction::{GraveyardExileCopies, GraveyardExileLife},
 };
 use serde_json::{Value, json};
@@ -65,7 +65,7 @@ pub(crate) fn target_group(
 
 pub(crate) fn lower(
     ctx: &LoweringContext<'_>, effect: &Value, flat: &[TargetRequirement], groups: &[TargetGroup],
-    derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let ability = ctx.current_ability.ok_or_else(|| err("graveyard exile result lacks its source"))?;
     let outcome = outcome(ability).ok_or_else(|| err("graveyard exile lacks its exact life clause"))?;

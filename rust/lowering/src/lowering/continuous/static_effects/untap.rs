@@ -1,7 +1,7 @@
 //! Wave 9 standalone closed lowering helpers for static untap-step participation rules (CR 502.3).
 //!
 //! Lowers `event == "untap.step"` ability envelopes carrying `participation.untap-step.*.v1`
-//! handlers directly into `_np_rules_native::game::artifacts::untap_rule::UntapStepRule`:
+//! handlers directly into `np_card_program::artifacts::untap_rule::UntapStepRule`:
 //! - `participation.untap-step.static.v1`:
 //!   - `prohibition` + `attached_object` -> [`UntapStepRuleKind::ProhibitAttached`]
 //!   - `prohibition` + `source` -> [`UntapStepRuleKind::ProhibitSource`]
@@ -45,11 +45,11 @@ use crate::lowering::context::{
 };
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::{lower_object_predicate_ext, parse_card_type};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::untap_rule::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::untap_rule::{
     UntapPublicCondition, UntapStepRule, UntapStepRuleKind, UntapSubject,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 /// Canonical ability event for static untap-step participation rules.
 pub(crate) const UNTAP_STEP_EVENT: &str = "untap.step";
@@ -774,8 +774,8 @@ pub(crate) fn lower_untap_step_rule(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::untap_rule::{UntapStepEffect, UntapTurnRelation};
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::untap_rule::{UntapStepEffect, UntapTurnRelation};
     use serde_json::json;
 
     fn trivial_battlefield_pred() -> Value {

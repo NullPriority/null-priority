@@ -210,29 +210,27 @@ pub(crate) enum HandInspectionProgress {
     },
 }
 
-/// Closed filter predicate for selecting cards from a revealed hand.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum HandCardFilter {
-    /// Any card in hand (no type restriction).
-    #[default]
-    Any,
-    /// Thoughtseize-style: any nonland card.
-    Nonland,
-    /// Duress-style: any noncreature, nonland card.
-    NoncreatureNonland,
-    /// Matches if the card has at least one of the listed card types.
-    AnyOfTypes { types: Vec<CardType> },
-    /// Matches if the card has none of the listed card types.
-    NoneOfTypes { types: Vec<CardType> },
-}
+pub use np_card_program::permission_spec::HandCardFilter;
 
-impl HandCardFilter {
+pub(crate) trait HandCardFilterRuntime {
     /// Evaluate whether `object` satisfies this filter under current layers.
     ///
     /// Returns `Ok(false)` when the object has no live characteristics (e.g.
     /// left the zone or is unrecognized).
-    pub(crate) fn matches(
+    fn matches(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        object: ObjectRef,
+    ) -> Result<bool, Error>;
+}
+
+impl HandCardFilterRuntime for HandCardFilter {
+    /// Evaluate whether `object` satisfies this filter under current layers.
+    ///
+    /// Returns `Ok(false)` when the object has no live characteristics (e.g.
+    /// left the zone or is unrecognized).
+    fn matches(
         &self,
         state: &State,
         catalog: &Catalog,
@@ -252,6 +250,7 @@ impl HandCardFilter {
         })
     }
 }
+
 
 /// Serializable record of one card exposed by a hand reveal.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -72,28 +72,28 @@ use crate::lowering::context::{
     exact_u64, has_exact_keys, is_version_one, mana_color_from_symbol,
 };
 use crate::lowering::quantities::lower_public_query;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::instruction::{CounterKind, ManaRetention, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, QuantityModifier};
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::{CounterKind, ManaRetention, RecipientRef};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{AmountExpr, QuantityModifier};
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Keyword, ManaColor, ManaCost, Operation,
     TargetRequirement,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::events::{
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 /// Ranked Wave 5 gap descriptor for a `TokenDefinition` ability-fragment kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -735,7 +735,7 @@ pub(crate) fn lower_token_query_characteristic_modifier(
     let qty_obj = obj["quantity"].as_object().ok_or_else(|| {
         LoweringError::native("token query_characteristic_modifier.quantity must be an object")
     })?;
-    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction, ZoneScope};
+    use np_card_program::artifacts::quantity::{QueryDomain, QueryReduction, ZoneScope};
     let version = qty_obj.get("schema_version").and_then(Value::as_u64);
     let scope = qty_obj.get("scope").and_then(Value::as_str);
     let named_graveyard = version == Some(7) && scope == Some("all_zones");
@@ -1775,7 +1775,7 @@ pub(crate) fn lower_token_granted_triggered(
             },
             Vec::new(),
             vec![Operation::DamageBatch {
-                batch: _np_rules_native::game::artifacts::recipient::DamageBatch {
+                batch: np_card_program::artifacts::recipient::DamageBatch {
                     amount: AmountExpr::Fixed(1),
                     recipients: vec![RecipientRef::Opponents],
                 },
@@ -1818,7 +1818,7 @@ pub(crate) fn lower_token_granted_triggered(
             TriggerEvent::SelfAttacked,
             Vec::new(),
             vec![Operation::DamageBatch {
-                batch: _np_rules_native::game::artifacts::recipient::DamageBatch {
+                batch: np_card_program::artifacts::recipient::DamageBatch {
                     amount: AmountExpr::Fixed(3),
                     recipients: vec![RecipientRef::Opponents],
                 },
@@ -1870,10 +1870,10 @@ pub(crate) fn lower_token_granted_triggered(
             }),
             Vec::new(),
             vec![Operation::LifeBatch {
-                batch: _np_rules_native::game::artifacts::recipient::LifeBatch {
+                batch: np_card_program::artifacts::recipient::LifeBatch {
                     amount: AmountExpr::Fixed(1),
                     losers: RecipientRef::Opponents,
-                    gain: _np_rules_native::game::artifacts::recipient::CompanionGain::None,
+                    gain: np_card_program::artifacts::recipient::CompanionGain::None,
                 },
             }],
         ),
@@ -2090,7 +2090,7 @@ mod tests {
 
     #[test]
     fn named_graveyard_token_scaling_accepts_only_public_card_counts() {
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain, ZoneScope};
+        use np_card_program::artifacts::quantity::{QueryDomain, ZoneScope};
         let mut raw = json!({
             "schema_version":1,"calculation":"per_matching_object","minimum_count":0,
             "power":1,"toughness":1,"add_abilities":[],

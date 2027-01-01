@@ -3,12 +3,12 @@
 #![allow(dead_code)]
 
 use crate::lowering::context::LoweringContext;
-use _np_rules_native::game::artifacts::TargetRequirement;
+use np_card_program::artifacts::TargetRequirement;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
-use _np_rules_native::game::artifacts::recipient::{
+use np_card_program::artifacts::instruction::{EventObjectRef, Operation};
+use np_card_program::artifacts::recipient::{
     DestructionBatch, RecipientRef, RegenerationPolicy,
 };
 
@@ -1062,9 +1062,9 @@ pub(crate) fn optional_destroy_player_mill_shape(effects: &[Value]) -> bool {
 
 pub(crate) fn lower_optional_destroy_player_mill(
     ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         optional_destroy_player_mill_body, optional_destroy_player_mill_groups,
     };
     let fail = || crate::lowering::context::err("entry destruction and mill require separate optional creature and required player groups");
@@ -1095,10 +1095,10 @@ pub(crate) fn lower_optional_destroy_player_mill(
 pub(super) fn lower_destroyed_creature_toughness_life(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
-    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::instruction::DestroyAllFollowup;
+    use np_card_program::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     let effect = serde_json::json!({
         "op":"destroy","card":"$target.0","followup":{"kind":"destroyed_creature_toughness_life","schema_version":1},
     });
@@ -1132,7 +1132,7 @@ pub(super) fn lower_destroyed_creature_toughness_life(
 pub(in crate::lowering) fn lower_destroy_then_subtype_life(
     ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
 ) -> LoweringResult<Option<[Operation; 2]>> {
-    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
+    use np_card_program::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
     let Some(followup) = node.get("followup") else { return Ok(None); };
     if followup["kind"] != "destroy_subtype_toughness_life" {
         return Ok(None);
@@ -1142,8 +1142,8 @@ pub(in crate::lowering) fn lower_destroy_then_subtype_life(
     }});
     let valid_target = matches!(targets, [TargetRequirement::Creature])
         || matches!(targets, [TargetRequirement::Object { predicate }]
-            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
-                && predicate.types_any == [_np_rules_native::game::artifacts::CardType::Creature]);
+            if predicate.zones == [np_game_types::object::Zone::Battlefield]
+                && predicate.types_any == [np_card_program::artifacts::CardType::Creature]);
     if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx) || !valid_target
         || ctx.current_mode.is_some() || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
         || *node != exact || !ctx.current_ability.is_some_and(|ability| ability.effects == [exact])
@@ -1164,11 +1164,11 @@ pub(in crate::lowering) fn lower_destroy_then_subtype_life(
 pub(in crate::lowering) fn lower_destroy_then_event_result(
     ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
 ) -> LoweringResult<Option<[Operation; 2]>> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         CardType, ObjectPredicate, instruction::DrawResultSource,
         recipient::{DestructionBatch, RecipientRef, RegenerationPolicy},
     };
-    use _np_rules_native::game::state::Zone;
+    use np_game_types::object::Zone;
     use serde_json::json;
     let bad = || crate::lowering::context::err("destruction followup needs the exact spell and target role");
     let Some(followup) = node.get("followup") else { return Ok(None); };

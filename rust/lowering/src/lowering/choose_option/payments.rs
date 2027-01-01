@@ -3,14 +3,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, OptionalPaymentCost, RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_game_types::object::Zone;
 
 use crate::lowering::choose_option::apnap::{as_positive_u16, is_source_ref};
 use crate::lowering::choose_option::modes::missing_variant;

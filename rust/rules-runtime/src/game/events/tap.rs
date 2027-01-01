@@ -1,5 +1,6 @@
 //! Actual tap and untap receipts. Entering tapped does not use this path.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::counters::{commit_counters_with_catalog, prepare_resolved_counters, stun_removal_leg};
 use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
@@ -26,16 +27,7 @@ pub enum CommittedTapCause {
     ManaCost { positive_output: bool },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TapManaScope {
-    AnyTap,
-    PaidForMana,
-    PositivePaidMana,
-    ExceptAttackDeclaration,
-    CrewPayment,
-    CrewOrSaddlePaymentInOwnMain,
-}
+pub use np_card_program::event_spec::TapManaScope;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -46,8 +38,13 @@ pub struct SelectedTapPayment {
     pub occurrence: u16,
 }
 
-impl TapManaScope {
-    pub fn admits(self, cause: CommittedTapCause) -> bool {
+/// Runtime-only operations on the shared immutable descriptor.
+pub trait TapManaScopeRuntime {
+    fn admits(self, cause: CommittedTapCause) -> bool;
+}
+
+impl TapManaScopeRuntime for TapManaScope {
+    fn admits(self, cause: CommittedTapCause) -> bool {
         match self {
             Self::AnyTap => true,
             Self::CrewPayment => matches!(cause, CommittedTapCause::PowerCost { saddle: false, .. }),
@@ -64,6 +61,7 @@ impl TapManaScope {
         }
     }
 }
+
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TapPlan {
@@ -404,16 +402,7 @@ fn matches_tap(
     )
 }
 
-pub(crate) fn is_exact_attachment_damage_subscription(sub: &super::Subscription) -> bool {
-    use super::{Cardinality, SourceRoster, SubjectRelation};
-    use crate::game::artifacts::{CardType, ObjectPredicate};
-    sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
-        && sub.limit.is_none() && sub.intervening.is_none()
-        && matches!(&sub.timing, Timing::Tap { subject: SubjectRelation::Any, predicate,
-            becomes_tapped: true, mana_scope: TapManaScope::AnyTap,
-        } if *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
-            is_source_attached_object: Some(true), ..Default::default() }))
-}
+pub(crate) use np_card_program::event_spec::tap::is_exact_attachment_damage_subscription;
 
 pub(super) fn has_tap_observers(
     frame: &crate::game::layers::CharacteristicRead<'_>,

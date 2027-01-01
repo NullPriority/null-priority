@@ -1,7 +1,7 @@
 //! Wave 9 standalone closed lowering helpers for static `cast.static.rule` rules.
 //!
 //! Lowers `event == "cast.static.rule"` ability envelopes on battlefield permanents
-//! directly into `_np_rules_native::game::effects::cast_permissions::StaticCastRuleSpec`:
+//! directly into `np_card_program::permission_spec::cast_permissions::StaticCastRuleSpec`:
 //! - `rule.cast.timing.fixed-query.v1` (`StaticCastRuleKind::TimingPermission`, 33/33 corpus cards)
 //! - `rule.cast.prohibition.fixed-public.v1` (`StaticCastRuleKind::CastProhibition`, 30/31 corpus cards)
 //! - `rule.stack.uncounterable.fixed-query.v1` (`StaticCastRuleKind::Uncounterable`, 17/17 corpus cards)
@@ -46,9 +46,9 @@ use crate::lowering::context::{
     err,
 };
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::cast_permissions::{CastRestriction, CombatWindowTurn};
-use _np_rules_native::game::artifacts::{CardType, ManaColor};
-use _np_rules_native::game::effects::cast_permissions::{
+use np_card_program::artifacts::cast_permissions::{CastRestriction, CombatWindowTurn};
+use np_card_program::artifacts::{CardType, ManaColor};
+use np_card_program::permission_spec::cast_permissions::{
     LINKED_EXILE_NAMES_PROHIBITION_HANDLER_ID, SPLIT_SECOND_GRANT_HANDLER_ID,
     STATIC_CAST_LIMIT_HANDLER_ID, STATIC_CAST_PROHIBITION_HANDLER_ID, STATIC_CAST_RULE_EVENT,
     STATIC_CAST_TIMING_HANDLER_ID, STATIC_UNCOUNTERABLE_HANDLER_ID, SpellQuery,

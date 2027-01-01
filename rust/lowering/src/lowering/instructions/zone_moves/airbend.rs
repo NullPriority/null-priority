@@ -1,8 +1,8 @@
 //! Bind Airbend from an exact printed target role and the emitted closed leaf.
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::targets::{lower_target_groups, lower_targets};
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::instruction::{AirbendSubjects, Operation};
+use np_card_program::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use np_card_program::artifacts::instruction::{AirbendSubjects, Operation};
 use serde_json::{Value, json};
 
 const SINGULAR: &str =

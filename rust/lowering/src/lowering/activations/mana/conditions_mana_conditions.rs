@@ -60,11 +60,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
 };
-use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 use crate::lowering::context::{
     LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_i32,
     exact_keys as has_exact_keys, exact_nonempty_str, exact_str, exact_str_list, exact_u32,

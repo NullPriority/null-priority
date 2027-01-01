@@ -1,13 +1,13 @@
 //! Intervening condition constants and parsers (public facts, turn history, source counters, board counts).
 
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PlayerMaximumMetric, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope, is_valid_player_maximum_subtype};
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, ZoneTiming};
-use _np_rules_native::game::scheduler::Step;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
+use np_card_program::artifacts::quantity::{ConditionSubject, PlayerMaximumMetric, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope, is_valid_player_maximum_subtype};
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, ZoneTiming};
+use np_game_types::turn::Step;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value};
 use super::super::context::{LoweringResult, card_type_from_name, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;

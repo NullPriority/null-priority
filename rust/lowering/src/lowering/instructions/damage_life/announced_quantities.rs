@@ -4,14 +4,14 @@ use super::super::helpers::{
     has_all_caps, lower_battlefield_group, req_array, require_ability, require_exact_keys,
 };
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, BoundAmountRef, RoundingMode,
 };
-use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
-use _np_rules_native::game::artifacts::{CardType, Keyword, TargetRequirement};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::recipient::{DamageBatch, RecipientRef};
+use np_card_program::artifacts::{CardType, Keyword, TargetRequirement};
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 fn raw_x(version: u8) -> Value {
@@ -188,9 +188,9 @@ pub(super) fn half_own_cast_x(
 pub(super) fn is_exact_commander_x_draw_mode(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     effect: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    targets: &[np_card_program::artifacts::TargetRequirement],
 ) -> bool {
-    use _np_rules_native::game::artifacts::TargetRequirement;
+    use np_card_program::artifacts::TargetRequirement;
     use serde_json::{Value, json};
     let Some(ability) = ctx.current_ability else { return false };
     let Some(schema) = ability.target_schema.as_ref() else { return false };
@@ -313,8 +313,8 @@ pub(super) fn lower_self_entry_multikicker_damage(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use crate::lowering::costs::multikicker::resolve_multikicker_addon_slot;
-    use _np_rules_native::game::artifacts::cost::CostSlotId;
-    use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::cost::CostSlotId;
+    use np_card_program::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
     use serde_json::json;
     let fail = || crate::lowering::context::err("multikicker entry damage requires the same paid term and player-or-planeswalker target");
     let ability = ctx.current_ability.ok_or_else(fail)?;

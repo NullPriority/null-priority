@@ -14,9 +14,9 @@ use crate::lowering::triggers::entry_and_zone::arrivals::{
     flatten_all, is_atom, is_source_controller, non_null_opt, parse_card_type_list,
     parse_string_list, parse_usage_limit,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{
     BecameTargetSubject as RuntimeBecameTargetSubject, SourceRoster,
     StackKindFilter as RuntimeStackKindFilter, Subscription, Timing, UsageLimit,
 };
@@ -43,7 +43,7 @@ pub(crate) fn lower_became_target_hook(
         return Ok(None);
     }
     Ok(Some(
-        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+        np_card_program::artifacts::AbilityKind::Triggered { event },
     ))
 }
 
@@ -67,14 +67,14 @@ pub(crate) fn lower_committed_crime_hook(
         return Ok(None);
     }
     Ok(Some(
-        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+        np_card_program::artifacts::AbilityKind::Triggered { event },
     ))
 }
 
 /// Marker type kept strictly for hook signature clarity on fail-closed-only events
 /// (`object.became_target` and `object.enter_graveyard`), since those events
 /// always return `Err` until the runtime adds their `Timing` variants.
-pub(crate) type AbilityKindPlaceholder = _np_rules_native::game::artifacts::AbilityKind;
+pub(crate) type AbilityKindPlaceholder = np_card_program::artifacts::AbilityKind;
 
 // ---------------------------------------------------------------------------
 // 1. `object.became_target` typed spec (67 findings / 66 distinct cards)
@@ -557,7 +557,7 @@ pub(crate) fn controller_crime_effect(
     zone: &str,
     paid: bool,
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, InstructionChild};
+    use np_card_program::artifacts::instruction_path::{InstructionBranch, InstructionChild};
     let Some(ability) = ctx.current_ability else { return false };
     if ability.event != "player.committed_crime"
         || ability.active_zone != zone
@@ -625,7 +625,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(sub.source, SourceRoster::Battlefield);
@@ -677,7 +677,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => match sub.timing {
                 Timing::BecameTarget {
@@ -713,7 +713,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => assert_eq!(
                 sub.timing,
@@ -745,7 +745,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => match sub.timing {
                 Timing::BecameTarget {
@@ -826,7 +826,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(sub.source, SourceRoster::Battlefield);

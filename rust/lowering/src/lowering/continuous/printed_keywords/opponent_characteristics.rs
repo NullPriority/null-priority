@@ -1,6 +1,6 @@
 //! Exact CDA source operands for public opponent values.
 use super::*;
-use _np_rules_native::game::artifacts::quantity::OpponentCharacteristicMetric as Metric;
+use np_card_program::artifacts::quantity::OpponentCharacteristicMetric as Metric;
 use serde_json::json;
 
 pub(super) fn lower(

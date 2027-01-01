@@ -1,6 +1,6 @@
 //! Exact destination-face operands for source transform triggers.
 
-use _np_rules_native::game::events::Timing;
+use np_card_program::event_spec::Timing;
 use serde_json::{Value, json};
 
 use super::super::common::{all_exact, conjuncts, source_object_clause};

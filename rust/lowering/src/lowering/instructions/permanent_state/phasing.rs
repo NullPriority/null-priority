@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -13,10 +13,10 @@ use crate::lowering::context::{
 
 pub(crate) fn lower_phase_out_group(
     ctx: &LoweringContext<'_>,
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     effect: &Value,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use np_card_program::artifacts::action_targets::TargetGroup;
     let Some(ab) = ctx.current_ability else { return Err(err("phase group lacks an ability")); };
     let other_creatures = match (ab.event.as_str(), ab.active_zone.as_str()) {
         ("resolve", "stack") => false,
@@ -802,7 +802,7 @@ mod tests {
 
     #[test]
     fn phase_out_any_number_checks_binding_and_exclusion() {
-        use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+        use np_card_program::artifacts::action_targets::TargetGroup;
         let effect = json!({"op":"phase_out_permanent", "subject":"target_set", "schema_version":3,
             "announced_target_count":true, "cards":"$targets",
             "maximum_targets":{"kind":"selected_target_count","schema_version":1}});

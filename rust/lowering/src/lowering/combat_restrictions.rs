@@ -1,5 +1,5 @@
 //! Lower source-bound combat declaration restrictions and temporary blocker
-//! predicates into `_np_rules_native::game::combat::{restrictions, declaration_rules}` and
+//! predicates into `np_card_program::combat_spec::{restrictions, declaration_rules}` and
 //! `AbilityKind::QualifiedContinuous`.
 
 pub(crate) mod attack_payments;
@@ -17,27 +17,27 @@ use super::context::{
 };
 use super::input::AbilityIR;
 use super::predicates::{lower_object_predicate, lower_object_predicate_ext};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ManaValueFilter, ObjectPredicate, ObjectStatePredicate,
     PowerBound, ToughnessBound,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, Keyword, ManaColor, Operation, TargetRequirement,
 };
-use _np_rules_native::game::combat::declaration_rules::{
+use np_card_program::combat_spec::declaration::{
     ControllerCreatureStatRequirement, DeclarationRestriction, DefendingPlayerEvasion,
 };
-use _np_rules_native::game::combat::restrictions::{AttackTaxScope, BlockerRestriction};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::restrictions::{AttackTaxScope, BlockerRestriction};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 const HANDLER: &str = "ability.static.declaration-restriction.v1";
 const HANDLER_REQUIREMENT: &str = "ability.static.declaration-requirement.v1";
@@ -4028,7 +4028,7 @@ fn lower_defending_player_evasion(
     });
     let condition = match template {
         TEMPLATE_DEFENDER_RAD_EVASION if raw == &defender_state("rad_counter") => {
-            let counter = _np_rules_native::game::state::PlayerCounterName::new("rad")
+            let counter = np_game_types::counter::PlayerCounterName::new("rad")
                 .map_err(|_| LoweringError::native("invalid rad counter vocabulary"))?;
             DefendingPlayerEvasion::HasCounter { counter }
         }
@@ -5245,7 +5245,7 @@ pub(crate) fn lower_temporary_toughness_assignment(
     map: &serde_json::Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
     let expected = serde_json::json!({
         "op":"apply_source_characteristics_until_end_of_turn",
         "card":"$target.0", "schema_version":5, "permission":"use_toughness",

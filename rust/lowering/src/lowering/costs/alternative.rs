@@ -17,13 +17,13 @@ use crate::lowering::costs::additional::{
 use crate::lowering::costs::other_query_fields_are_default;
 use crate::lowering::predicates::lower_object_predicate;
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::cost::{AlternativeCostOption, ObjectCost};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::selected_cost::{
+use np_card_program::artifacts::cost::{AlternativeCostOption, ObjectCost};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
-use _np_rules_native::game::artifacts::{CardType, ManaCost};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, ManaCost};
+use np_game_types::object::Zone;
 
 // ---------------------------------------------------------------------------
 // 11. `alternative_additional_cost` (40 cards, 7 option kinds)
@@ -763,4 +763,3 @@ pub(crate) fn parse_alternative_additional_cost(
         ],
     })
 }
-

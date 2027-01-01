@@ -93,11 +93,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, RecipientRef, TriggerMultiplierFaction, TriggerMultiplierPredicateV2,
     TriggerMultiplierRuleV2,
 };
-use _np_rules_native::game::events::{SourceRoster, SubjectRelation, ZoneTiming};
+use np_card_program::event_spec::{SourceRoster, SubjectRelation, ZoneTiming};
 
 use crate::lowering::context::{CardStatus, LoweringError, LoweringResult, is_kindred_type_name};
 
@@ -1443,7 +1443,7 @@ pub(crate) fn resolve_apnap_player_entry_lossless(
 
 /// Lower `ability.static.trigger-participation.v2` (32 findings / 29 solo in Phase 2,
 /// e.g., *Echoes of Eternity*, *Katara, the Fearless*) directly into the existing
-/// `_np_rules_native::game::artifacts::TriggerMultiplierRuleV2` contract.
+/// `np_card_program::artifacts::TriggerMultiplierRuleV2` contract.
 pub(crate) fn lower_trigger_participation_v2_handler(
     handler: &Value,
     schema_version: u16,

@@ -9,11 +9,11 @@ use crate::lowering::context::{
 use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
 };
-use _np_rules_native::game::artifacts::activation_requirements::{
+use np_card_program::artifacts::activation_requirements::{
     ActivationRequirements, ActivationUseLimit, SourceCounterCost,
 };
 
@@ -949,7 +949,7 @@ mod tests {
                     .expect("source_counter should be set");
                 assert_eq!(
                     sc.counter,
-                    _np_rules_native::game::artifacts::CounterKind::Spore
+                    np_card_program::artifacts::CounterKind::Spore
                 );
                 assert_eq!(sc.amount, 2);
             }

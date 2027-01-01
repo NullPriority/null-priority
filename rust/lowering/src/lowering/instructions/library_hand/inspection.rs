@@ -17,7 +17,7 @@
 //!   - `Kitesail Freebooter` (`single_duration`, `noncreature_nonland`)
 //!   - `Tidehollow Sculler` (`linked_two_trigger`, `nonland`)
 //!   - `Mesmeric Fiend` (`linked_two_trigger`, `nonland`)
-//!   - Hidden-info-safe runtime primitives already exist in `_np_rules_native::game::effects::w9_hand_inspection`,
+//!   - Hidden-info-safe runtime primitives already exist in `np_card_program::permission_spec::HandCardFilter`,
 //!     but `Operation` still has no variant to invoke opponent-hand inspection/choice.
 //! - `fixed_hand_inspection`: 71 Phase 2 findings across 71 Commander-legal cards
 //!   (**65 solo** / 6 multi-blocked) across 10 exact sub-shapes, plus 2 upstream/price-blocked
@@ -55,14 +55,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     HandChooser, HandInspectionAction as RuntimeHandInspectionAction, HandInspectionTarget,
     HandVisibility, Operation,
 };
-use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost, ObjectPredicate, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::ManaValueFilter;
+use np_card_program::artifacts::{ManaColor, ManaCost, ObjectPredicate, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, keyword_from_name, mana_color_from_symbol,

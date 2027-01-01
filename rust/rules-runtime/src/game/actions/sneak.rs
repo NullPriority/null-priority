@@ -1,39 +1,13 @@
 //! Fixed-price Sneak, using the selected-object receipt and the paid attacker aim.
 
-use crate::game::artifacts::{
-    AbilityKind, CardDefinition, CardLayout, CardType, CastMethod, CastPermission, ManaCost,
-    cost::CostSlotId,
-};
+use crate::game::artifacts::{CardType, CastMethod, cost::CostSlotId};
+pub(crate) use crate::game::artifacts::cast_permissions::printed_sneak_price as printed_price;
 use crate::game::combat::{AttackRecipient, CombatEvent, PaidUnblockedDeparture};
 use crate::game::events::{self, EventId, EventKind, PaidDepartureKind, ZoneOptions};
 use crate::game::scheduler::{SchedulerEvent, StackEntry, Step, turn};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
-pub(crate) fn printed_price(definition: &CardDefinition) -> Option<ManaCost> {
-    if definition.layout != CardLayout::Single
-        || definition.secondary_face.is_some()
-        || definition
-            .spell_ability()
-            .is_none_or(|spell| spell.costs.is_some())
-        || ![CardType::Creature, CardType::Instant, CardType::Sorcery]
-            .into_iter()
-            .any(|kind| definition.has_type(kind))
-    {
-        return None;
-    }
-    let mut terms = definition
-        .abilities
-        .iter()
-        .filter_map(|ability| match &ability.kind {
-            AbilityKind::CastPermission {
-                permission: CastPermission::Sneak { mana },
-            } => Some(*mana),
-            _ => None,
-        });
-    let price = terms.next()?;
-    terms.next().is_none().then_some(price)
-}
 
 pub(super) fn in_window(state: &State, actor: SeatId) -> bool {
     turn(state).active == actor && crate::game::combat::is_blocking_step_ready(state)

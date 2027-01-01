@@ -12,14 +12,14 @@ use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationCost, ActivationTiming,
 };
-use _np_rules_native::game::artifacts::activation_requirements::{
+use np_card_program::artifacts::activation_requirements::{
     ActivationRequirements, ActivationUseLimit,
 };
-use _np_rules_native::game::artifacts::cost::CostSpec;
-use _np_rules_native::game::artifacts::{AbilityKind, ManaCost};
+use np_card_program::artifacts::cost::CostSpec;
+use np_card_program::artifacts::{AbilityKind, ManaCost};
 
 use super::catalog::{
     ActivationFlags, SourceMeta, catalog_matches, expected_cost_schema, mana_cost_to_json,

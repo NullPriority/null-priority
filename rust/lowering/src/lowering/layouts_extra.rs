@@ -1,7 +1,7 @@
 //! Pure closed lowering helpers for `split`, `prepare`, `class`, `prototype`, `mutate`, `case`,
 //! and `flip`.
 //!
-//! This module lowers shapes that map losslessly onto existing V6 `_np_rules_native::game::artifacts::*`
+//! This module lowers shapes that map losslessly onto existing V6 `np_card_program::artifacts::*`
 //! types:
 //! - `CastPermission::Aftermath` (`split` Aftermath right face)
 //! - `EntryRule::EntersPrepared` (`prepare` `replacement.zone.prepared-entry.v1`)
@@ -117,8 +117,8 @@ use super::context::{
 };
 use super::costs::{checked_mana_vector, parse_printed_mana_cost};
 use super::input::{AbilityIR, CardProgram, CardRecord, FaceIR, parse_type_line};
-use _np_rules_native::game::artifacts::cost::{ExtendedManaCost, SpecialManaSymbol};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::cost::{ExtendedManaCost, SpecialManaSymbol};
+use np_card_program::artifacts::{
     AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult,
     ActivationSpec, ActivationTiming, CardType, CastPermission, EntryRule, ManaColor, ManaCost,
     Operation, TriggerEvent,
@@ -1063,7 +1063,7 @@ pub(super) fn has_checked_room_unlock(ctx: &LoweringContext<'_>) -> bool {
 pub(super) fn lower_room_unlock_trigger(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::state::RoomDoor;
+    use np_game_types::object::RoomDoor;
     let split = validate_split_faces(ctx.record, ctx.program, ctx.schema_version)?;
     let fail = || LoweringError::native("Room unlock trigger lacks the exact self, controller and printed door binding");
     let face = ability.resolved_face_id().ok_or_else(fail)?;
@@ -1225,7 +1225,7 @@ pub fn validate_prepare_spell_descriptor(
         parse_unique_wubrg(&known, &format!("{label} printed colors"))?
     } else {
         let symbols = complex.iter().filter(|symbol| !matches!(symbol.as_str(), "X" | "Y" | "Z"))
-            .map(|symbol| _np_rules_native::game::artifacts::cost::parse_special_mana_symbol(symbol)
+            .map(|symbol| np_card_program::artifacts::cost::parse_special_mana_symbol(symbol)
                 .map_err(|error| LoweringError::native(error.detail)))
             .collect::<LoweringResult<Vec<_>>>()?;
         derive_mana_colors(cost, Some(&ExtendedManaCost { symbols, x_count: 0 }))
@@ -4039,7 +4039,7 @@ mod tests {
         assert_eq!(
             lower_room_unlock_trigger(&r_ctx, &r_trigger).unwrap(),
             Some(AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked {
-                door: Some(_np_rules_native::game::state::RoomDoor::Left),
+                door: Some(np_game_types::object::RoomDoor::Left),
             } })
         );
 
@@ -4223,7 +4223,7 @@ mod tests {
             let lowered = crate::lowering::make_ability(
                 source.key.clone(),
                 AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked {
-                    door: Some(_np_rules_native::game::state::RoomDoor::Right),
+                    door: Some(np_game_types::object::RoomDoor::Right),
                 }},
                 vec![], vec![operation], None, vec![], None,
             );
@@ -4384,7 +4384,7 @@ mod tests {
 
     #[test]
     fn checked_room_sources_authorize_private_effects_on_the_printed_door() {
-        use _np_rules_native::game::artifacts::LibraryInstruction;
+        use np_card_program::artifacts::LibraryInstruction;
         let door = |name: &str, cost: &str| FaceIR {
             face_id: name.into(),
             name: name.into(),

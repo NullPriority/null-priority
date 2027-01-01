@@ -21,9 +21,9 @@ use crate::lowering::context::{
     require_v6_version_paren as require_v6,
 };
 use crate::lowering::predicates::lower_object_predicate_ext;
-use _np_rules_native::game::artifacts::Keyword;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::Keyword;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_game_types::object::Zone;
 
 #[allow(dead_code)]
 const MIN_V6_SCHEMA_VERSION: u16 = 6;
@@ -689,11 +689,11 @@ pub(in crate::lowering) fn uses_announced_creature_group(schema: &Value, effects
 pub(in crate::lowering) fn lower_announced_creature_group(
     ctx: &crate::lowering::LoweringContext<'_>,
     effect: &Value,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::TargetGroup],
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::Operation>> {
-    use _np_rules_native::game::artifacts::{CardType, Operation, TargetGroup, TargetRequirement};
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    groups: &[np_card_program::artifacts::TargetGroup],
+) -> LoweringResult<Option<np_card_program::artifacts::Operation>> {
+    use np_card_program::artifacts::{CardType, Operation, TargetGroup, TargetRequirement};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
     let Some(ability) = ctx.current_ability else { return Ok(None); };
     if !ability.target_schema.as_ref().is_some_and(|schema| uses_announced_creature_group(schema, &ability.effects))
         || !matches!(ability.effects.as_slice(), [bound] if bound == effect)

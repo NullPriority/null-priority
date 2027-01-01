@@ -2,12 +2,12 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{ObjectPredicate, TokenDefinition};
+use np_card_program::artifacts::{ObjectPredicate, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::tokens::copy_overrides::lower_copy_quantity;

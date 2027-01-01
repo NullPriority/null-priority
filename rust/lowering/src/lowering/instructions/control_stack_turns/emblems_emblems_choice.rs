@@ -7,10 +7,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::emblem::{CreateEmblemSpec, EmblemDefinition};
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::emblem::{CreateEmblemSpec, EmblemDefinition};
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_keys as has_exact_keys,
@@ -346,7 +346,7 @@ pub(crate) fn parse_create_compiled_emblem(
 /// Build a closed [`EmblemDefinition`] catalog entry from a parsed
 /// [`CreateCompiledEmblemSpec`] and its parent source coordinates.
 ///
-/// Reuses `_np_rules_native::game::artifacts::emblem::EmblemDefinition` and
+/// Reuses `np_card_program::artifacts::emblem::EmblemDefinition` and
 /// validates the resulting descriptor before returning.
 pub(crate) fn build_emblem_definition(
     spec: &CreateCompiledEmblemSpec,

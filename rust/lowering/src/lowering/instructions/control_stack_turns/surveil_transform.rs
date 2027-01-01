@@ -1,6 +1,6 @@
 //! A resolution-time graveyard threshold after the controller's committed surveil.
 use super::*;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
 };
 

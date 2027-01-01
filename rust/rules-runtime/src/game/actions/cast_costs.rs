@@ -3,6 +3,7 @@
 mod declared_targets;
 mod opponent_limits;
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::cast_paths::{AdditionalCastDiscount, CastPath, offered_cast_route, source_paths};
 use super::payment::Price;
 use super::resources::{SpendContext, SpendScope};

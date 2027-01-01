@@ -14,17 +14,17 @@ use super::super::input::AbilityIR;
 use super::super::predicates::parse_card_type;
 use super::super::quantities::lower_public_condition_ext;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword};
+use np_card_program::artifacts::continuous::{
     AttachedFormChange, EquipGrant, GrantedAbility, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, ManaValueFilter, ObjectPredicate,
 };
-use _np_rules_native::game::artifacts::protection::{
+use np_card_program::artifacts::protection::{
     ProtectionColorCount, ProtectionPredicate, ProtectionQuality, ProtectionSupertype,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_OPPONENT_KEYWORD_PROHIBITION, EVENT_EVALUATE, HANDLER_OPPONENT_KEYWORD_PROHIBITION,
@@ -39,7 +39,7 @@ use super::attachment::is_empty_array;
 pub(super) fn lower_counter_placement_hexproof(
     ctx: &LoweringContext<'_>, ability: &AbilityIR, map: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::quantity::PublicCondition;
     require_capabilities(ability, &[
         "condition.history.fixed_public_query", "condition.history.plus_one_counter_placement",
         "continuous.ability.fixed_query_keyword_grant", "target.protection.hexproof_permanent",
@@ -68,7 +68,7 @@ pub(super) fn lower_counter_placement_hexproof(
     }
     build_envelope(
         ctx, RecipientBinding::Battlefield { predicate },
-        _np_rules_native::game::layers::Modifier { keywords:vec![Keyword::Hexproof], ..empty_modifier() },
+        np_card_program::layer_spec::Modifier { keywords:vec![Keyword::Hexproof], ..empty_modifier() },
         ContinuousQualifiers { condition: Some(PublicCondition::ControllerPutPlusOneOnRecipientThisTurn),
             ..Default::default() },
     )
@@ -87,7 +87,7 @@ pub(super) fn lower_combat_counterpart_lifelink(
         ctx, RecipientBinding::SourceBlockCounterpartObject {
             predicate: super::common::bare_creature_predicate(),
         },
-        _np_rules_native::game::layers::Modifier { keywords: vec![Keyword::Lifelink], ..empty_modifier() },
+        np_card_program::layer_spec::Modifier { keywords: vec![Keyword::Lifelink], ..empty_modifier() },
         ContinuousQualifiers::default(),
     )
 }
@@ -434,7 +434,7 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
                         &["schema_version", "sacrifice_scope"],
                         "ward v3 fragment",
                     )?;
-                    use _np_rules_native::game::artifacts::continuous::WardSacrificeScope;
+                    use np_card_program::artifacts::continuous::WardSacrificeScope;
                     let scope = match exact_str(&obj["sacrifice_scope"], "ward.sacrifice_scope")? {
                         "permanent" => return Ok(GrantedAbility::WardSacrificePermanent),
                         "creature" => WardSacrificeScope::Creature,
@@ -1033,7 +1033,7 @@ mod tests {
             "kind": "ward",
             "value": { "schema_version": 3, "sacrifice_scope": "creature" }
         });
-        use _np_rules_native::game::artifacts::continuous::WardSacrificeScope;
+        use np_card_program::artifacts::continuous::WardSacrificeScope;
         let mut ward = v3_creature;
         for (scope, expected) in [
             ("creature", WardSacrificeScope::Creature),

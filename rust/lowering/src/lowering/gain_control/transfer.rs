@@ -5,9 +5,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{ExchangePermanentRef, Operation};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{ExchangePermanentRef, Operation};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::continuous::attachment::type_changes::require_exact_keys;
@@ -83,9 +83,9 @@ pub(crate) fn lower_choose_control_recipient(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::ControlTarget;
-    use _np_rules_native::game::artifacts::ControllerRelation;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::instruction::ControlTarget;
+    use np_card_program::artifacts::ControllerRelation;
+    use np_game_types::object::Zone;
 
     let invalid = || err("control recipient requires its exact resolving controller and subject");
     let ability = ctx.current_ability.ok_or_else(invalid)?;

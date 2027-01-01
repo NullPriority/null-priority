@@ -2,11 +2,11 @@
 
 use serde_json::{Map, Value, json};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::quantity::{EffectiveStat, PublicCondition};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::quantity::{EffectiveStat, PublicCondition};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
@@ -63,12 +63,12 @@ pub(crate) fn lower(
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::AbilityKind;
-    use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-    use _np_rules_native::game::events::{
+    use np_card_program::artifacts::AbilityKind;
+    use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+    use np_card_program::event_spec::{
         Cardinality, SourceRoster, StepPlayer, Subscription, Timing,
     };
-    use _np_rules_native::game::scheduler::Step;
+    use np_game_types::turn::Step;
 
     #[test]
     fn lowers_greatest_toughness_draw_as_resolution_condition() {

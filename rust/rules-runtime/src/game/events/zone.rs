@@ -1,3 +1,4 @@
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::departures::{DepartureRequests, capture_batch, record_captured};
 use super::entry_precommit::{EntryPlan, EntryResult, merge_entry_counters, prepare_entry_plan_for_face};
 use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};

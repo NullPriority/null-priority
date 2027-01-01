@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use _np_rules_native::game::artifacts::entry::EntryRule;
+use np_card_program::artifacts::entry::EntryRule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

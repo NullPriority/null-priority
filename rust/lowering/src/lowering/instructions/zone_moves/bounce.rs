@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err,
@@ -156,7 +156,7 @@ pub(crate) fn lower_bounce(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::state::LibraryPosition;
+    use np_game_types::object::LibraryPosition;
     use super::super::destruction::tests::{as_map, make_ctx_data};
     use super::super::sacrifice::{lower_edict, lower_sacrifice, lower_sacrifice_all};
     use super::super::tuck::lower_tuck;

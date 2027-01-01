@@ -14,6 +14,7 @@ pub mod restrictions;
 pub mod rule_modes;
 mod stabilization;
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::artifacts::Catalog;
 use super::events::{self, EventKind};
 use super::state::{ObjectRef, SeatId, State};

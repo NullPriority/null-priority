@@ -47,12 +47,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::{
     TargetCount, TargetGroup, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction::Operation;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
@@ -748,8 +748,8 @@ pub(crate) fn try_lower_optional_group_bounce(
         ctx, child.as_object().ok_or_else(|| err("group bounce body must be an object"))?, targets, groups, derivatives,
     )?;
     Ok(Some(Operation::OptionalControlled {
-        optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
-            actor: _np_rules_native::game::artifacts::RecipientRef::Controller,
+        optional: np_card_program::artifacts::recipient::OptionalControlled {
+            actor: np_card_program::artifacts::RecipientRef::Controller,
             body: vec![body],
         },
     }))
@@ -874,7 +874,7 @@ pub(crate) fn lower_return_permanent_targets_with_group(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx(schema_version: u32, event: &str, active_zone: &str) -> (CardRecord, CardProgram) {
@@ -1422,7 +1422,7 @@ mod tests {
         assert!(requires_ranged_bounce_group(&schema, std::slice::from_ref(&optional)));
         let (rec, prog) = make_ctx(6, "permanent.enter.self", "battlefield");
         let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
-        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        use np_card_program::artifacts::action_targets::TargetGroupId;
         let groups = [TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature, TargetCount::up_to(2))];
         assert!(matches!(
             try_lower_optional_group_bounce(&ctx, optional.as_object().unwrap(), &[], &groups, &mut Vec::new()).unwrap(),
@@ -1437,7 +1437,7 @@ mod tests {
 
     #[test]
     fn lowers_ranged_target_group_bounce_and_enforces_four_slot_cap() {
-        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        use np_card_program::artifacts::action_targets::TargetGroupId;
 
         let (r, p) = make_ctx(6, "resolve", "stack");
         let base = LoweringContext::new(&r, &p, 6);

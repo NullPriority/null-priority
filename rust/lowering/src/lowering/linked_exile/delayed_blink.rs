@@ -1,13 +1,14 @@
 //! Linked public blink cohorts consumed by a one-shot next-end-step trigger.
 
-use _np_rules_native::game::artifacts::action_targets::TargetGroup;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetGroup;
+use np_card_program::artifacts::instruction::{
     LinkedBlinkSubject, LinkedExileSubject, Operation,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ObjectPredicate, TargetRequirement, TriggerEvent,
 };
-use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 use crate::lowering::{
@@ -158,12 +159,12 @@ pub(in crate::lowering) fn parse(
 pub(in crate::lowering) fn targets(
     selection: LinkedBlinkSubject,
 ) -> (Vec<TargetRequirement>, Vec<TargetGroup>) {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     let targets = match selection {
         LinkedBlinkSubject::PlayerNonlands => vec![TargetRequirement::Player],
         LinkedBlinkSubject::AnnouncedNontokenCreature => vec![TargetRequirement::Object {
             predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield], types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                zones: vec![Zone::Battlefield], types_any: vec![np_card_program::artifacts::CardType::Creature],
                 token: Some(false), ..Default::default()
             },
         }],

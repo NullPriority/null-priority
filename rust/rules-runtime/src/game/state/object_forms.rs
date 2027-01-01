@@ -1,5 +1,6 @@
 //! Copiable base and face-down status of exact object occurrences.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::collections::BTreeSet;
 
 use crate::game::artifacts::instruction::TokenCopyException;
@@ -157,62 +158,7 @@ impl SyntheticTokenForm {
     }
 }
 
-/// Active face of a transforming double-faced object (CR 712).
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FaceState {
-    #[default]
-    Front,
-    Back,
-}
-
-impl FaceState {
-    pub const fn is_default(&self) -> bool {
-        matches!(self, Self::Front)
-    }
-
-    pub const fn is_back(self) -> bool {
-        matches!(self, Self::Back)
-    }
-
-    pub const fn toggled(self) -> Self {
-        match self {
-            Self::Front => Self::Back,
-            Self::Back => Self::Front,
-        }
-    }
-}
-
-/// Identifies one door (half) of a Room split permanent (CR 709.5).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoomDoor {
-    Left,
-    Right,
-}
-
-impl RoomDoor {
-    pub const fn other(self) -> Self {
-        match self {
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
-        }
-    }
-
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Left => 0,
-            Self::Right => 1,
-        }
-    }
-
-    pub const fn bit(self) -> u8 {
-        match self {
-            Self::Left => 0b01,
-            Self::Right => 0b10,
-        }
-    }
-}
+pub use np_game_types::object::{FaceState, RoomDoor};
 
 /// Outcome of unlocking or locking one door on a `SharedTypeDoors` state.
 ///

@@ -60,7 +60,7 @@ use serde_json::{Map, Value};
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_str, exact_u32, is_version_one};
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::instruction::CounterKind;
 
 /// Exact handler ID for self-entry dynamic counters.
 pub(crate) const DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID: &str =

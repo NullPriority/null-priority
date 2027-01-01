@@ -2,12 +2,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, Operation};
-use _np_rules_native::game::state::{ChampionPairKey, ExileLinkLifetime};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{LinkedReturnDestination, Operation};
+use np_game_types::object::ChampionPairKey;
+use np_game_types::object::ExileLinkLifetime;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -588,8 +589,8 @@ mod tests {
         });
         let printed_enter = crate::lowering::make_ability(
             program.abilities[0].key.clone(),
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
-                event: _np_rules_native::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+            np_card_program::artifacts::AbilityKind::Triggered {
+                event: np_card_program::artifacts::TriggerEvent::SelfEnteredBattlefield,
             },
             vec![], vec![lower(&program, 0).unwrap()], None, vec![], None,
         );

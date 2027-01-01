@@ -3,11 +3,11 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source, str_field};
 use crate::lowering::instructions::helpers::{has_all_caps, is_event_zone, require_exact_keys};
 use crate::lowering::targets::is_creature_target_list;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic, QueryDomain, QueryQuantity,
     QueryReduction,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CounterKind, ObjectPredicate, Operation, TargetRequirement,
 };
 use serde_json::{Map, Value, json};
@@ -112,7 +112,7 @@ pub(super) fn lower(
         }
         AmountExpr::Captured(BoundAmountRef::CastManaColorCount)
     } else {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
         // Other families already own optional or nested event-counter operands.
         if !is_event_zone(ctx, "creature.dies", "battlefield") {
             return Ok(None);

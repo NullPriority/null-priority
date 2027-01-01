@@ -1,10 +1,10 @@
 //! Optional source return after a permanent went into its owner's graveyard.
 
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::events::{InterveningCondition, SourceRoster, StepPlayer, Timing};
-use _np_rules_native::game::scheduler::Step;
+use np_card_program::artifacts::quantity::PublicCondition;
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::event_spec::{InterveningCondition, SourceRoster, StepPlayer, Timing};
+use np_game_types::turn::Step;
 use serde_json::json;
 
 use crate::lowering::context::LoweringResult;

@@ -4,12 +4,13 @@ use super::scheduler::SchedulerEvent;
 use super::state::{ObjectRef, SeatId, State, StateError, Zone};
 use super::wire::Target;
 use serde::{Deserialize, Serialize};
-use std::fmt::{self, Display, Formatter};
 
 mod board_mana;
 mod combat_observers;
 pub(crate) mod chosen_type;
 pub use subscriptions::ChosenTypeEntryRecipient;
+pub use draw_progress::DrawReplacementSpecRuntime;
+pub use tap::TapManaScopeRuntime;
 pub(crate) mod committed_tokens;
 pub(crate) use combat_observers::{controlled_player_hit, controlled_trample_damage_total, received_combat_damage};
 pub(crate) use combat_observers::is_trample_damage_cohort;
@@ -249,38 +250,9 @@ pub(crate) fn historical_battlefield_control(
     history::crime_object_at(state, event, object) == Some((Zone::Battlefield, controller))
 }
 
-#[derive(Debug)]
-pub enum EventError {
-    Invalid(&'static str),
-    Unsupported(&'static str),
-    State(StateError),
-    Dependency(super::wire::Error),
-}
+pub use np_game_types::error::EventError;
 
-impl Display for EventError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(message) => write!(formatter, "invalid event transaction: {message}"),
-            Self::Unsupported(message) => {
-                write!(formatter, "unsupported event capability: {message}")
-            }
-            Self::State(error) => write!(formatter, "{error}"),
-            Self::Dependency(error) => write!(formatter, "event dependency: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for EventError {}
-
-impl From<StateError> for EventError {
-    fn from(error: StateError) -> Self {
-        Self::State(error)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct EventId(pub u64);
+pub use np_game_types::identity::EventId;
 
 /// A public attachment reference captured by the authorized activation owner.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -289,10 +261,8 @@ pub struct ActivationAttachmentSnapshot {
     pub equipped: Option<ObjectRef>,
 }
 
-impl EventId {
-    fn is_zero(&self) -> bool {
-        self.0 == 0
-    }
+fn event_id_is_zero(event: &EventId) -> bool {
+    event.0 == 0
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -898,7 +868,7 @@ pub struct EventState {
     journal: Vec<Event>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     event_time: Option<event_time_index::EventTimeIndex>,
-    #[serde(default, skip_serializing_if = "EventId::is_zero")]
+    #[serde(default, skip_serializing_if = "event_id_is_zero")]
     prefix_through: EventId,
     #[serde(default, skip_serializing_if = "DepartureHistory::is_empty")]
     departures: DepartureHistory,
@@ -979,7 +949,7 @@ impl EventState {
     /// Imported stock rows remain with the historical codec. Only real
     /// retained rows can supply a typed fact through event_at().
     pub fn install_verified_prefix(&mut self, through: EventId) -> Result<(), EventError> {
-        if !self.journal.is_empty() || !self.prefix_through.is_zero() {
+        if !self.journal.is_empty() || !event_id_is_zero(&self.prefix_through) {
             return Err(EventError::Invalid(
                 "event prefix must be restored before native publication",
             ));
@@ -1044,7 +1014,7 @@ impl EventState {
             }
             if let EventKind::SpellCast { offering: Some(proof), origin, .. } = &event.kind
                 && (*origin != Zone::Hand || self.event_time.is_none()
-                    || proof.departure.is_zero() || proof.departure >= event.id)
+                    || event_id_is_zero(&proof.departure) || proof.departure >= event.id)
             {
                 return Err(EventError::Invalid("Offering requires a committed hand cast and earlier sacrifice"));
             }
@@ -1266,7 +1236,7 @@ impl EventState {
 
 /// Opt in only a newly authorized V6 lineage, before any raw native emit.
 pub(crate) fn enable_event_time(state: &mut State) -> Result<(), EventError> {
-    if !state.events.journal.is_empty() || !state.events.prefix_through.is_zero()
+    if !state.events.journal.is_empty() || !event_id_is_zero(&state.events.prefix_through)
         || state.events.event_time.is_some() {
         return Err(EventError::Invalid("event time starts before a new native journal"));
     }

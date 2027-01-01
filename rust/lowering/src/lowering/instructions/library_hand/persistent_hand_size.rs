@@ -1,7 +1,7 @@
 //! Source-bound player hand-size effects and their immediately preceding draw.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement, TokenDefinition};
+use np_card_program::artifacts::{Operation, TargetRequirement, TokenDefinition};
 use serde_json::{Map, Value, json};
 
 fn exact_grant() -> Value {

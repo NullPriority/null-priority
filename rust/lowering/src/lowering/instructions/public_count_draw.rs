@@ -1,9 +1,9 @@
 //! Closed draw sequences sharing one captured public quantity.
 
 use crate::lowering::context::{LoweringContext, LoweringResult};
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement};
-use _np_rules_native::game::artifacts::action_targets::TargetGroup;
-use _np_rules_native::game::artifacts::instruction::PublicDrawCount;
+use np_card_program::artifacts::{Operation, TargetRequirement};
+use np_card_program::artifacts::action_targets::TargetGroup;
+use np_card_program::artifacts::instruction::PublicDrawCount;
 use serde_json::{Value, json};
 
 fn query(zone: &str, card_type: &str) -> Value {

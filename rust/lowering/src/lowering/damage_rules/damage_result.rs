@@ -1,8 +1,8 @@
 //! Controller-bound damage life-floor replacement.
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::LifeReplacementRule;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::LifeReplacementRule;
 use serde_json::json;
 
 pub(super) fn lower_controller_life_floor(

@@ -758,7 +758,7 @@ fn linked_boundary_program<'a>(catalog: &'a Catalog, spec: &TriggerSpec)
     use crate::game::artifacts::instruction::DelayedScheduleTiming;
     let parent = catalog.ability(spec.ability.strip_suffix(":delayed:1")?)?;
     let child = catalog.ability(&spec.ability)?;
-    if !crate::game::artifacts::source_slots::verify_scheduled_linked_return(parent, child, 1) {
+    if !crate::game::artifacts::projection::verify_scheduled_linked_return(parent, child, 1) {
         return None;
     }
     let Some(Operation::ScheduleDelayedTrigger { timing, .. }) = parent.instructions.last() else {

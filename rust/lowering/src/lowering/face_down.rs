@@ -2,7 +2,7 @@
 //! `disguise`, `cloak`), `v2` hybrid symbol parsing/validation, and
 //! `permanent.turned_face_up` trigger/cost validation.
 //!
-//! Directly reuses `_np_rules_native::game::artifacts::*` and `_np_rules_native::game::events::*` with zero
+//! Directly reuses `np_card_program::artifacts::*` and `np_card_program::event_spec::*` with zero
 //! mirror structs.
 //!
 //! See `specs/face-down-disguise-megamorph-69.md`:
@@ -22,15 +22,15 @@ use super::cast_permissions::{
 use super::context::{LoweringError, LoweringResult, exact_str, is_version_one};
 use super::costs::checked_mana_vector;
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::cast_permissions::{CastPermission, FaceDownMethod};
-use _np_rules_native::game::artifacts::cost::{
+use np_card_program::artifacts::cast_permissions::{CastPermission, FaceDownMethod};
+use np_card_program::artifacts::cost::{
     ExtendedManaCost, SpecialManaSymbol, parse_special_mana_symbol,
 };
-use _np_rules_native::game::artifacts::{AbilityKind, ManaCost};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{AbilityKind, ManaCost};
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Subscription, Timing,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 /// Static specification table entry for one face-down casting permission family.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -522,9 +522,9 @@ pub fn validate_turned_face_up_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::ManaColor;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use np_card_program::artifacts::ManaColor;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::trigger::PlayerRelation;
     use serde_json::json;
 
     fn mana_json(generic: u16, w: u16, u: u16, b: u16, r: u16, g: u16, c: u16) -> Value {

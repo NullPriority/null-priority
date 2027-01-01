@@ -2,15 +2,15 @@
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::{AbilityIR, parse_printed_mana_cost};
-use _np_rules_native::game::artifacts::instruction::CreatureDamageCohort;
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::CreatureDamageCohort;
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::object_predicate::TargetPredicateFilter;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, CardType, CostSpec, LibraryInstruction, ObjectPredicate,
     Operation, TargetRequirement,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::json;
 
 pub(super) fn lower(
@@ -105,7 +105,7 @@ pub(super) fn lower(
         (vec![TargetRequirement::OpponentPlayerOrPlaneswalker], vec![
             Operation::DamageAmount { target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
             Operation::ChooseCardsApnap { selection:
-                _np_rules_native::game::artifacts::ApnapSelection::announced_x_damage_target_discard() },
+                np_card_program::artifacts::ApnapSelection::announced_x_damage_target_discard() },
         ], vec![])
     } else if op == Some("p2_b4_55_sudden_demise") {
         if *effect != json!({"op":"p2_b4_55_sudden_demise","p2_b4_55_version":1,"player":"$controller"}) {

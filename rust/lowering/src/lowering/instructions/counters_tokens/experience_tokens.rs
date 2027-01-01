@@ -1,10 +1,10 @@
 //! Upkeep token quantity from the resolving controller's current experience.
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{
     AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{ObjectPredicate, TokenDefinition};
+use np_card_program::artifacts::{ObjectPredicate, TokenDefinition};
 use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};

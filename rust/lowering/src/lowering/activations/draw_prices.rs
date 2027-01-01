@@ -3,8 +3,8 @@
 use super::catalog::{ActivationFlags, SourceMeta};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
-use _np_rules_native::game::artifacts::{ActivationRequirements, ManaCost};
+use np_card_program::artifacts::activation_requirements::ActivationSourcePayment;
+use np_card_program::artifacts::{ActivationRequirements, ManaCost};
 use serde_json::{Map, Value, json};
 
 pub(super) fn bind(

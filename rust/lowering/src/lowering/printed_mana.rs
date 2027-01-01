@@ -3,8 +3,8 @@
 use super::context::{LoweringError, LoweringResult};
 use super::costs;
 use super::input::{CardProgram, CardRecord};
-use _np_rules_native::game::artifacts::cost::ExtendedManaCost;
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, CostSpec, ManaCost};
+use np_card_program::artifacts::cost::ExtendedManaCost;
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, CostSpec, ManaCost};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct PrintedSpecialPrice {
@@ -107,8 +107,8 @@ pub(super) fn retain_face_special_price(
 mod tests {
     use super::*;
     use crate::lowering::input::FaceIR;
-    use _np_rules_native::game::artifacts::cost::SpecialManaSymbol;
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::cost::SpecialManaSymbol;
+    use np_card_program::artifacts::ManaColor;
 
     #[test]
     fn compact_face_prices_preserve_physical_symbols_and_independent_x() {

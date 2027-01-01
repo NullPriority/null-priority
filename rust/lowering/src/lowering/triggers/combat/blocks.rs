@@ -7,10 +7,10 @@
 //!   with strict separation between blocker and attacker facts and optional identical
 //!   `block_counterpart_matches` predicate on both branches.
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::events::{BlockSubject, SourceRoster, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::event_spec::{BlockSubject, SourceRoster, Timing};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 use crate::lowering::context::{LoweringResult, exact_keys as has_exact_keys};
@@ -301,8 +301,8 @@ pub(super) fn lower_block_trigger_leaf(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::Keyword;
-    use _np_rules_native::game::events::Cardinality;
+    use np_card_program::artifacts::Keyword;
+    use np_card_program::event_spec::Cardinality;
 
     fn make_block_ability(
         event: &str,

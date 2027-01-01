@@ -17,16 +17,7 @@ use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use serde::{Deserialize, Serialize};
 
-pub(super) fn room_reference(room: TombChoiceRoom) -> DungeonRoomRef {
-    DungeonRoomRef::new(
-        DungeonId::Tomb,
-        match room {
-            TombChoiceRoom::VeilsOfFear => 1,
-            TombChoiceRoom::SandfallCell => 2,
-            TombChoiceRoom::Oubliette => 3,
-        },
-    )
-}
+pub(super) use np_card_program::vocabulary::dungeon::tomb_room_reference as room_reference;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]

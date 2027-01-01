@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
     ActivationTiming, ManaOutput,
 };
@@ -161,7 +161,7 @@ pub(crate) fn lower_tap_free_mana_activation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::{ManaColor, ManaColorDomain};
+    use np_card_program::artifacts::{ManaColor, ManaColorDomain};
     use serde_json::json;
 
     fn base_tap_free_pinned(
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn tap_free_sacrifice_five_color_wild_cantor_lowers_and_validates() {
-        use _np_rules_native::game::artifacts::{ManaColor, ManaColorDomain};
+        use np_card_program::artifacts::{ManaColor, ManaColorDomain};
         let pinned = base_tap_free_pinned(
             zero_mana_json(),
             "Sacrifice this creature",

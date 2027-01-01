@@ -3,8 +3,8 @@
 use serde_json::{Map, Value};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
-use _np_rules_native::game::artifacts::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, PublicZoneSelection};
+use np_card_program::artifacts::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, PublicZoneSelection};
 
 pub(super) fn lower(
     ctx: &LoweringContext<'_>,

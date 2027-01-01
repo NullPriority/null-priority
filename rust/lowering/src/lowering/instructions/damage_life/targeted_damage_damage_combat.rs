@@ -2,11 +2,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::recipient::RecipientRef;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, err, is_spell_source, req_field,
@@ -382,7 +382,7 @@ pub(crate) fn reject_unsupported_damage_opcode_w7(op: &str) -> LoweringError {
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+    use np_card_program::artifacts::action_targets::TargetRequirement;
     use serde_json::json;
 
     fn make_ctx<'a>(

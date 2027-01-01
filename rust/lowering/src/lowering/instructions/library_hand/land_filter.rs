@@ -3,8 +3,8 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
-use _np_rules_native::game::artifacts::{CardType, LibraryCardFilter, ManaColor};
+use np_card_program::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
+use np_card_program::artifacts::{CardType, LibraryCardFilter, ManaColor};
 
 use crate::lowering::context::{
     LoweringResult, as_u16, card_type_from_name, err, exact_keys, mana_color_from_symbol, str_field,

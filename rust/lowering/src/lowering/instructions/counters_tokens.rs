@@ -57,12 +57,13 @@ pub(super) fn lower_adjust_target_counter_kinds(
     Ok(Operation::AdjustTargetCounterKinds)
 }
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{InvestigateCount, Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::{PlayerCounterName, Zone};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{InvestigateCount, Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::counter::PlayerCounterName;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringResult,
@@ -118,7 +119,7 @@ pub(super) fn lower_tokens_for_lower_life(
     }))?;
     Ok(Operation::CreateTokensForPlayerTotals {
         token: register_token(derivatives,token),
-        measure: _np_rules_native::game::artifacts::instruction::TokenPlayerMeasure::OpponentsWithLessLife,
+        measure: np_card_program::artifacts::instruction::TokenPlayerMeasure::OpponentsWithLessLife,
     })
 }
 
@@ -410,7 +411,7 @@ pub(super) fn lower_end_step_damage_counter(
         return Err(err("source counter requires exact opponent damage history and matching end step"));
     }
     Ok(Operation::AddSourceCounters {
-        kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, count: 1,
+        kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne, count: 1,
     })
 }
 
@@ -418,9 +419,9 @@ pub(super) fn lower_fixed_counter_groups(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     require_exact_keys(map, &["op","source","cards","amount","counter"])?;
     if ctx.schema_version < 6 || !targets.is_empty()
         || str_field(map, "op") != Some("place_counters")
@@ -465,7 +466,7 @@ pub(super) fn lower_captured_counter_set(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterSetFollowup;
+    use np_card_program::artifacts::instruction::CounterSetFollowup;
     require_exact_keys(map, &["op","schema_version","player","query"])?;
     if ctx.schema_version < 6 || !targets.is_empty()
         || str_field(map, "op") != Some("place_counters_then_grant_captured_keyword")
@@ -507,7 +508,7 @@ pub(super) fn lower_entered_creature_counter_draw(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterSetFollowup;
+    use np_card_program::artifacts::instruction::CounterSetFollowup;
     use serde_json::json;
     let ability = ctx.current_ability.ok_or_else(|| err("entered creatures need an activation"))?;
     let node = json!({"op":"entered_this_turn_counters_draw"});
@@ -531,7 +532,7 @@ pub(crate) fn counter_group_pair(
     ctx: &LoweringContext<'_>,
     ab: &crate::lowering::input::AbilityIR,
 ) -> Option<Operation> {
-    use _np_rules_native::game::artifacts::CounterKind::{PlusOnePlusOne, Charge};
+    use np_card_program::artifacts::CounterKind::{PlusOnePlusOne, Charge};
     if ctx.schema_version < 6 || !ab.modes.is_empty() {
         return None;
     }
@@ -617,7 +618,7 @@ pub(super) fn lower_place_counters(
         return Ok(op);
     }
     if ctx.schema_version >= 6 && is_creature_target_list(targets) {
-        use _np_rules_native::game::artifacts::CounterKind;
+        use np_card_program::artifacts::CounterKind;
         if let Some(ab) = ctx.current_ability
             && crate::lowering::activations::is_variable_reinforce(ab)
             && ab.effects[0].as_object() == Some(map)
@@ -675,7 +676,7 @@ pub(super) fn lower_place_counters(
         && map.len() == 5
     {
         return Ok(Operation::AddSourceCountersAmount {
-            kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+            kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
             amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
         });
     }
@@ -754,7 +755,7 @@ pub(super) fn lower_place_counters(
             && let Some(amount) = crate::lowering::quantities::paid_sacrifice_mana_value(ctx, raw_amount)?
         {
             return Ok(Operation::AddCountersAmount {
-                target: 0, kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, amount,
+                target: 0, kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne, amount,
             });
         }
         if is_source_card || target_slot.is_some() {
@@ -830,7 +831,7 @@ fn try_lower_event_object_counters(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::instruction::EventCounterBinding;
+    use np_card_program::artifacts::instruction::EventCounterBinding;
 
     if require_exact_keys(map, &["op", "card", "counter", "amount", "source"]).is_err()
         || str_field(map, "source") != Some("$source")
@@ -876,7 +877,7 @@ fn try_lower_event_object_counters(
                 && ab.event_condition.as_ref()
                     .and_then(|condition| crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(condition).ok())
                     .is_some_and(|filter| {
-                        use _np_rules_native::game::artifacts::{DamageSourceRelation, DamageRecipientFilter};
+                        use np_card_program::artifacts::{DamageSourceRelation, DamageRecipientFilter};
                         filter.combat_only == Some(true) && filter.source_relation == DamageSourceRelation::Source
                             && matches!(filter.recipient, DamageRecipientFilter::Permanent { predicate }
                                 if predicate.types_any == [CardType::Creature]
@@ -905,7 +906,7 @@ fn lower_place_counters_base(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
 
     require_exact_keys(map, &["op", "card", "counter", "amount", "source"])?;
     if str_field(map, "source") != Some("$source") {
@@ -974,7 +975,7 @@ fn lower_place_counters_base(
             "trigger.event.direct_player_attack", "trigger.event.normalized_public_action",
             "trigger.placement.apnap"])
     {
-        use _np_rules_native::game::artifacts::CombatStateFilter;
+        use np_card_program::artifacts::CombatStateFilter;
         let ability = require_ability(ctx)?;
         if ability.effects.as_slice().first().and_then(Value::as_object) == Some(map)
             && ability.effects.len() == 1
@@ -1423,8 +1424,8 @@ pub(super) fn lower_graveyard_exile_counter_growth(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{Cardinality, Subscription, Timing};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{Cardinality, Subscription, Timing};
     let ability = ctx.current_ability.ok_or_else(|| err("graveyard exile counters lack observation"))?;
     if !targets.is_empty()
         || map != serde_json::json!({
@@ -1486,9 +1487,9 @@ pub(in crate::lowering) fn has_optional_creature_counter_removal(ability: &crate
 
 pub(super) fn lower_optional_creature_counter_removal(
     ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use np_card_program::artifacts::action_targets::TargetGroup;
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
         || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
         || groups != [TargetGroup::optional_creature_counter_removal()]
@@ -1605,7 +1606,7 @@ pub(super) fn lower_remove_all_counters(
         {
             return Err(err("counter sweep and token exile requires a checked untargeted spell"));
         }
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection,
         };
         let battlefield = ObjectPredicate {
@@ -1691,8 +1692,8 @@ pub(super) fn lower_exile_time_counter_token(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{SourceRoster, Subscription, Timing};
     let ability = require_ability(ctx)?;
     if !targets.is_empty() || ctx.has_instruction_children()
         || ability.effects.len() != 1 || ability.effects[0].as_object() != Some(map)
@@ -1724,10 +1725,10 @@ pub(super) fn lower_announced_opponent_count_tokens(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     flat: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     use serde_json::json;
     let [group] = groups else { return Err(err("token count requires one opponent group")); };
     let ability = require_ability(ctx)?;
@@ -1950,7 +1951,7 @@ pub(super) fn lower_create_token(
         let token = lower_fixed_token(ctx,&raw)?;
         return Ok(Operation::CreateTokensForPlayerTotals {
             token: register_token(derivatives,token),
-            measure: _np_rules_native::game::artifacts::instruction::TokenPlayerMeasure::TotalRadCounters,
+            measure: np_card_program::artifacts::instruction::TokenPlayerMeasure::TotalRadCounters,
         });
     }
     if map.contains_key("copy_recipient_binding") {
@@ -2359,7 +2360,7 @@ pub(super) fn lower_create_token(
         };
         normalized.remove("created_token_haste_version");
         let token_def = lower_fixed_token(ctx, &Value::Object(normalized))?;
-        if !token_def.card_types.contains(&_np_rules_native::game::artifacts::CardType::Creature) {
+        if !token_def.card_types.contains(&np_card_program::artifacts::CardType::Creature) {
             return Err(err("temporary haste requires a creature token"));
         }
         let token = register_token(derivatives, token_def);
@@ -2874,7 +2875,7 @@ pub(super) fn lower_create_token_then_counters(
             return Err(err("distinct-name post-creation counters require the controller end-step token effect"));
         }
         let token = lower_fixed_token(ctx, &map["token"])?;
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::quantity::{
             ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
         };
         let op = Operation::CreateTokenThenCounters {
@@ -2922,7 +2923,7 @@ mod damage_counter_tests {
     use serde_json::json;
     #[test]
     fn exile_time_counter_result_derives_the_exact_creature_token() {
-        use _np_rules_native::game::artifacts::Keyword;
+        use np_card_program::artifacts::Keyword;
         let raw = json!({
             "op":"p2_b2_23_dinosaurs_token","p2_b2_23_version":1,"name":"Dinosaur Token","quantity":1,
             "characteristics":{"colors":["R","W"],"keywords":["Flying","Haste"],"power":"2","toughness":"2",
@@ -2993,7 +2994,7 @@ mod damage_counter_tests {
 mod destruction_token_tests {
     use super::*;
     use super::support::{as_map, make_ctx_data};
-    use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+    use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
     use serde_json::json;
 
     #[test]
@@ -3028,7 +3029,7 @@ mod destruction_token_tests {
 #[cfg(test)]
 mod monstrosity_tests {
     use super::{CardType, ControllerRelation, lower_create_token, lower_create_token_then_counters};
-    use _np_rules_native::game::artifacts::instruction::Operation;
+    use np_card_program::artifacts::instruction::Operation;
     use serde_json::json;
 
     use crate::lowering::context::LoweringContext;
@@ -3163,7 +3164,7 @@ mod monstrosity_tests {
 
     #[test]
     fn token_quantity_uses_only_committed_cast_mana_value() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let node = json!({
             "characteristics": {
                 "colors": [
@@ -3209,7 +3210,7 @@ mod monstrosity_tests {
 
     #[test]
     fn token_batch_preserves_twice_announced_x_only_on_resolving_spells() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
         let quantity = json!({"coefficient": 2, "kind": "cast_x_effect_amount", "schema_version": 2});
         let lower = |mana: &str, schema, field: &str| {
@@ -3272,7 +3273,7 @@ mod monstrosity_tests {
 
     #[test]
     fn post_creation_distinct_names_uses_current_controlled_artifact_token_query() {
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryReduction};
+        use np_card_program::artifacts::quantity::{ObjectRead, QueryReduction};
         let raw = json!({"op":"create_token_then_counters","source":"$source",
             "controller":"$controller","schema_version":3,"amount":0,"token_mechanics":["cr-111-tokens"],
             "token":{"op":"create_token","quantity":1,"controller":"$controller","name":"Gremlin Token",
@@ -3293,7 +3294,7 @@ mod monstrosity_tests {
         let mut derivatives = Vec::new();
         let op = lower_create_token_then_counters(&ctx, as_map(&raw), &[], &mut derivatives).unwrap();
         assert!(matches!(op, Operation::CreateTokenThenCounters {
-            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }, ..
+            amount: np_card_program::artifacts::quantity::AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }, ..
         } if quantity.reduction == QueryReduction::DistinctPublicNames
             && quantity.predicate.token == Some(true)
             && quantity.predicate.controller == ControllerRelation::ContextController
@@ -3352,7 +3353,7 @@ mod monstrosity_tests {
 
     #[test]
     fn event_counter_placement_resolves_attached_tap_or_damaged_creature() {
-        use _np_rules_native::game::artifacts::instruction::EventCounterBinding;
+        use np_card_program::artifacts::instruction::EventCounterBinding;
         for (event, card, name, binding, condition) in [
             ("permanent.tap", "$event.counter_object", "-0/-2", EventCounterBinding::AttachedTappedObject,
                 json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"})),
@@ -3422,7 +3423,7 @@ mod monstrosity_tests {
             .expect("v6 create_token_then_counters should lower");
         match op {
             Operation::CreateTokenThenCounters { token, amount } => {
-                assert_eq!(amount, _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(3));
+                assert_eq!(amount, np_card_program::artifacts::quantity::AmountExpr::Fixed(3));
                 assert_eq!(token.subtypes, vec!["fractal".to_string()]);
                 assert_eq!(derivs.len(), 1);
                 assert_eq!(derivs[0].id, token.id);
@@ -3540,7 +3541,7 @@ mod targeted_removal_and_haste_tests {
         let ctx=base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
         let targets=[TargetRequirement::Player,TargetRequirement::Object { predicate:ObjectPredicate {
             zones:vec![Zone::Battlefield],controller:ControllerRelation::ContextController,
-            types_all:vec![_np_rules_native::game::artifacts::CardType::Creature], ..Default::default()
+            types_all:vec![np_card_program::artifacts::CardType::Creature], ..Default::default()
         } }];
         let lower=|raw:&Value| lower_create_token(&ctx,as_map(raw),&targets,&mut Vec::new());
         assert!(matches!(lower(&raw),Ok(Operation::CreateTokenCopy {
@@ -3736,7 +3737,7 @@ mod targeted_removal_and_haste_tests {
             lower_remove_all_counters(&ctx, as_map(node), targets, &mut Vec::new())
         };
         assert!(matches!(lower(&raw, &[]), Ok(Operation::RemoveAllSourceCounters {
-            counter: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+            counter: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
         })));
         assert!(lower(&raw, &[TargetRequirement::Creature]).is_err());
         let mut wrong = raw.clone();
@@ -3831,7 +3832,7 @@ mod counter_recipient_tests {
     use super::*;
     use super::support::{as_map, make_ctx_data};
     use serde_json::json;
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
 
     #[test]
     fn captured_counter_followup_rejects_changed_cohort_or_duration() {
@@ -3885,7 +3886,7 @@ mod counter_recipient_tests {
 mod attack_counter_carrier_tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::{CombatStateFilter, CounterKind};
+    use np_card_program::artifacts::{CombatStateFilter, CounterKind};
     use serde_json::json;
 
     #[test]

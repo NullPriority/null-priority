@@ -158,11 +158,7 @@ pub(super) fn transfer_one(
     Ok(completed(super::commit_counter_legs(state,catalog,entry,legs)?))
 }
 
-pub(super) fn chosen_transfer(op:&Operation) -> bool {
-    matches!(op, Operation::MoveCounters {
-        from:Some(0),to:Some(1),kind:None,count:Some(1),optional:false
-    })
-}
+pub(super) use np_card_program::vocabulary::counter_transfer::chosen_transfer;
 
 fn counter_destination_available(
     state: &State, catalog: &Catalog, entry: &StackEntry,

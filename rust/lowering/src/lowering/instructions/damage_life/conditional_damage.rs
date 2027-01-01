@@ -1,11 +1,11 @@
 //! Compact producers for damage scaled by a live target's own characteristics.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     Keyword, ManaColor, ObjectPredicate, Operation, TargetRequirement, TokenDefinition,
     instruction_path::EffectCondition, quantity::PublicCondition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 enum TargetTrait {

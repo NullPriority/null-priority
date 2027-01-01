@@ -7,11 +7,11 @@ use ring::digest::{SHA256, digest};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{TokenCopyBatchSubjects, Operation, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{TokenCopyBatchSubjects, Operation, RecipientRef};
+use np_card_program::artifacts::instruction_path::{InstructionBranch, InstructionPath};
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{
     LoweringContext,
@@ -306,7 +306,7 @@ pub(crate) fn lower_announced_opponent_copy_batch(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     let fail = || err("announced copy batch requires one retained creature per opposing controller");
     let ability = ctx.current_ability.ok_or_else(fail)?;
@@ -337,7 +337,7 @@ pub(crate) fn lower_selected_copy_batch(
     ctx: &LoweringContext<'_>,
     raw: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Option<Operation>> {
     let Some(subjects) = selected_copy_batch_subjects(raw) else { return Ok(None) };
     let ability = ctx.current_ability.ok_or_else(|| err("selected copies lack their spell body"))?;
@@ -386,7 +386,7 @@ fn target_copy_batch_contract(subjects: TokenCopyBatchSubjects) -> Option<(Value
 pub(crate) fn selected_copy_batch_group(
     schema: &Value,
     effects: &[Value],
-) -> Option<_np_rules_native::game::artifacts::action_targets::TargetGroup> {
+) -> Option<np_card_program::artifacts::action_targets::TargetGroup> {
     let [effect] = effects else { return None };
     let subjects = selected_copy_batch_subjects(effect)?;
     let (expected_schema, expected_effect, _) = target_copy_batch_contract(subjects)?;
@@ -400,7 +400,7 @@ fn lower_target_copy_batch(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     subjects: TokenCopyBatchSubjects,
     ability: &crate::lowering::input::AbilityIR,
 ) -> LoweringResult<Operation> {
@@ -430,7 +430,7 @@ pub(crate) fn lower_announced_x_creature_control_copy(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     use serde_json::json;
     let fail = || err("announced-X creature control and copy require one exact paid spell and its target");
@@ -467,7 +467,7 @@ pub(crate) fn lower_announced_x_creature_control_copy(
     let (target, body) = Operation::announced_x_creature_control_copy();
     if targets != [target]
         || crate::lowering::costs::lower_spell_cost(ctx, ability)? != Some(
-            _np_rules_native::game::artifacts::CostSpec { x_units: 1, ..Default::default() })
+            np_card_program::artifacts::CostSpec { x_units: 1, ..Default::default() })
     {
         return Err(fail());
     }
@@ -512,7 +512,7 @@ pub(crate) fn lower_announced_x_token_threshold(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use serde_json::json;
@@ -564,8 +564,8 @@ fn lower_qualified_controllers_before_destruction(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     use serde_json::json;
     let fail = || err("qualified token creation requires its exact pre-destruction controller set");
     let ability = ctx.current_ability.ok_or_else(fail)?;
@@ -1163,7 +1163,7 @@ mod tests {
     use crate::lowering::instructions::counters_tokens::lower_populate;
     use crate::lowering::tokens::roles::lower_create_role_token;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+    use np_card_program::artifacts::{CardType, Keyword, ManaColor};
     use serde_json::json;
 
     fn test_record_program(
@@ -1617,8 +1617,8 @@ mod tests {
         let sundering_ctx = base.for_ability(&sundering_growth.abilities[0]).unwrap()
             .for_instruction(1);
         let targets = [TargetRequirement::Object {
-            predicate: _np_rules_native::game::artifacts::ObjectPredicate {
-                zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+            predicate: np_card_program::artifacts::ObjectPredicate {
+                zones: vec![np_game_types::object::Zone::Battlefield],
                 types_any: vec![CardType::Artifact, CardType::Enchantment],
                 ..Default::default()
             },
@@ -2071,7 +2071,7 @@ mod tests {
 #[test]
 fn paid_toughness_producer_derives_exact_food_without_a_separate_mana_capability() {
     use crate::lowering::input::CardProgram;
-    use _np_rules_native::game::artifacts::quantity::{BoundAmountRef, PaidObjectCharacteristic};
+    use np_card_program::artifacts::quantity::{BoundAmountRef, PaidObjectCharacteristic};
     use serde_json::json;
 
     let (_, effect) = crate::lowering::tokens::paid_toughness_food_nodes();
@@ -2099,7 +2099,7 @@ fn paid_toughness_producer_derives_exact_food_without_a_separate_mana_capability
         Operation::CreateFoodByPaidToughness {
             token: token.id.clone(),
             amount: AmountExpr::Captured(BoundAmountRef::PaidObject {
-                slot: _np_rules_native::game::artifacts::cost::CostSlotId(0),
+                slot: np_card_program::artifacts::cost::CostSlotId(0),
                 characteristic: PaidObjectCharacteristic::Toughness,
             }),
         }
@@ -2126,8 +2126,8 @@ fn paid_toughness_producer_derives_exact_food_without_a_separate_mana_capability
 /// This Food result needs the same exact creature payment as native admission.
 /// The shared stat binder deliberately accepts other battlefield sacrifices.
 fn require_paid_creature_food_choice(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
 
     let invalid = || err("Food threshold requires exactly one creature sacrifice by the actor");
     let choices = ctx.current_ability
@@ -2166,14 +2166,14 @@ fn require_paid_creature_food_choice(ctx: &LoweringContext<'_>) -> LoweringResul
 pub(crate) fn lower_paid_creature_food(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     map: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
     use crate::lowering::context::{err, is_event_zone};
     use super::super::helpers::has_all_caps;
     use crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount;
     use crate::lowering::tokens::{lower_fixed_token, register_token};
-    use _np_rules_native::game::artifacts::Operation;
+    use np_card_program::artifacts::Operation;
     let (fixed, expected) = crate::lowering::tokens::paid_toughness_food_nodes();
     if ctx.schema_version != 6 || !targets.is_empty() || !is_event_zone(ctx, "activate", "battlefield")
         || ctx.current_mode.is_some() || ctx.has_instruction_children()

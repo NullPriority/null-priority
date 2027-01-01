@@ -2,7 +2,7 @@
 //! and Read Ahead (CR 702.155 / CR 714.3b) lowering helpers.
 //!
 //! Aligns with `artifacts/native-1230/gemini-runtime/work/specs/layout-saga-194.md`
-//! and `_np_rules_native::game::artifacts::trigger::{TriggerEvent::SagaChapter, validate_saga_final_chapter}`.
+//! and `np_card_program::artifacts::trigger::{TriggerEvent::SagaChapter, validate_saga_final_chapter}`.
 //!
 //! Covers single-faced schema-v6 `layout == "saga"` permanents (including
 //! `Enchantment Creature — Saga` and `Enchantment Land — Urza's Saga`).
@@ -22,10 +22,10 @@ use std::collections::BTreeSet;
 
 use super::context::{LoweringContext, LoweringError, LoweringResult, exact_json_eq};
 use super::input::{AbilityIR, CardProgram, CardRecord};
-use _np_rules_native::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::trigger::{TriggerEvent, validate_saga_final_chapter};
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, CardType};
+use np_card_program::artifacts::entry::{EntryRule, IntrinsicCounterType};
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::trigger::{TriggerEvent, validate_saga_final_chapter};
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, CardType};
 
 pub const SAGA_LAYOUT: &str = "saga";
 pub const SAGA_SUBTYPE: &str = "saga";

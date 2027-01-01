@@ -232,24 +232,7 @@ pub(super) fn execute_creature_counter_rule(
     Ok(completed(super::commit_counter_legs(state,catalog,entry,legs)?))
 }
 
-pub(super) fn qualified_counter_attack_predicate(
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> Option<&ObjectPredicate> {
-    use crate::game::artifacts::{AbilityKind, CardType};
-    let AbilityKind::Triggered { event } = &ability.kind else { return None; };
-    let [subscription] = event.subscriptions() else { return None; };
-    let events::Timing::Attack { subject: events::AttackSubject::QualifiedBatch {
-        predicate, controller_only: true,
-    }} = &subscription.timing else { return None; };
-    (subscription.source == events::SourceRoster::Battlefield
-        && subscription.cardinality == events::Cardinality::OneOrMore
-        && subscription.limit.is_none() && subscription.intervening.is_none()
-        && predicate.subtypes_all.len() == 1
-        && *predicate == (ObjectPredicate {
-            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
-            subtypes_all: predicate.subtypes_all.clone(), ..ObjectPredicate::default()
-        })).then_some(predicate)
-}
+pub(super) use np_card_program::vocabulary::counter_placement::qualified_counter_attack_predicate;
 
 pub(super) fn counter_qualified_attackers(
     state: &mut State, catalog: &Catalog, entry: &StackEntry,

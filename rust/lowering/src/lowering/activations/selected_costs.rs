@@ -9,12 +9,12 @@ use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, c
 use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
-use _np_rules_native::game::artifacts::cost::{CostSpec, ObjectCost};
-use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::cost::{CostSpec, ObjectCost};
+use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use np_card_program::artifacts::{
     CardType, ControllerRelation, CounterKind, MAX_ANY_OF_BRANCHES, ObjectPredicate,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::catalog::{
     BASE_CHOICE_KEYS, BLIGHT_ACTIVATION_CAPABILITY, DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY,
@@ -23,7 +23,7 @@ use super::catalog::{
     SELECTED_ZONE_CHANGE_CAPABILITY,
 };
 
-use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+use np_card_program::artifacts::activation_requirements::ActivationSourcePayment;
 
 /// A mandatory source price never opens an object selector. Both authored
 /// declarations must identify the same payment and the ability must own it.

@@ -10,40 +10,9 @@ use crate::game::scheduler::{StackEntry, copied_choices::paid_or_inherited_gift}
 use crate::game::state::{ExileLinkLifetime, State};
 use crate::game::wire::Error;
 
-pub(crate) fn fish_token(ability: &AbilityDefinition) -> Option<&str> {
-    if !LinkedBlinkSubject::AnnouncedNontokenCreature.matches_source(ability)
-        || !matches!(ability.kind, AbilityKind::Spell)
-        || ability.costs.as_ref() != Some(&CostSpec {
-            gift: Some(GiftCostSpec { kind: GiftKind::Fish }), ..Default::default()
-        })
-    {
-        return None;
-    }
-    match ability.instructions.as_slice() {
-        [
-            Operation::CreatePromisedToken { token },
-            Operation::LinkedExileSetup {
-                lifetime: ExileLinkLifetime::LinkedSourceEffect,
-                subject: LinkedExileSubject::DelayedBlinkSet { selection: LinkedBlinkSubject::AnnouncedNontokenCreature },
-            },
-            Operation::ScheduleDelayedTrigger {
-                timing: DelayedScheduleTiming::LinkedReturnNextEndStep,
-                bind_source: true, object_binding: None, ..
-            },
-        ] => Some(token),
-        _ => None,
-    }
-}
+pub(crate) use np_card_program::vocabulary::spell_gift::fish_token;
 
-pub(crate) fn admitted(catalog: &Catalog, ability: &AbilityDefinition, token: &str) -> bool {
-    catalog.schema_version() == 6 && fish_token(ability) == Some(token)
-        && catalog.token(token).is_some_and(|definition| {
-            definition.card_types == [CardType::Creature] && definition.subtypes == ["fish"]
-            && definition.colors == [ManaColor::Blue] && !definition.legendary
-            && definition.power == Some(1) && definition.toughness == Some(1)
-            && definition.abilities.is_empty() && definition.keywords.is_empty()
-        })
-}
+pub(crate) use np_card_program::vocabulary::spell_gift::admitted;
 
 pub(super) fn deliver(
     state: &mut State, catalog: &Catalog, entry: &StackEntry, token: &crate::game::artifacts::CardId,

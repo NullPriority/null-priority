@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::CardType;
+use np_card_program::artifacts::CardType;
 
 use crate::lowering::context::{
     LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_nonempty_str, exact_str,

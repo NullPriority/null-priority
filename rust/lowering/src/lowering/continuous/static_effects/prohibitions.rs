@@ -13,8 +13,8 @@ use crate::lowering::context::{
 };
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::{normalize_counter_name, parse_card_type};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::effects::static_permissions::{
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::permission_spec::static_permissions::{
     HandVisibilityScope as RuntimeHandVisibilityScope,
     LibrarySearchPlayerScope as RuntimeLibrarySearchPlayerScope,
     LibrarySearchRuleMode as RuntimeLibrarySearchRuleMode, StaticActionPermission,

@@ -1,9 +1,9 @@
 //! Homogeneous union lowering, predicate accumulator, and attack/zone/spell-cast predicate builders.
 
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::object_predicate::{CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound, SeatRelation};
-use _np_rules_native::game::events::{SubjectRelation, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::object_predicate::{CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound, SeatRelation};
+use np_card_program::event_spec::{SubjectRelation, ZoneTiming};
+use np_game_types::object::Zone;
 use serde_json::Value;
 use std::collections::BTreeSet;
 

@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::{ManaColor, TokenDefinition};
+use np_card_program::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::{ManaColor, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -103,8 +103,8 @@ fn is_destroy_draw_then_extra_turn(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> bool {
     use serde_json::json;
-    use _np_rules_native::game::artifacts::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ObjectPredicate;
+    use np_game_types::object::Zone;
     let turn = json!({"op":"extra_turn","player":"$controller","source":"$source"});
     ctx.schema_version >= 6 && ctx.current_instruction_index == Some(2)
         && ctx.current_mode.is_none() && !ctx.has_instruction_children()
@@ -450,8 +450,8 @@ mod tests {
         assert_eq!(operation, Operation::ExtraTurnWithEndStepLoss { ability_id: companion_id.clone() });
         let [companion] = companions.as_slice() else { panic!("expected exactly one loss companion") };
         assert_eq!(companion.id, companion_id);
-        assert!(matches!(companion.kind, _np_rules_native::game::artifacts::AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::DelayedBoundary,
+        assert!(matches!(companion.kind, np_card_program::artifacts::AbilityKind::Triggered {
+            event: np_card_program::artifacts::TriggerEvent::DelayedBoundary,
         }));
         assert_eq!(companion.instructions, [Operation::LoseControllerAtGrantedEndStep]);
         assert!(companion.targets.is_empty() && companion.target_groups.is_empty());

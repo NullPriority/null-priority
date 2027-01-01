@@ -4,9 +4,9 @@ use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_keys, exact_u16,
 };
 use crate::lowering::predicates::lower_object_predicate;
-use _np_rules_native::game::artifacts::action_targets::CastPriceRule;
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::CastPriceRule;
+use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 pub(super) fn lower(

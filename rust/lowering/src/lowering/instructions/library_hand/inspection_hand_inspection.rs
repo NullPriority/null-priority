@@ -26,7 +26,7 @@
 //!      `Operation::InspectHandAndAct` artifact variant (still fails closed today because
 //!      `Operation` has no opponent-hand reveal/look/choose/observe/play-tax variant).
 //!
-//! 3. Read-only reuse of `_np_rules_native::game::effects::w9_hand_inspection`:
+//! 3. Read-only reuse of `np_card_program::permission_spec::HandCardFilter`:
 //!    - Runtime hidden-info primitives (`RevealedHand`, `HandInspectionOffer`,
 //!      `reveal_hand`, `choose_from_opponent_hand`, `exile_hand_card_until_source_leaves`)
 //!      already enforce `ErrorCode::ForeignPilot` and CR 610.3.
@@ -63,9 +63,9 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::effects::private_selection::hand_inspection::HandCardFilter;
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::permission_spec::HandCardFilter;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, exact_bool, exact_keys as has_exact_keys, exact_str,

@@ -6,10 +6,10 @@ use super::{
 };
 
 pub(super) fn ravenous_printed_x_entry(card: &CardDefinition, finding: &AbilityFinding) -> bool {
-    use _np_rules_native::game::events::{
+    use np_card_program::event_spec::{
         Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Timing, ZoneTiming,
     };
-    use _np_rules_native::game::state::Zone;
+    use np_game_types::object::Zone;
     use artifacts::quantity::{AmountExpr, BoundAmountRef};
     use artifacts::{
         AbilityKind, CounterKind, EntryRule, ObjectPredicate, Operation, TriggerEvent,

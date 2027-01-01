@@ -11,8 +11,8 @@ use crate::lowering::context::{
 };
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::trigger_participation::{
     require_capabilities, require_continuous_handler, require_static_shell_in, require_v6,
@@ -151,7 +151,7 @@ pub(crate) fn lower_legend_rule_exemption_v1(
 #[cfg(test)]
 mod tests {
     use crate::lowering::input::CardRecord;
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::Value;
     use super::*;
     use super::super::trigger_participation::tests::{make_ability, sample_program};

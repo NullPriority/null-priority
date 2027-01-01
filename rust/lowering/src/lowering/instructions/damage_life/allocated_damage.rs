@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::TargetDivisionTotal;
+use np_card_program::artifacts::TargetDivisionTotal;
 use crate::lowering::context::{
     LoweringResult, err, exact_str, exact_u16, exact_u32, require_v6_version as require_v6,
 };

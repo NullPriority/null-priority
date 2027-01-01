@@ -1,12 +1,12 @@
 //! Paid Aura effects with a non-targeted, source-bound enchanted recipient.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
     DamageRedirectionDestination, DamageRedirectionScope,
 };
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::{ManaColor, Operation, TargetRequirement};
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::{ManaColor, Operation, TargetRequirement};
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower_counter_shield(

@@ -5,8 +5,8 @@ pub(super) fn lower_shared_entry_return(
     ctx: &LoweringContext<'_>,
     operand: &Value,
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
-    use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use np_card_program::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
+    use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
     let Some(ability) = ctx.current_ability else {
         return Ok(None);
     };

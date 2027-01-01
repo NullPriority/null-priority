@@ -5,7 +5,7 @@
 //! trigger envelope has one authoritative validation path and lowers onto the
 //! existing V6 `TriggerEvent::SelfMutated` variant.
 
-use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+use np_card_program::artifacts::{AbilityKind, TriggerEvent};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;

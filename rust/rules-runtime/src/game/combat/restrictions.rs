@@ -1,9 +1,9 @@
 //! Source-bound restrictions evaluated on the actual blocker at declaration.
 
-use crate::game::artifacts::{CardType, ObjectPredicate, PowerBound};
+use crate::game::artifacts::CardType;
 use crate::game::combat::{AttackAssignment, AttackRecipient, AttackedPermanentKind};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
-use crate::game::state::{ManaPool, SeatId, State, Zone};
+use crate::game::state::{ManaPool, SeatId, State};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -12,16 +12,23 @@ pub use super::declaration_rules::{
     has_flying, has_horsemanship, has_intimidate, has_shadow, has_skulk,
 };
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BlockerRestriction {
-    pub predicate: ObjectPredicate,
-}
+pub use np_card_program::combat_spec::{AttackTaxScope, BlockerRestriction};
 
-impl BlockerRestriction {
+/// Runtime-only operations on the shared immutable descriptor.
+pub trait BlockerRestrictionRuntime {
     /// Returns whether this source-bound restriction forbids `blocker` from
     /// blocking `attacker`, reusing the shared layer predicate matcher.
-    pub fn forbids_blocker(
+    fn forbids_blocker(
+        &self,
+        attacker: &CharacteristicFacts,
+        blocker: &CharacteristicFacts,
+    ) -> bool;
+}
+
+impl BlockerRestrictionRuntime for BlockerRestriction {
+    /// Returns whether this source-bound restriction forbids `blocker` from
+    /// blocking `attacker`, reusing the shared layer predicate matcher.
+    fn forbids_blocker(
         &self,
         attacker: &CharacteristicFacts,
         blocker: &CharacteristicFacts,
@@ -35,43 +42,18 @@ impl BlockerRestriction {
             },
         )
     }
-
-    pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
-        if !matches!(schema_version, 4 | 5 | 6)
-            || !matches!(self.predicate.power, Some(PowerBound::AtMost(_)))
-            || self.predicate
-                != (ObjectPredicate {
-                    zones: vec![Zone::Battlefield],
-                    types_all: vec![CardType::Creature],
-                    power: self.predicate.power,
-                    ..ObjectPredicate::default()
-                })
-        {
-            return Err(Error::new(
-                ErrorCode::InvalidArtifact,
-                "Blocker restriction requires a versioned source-bound creature power upper bound",
-            ));
-        }
-        Ok(())
-    }
 }
 
-/// Which attack recipients a defending player's attack-tax effect protects (CR 508.1h).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AttackTaxScope {
-    /// Ghostly Prison / Propaganda / Windborn Muse: taxes only attacks on the player.
-    PlayerOnly,
-    /// Onakke Oathkeeper: taxes only attacks on planeswalkers controlled by the defending player.
-    PlaneswalkerOnly,
-    /// Sphere of Safety: taxes attacks on the player or planeswalkers they control.
-    PlayerOrPlaneswalker,
-    /// Generalized tax also covering battles protected by the defending player.
-    PlayerOrPlaneswalkerOrBattle,
+
+
+
+/// Runtime-only operations on the shared immutable descriptor.
+pub trait AttackTaxScopeRuntime {
+    fn covers_recipient(self, recipient: AttackRecipient, defender: SeatId) -> bool;
 }
 
-impl AttackTaxScope {
-    pub fn covers_recipient(self, recipient: AttackRecipient, defender: SeatId) -> bool {
+impl AttackTaxScopeRuntime for AttackTaxScope {
+    fn covers_recipient(self, recipient: AttackRecipient, defender: SeatId) -> bool {
         if recipient.defending_player() != defender {
             return false;
         }
@@ -94,6 +76,7 @@ impl AttackTaxScope {
         }
     }
 }
+
 
 /// One active per-attacker generic-mana tax protecting `defender`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -321,6 +304,8 @@ pub(crate) fn validate_and_pay_attack_tax(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::{ObjectPredicate, PowerBound};
+    use crate::game::state::Zone;
 
     #[test]
     fn only_battlefield_creature_power_upper_bounds_are_admitted() {

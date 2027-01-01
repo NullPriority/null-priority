@@ -1,11 +1,11 @@
 //! Closed recipes that reveal every library's top card before drawing.
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, LibraryInstruction, ObjectPredicate, Operation, ParleyReward, TargetRequirement,
     TokenDefinition,
     object_predicate::{CombatStateFilter, ControllerRelation},
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
@@ -100,7 +100,7 @@ fn lower_token(
     ctx: &LoweringContext<'_>,
     raw: &Value,
     derivatives: &mut Vec<TokenDefinition>,
-) -> LoweringResult<(_np_rules_native::game::artifacts::CardId, bool)> {
+) -> LoweringResult<(np_card_program::artifacts::CardId, bool)> {
     if !ctx.has_capability("token.creation.fixed_definition")
         || raw["op"] != "create_token"
         || raw["controller"] != "$controller"

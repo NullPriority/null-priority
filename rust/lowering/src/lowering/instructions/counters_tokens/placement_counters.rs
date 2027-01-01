@@ -59,12 +59,12 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6, str_field};
 use crate::lowering::predicates::lower_object_predicate_ext;
@@ -102,7 +102,7 @@ use crate::lowering::quantities::counter_amount::{DynamicCounterAmount, parse_dy
 pub(super) fn lower_event_plus_one_amount(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>,
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+    use np_card_program::artifacts::instruction::EventPlusOneCounterAmount;
     let Some(ability) = ctx.current_ability else { return Ok(None); };
     if ctx.schema_version < 6 || str_field(map,"card") != Some("$event.counter_object")
         || str_field(map,"counter") != Some("+1/+1") || ability.target_schema.is_some()
@@ -122,7 +122,7 @@ pub(super) fn lower_event_plus_one_amount(
         && ability.event_condition.as_ref().and_then(|condition|
             crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(condition).ok())
             .is_some_and(|filter| {
-                use _np_rules_native::game::artifacts::{DamageSourceRelation, DamageRecipientFilter};
+                use np_card_program::artifacts::{DamageSourceRelation, DamageRecipientFilter};
                 filter.source_relation == DamageSourceRelation::ControlledBySourceController
                     && filter.combat_only == Some(true) && filter.recipient == DamageRecipientFilter::Player
             })
@@ -184,7 +184,7 @@ pub(crate) fn lower_offer_optional_counter_placement(
                 actor: RecipientRef::Controller,
                 body: vec![Operation::PlacePlayerCounters {
                     recipient: RecipientRef::Controller,
-                    counter: _np_rules_native::game::state::PlayerCounterName::rad(),
+                    counter: np_game_types::counter::PlayerCounterName::rad(),
                     amount: 2,
                 }],
             },
@@ -193,8 +193,8 @@ pub(crate) fn lower_offer_optional_counter_placement(
     if inner_op == "place_counters_on_set"
         || matches!(str_field(effect, "card"), Some("$event.entry_object" | "$event.counter_object"))
     {
-        use _np_rules_native::game::artifacts::instruction::EventCounterBinding;
-        use _np_rules_native::game::artifacts::CounterKind;
+        use np_card_program::artifacts::instruction::EventCounterBinding;
+        use np_card_program::artifacts::CounterKind;
         let ab = ctx.current_ability.ok_or_else(|| err("optional counter trigger missing"))?;
         if !targets.is_empty() || ab.active_zone != "battlefield"
             || !ctx.has_capability("counter.producer.optional_fixed_event_trigger")
@@ -257,7 +257,7 @@ pub(crate) fn lower_offer_optional_counter_placement(
     let amount_val = req_field(effect, "amount")?;
     if amount_val.is_object() {
         use crate::lowering::quantities::{amount_binding_id, lower_amount_with_bindings};
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::quantity::{
             AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
         };
         let ab = ctx.current_ability.ok_or_else(|| err("optional counters need a trigger"))?;
@@ -279,7 +279,7 @@ pub(crate) fn lower_offer_optional_counter_placement(
         } else {
             serde_json::json!({"field":"card","op":"ne","value":"$source.ref"})
         };
-        use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+        use np_card_program::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
         let opposing_damage = ab.event == "damage.dealt"
             && ctx.has_capability("counter.producer.fixed_public_source_event")
             && ctx.has_capability("trigger.event.normalized_damage")
@@ -449,8 +449,8 @@ pub(crate) fn lower_counter_all_subtype(
         }
         let predicate = lower_object_predicate_ext(req_field(map,"query")?, Some(&[Zone::Battlefield]),
             None, None,ctx.schema_version,true,true,false)?;
-        let expected = _np_rules_native::game::artifacts::ObjectPredicate {
-            zones:vec![Zone::Battlefield], types_all:vec![_np_rules_native::game::artifacts::CardType::Creature],
+        let expected = np_card_program::artifacts::ObjectPredicate {
+            zones:vec![Zone::Battlefield], types_all:vec![np_card_program::artifacts::CardType::Creature],
             ..Default::default()
         };
         if predicate != expected {
@@ -655,11 +655,11 @@ const W8_TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
 pub(super) fn lower_committed_growth_counter(
     ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         AbilityKind, CounterKind, CardType, ControllerRelation, TriggerEvent,
         quantity::{AmountExpr,BoundAmountRef},
     };
-    use _np_rules_native::game::events::{Cardinality,SourceRoster,SubjectRelation,Subscription,Timing};
+    use np_card_program::event_spec::{Cardinality,SourceRoster,SubjectRelation,Subscription,Timing};
     let expected = serde_json::json!({
         "op":"place_counters","card":"$source.zone_object","counter":"growth","source":"$source",
         "amount":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
@@ -682,7 +682,7 @@ pub(super) fn lower_committed_growth_counter(
                     per_counter:false,threshold:None,actor_controller:false },
                 limit:None,intervening:None,
             }) }) if counter == "+1/+1" && predicate.zones == [Zone::Battlefield]
-                && *predicate == (_np_rules_native::game::artifacts::ObjectPredicate {
+                && *predicate == (np_card_program::artifacts::ObjectPredicate {
                     zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
                     controller:ControllerRelation::ContextController,..Default::default()
                 }))
@@ -703,7 +703,7 @@ pub(crate) fn lower_opponent_extra_draw_counter(
     {
         return Err(err("extra draw counter requires its exact opponent draw trigger"));
     }
-    Ok(Operation::AddSourceCounters { kind:_np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,count:1 })
+    Ok(Operation::AddSourceCounters { kind:np_card_program::artifacts::CounterKind::PlusOnePlusOne,count:1 })
 }
 
 
@@ -808,14 +808,14 @@ pub(crate) fn lower_place_counters_w8(
                     && targets.is_empty()
                     && ab.target_schema.is_none()
                     && ab.effects.len() == 1
-                    && spec.counter == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne
+                    && spec.counter == np_card_program::artifacts::CounterKind::PlusOnePlusOne
                     && spec.amount == 1
                     && ctx.has_capability("counter.producer.fixed_event_object")
                     && matches!(crate::lowering::triggers::lower_trigger(ctx, ab)?,
-                        Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                                _np_rules_native::game::events::Subscription {
-                                    timing: _np_rules_native::game::events::Timing::Transformed {
+                        Some(np_card_program::artifacts::AbilityKind::Triggered {
+                            event: np_card_program::artifacts::TriggerEvent::Subscription(
+                                np_card_program::event_spec::Subscription {
+                                    timing: np_card_program::event_spec::Timing::Transformed {
                                         predicate,
                                     }, ..
                                 }
@@ -823,7 +823,7 @@ pub(crate) fn lower_place_counters_w8(
                         }) if predicate.subtypes_any.as_slice() == ["phyrexian"])
                 {
                     return Ok(Operation::AddEventObjectCounters {
-                        binding: _np_rules_native::game::artifacts::instruction::EventCounterBinding::TransformedObject,
+                        binding: np_card_program::artifacts::instruction::EventCounterBinding::TransformedObject,
                         kind: spec.counter,
                         count: spec.amount,
                     });
@@ -851,8 +851,8 @@ pub(crate) fn lower_place_counters_w8(
     }
 
     if event_zone == ("card.cycled", "battlefield") {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::{SourceRoster, Subscription, Timing};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::{SourceRoster, Subscription, Timing};
         if card != "$source.zone_object" || !targets.is_empty() || ab.target_schema.is_some()
             || ab.effects.len() != 1 || ab.effects[0].as_object() != Some(map)
             || !matches!(crate::lowering::triggers::lower_trigger(ctx, ab)?,
@@ -875,11 +875,11 @@ pub(crate) fn lower_place_counters_w8(
         return Ok(Operation::AddSourceCounters { kind, count });
     }
     if card == "$source.zone_object" || card == "$source" {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::{Subscription, Timing};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::{Subscription, Timing};
         if event_zone == ("player.scried", "battlefield")
             && card == "$source.zone_object" && count == 1 && targets.is_empty()
-            && kind == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne
+            && kind == np_card_program::artifacts::CounterKind::PlusOnePlusOne
             && ab.target_schema.is_none()
             && ["counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
                 "trigger.event.normalized_public_action", "trigger.placement.apnap"]
@@ -889,8 +889,8 @@ pub(crate) fn lower_place_counters_w8(
             }) }) = crate::lowering::lower_library_action_trigger(ctx.schema_version, ab)
             && let [root] = ab.effects.as_slice()
         {
-            use _np_rules_native::game::events::{LibraryTiming, UsageLimit};
-            use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
+            use np_card_program::event_spec::{LibraryTiming, UsageLimit};
+            use np_card_program::artifacts::instruction_path::{InstructionBranch, InstructionPath};
             let direct = action == LibraryTiming::ScryPlayer
                 && limit == Some(UsageLimit::OncePerTurnLiveIncarnation)
                 && ctx.instruction_child_depth == 0 && root.as_object() == Some(map);
@@ -912,7 +912,7 @@ pub(crate) fn lower_place_counters_w8(
         }
         if matches!(event_zone, ("player.surveilled" | "creature.explores", "battlefield"))
             && card == "$source.zone_object" && count == 1 && targets.is_empty()
-            && kind == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne
+            && kind == np_card_program::artifacts::CounterKind::PlusOnePlusOne
             && ab.effects.first().and_then(Value::as_object) == Some(map)
             && ab.target_schema.is_none() && ab.handlers.is_empty() && ab.modes.is_empty()
             && ab.cost_schema.is_none() && ab.trigger_limit.is_none()
@@ -934,7 +934,7 @@ pub(crate) fn lower_place_counters_w8(
                 return Ok(Operation::AddSourceCounters { kind, count });
             }
         }
-        if card == "$source.zone_object" && kind == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne && count == 1
+        if card == "$source.zone_object" && kind == np_card_program::artifacts::CounterKind::PlusOnePlusOne && count == 1
             && targets.is_empty() && ab.target_schema.is_none() && ab.handlers.is_empty()
             && ab.trigger_limit.is_none() && ab.cost_schema.is_none() && ab.modes.is_empty()
             && ab.effects.len() == 1 && ab.effects[0].as_object() == Some(map)
@@ -1082,7 +1082,7 @@ fn as_positive_u32(val: &Value) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::instruction::{CounterKeyword, CounterKind};
+    use np_card_program::artifacts::instruction::{CounterKeyword, CounterKind};
     use serde_json::json;
 
     fn make_ctx_data(event: &str, zone: &str, effects: Vec<Value>) -> (CardRecord, CardProgram) {
@@ -1169,7 +1169,7 @@ mod tests {
 
     #[test]
     fn event_counter_amount_uses_sealed_combat_damage_or_attached_attacker() {
-        use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+        use np_card_program::artifacts::instruction::EventPlusOneCounterAmount;
         for (event, quantity, condition, expected) in [
             ("damage.dealt",
                 json!({"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
@@ -1412,9 +1412,9 @@ mod tests {
         };
         assert!(matches!(lower(&program).unwrap(), Operation::OptionalControlled { optional }
             if optional.body == [Operation::AddSourceCountersAmount {
-                kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
-                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
-                    _np_rules_native::game::artifacts::quantity::BoundAmountRef::CommittedEventAmount),
+                kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
+                amount: np_card_program::artifacts::quantity::AmountExpr::Captured(
+                    np_card_program::artifacts::quantity::BoundAmountRef::CommittedEventAmount),
             }]));
         program.abilities[0].event_condition.as_mut().unwrap()["all"][1]["value"] = json!("$target.0");
         assert!(lower(&program).is_err());
@@ -1715,7 +1715,7 @@ mod tests {
 
     #[test]
     fn paid_scry_or_surveil_source_counter_is_bound_to_the_then_branch() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let counter = json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
             "counter":"+1/+1","amount":1});
         let draw = json!({"op":"draw","player":"$controller","count":1,"private":true});
@@ -2158,8 +2158,8 @@ mod tests {
 
     #[test]
     fn place_counters_w8_widened_event_frames_and_object_alternatives() {
-        use _np_rules_native::game::artifacts::CardType;
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::CardType;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
 
         let mut derivs = Vec::new();
 
@@ -2283,7 +2283,7 @@ mod tests {
 
     #[test]
     fn place_counters_w8_lowers_source_attachment_counters() {
-        use _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation;
+        use np_card_program::artifacts::instruction::SourceAttachmentRelation;
 
         let mut derivs = Vec::new();
         // Forced Adaptation: +1/+1 counter on enchanted creature

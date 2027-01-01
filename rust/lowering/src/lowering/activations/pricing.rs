@@ -5,8 +5,8 @@ use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_str, exact_u16, exact_u32, is_version_one};
 use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation_requirements::{ActivationPriceOption, PriceOptionId};
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost};
+use np_card_program::artifacts::activation_requirements::{ActivationPriceOption, PriceOptionId};
+use np_card_program::artifacts::{ManaColor, ManaCost};
 
 use super::catalog::{ActivationFlags, MANA_COST_OPTIONS_CAPABILITY, MAX_COMPLEX_OPTIONS, TWO_COLOR_HYBRIDS, mana_is_nonzero};
 

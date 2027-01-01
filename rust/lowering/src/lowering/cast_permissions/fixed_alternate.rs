@@ -1,7 +1,7 @@
 //! Closed source clauses for fixed nonmana and composite alternative prices.
 
 use super::*;
-use _np_rules_native::game::artifacts::cast_permissions::FixedAlternatePayment;
+use np_card_program::artifacts::cast_permissions::FixedAlternatePayment;
 use serde_json::json;
 
 fn cost_error() -> LoweringError {

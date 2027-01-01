@@ -1,36 +1,71 @@
 ---
 title: "Null Priority native rules"
 status: "current"
-authoritative_source: "rust/rules-runtime/Cargo.toml and quorune/native_rules.py"
-verified: "2026-12-04"
+authoritative_source: "Cargo.toml, rust/rules-runtime/Cargo.toml and rust/migration/build_native.py"
+verified: "2027-01-01"
 audience: "Rust and Python rules runtime contributors"
 maintenance: "hand-maintained"
 ---
 
 # Null Priority native rules
 
-The Rust rules library can run without CPython. The default build exports
-the `_np_rules_native` extension required by the Python rules entry
-points. Its existing detached kernels leave authoritative mutations, events,
-and persistence with their current callers. The `native-game` feature adds
-the shared authoritative game core for the admitted native mechanic slice.
+The Rust rules library is an `rlib` and runs without CPython. Its default
+`native-game` feature includes the shared authoritative game core. Selecting
+`--no-default-features` leaves the detached rule kernels. The separate
+`np-python` package in `rust/python` builds the `_np_rules_native` Python
+extension; it is an outward adapter to this library.
 
 Closed small-cardinal words are shared through the private
-`src/small_cardinal.rs` parser. Cast-Amass, impulse-access and paired-counter
+[`small_cardinal.rs`](../python/src/small_cardinal.rs) parser. Cast-Amass, impulse-access and paired-counter
 grammars keep their own clause recognition, normalization and cardinality
 constraints; the shared parser accepts only their existing `a` and `one` through
 `ten` vocabulary. It adds no Python export or ABI.
 
 ```powershell
+cargo test --locked -p np-mana -p np-game-types -p np-card-program
 cargo test --locked --no-default-features --manifest-path rust/rules-runtime/Cargo.toml
 $build = ./.venv/Scripts/python.exe -B rust/migration/build_native.py | ConvertFrom-Json
 $env:PYTHONPATH = $build.module_directory
 ```
 
 These commands use the worktree's private CPython 3.12 interpreter on Windows.
-The builder records the exact Rust input checksums and stores each binary in
-its own module directory. The loaded extension must match the ABI published by
-each owner.
+The builder records the selected crate and its local dependency sources and
+stores each verified binary in its own module directory. Cargo's mutable build
+cache is separate from those immutable binary receipts. Its default cache lane
+is stable within the worktree, toolchain and build selection; changing a source
+invalidates the receipt without discarding all compiler artifacts. An explicit
+`CARGO_TARGET_DIR` selects a caller-owned cache. The loaded extension must match
+the ABI published by each owner.
+
+The helper records the inputs associated with a completed cache lane. If
+changed bytes have an older or preserved timestamp, it refreshes only the
+owning local package before compiling. An existing lane without a matching
+record receives one local-package refresh; registry dependencies remain cached.
+The helper serializes its build/install transactions and records new inputs
+only after a successful build with unchanged sources. Ordinary editor changes
+continue to use Cargo's incremental freshness checks.
+
+Mana search, payment solving and ordered mana production belong to `np-mana`.
+The runtime reexports `mana_search`, `mana_solver`, `ordered_mana` and
+`triggered_mana_variants`, preserving existing Rust caller paths. Run the
+solver's package tests explicitly; testing the runtime does not run a
+dependency's unit tests.
+
+Shared identities, card/object/turn vocabulary, target addresses and pure
+errors belong to `np-game-types`. Existing `game::state`, `game::artifacts`,
+`game::scheduler`, `game::events` and `game::wire` paths reexport the same types.
+The dependency is enabled by `native-game`; no-default kernel builds still
+depend only on `np-mana`.
+
+Immutable definitions, descriptor validation and supported-composition admission
+belong to `np-card-program`. The runtime consumes its sealed `VerifiedPack`
+through `game::artifacts::Catalog` and reexports existing descriptor paths.
+Live-object queries, paid-cost receipts, state mutation and execution remain
+here. The offline compiler depends directly on the program crate and shared
+values. Tests that lower a captured input and then execute a game belong to
+`np-engine-conformance`, keeping the compiler's test dependencies independent
+of execution. See the [crate map](../../ARCHITECTURE.md#rust-ownership)
+and [card owner map](../../docs/extension/card-implementation.md#rust-owner-map).
 
 ## Build the native game
 
@@ -50,8 +85,8 @@ use that same receipt for both strict native and record tests. See the
 for the exact commands and explicit-input compatibility.
 
 To build the opt-in Python adapter to the same core, select `--native-game`
-with the same private interpreter. The builder records explicit `python` and
-`native-game` features and binds them into its build receipt and cache key.
+with the same private interpreter. The builder records the `native-game`
+selection on `np-python` and binds it into its build receipt and cache key.
 Use a single build receipt for that interpreter and native-game selection.
 
 ```powershell
@@ -75,6 +110,98 @@ its measurements and build identity with the profile. Use the ordinary
 ```powershell
 cargo build --release --locked --no-default-features --features native-profile --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
 ```
+
+## Measure builds and profile the runtime
+
+Use the smallest package and target that answer the current question. All
+profiles live in the root manifest. Development and test builds use incremental
+compilation; the migration builder preserves those defaults for debug builds.
+Release builds retain their normal optimization settings. Workspace-wide
+commands also select Python, HTTP, SQLite and browser adapters and therefore
+measure a different workload from a standalone engine build.
+
+For repeated optimized builds, the opt-in `release-incremental` profile retains
+release optimization, overflow checks, codegen units and LTO settings while
+enabling incremental artifacts. Its first build populates a separate profile
+directory; measure subsequent edits before choosing it for everyday iteration.
+Keep ordinary release builds as the reference for performance comparisons.
+Cargo's `-j` setting also governs coordinated compiler code-generation work:
+`-j 1` is a memory-conscious selection, not full use of a multicore CPU. Compare
+the same changed-source build with `-j 1` and `-j 2` before raising concurrency
+further, and retain memory headroom for the application and other workers.
+
+```powershell
+cargo +1.101.0 build --profile release-incremental -p np-sim --bin np-sim --no-default-features --offline --locked -j 2 --timings
+```
+
+The executable is under `$env:CARGO_TARGET_DIR/release-incremental`, or under
+the workspace's `target/release-incremental` when no target override is set.
+
+```powershell
+cargo check --locked -p np-rules-native --lib
+cargo test --locked -p np-mana -p np-game-types
+cargo test --locked -p np-card-program
+$env:RUST_MIN_STACK = '16777216'
+cargo test --locked -p np-lowering --lib
+cargo test --locked -p np-engine-conformance
+cargo run --locked -p xtask -- arch
+cargo run --locked -p xtask -- inventory --root rust --output local/rust-inventory.json
+```
+
+The native CI test lane uses a 16 MiB Rust worker stack for large typed
+fixture/snapshot tests. Use the same setting when a local libtest worker
+exhausts its platform default stack. This setting changes the test process
+environment; it is not a game rule or a larger heap limit.
+
+The architecture check resolves the workspace with all features enabled and the
+locked dependencies. It can populate missing optional dependency metadata.
+For a fully primed offline cache, select
+`cargo run --offline --locked -p xtask -- arch --offline`.
+It rejects compiler-to-runtime and program-to-runtime edges across normal,
+build and development dependencies. `cargo tree -p np-lowering -e normal,build,dev`
+shows the compiler closure directly. A runtime implementation edit leaves its
+program and compiler dependencies fresh; an authored descriptor change still
+invalidates consumers. A clean simulator build continues to compile admission
+and execution, so measure its result rather than deriving a promised speedup
+from the number of packages.
+
+Record a cold build in a fresh target directory, an unchanged rebuild in that
+same directory, a rebuild after one representative source edit, and test
+compilation separately. Do not clean the everyday cache to measure a cold
+build. Keep the source revision/diff, toolchain, host, features, profile and job
+count with each result. Cargo's timing report identifies compiler units and
+the dependency path that limits concurrency.
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path $PWD 'local/build-timing-target'
+cargo build --locked -p np-rules-native --lib --timings
+cargo build --locked -p np-rules-native --lib --timings
+cargo test --locked -p np-rules-native --lib --no-run --timings
+```
+
+The first command is cold only when the chosen directory is fresh. Reports
+appear in its `cargo-timings` directory. The existing `xtask bench-build`
+wrapper also records elapsed time, exit status and logs for an exact command:
+
+```powershell
+cargo run --locked -p xtask -- bench-build --cmd cargo --label engine-dev --log-dir local/build-evidence --output local/build-evidence/engine-dev.json -- build --locked -p np-rules-native --lib --timings
+```
+
+Use the `profiling` Cargo profile for a sampling profiler. It inherits release
+optimization and keeps debug information, writing a separate `target/profiling`
+binary. It does not enable instrumentation by itself.
+
+```powershell
+cargo build --locked --profile profiling -p np-sim
+cargo build --locked --profile profiling -p np-sim --features native-profile
+```
+
+The second selection enables the existing named runtime scopes. Keep its
+build identity and timings separate from the uninstrumented binary. Compare
+fixed packs, seeds, policies, seat rotations, accepted decisions and terminal
+outcomes. Report pack/setup, simulation, observation/policy, recording/replay
+and total process time separately. Crate boundaries identify owners; runtime
+profiles determine which owner is actually expensive.
 
 ## Review a pilot and measure four-seat games
 

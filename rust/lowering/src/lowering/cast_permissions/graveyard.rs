@@ -4,9 +4,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::instructions::zone_moves::graveyard_return::{
@@ -45,9 +45,9 @@ pub(crate) fn lower_graveyard_flashback(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::instruction::CastPermissionGrant;
+    use np_card_program::artifacts::CardType;
+    use np_game_types::object::Zone;
     let fail = || err("flashback grant requires the exact untargeted spell set or its one own graveyard spell target");
     let ability = ctx.current_ability.ok_or_else(fail)?;
     let modal_set = ctx.current_mode.is_some()
@@ -99,7 +99,7 @@ pub(crate) fn lower_grant_owned_graveyard_turn_play(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+    use np_card_program::artifacts::instruction::CastPermissionGrant;
     let bad = || err("graveyard turn play needs an exact V6 permission, payment and replacement");
     let ability = ctx.current_ability.ok_or_else(bad)?;
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
@@ -175,7 +175,7 @@ mod turn_play_tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use crate::lowering::instructions::lower_instruction;
-    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+    use np_card_program::artifacts::instruction::CastPermissionGrant;
     use serde_json::json;
 
     #[test]

@@ -7,30 +7,11 @@ use crate::game::events::{DamageProposal, DamageTarget};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{ObjectRef, State};
 use crate::game::wire::{Error, ErrorCode};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CreatureDamageMode {
-    OneSided,
-    Fight,
-    TrampleExcess,
-    DoublePower,
-}
+pub use np_card_program::combat_spec::{CreatureDamageMode, PowerDamageParticipant};
 
-/// Runtime participant selector for creature power-based damage.
-/// Wire `Operation::CreaturePowerDamage` keeps its `u8` target-slot indices;
-/// `CanonicalEffect::CreaturePowerDamage` widens them to this enum.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PowerDamageParticipant {
-    Target(u8),
-    ControllerOfTarget(u8),
-    Source,
-    EachCreature,
-    EachOtherCreature,
-    Itself,
-}
+
 
 /// Live, phased-in battlefield creatures in deterministic `state.battlefield()` order.
 pub fn live_battlefield_creatures(

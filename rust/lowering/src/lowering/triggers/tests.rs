@@ -1,10 +1,10 @@
 use super::*;
-use _np_rules_native::game::artifacts::ManaColor;
-use _np_rules_native::game::artifacts::object_predicate::{ManaValueFilter, PowerBound};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
-use _np_rules_native::game::artifacts::trigger::{AttachmentChangeKind, PlayerRelation};
-use _np_rules_native::game::events::{AttackSubject, BlockSubject, Cardinality, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation, Subscription, TapManaScope, Timing, UsageLimit, ZoneTiming};
-use _np_rules_native::game::scheduler::Step;
+use np_card_program::artifacts::ManaColor;
+use np_card_program::artifacts::object_predicate::{ManaValueFilter, PowerBound};
+use np_card_program::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use np_card_program::artifacts::trigger::{AttachmentChangeKind, PlayerRelation};
+use np_card_program::event_spec::{AttackSubject, BlockSubject, Cardinality, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation, Subscription, TapManaScope, Timing, UsageLimit, ZoneTiming};
+use np_game_types::turn::Step;
 use serde_json::json;
 use super::common::{battlefield_predicate, controller_clause};
 use crate::lowering::input::{CardProgram, CardRecord};
@@ -91,7 +91,7 @@ fn exile_owner_time_removal_surveil_requires_its_source_actor_and_exact_body() {
 
 #[test]
 fn event_counter_results_require_committed_amount_and_their_exact_observer() {
-    use _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount;
+    use np_card_program::artifacts::instruction::EventPlusOneCounterAmount;
     use crate::lowering::triggers::entry_and_zone::counters::{event_counter_quantity, optional_event_result};
     let mut ability = make_ability("counter.put", "battlefield", Some(json!({"all":[
         {"field":"placing_player","op":"eq","value":"$source.controller"},
@@ -3154,7 +3154,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
             event: TriggerEvent::Subscription(Subscription {
                 source: SourceRoster::Battlefield,
                 timing: Timing::BecomesBlocked {
-                    subject: _np_rules_native::game::events::BecomesBlockedSubject::Controlled,
+                    subject: np_card_program::event_spec::BecomesBlockedSubject::Controlled,
                 },
                 cardinality: Cardinality::EachMember,
                 limit: None,
@@ -3176,7 +3176,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
         event: TriggerEvent::Subscription(Subscription {
             source: SourceRoster::Battlefield,
             timing: Timing::BecomesBlocked {
-                subject: _np_rules_native::game::events::BecomesBlockedSubject::AttachedCreature,
+                subject: np_card_program::event_spec::BecomesBlockedSubject::AttachedCreature,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -3285,7 +3285,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
                     subject: SubjectRelation::Any,
                     predicate: ObjectPredicate {
                         zones: vec![Zone::Battlefield],
-                        owner: Some(_np_rules_native::game::artifacts::object_predicate::SeatRelation::Opponent),
+                        owner: Some(np_card_program::artifacts::object_predicate::SeatRelation::Opponent),
                         ..ObjectPredicate::default()
                     },
                     token: None,
@@ -3497,7 +3497,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
 
 #[test]
 fn dies_observer_filtered_lowers_k1a_and_k5a_as_v6_fallback() {
-    use _np_rules_native::game::events::death_observers::{
+    use np_card_program::event_spec::death_observers::{
         DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
     };
 
@@ -5480,7 +5480,7 @@ fn wave8j_permanent_enter_fallback_rejects_unclosed_and_lossy_shapes() {
                     subject: SubjectRelation::Any,
                     predicate: ObjectPredicate {
                         zones: vec![Zone::Battlefield],
-                        owner: Some(_np_rules_native::game::artifacts::object_predicate::SeatRelation::SourceOwner),
+                        owner: Some(np_card_program::artifacts::object_predicate::SeatRelation::SourceOwner),
                         ..ObjectPredicate::default()
                     },
                     token: None,
@@ -7119,7 +7119,7 @@ fn spell_cast_query_multi_event_magus_norin_and_modal_tap_lower_and_fail_closed(
             event: TriggerEvent::Subscriptions(subs),
         } => match &subs[0].timing {
             Timing::SpellCast { phases, .. } => {
-                assert_eq!(phases, &vec![_np_rules_native::game::events::EventTimePhase::Combat]);
+                assert_eq!(phases, &vec![np_card_program::event_spec::EventTimePhase::Combat]);
             }
             other => panic!("unexpected timing: {other:?}"),
         },

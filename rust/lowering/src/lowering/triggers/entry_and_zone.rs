@@ -21,11 +21,11 @@ mod transforms;
 mod land_threshold;
 pub(crate) mod entrant_sacrifice;
 pub(super) use transforms::{named_source_transform, require_named_transform_producer};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{CasterScope, InterveningCondition, SourceRoster, SubjectRelation, Timing, UsageLimit, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{CasterScope, InterveningCondition, SourceRoster, SubjectRelation, Timing, UsageLimit, ZoneTiming};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;
@@ -385,8 +385,8 @@ fn lower_state_qualified_dies(ability: &AbilityIR) -> LoweringResult<Option<Abil
     build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some)
 }
 
-fn entry_comparison(ability: &AbilityIR, node: &Value) -> Option<_np_rules_native::game::events::EntryComparison> {
-    use _np_rules_native::game::events::EntryComparison;
+fn entry_comparison(ability: &AbilityIR, node: &Value) -> Option<np_card_program::event_spec::EntryComparison> {
+    use np_card_program::event_spec::EntryComparison;
     match (ability.event.as_str(), ability.has_coverage(COVERAGE_INTERVENING)) {
         ("creature.enter", true) if ability.has_coverage("cr-603-4-intervening-if-clauses")
             && json_exact_eq(node, &json!({"field":"other_controlled_entrant_power_greater_than_source","op":"truthy"})) => Some(EntryComparison::OtherGreaterPower),
@@ -902,7 +902,7 @@ pub(super) fn lower_entry_trigger_extension(
             },
             false, None,
             Some(InterveningCondition::Public {
-                condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerLacksRingBearer,
+                condition: np_card_program::artifacts::quantity::PublicCondition::ControllerLacksRingBearer,
             }),
         ).map(Some);
     }
@@ -979,7 +979,7 @@ pub(super) fn lower_entry_trigger_extension(
                 false,
                 None,
                 Some(InterveningCondition::Public {
-                    condition: _np_rules_native::game::artifacts::quantity::PublicCondition::NoCurrentMonarch,
+                    condition: np_card_program::artifacts::quantity::PublicCondition::NoCurrentMonarch,
                 }),
             )
             .map(Some);
@@ -1291,7 +1291,7 @@ pub(super) fn parse_zone_limit(transition: ZoneTiming, raw: Option<&Value>) -> O
 /// Counter predicates here are facts about a specific departure. The answer
 /// never changes after the move, even if the same card returns to play.
 fn lower_counter_departure(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::artifacts::object_predicate::{CounterMinimumFilter, ObjectStatePredicate};
+    use np_card_program::artifacts::object_predicate::{CounterMinimumFilter, ObjectStatePredicate};
     if !matches!(ability.event.as_str(), "permanent.leave" | "creature.dies.self")
         || !eligible_shell(ability, &["battlefield"], true, true, false, false, true, true)
         || ability.has_coverage(COVERAGE_MULTI_EVENT)
@@ -1852,8 +1852,8 @@ pub(super) fn lower_zone_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::{Cardinality, Subscription};
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::{Cardinality, Subscription};
 
     fn make_ability(
         event: &str,
@@ -2227,7 +2227,7 @@ mod tests {
 
     #[test]
     fn entry_member_comparisons_reject_extra_terms_and_unrelated_sources() {
-        use _np_rules_native::game::events::EntryComparison;
+        use np_card_program::event_spec::EntryComparison;
         for (event, intervening, tag, condition, comparison) in [
             ("creature.enter", true, "cr-603-4-intervening-if-clauses", json!({"field":"other_controlled_entrant_power_greater_than_source","op":"truthy"}), EntryComparison::OtherGreaterPower),
             ("creature.enter", false, "fixed-counter-event-trigger", json!({"all":[{"field":"controller","op":"eq","value":"$source.controller"},{"field":"types","op":"contains_any","value":["creature"]},{"field":"power","op":"eq","value":1},{"field":"toughness","op":"eq","value":1}]}), EntryComparison::ControlledOneOne),
@@ -2742,7 +2742,7 @@ mod tests {
         assert!(matches!(lower_entry_trigger_extension(6, &ability).unwrap(),
             Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
                 intervening: Some(InterveningCondition::Public {
-                    condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerLacksRingBearer,
+                    condition: np_card_program::artifacts::quantity::PublicCondition::ControllerLacksRingBearer,
                 }), ..
             }) })));
         assert_eq!(lower_entry_trigger_extension(5, &ability).unwrap(), None);
@@ -2828,7 +2828,7 @@ mod tests {
                     ..
                 }),
             }) if predicate.owner == Some(
-                _np_rules_native::game::artifacts::object_predicate::SeatRelation::ContextController
+                np_card_program::artifacts::object_predicate::SeatRelation::ContextController
             ) && to_zones == vec![Zone::Hand]
         ));
 
@@ -3012,7 +3012,7 @@ mod tests {
 
     #[test]
     fn w8_perm_enter_self_graveyard_monarch_and_public_state_triggers_lower() {
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::quantity::{
             OpponentGreaterMetric, PublicCondition,
         };
 

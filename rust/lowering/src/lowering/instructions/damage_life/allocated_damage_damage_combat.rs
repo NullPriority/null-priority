@@ -2,10 +2,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
-use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::action_targets::TargetGroupId;
+use np_card_program::artifacts::allocated_damage::AllocatedDamage;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source, req_field,
@@ -292,7 +292,7 @@ pub(crate) fn lower_allocated_damage_w7(
             }
             let spec = super::allocated_damage::parse_damage_allocation_spec(ctx.schema_version, effect_amount)?;
             let total = spec.to_target_division_total()?;
-            if !matches!(total, _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
+            if !matches!(total, np_card_program::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
                 increment: 0, double_from: None,
             }) {
                 if life_x || !ctx.has_capability("damage.batch.announced_variable_allocation") {
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn scaled_division_preserves_the_authored_pool_and_damageable_domain() {
-        use _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal;
+        use np_card_program::artifacts::action_targets::TargetDivisionTotal;
         let (record, program) = base_record("Scaled allocation", Some("{X}{R}"));
         for (group, increment, double_from) in [
             (json!({"categories":["player","permanent"],"zones":["player","battlefield"],

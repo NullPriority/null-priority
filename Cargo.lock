@@ -243,14 +243,46 @@ dependencies = [
 ]
 
 [[package]]
-name = "np-lowering"
+name = "np-card-program"
 version = "0.1.0"
 dependencies = [
- "np-rules-native",
+ "np-game-types",
  "ring",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "np-engine-conformance"
+version = "0.1.0"
+dependencies = [
+ "np-lowering",
+ "np-rules-native",
+ "serde_json",
+]
+
+[[package]]
+name = "np-game-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lowering"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-mana"
+version = "0.1.0"
 
 [[package]]
 name = "np-python"
@@ -267,6 +299,9 @@ dependencies = [
 name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-mana",
  "ring",
  "serde",
  "serde_json",

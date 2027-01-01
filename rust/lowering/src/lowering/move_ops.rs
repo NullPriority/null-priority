@@ -12,14 +12,15 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection, RecipientRef,
 };
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::state::{LibraryPosition, Zone};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::CardType;
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 
 use super::context::{LoweringContext, LoweringResult, err};
 
@@ -325,7 +326,7 @@ pub fn lower_move(
 #[test]
 fn mixed_owner_move_rejects_crossing_the_entry_and_spell_target_domains() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::instruction::MixedOwnerDestination;
+    use np_card_program::artifacts::instruction::MixedOwnerDestination;
     use serde_json::json;
 
     let record = CardRecord::default();
@@ -396,7 +397,7 @@ fn lower_mixed_owner_move(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::MixedOwnerDestination;
+    use np_card_program::artifacts::instruction::MixedOwnerDestination;
     use serde_json::json;
 
     let failure = || err("mixed owner move requires the exact spell-or-permanent declaration and destination");
@@ -832,13 +833,13 @@ pub fn lower_discard_random_cards(
                 && ctx.record.mana_cost.as_deref().is_some_and(|cost| cost.matches("{X}").count() == 1))
                 || (ctx.current_instruction_index == Some(0) && ab.has_capability("target.revalidate_resolution")
                     && crate::lowering::activations::verified_fixed_discard_x(
-                        ctx, 2, _np_rules_native::game::artifacts::ManaColor::Black,
+                        ctx, 2, np_card_program::artifacts::ManaColor::Black,
                     )?))
             && map["count"] == serde_json::json!({
                 "kind":"cast_x_effect_amount", "coefficient":1, "schema_version":1
             })
         {
-            use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
             return Ok(Operation::DiscardRandomAmount {
                 amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
             });
@@ -1555,7 +1556,7 @@ pub fn lower_return_graveyard_context_card_to_owner_hand(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::json;
 
     fn make_ctx_data(

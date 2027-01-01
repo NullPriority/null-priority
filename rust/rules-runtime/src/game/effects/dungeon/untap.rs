@@ -14,15 +14,7 @@ use serde::{Deserialize, Serialize};
 
 const SLOT: &str = "dungeon_creature_untap";
 
-pub(crate) fn is_opponent_upkeep(kind: &AbilityKind) -> bool {
-    matches!(kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }
-    if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
-        && sub.intervening.is_none() && sub.limit.is_none()
-        && matches!(sub.timing, Timing::Step {
-            step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Opponent),
-            only_first_postcombat_main: false,
-        }))
-}
+pub(crate) use np_card_program::vocabulary::dungeon::is_opponent_upkeep;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

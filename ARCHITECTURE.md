@@ -2,7 +2,7 @@
 title: "Architecture"
 status: "current"
 authoritative_source: "repository manifests and runtime owners"
-verified: "2026-12-01"
+verified: "2027-01-01"
 audience: "engine, server, browser, and rules contributors"
 maintenance: "hand-maintained"
 concern: "architecture-portal"
@@ -19,13 +19,82 @@ concern: "architecture-portal"
 | --- | --- |
 | Browser | React and TypeScript, built with Vite on Node.js. The UI renders each player's authorized view, submits issued actions, and receives live updates. [Web client](web/README.md) |
 | Transport and rooms | CPython 3.12, FastAPI, and Uvicorn. HTTP handles identity, rooms, decks, and action requests. WebSockets stream updates. SQLite stores server-side accounts and lobby data. [Server](server/README.md) |
-| Rules | The Python `CommanderEngine` and typed rules owners validate costs, targets, timing, replacement effects, triggers, and game mutations. Each match has one serialized command owner. [Rules engine](quorune/README.md) |
+| Rules | Each match uses its explicitly admitted backend. The shared Rust `Game` owns native state, decisions and transactions; the Python `CommanderEngine` remains the reference and compatibility backend. Each match has one serialized command owner. [Native authority](docs/adr/0184-native-gameplay-authority.md) · [Python rules](quorune/README.md) |
 | Card inputs | Managed Scryfall imports supply Oracle text, rulings, and image references. SQLite snapshots pin the data used by a match. Tracked rules indexes pin the supported Comprehensive Rules source. [Local card data](data/README.md) · [Rules metadata](rules/README.md) |
 | Durable games | Game Record v3 stores checkpoints, rules descriptors, and command and event journals. Replay verifies saved hashes and reconstructs the game through the rules engine. [Game Record](docs/reference/game-record.md) |
-| Development | Setuptools packages Python. npm manages the web build. Python unittest, Playwright, and GitHub Actions exercise rules, protocol, replay, and browser behavior. [Contributing](CONTRIBUTING.md) |
+| Development | The root Cargo workspace owns Rust builds, tests and dependency boundaries. Setuptools packages Python and its Rust extension; npm builds the browser. Cargo tests, Python unittest, Playwright and GitHub Actions exercise rules, protocol, replay and browser behavior. [Contributing](CONTRIBUTING.md) |
 
 An optional pilot client can choose among the same legal actions as a human
 player. The server validates the action and applies the typed rules.
+
+## Rust ownership
+
+The [workspace manifest](Cargo.toml) pins shared dependencies, profiles and
+lints. The [executable dependency policy](xtask/architecture.json) controls
+allowed package edges and keeps Python bindings out of the native engine.
+Run `cargo run --locked -p xtask -- arch` after changing a package boundary.
+The native CI lane and Rust quick-gate plan run the same checker.
+
+| Owner | Responsibility and boundary |
+| --- | --- |
+| `np-game-types` | Shared identities, card/object/turn vocabulary, target addresses and pure errors. It depends on serde, with no mutable state or execution machinery. Runtime reexports preserve caller paths. |
+| `np-mana` | Pure mana search, payment solving and ordered production. It has no external dependencies or game state. The runtime reexports its existing module paths. |
+| `np-card-program` | Immutable card and ability definitions, descriptor validation, supported-composition admission, source receipts and indexed program queries. It depends on shared values and serialization, without live game state, execution or the compiler. |
+| `np-rules-native` | Authoritative native game, rule execution, transactions, observations and the standalone runner. It consumes admitted program packs and pure mana algorithms. Its catalog wrapper accepts a sealed `VerifiedPack`; live-object bindings and payment receipts remain here. |
+| `np-lowering` | Offline captured CardProgram lowering and strict projection. It consumes `np-card-program` and shared values directly. Its normal, build and test dependencies exclude the runtime. Header validation, keyword evidence and printed headings have separate private module owners. |
+| `np-engine-conformance` | Composed compiler-to-game tests using public compiler and runtime APIs. It owns tests that lower captured inputs and then execute games; this keeps runtime dependencies out of compiler unit tests. |
+| `np-ai` | Actor-visible encoding, evaluator contracts and coach diagnostics. The current heuristic `game::policy` implementation still belongs to the runtime. |
+| `np-sim` | Headless simulation, benchmark schedules and verified recording, using the same game and actor contracts. |
+| `null-priority-game-api` | Command intake, authorized browser views, persistence and historical-record adaptation. HTTP and SQLite remain in this host-facing package. |
+| `np-python`, `null-priority-python-host`, `null-priority-pyo3-poc` | Python extension and host/benchmark adapters. Bindings depend toward the engine or game API. |
+| `np-browser-rules` | WebAssembly helpers with an optional pure-runtime projection dependency. |
+| `xtask` | Dependency checks, source inventory, build measurements and projection/parity tooling. It does not depend on the engine. |
+
+`np-card-program` owns one definition and admission authority shared by lowering
+and execution. Its `ProgramRegistry` provides immutable indexed queries.
+`VerifiedPack` proves the existing digest, provenance, source-slot, derivative
+and supported-composition checks succeeded. `InspectionCatalog` supports
+compiler diagnostics and private execution-test fixtures without granting the
+authority to start a game. Production runtime catalogs accept only checked
+pack bytes or a `VerifiedPack`; they expose no mutable registry access.
+
+The runtime's `game::artifacts` paths reexport the canonical definitions for
+compatibility. Its small binding modules retain operations that need a live
+object, paid-cost evidence or current game facts. The program crate's
+`event_spec`, `layer_spec`, `combat_spec` and `permission_spec` modules describe
+rules; runtime event, layer, combat and action owners apply them. The shared
+`vocabulary` modules hold pure mechanic predicates, with no state mutation.
+
+```mermaid
+flowchart TD
+    SIM["np-sim"] --> AI["np-ai"]
+    SIM --> RUN["np-rules-native"]
+    AI --> RUN
+    CONF["np-engine-conformance"] --> LOWER["np-lowering"]
+    CONF --> RUN
+    LOWER --> PROGRAM["np-card-program"]
+    RUN --> PROGRAM
+    RUN --> MANA["np-mana"]
+    PROGRAM --> TYPES["np-game-types"]
+    LOWER --> TYPES
+    RUN --> TYPES
+```
+
+Arrows point from a package to its dependency. Host adapters depend toward the
+runtime or compiler; neither lower layer depends on an adapter. A compiler-only
+test build does not compile execution. A runtime-only implementation edit does
+not invalidate compiler or program units. Changes to shared program contracts
+still rebuild their consumers, and a clean simulator build still needs both
+program admission and execution. Keep runtime performance measurements separate
+from build measurements because crate boundaries can affect optimization.
+
+Cargo does not run dependency unit tests when testing a consumer. Run program,
+compiler, runtime and composed conformance tests at their respective boundaries.
+Package changes also require source-receipt, distribution and test-selection
+updates.
+
+See the [native build guide](rust/rules-runtime/README.md#measure-builds-and-profile-the-runtime)
+for focused commands, build timings and runtime profiling.
 
 ## From a click to a replayable move
 

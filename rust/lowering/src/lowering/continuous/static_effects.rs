@@ -25,21 +25,21 @@ use super::super::quantities::{
     lower_modifier_keywords, lower_public_condition_ext, lower_public_query,
 };
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
     TriggerMultiplierPredicate,
 };
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     AttachedFormChange, ContinuousModifier, LevelerBand, LevelerBands,
     QualifiedContinuousModifier, RecipientBinding, StationSymbol, StationSymbols,
 };
-use _np_rules_native::game::artifacts::entry::BasicLandType;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::entry::BasicLandType;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{
     PublicCondition, QuantityModifier, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_BASIC_LAND_TYPE_ADDITION, CAP_BASIC_LAND_TYPE_ADD_ALL_LANDS,
@@ -93,7 +93,7 @@ pub(super) fn lower_opponent_base_toughness(
 pub(super) fn lower_aura_count_setting(
     ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::quantity::ConditionSubject;
+    use np_card_program::artifacts::quantity::ConditionSubject;
     let map = require_handler(handler, "continuous.characteristics.fixed-aura-count-setting.v3", 3,
         EVENT_EVALUATE, &["event","schema_version","handler_id","target","modifier","source_condition"])?;
     require_capabilities(ability, &[CAP_FIXED_SETTING, "continuous.characteristics.fixed_public_state"])?;

@@ -3,14 +3,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, PublicZoneFollowup, PublicZoneFollowupAction, PublicZoneRelationAxis,
     PublicZoneSeatScope, PublicZoneSelection, RecipientRef,
 };
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, is_spell_source,
@@ -36,7 +36,7 @@ pub(crate) fn lower_airbend_groups(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     super::airbend::lower(ctx, effect, targets, groups)
 }
@@ -615,7 +615,7 @@ pub(super) fn exile_creature_token_sequence(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use crate::lowering::tokens::{lower_fixed_token, register_token};
-    use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+    use np_card_program::artifacts::instruction_path::{EffectCondition, InstructionBranch};
 
     let child = ctx.with_instruction_child(InstructionBranch::Sequence, 1)
         .with_instruction_child(InstructionBranch::Then, 0);
@@ -658,7 +658,7 @@ pub(super) fn exile_creature_token_sequence(
 fn lower_revealed_threshold_exile(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     let ability = ctx.current_ability.ok_or_else(|| err("revealed threshold exile lacks its spell"))?;
     if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
         || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -951,8 +951,8 @@ fn lower_public_zone_followup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
-    use _np_rules_native::game::state::LibraryPosition;
+    use np_card_program::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+    use np_game_types::object::LibraryPosition;
     use super::super::bounce::{lower_bounce, lower_return_to_hand};
     use super::super::destruction::{
         lower_destroy, lower_destroy_all,
@@ -962,7 +962,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn graveyard_token_checks_departure_type_before_creating_one_derivative() {
-        use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+        use np_card_program::artifacts::instruction_path::{EffectCondition, InstructionBranch};
         let effect = json!({
             "op":"exile_public_graveyard_card_for_token", "card":"$target.0",
             "result":{"predicate":"creature_card","schema_version":1,"token_effect":{

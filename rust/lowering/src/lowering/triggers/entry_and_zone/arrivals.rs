@@ -19,18 +19,18 @@ use crate::lowering::predicates::{parse_card_type, parse_color};
 use crate::lowering::triggers::targeting::{
     AbilityKindPlaceholder, BecameTargetSpec, parse_became_target_spec,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, SeatRelation,
 };
-use _np_rules_native::game::artifacts::{CardType, ManaColor};
-use _np_rules_native::game::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{CardType, ManaColor};
+use np_card_program::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, DamageRecipientKind, InterveningCondition,
     SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing,
     UsageLimit, ZoneTiming,
 };
-use _np_rules_native::game::scheduler::Step;
-use _np_rules_native::game::state::Zone;
+use np_game_types::turn::Step;
+use np_game_types::object::Zone;
 
 pub(crate) const COVERAGE_BATCH: &str = "one_or_more_event_batch";
 pub(crate) const COVERAGE_INTERVENING: &str = "intervening_condition";
@@ -59,7 +59,7 @@ pub(crate) fn lower_enter_graveyard_hook(
         return Ok(None);
     }
     Ok(Some(
-        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+        np_card_program::artifacts::AbilityKind::Triggered { event },
     ))
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn lower_enter_graveyard_hook(
 pub(crate) fn lower_graveyard_transition_hook(
     schema_version: u16,
     ability: &AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
     if schema_version < 6 {
         return Ok(None);
     }
@@ -80,7 +80,7 @@ pub(crate) fn lower_graveyard_transition_hook(
         {
             return Ok(None);
         }
-        return Ok(Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+        return Ok(Some(np_card_program::artifacts::AbilityKind::Triggered {
             event: TriggerEvent::Subscription(build_sub(
                 SourceRoster::Battlefield,
                 Timing::LeaveGraveyard {
@@ -159,7 +159,7 @@ pub(crate) fn lower_graveyard_transition_hook(
             return Ok(None);
         }
         return Ok(Some(
-            _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+            np_card_program::artifacts::AbilityKind::Triggered { event },
         ));
     }
 
@@ -199,7 +199,7 @@ pub(crate) fn lower_graveyard_transition_hook(
         return Ok(None);
     }
     Ok(Some(
-        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+        np_card_program::artifacts::AbilityKind::Triggered { event },
     ))
 }
 
@@ -405,7 +405,7 @@ fn lower_card_enter_graveyard_subscription(
 pub(crate) fn lower_graveyard_self_return(
     schema_version: u16,
     ability: &AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
     use super::super::common::{all_exact, build_subscription, condition_opt, conjuncts, eligible_shell};
     use serde_json::json;
 
@@ -475,7 +475,7 @@ mod graveyard_self_return_tests {
         };
         assert!(matches!(
             lower_graveyard_self_return(6, &ability).unwrap(),
-            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+            Some(np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             }) if sub.is_graveyard_self_return()
         ));
@@ -554,10 +554,10 @@ fn lower_leave_graveyard_lookback_subscription(
 pub(crate) fn lower_permanent_enter_hook(
     schema_version: u16,
     ability: &AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
     match lower_permanent_enter(schema_version, ability)? {
         Some(PermanentEnterOutcome::Ready(event)) => Ok(Some(
-            _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+            np_card_program::artifacts::AbilityKind::Triggered { event },
         )),
         Some(PermanentEnterOutcome::NeedsRuntimeVariant { diagnostic, .. }) => {
             Err(LoweringError::native(diagnostic))
@@ -1057,7 +1057,7 @@ fn lower_multi_event_branch(
         | "card.draw_except_first_draw_step" => Some(PermanentEnterBranch::Blocked(
             PermanentEnterBlocker::UnsupportedEvent {
                 event: event.to_string(),
-                reason: "no corresponding Timing variant exists in _np_rules_native::game::events"
+                reason: "no corresponding Timing variant exists in np_card_program::event_spec"
                     .to_string(),
             },
         )),
@@ -1067,9 +1067,9 @@ fn lower_multi_event_branch(
 }
 
 fn public_condition_excludes_source(
-    condition: &_np_rules_native::game::artifacts::quantity::PublicCondition,
+    condition: &np_card_program::artifacts::quantity::PublicCondition,
 ) -> bool {
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::quantity::PublicCondition;
     match condition {
         PublicCondition::QuantityAtLeast { quantity, .. }
         | PublicCondition::QuantityAtMost { quantity, .. } => quantity.predicate.exclude_source,
@@ -2602,7 +2602,7 @@ fn flatten_all_inner<'a>(node: &'a Value, depth: u8, out: &mut Vec<&'a Value>) -
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::events::BecameTargetSubject as RuntimeBecameTargetSubject;
+    use np_card_program::event_spec::BecameTargetSubject as RuntimeBecameTargetSubject;
     use super::*;
     use serde_json::json;
 
@@ -2634,7 +2634,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscriptions(subs),
             } => {
                 assert_eq!(subs.len(), 2);
@@ -2671,7 +2671,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(sub.source, SourceRoster::Graveyard);
@@ -2706,7 +2706,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert!(matches!(
@@ -2737,7 +2737,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert!(matches!(
@@ -2779,7 +2779,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(
@@ -2803,7 +2803,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(sub.cardinality, Cardinality::OneOrMore);
@@ -2864,7 +2864,7 @@ mod tests {
             .expect("ok")
             .expect("lowered")
         {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscriptions(subs),
             } => {
                 assert_eq!(subs.len(), 3);
@@ -2900,7 +2900,7 @@ mod tests {
         })];
         assert_eq!(lower_graveyard_transition_hook(6, &vizier).unwrap(), None);
         vizier.capability_dependencies.push("trigger.graveyard_to_exile_batch_plus_one_counters".into());
-        let Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+        let Some(np_card_program::artifacts::AbilityKind::Triggered {
             event: TriggerEvent::Subscription(sub),
         }) = lower_graveyard_transition_hook(6, &vizier).unwrap()
         else { panic!("expected the authorized exile cohort") };
@@ -2971,7 +2971,7 @@ mod tests {
             ]}),
         );
         assert!(matches!(lower_permanent_enter_hook(6, &face_down).unwrap(),
-            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+            Some(np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(Subscription {
                     timing: Timing::FaceDownEntry { predicate }, ..
                 })
@@ -3052,7 +3052,7 @@ mod tests {
             .expect("ok")
             .expect("all 5 subscription stages are now closed in TriggerEvent::Subscriptions");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscriptions(subs),
             } => assert_eq!(subs.len(), 5),
             other => panic!("expected TriggerEvent::Subscriptions(5), got {other:?}"),
@@ -3077,7 +3077,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscriptions(subs),
             } => assert_eq!(subs.len(), 2),
             other => panic!("expected TriggerEvent::Subscriptions(2), got {other:?}"),
@@ -3156,7 +3156,7 @@ mod tests {
             .expect("ok")
             .expect("lowered");
         match kind {
-            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+            np_card_program::artifacts::AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } => {
                 assert_eq!(sub.source, SourceRoster::Graveyard);

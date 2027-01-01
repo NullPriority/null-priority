@@ -1,15 +1,15 @@
 //! Nonmodal announced player sets for whole-hand and bounded discard results.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::action_targets::TargetCount;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetCount;
+use np_card_program::artifacts::quantity::{
     AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, ObjectPredicate, Operation, RecipientRef, TargetGroup,
     TargetRequirement,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(crate) fn uses_announced_players(ability: &crate::lowering::input::AbilityIR) -> bool {
@@ -161,7 +161,7 @@ pub(crate) fn lower_max_permanent_mana_discard(
             predicate: ObjectPredicate {
                 zones: vec![Zone::Battlefield],
                 controller:
-                    _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                    np_card_program::artifacts::ControllerRelation::ContextController,
                 ..Default::default()
             },
         },

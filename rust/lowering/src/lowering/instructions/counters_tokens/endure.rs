@@ -4,13 +4,13 @@ use ring::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{CounterKind, Operation, RecipientRef};
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::quantity::{
     AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{CardType, ManaColor, ObjectPredicate, TokenDefinition};
+use np_card_program::artifacts::{CardType, ManaColor, ObjectPredicate, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 

@@ -2,15 +2,15 @@
 
 use serde_json::json;
 
-use _np_rules_native::game::artifacts::instruction::CreatureModifierPlan;
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::CreatureModifierPlan;
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, CardType, ControllerRelation, ObjectPredicate, Operation,
     TargetRequirement, TriggerEvent,
 };
-use _np_rules_native::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
-use _np_rules_native::game::scheduler::Step;
-use _np_rules_native::game::state::Zone;
+use np_card_program::event_spec::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+use np_game_types::turn::Step;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;

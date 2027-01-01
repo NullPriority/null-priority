@@ -1,15 +1,18 @@
 """Build and pin the native extension without replacing a loaded binary."""
 import argparse
+from contextlib import contextmanager
 from hashlib import file_digest, sha256
-from itertools import count
 import json
 import os
 import re
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
+import time
+import tomllib
 
 MODULE_NAME = "_np_rules_native"
 EXTENSION_LIB_NAME = "np_python_ext"
@@ -69,7 +72,8 @@ def standalone_binary_name(name):
 
 def cargo_build_env(*, python_executable=None, standalone=False):
     env = dict(os.environ)
-    env["CARGO_INCREMENTAL"] = os.environ.get("CARGO_INCREMENTAL", "0") if not standalone else "0"
+    # Let the selected workspace profile choose incremental compilation. Preserve
+    # an explicit caller override, including CI's nonincremental configuration.
     if standalone:
         for key in list(env):
             if key.startswith(PYTHON_ENV_PREFIXES):
@@ -87,37 +91,222 @@ def native_library_names():
     return f"lib{EXTENSION_LIB_NAME}.so", ".so"
 
 
-def source_digests(repo, crate):
-    inputs = [p for p in sorted((crate / "src").rglob("*")) if p.is_file()]
-    inputs.extend([crate / "Cargo.toml", repo / "Cargo.toml", repo / "Cargo.lock"])
-    for path in (crate / "build.rs", repo / "rust-toolchain.toml", repo / "rust-toolchain",
+def checked_input(repo, path):
+    path = Path(os.path.abspath(path))
+    if not path.is_relative_to(repo) or path.resolve(strict=True) != path:
+        raise ValueError(f"Unexpected redirected or external native input: {path}")
+    return path
+
+
+def local_crate_roots(repo, crate):
+    """Conservative path-dependency closure, including inactive targets/features.
+
+    Workspace inheritance uses the dependency's manifest key, so renamed crates
+    work too. Build/dev dependencies and local patches are intentionally included:
+    this receipt is valid for callers that select different Cargo targets.
+    """
+    repo = repo.resolve(strict=True)
+    root = tomllib.loads((repo / "Cargo.toml").read_text(encoding="utf-8"))
+    inherited = root.get("workspace", {}).get("dependencies", {})
+    pending = [crate]
+    for table in root.get("patch", {}).values():
+        pending.extend(repo / spec["path"] for spec in table.values()
+                       if isinstance(spec, dict) and "path" in spec)
+    pending.extend(repo / spec["path"] for spec in root.get("replace", {}).values()
+                   if isinstance(spec, dict) and "path" in spec)
+    # Cargo's repository-local path overrides resolve relative to the directory
+    # containing .cargo, just like its other relative configuration paths.
+    for config in (repo / ".cargo/config", repo / ".cargo/config.toml"):
+        if config.exists():
+            settings = tomllib.loads(checked_input(repo, config).read_text(encoding="utf-8"))
+            pending.extend(repo / path for path in settings.get("paths", []))
+    seen = set()
+    while pending:
+        directory = checked_input(repo, pending.pop())
+        if directory in seen:
+            continue
+        manifest = checked_input(repo, directory / "Cargo.toml")
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        seen.add(directory)
+        tables = [data, *data.get("target", {}).values()]
+        for table in tables:
+            for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                for name, spec in table.get(kind, {}).items():
+                    if not isinstance(spec, dict):
+                        continue
+                    base = directory
+                    if spec.get("workspace"):
+                        spec = inherited[name]
+                        base = repo
+                    if isinstance(spec, dict) and "path" in spec:
+                        pending.append(base / spec["path"])
+    return tuple(sorted(seen))
+
+
+def source_paths(repo, crate, *, include_tests=False):
+    """List the selected crate and every local dependency's source inputs."""
+    repo = repo.resolve(strict=True)
+    inputs = {repo / "Cargo.toml", repo / "Cargo.lock"}
+    for directory in local_crate_roots(repo, crate):
+        manifest = directory / "Cargo.toml"
+        inputs.add(manifest)
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for name in (("src", "tests", "benches", "examples") if include_tests else ("src",)):
+            for path in (directory / name).rglob("*"):
+                checked_input(repo, path)
+                if path.is_file():
+                    inputs.add(path)
+        build = data.get("package", {}).get("build", "build.rs")
+        if build is not False:
+            path = directory / (build if isinstance(build, str) else "build.rs")
+            if path.exists():
+                inputs.add(path)
+        targets = [data.get("lib", {}), *data.get("bin", [])]
+        if include_tests:
+            targets.extend(target for kind in ("test", "bench", "example") for target in data.get(kind, []))
+        inputs.update(directory / target["path"] for target in targets if "path" in target)
+    for path in (repo / "rust-toolchain.toml", repo / "rust-toolchain",
                  repo / ".cargo/config", repo / ".cargo/config.toml"):
         if path.exists():
-            inputs.append(path)
-    if any(p.resolve(strict=True) != p or not p.is_file() for p in inputs):
-        raise ValueError("Unexpected redirected native input")
-    return {path.relative_to(repo).as_posix(): digest(path) for path in inputs}
+            inputs.add(path)
+    inputs = {checked_input(repo, path) for path in inputs}
+    for path in inputs:
+        if not path.is_file():
+            raise ValueError(f"Native input is not a file: {path}")
+    return tuple(sorted(inputs))
 
 
-def native_target(output, build_input_sha256, *, respect_env=True):
+def source_digests(repo, crate):
+    repo = repo.resolve(strict=True)
+    return {path.relative_to(repo).as_posix(): digest(path) for path in source_paths(repo, crate)}
+
+
+def native_target(output, cache_identity, *, respect_env=True):
     if respect_env:
         configured = os.environ.get("CARGO_TARGET_DIR", "").strip()
         if configured:
             target = Path(configured).expanduser().resolve()
             target.mkdir(parents=True, exist_ok=True)
             return target
-    # Keep enough path space for the Windows linker's object and PDB names.
-    for slot in count():
-        target = output / f"t{slot}"
-        marker = target / "native-build-input"
+    # The cache lane binds the worktree/toolchain/build selection, not source
+    # contents. Cargo can reuse dependencies after an edit; immutable installed
+    # binaries and their exact-input receipts continue to live under modules/bins.
+    # Keep the path short for the Windows linker's object and PDB names.
+    target = output / f"c{cache_identity[:16]}"
+    target.mkdir(parents=True, exist_ok=True)
+    marker = target / "native-build-lane"
+    try:
+        with marker.open("x", encoding="ascii") as stream:
+            stream.write(cache_identity)
+    except FileExistsError:
+        if marker.read_text(encoding="ascii") != cache_identity:
+            raise ValueError("Native Cargo cache lane identity mismatch")
+    return target
+
+
+@contextmanager
+def locked_native_target(target):
+    """Serialize helper clean/build/install transactions, including explicit targets."""
+    with (target / "native-build.lock").open("a+b") as stream:
         try:
-            target.mkdir(parents=True)
-        except FileExistsError:
-            if marker.is_file() and marker.read_text(encoding="ascii") == build_input_sha256:
-                return target
-        else:
-            marker.write_text(build_input_sha256, encoding="ascii")
-            return target
+            if sys.platform == "win32":
+                import msvcrt
+                if stream.tell() == 0:
+                    stream.write(b"\0")
+                    stream.flush()
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError("Another native helper is using this Cargo target; retry after it finishes") from error
+        # Closing the file also releases the OS lock after an exception or exit.
+        yield
+
+
+def prepare_native_cache(repo, target, cache_identity, files, crates, cargo, env,
+                         *, release=True, offline=True, target_triple=None):
+    """Refresh only local packages when content changes defeat Cargo's mtime checks.
+
+    A populated lane without a validated witness gets a one-time local refresh.
+    Normal edits newer than the previous completed build retain Cargo's reuse.
+    Old timestamps, deletions and inactive inputs are handled conservatively.
+    Registry dependencies are never selected for cleaning.
+    """
+    # One current witness per target: switching worktree/selection in a caller
+    # override must not resurrect a witness for artifacts another lane replaced.
+    witness_path = target / "native-inputs-current.json"
+    expected = {"schema_version": 1, "cache_identity": cache_identity,
+                "target": str(target.resolve())}
+    previous = None
+    if witness_path.exists():
+        previous = json.loads(witness_path.read_text(encoding="utf-8"))
+        if (previous.get("schema_version") != 1
+                or not isinstance(previous.get("cache_identity"), str)
+                or not isinstance(previous.get("target"), str)
+                or not isinstance(previous.get("sources"), dict)
+                or not isinstance(previous.get("validated_at_ns"), int)):
+            raise ValueError("Native cache input witness is invalid; use a fresh target directory")
+        if any(previous.get(key) != value for key, value in expected.items()):
+            previous = None
+    # A failed/aborted build can modify some artifacts. Its old witness must not
+    # survive and certify those artifacts after a later source rollback.
+    witness_path.unlink(missing_ok=True)
+    roots = set()
+    for crate in crates:
+        roots.update(local_crate_roots(repo, crate))
+    packages = {
+        root: tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["name"]
+        for root in roots
+    }
+    profile_dir = "release" if release else "debug"
+    artifact_root = (target / target_triple / profile_dir) if target_triple else (target / profile_dir)
+    refresh = set()
+    if previous is None:
+        if artifact_root.exists():
+            refresh.update(roots)
+    else:
+        changed = {path for path in files.keys() | previous["sources"].keys()
+                   if files.get(path) != previous["sources"].get(path)}
+        for relative in changed:
+            path = repo / relative
+            # A smaller binary selection can stop covering a whole dependency.
+            # Existing files leaving that selection are not source deletions.
+            if relative not in files and path.exists():
+                continue
+            if relative in files and path.stat().st_mtime_ns > previous["validated_at_ns"]:
+                continue
+            owners = [root for root in roots if path.is_relative_to(root)]
+            if owners:
+                refresh.add(max(owners, key=lambda root: len(root.parts)))
+            else:
+                refresh.update(roots)
+    if refresh:
+        command = [cargo, "clean", "--locked", "--manifest-path", str(repo / "Cargo.toml"),
+                   "--target-dir", str(target), "--profile", "release" if release else "dev"]
+        if offline:
+            command.append("--offline")
+        if target_triple:
+            command.extend(("--target", target_triple))
+        for package in sorted({packages[root] for root in refresh}):
+            command.extend(("--package", package))
+        subprocess.run(command, cwd=repo, check=True, env=env)
+    return witness_path, expected
+
+
+def record_native_cache(witness, files):
+    """Publish only after successful compilation and source/HEAD agreement."""
+    path, identity = witness
+    record = {**identity, "sources": files, "validated_at_ns": time.time_ns()}
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                            prefix=".native-inputs-", suffix=".tmp", delete=False) as stream:
+        json.dump(record, stream, sort_keys=True)
+        temporary = Path(stream.name)
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def release_environment(repo, cargo, profile_sha256):
@@ -190,11 +379,13 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
     source_commit = git_head(repo)
     cargo_version = command_output((cargo, "--version")).strip()
     files = source_digests(repo, crate)
+    env = cargo_build_env(python_executable=sys.executable)
     build_inputs = {
         "sources": files,
         "cargo": cargo_version,
         "python_executable": str(Path(sys.executable).resolve()),
         "python_version": sys.version,
+        "cargo_incremental": env.get("CARGO_INCREMENTAL"),
     }
     features = ("native-game",) if native_game else ()
     if features:
@@ -214,67 +405,81 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
                 or release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]):
             raise ValueError("Native inputs changed during verification")
         return consumed
-    # Distinct crate inputs can have older mtimes in another Git worktree.
-    target = native_target(output, build_input_sha256)
-    manifest = crate / "Cargo.toml"
-    command = [cargo, "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target)]
-    if offline:
-        command.append("--offline")
-    if features:
-        command.extend(("--lib", "--no-default-features", "--features", ",".join(features)))
-    subprocess.run(command, cwd=repo, check=True, env=cargo_build_env(python_executable=sys.executable))
-    library, suffix = native_library_names()
-    binary = (target / "release" / library).read_bytes()
-    if (source_digests(repo, crate) != files
-            or git_head(repo) != source_commit):
-        raise ValueError("Native sources or their Git head changed during the build")
-    sha = sha256(binary).hexdigest()
-    version = output / "modules" / sha
-    version.mkdir(parents=True, exist_ok=True)
-    installed = version / (MODULE_NAME + suffix)
-    if not installed.exists():
-        with NamedTemporaryFile(dir=version, suffix=".new", delete=False) as staged:
-            staged.write(binary)
-            temporary = Path(staged.name)
-        try:
-            if not installed.exists():
-                os.replace(temporary, installed)
-        except PermissionError:
-            if not installed.exists() or digest(installed) != sha:
-                raise
-        finally:
-            temporary.unlink(missing_ok=True)
-    if digest(installed) != sha:
-        raise ValueError("The native module differs from its build checksum")
-    receipt = {
-        "source_commit": source_commit,
-        "build_input_sha256": build_input_sha256,
-        "library": str(installed),
-        "module_directory": str(version),
-        "binary_sha256": sha,
-        "cargo": cargo_version,
-        "python": sys.version,
-        "source_sha256": files,
-    }
-    if features:
-        receipt["features"] = list(features)
-    if profile_sha256:
-        if release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]:
-            raise ValueError("Native profile changed during build")
-        receipt["release_environment"] = build_inputs["release_environment"]
-    identity = json_digest(receipt)
-    path = version / f"receipt-{identity}.json"
-    if not path.exists():
-        path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-    receipt["receipt_path"] = str(path)
-    return receipt
+    # Never share the default lane across worktrees. The source digest belongs
+    # in the receipt, while Cargo owns freshness within this worktree's cache.
+    cache_identity = json_digest({
+        "worktree": str(repo.resolve()), "lane": "python-extension", "cargo": cargo_version,
+        "python_executable": build_inputs["python_executable"], "python_version": sys.version,
+        "features": list(features),
+    })
+    target = native_target(output, cache_identity)
+    with locked_native_target(target):
+        witness = prepare_native_cache(repo, target, cache_identity, files, (crate,), cargo, env,
+                                       release=True, offline=offline)
+        manifest = crate / "Cargo.toml"
+        command = [cargo, "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target)]
+        if offline:
+            command.append("--offline")
+        if features:
+            command.extend(("--lib", "--no-default-features", "--features", ",".join(features)))
+        subprocess.run(command, cwd=repo, check=True, env=env)
+        library, suffix = native_library_names()
+        binary = (target / "release" / library).read_bytes()
+        if (source_digests(repo, crate) != files
+                or git_head(repo) != source_commit):
+            raise ValueError("Native sources or their Git head changed during the build")
+        sha = sha256(binary).hexdigest()
+        version = output / "modules" / sha
+        version.mkdir(parents=True, exist_ok=True)
+        installed = version / (MODULE_NAME + suffix)
+        if not installed.exists():
+            with NamedTemporaryFile(dir=version, suffix=".new", delete=False) as staged:
+                staged.write(binary)
+                temporary = Path(staged.name)
+            try:
+                if not installed.exists():
+                    os.replace(temporary, installed)
+            except PermissionError:
+                if not installed.exists() or digest(installed) != sha:
+                    raise
+            finally:
+                temporary.unlink(missing_ok=True)
+        if digest(installed) != sha:
+            raise ValueError("The native module differs from its build checksum")
+        receipt = {
+            "source_commit": source_commit,
+            "build_input_sha256": build_input_sha256,
+            "library": str(installed),
+            "module_directory": str(version),
+            "binary_sha256": sha,
+            "cargo": cargo_version,
+            "cargo_target_dir": str(target),
+            "cargo_incremental": env.get("CARGO_INCREMENTAL"),
+            "python": sys.version,
+            "source_sha256": files,
+        }
+        if features:
+            receipt["features"] = list(features)
+        if profile_sha256:
+            if release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]:
+                raise ValueError("Native profile changed during build")
+            receipt["release_environment"] = build_inputs["release_environment"]
+        identity = json_digest(receipt)
+        path = version / f"receipt-{identity}.json"
+        if not path.exists():
+            path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+        receipt["receipt_path"] = str(path)
+        record_native_cache(witness, files)
+        return receipt
 
 
-def _install_artifact(destination, payload, expected_sha):
+def _install_artifact(destination, payload, expected_sha, *, mode):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
         with NamedTemporaryFile(dir=destination.parent, suffix=".new", delete=False) as staged:
             staged.write(payload)
+            if sys.platform != "win32":
+                os.fchmod(staged.fileno(), mode)
             temporary = Path(staged.name)
         try:
             if not destination.exists():
@@ -286,6 +491,9 @@ def _install_artifact(destination, payload, expected_sha):
             temporary.unlink(missing_ok=True)
     if digest(destination) != expected_sha:
         raise ValueError(f"Installed artifact differs from its build checksum: {destination}")
+    if sys.platform != "win32" and stat.S_IMODE(destination.stat().st_mode) != mode:
+        # Repair artifacts created by older helpers, after verifying their bytes.
+        destination.chmod(mode)
 
 
 def standalone_build(
@@ -317,6 +525,7 @@ def standalone_build(
     source_tree = git_tree(repo)
     resolved_triple = target_triple or host_target_triple(repo)
     cargo_version = command_output((cargo, "--version")).strip()
+    env = cargo_build_env(standalone=True)
     files = {}
     for input_crate in dict.fromkeys((runtime_crate, *selected_crates)):
         files.update(source_digests(repo, input_crate))
@@ -329,103 +538,112 @@ def standalone_build(
         "target_triple": resolved_triple,
         "release": bool(release),
         "offline": bool(offline),
-        "cargo_incremental": "0",
+        "cargo_incremental": env.get("CARGO_INCREMENTAL"),
         "cpython_free": True,
     }
     if profile_sha256:
         build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
     build_input_sha256 = json_digest(build_inputs)
-    target = native_target(output, build_input_sha256, respect_env=True)
-    lockfile = repo / "Cargo.lock"
-    env = cargo_build_env(standalone=True)
-    for bin_name in selected_bins:
-        manifest = repo / BINARY_SPECS[bin_name][1] / "Cargo.toml"
-        command = [
-            cargo, "build",
-            *(("--release",) if release else ()),
-            *(("--offline",) if offline else ()),
-            "--locked",
-            "--no-default-features",
-            "--features", feature,
-            "--manifest-path", str(manifest),
-            "--target-dir", str(target),
-        ]
-        if target_triple:
-            command.extend(("--target", target_triple))
-        command.extend(("--bin", bin_name))
-        subprocess.run(command, cwd=repo, check=True, env=env)
-    after_files = {}
-    for input_crate in dict.fromkeys((runtime_crate, *selected_crates)):
-        after_files.update(source_digests(repo, input_crate))
-    if after_files != files or git_head(repo) != source_commit:
-        raise ValueError("Native sources or their Git head changed during the standalone build")
+    cache_identity = json_digest({
+        "worktree": str(repo.resolve()), "lane": "standalone", "cargo": cargo_version,
+        "target_triple": resolved_triple, "features": [feature], "release": bool(release),
+    })
+    target = native_target(output, cache_identity, respect_env=True)
+    with locked_native_target(target):
+        witness = prepare_native_cache(
+            repo, target, cache_identity, files, (runtime_crate, *selected_crates), cargo, env,
+            release=release, offline=offline, target_triple=target_triple,
+        )
+        lockfile = repo / "Cargo.lock"
+        for bin_name in selected_bins:
+            manifest = repo / BINARY_SPECS[bin_name][1] / "Cargo.toml"
+            command = [
+                cargo, "build",
+                *(("--release",) if release else ()),
+                *(("--offline",) if offline else ()),
+                "--locked",
+                "--no-default-features",
+                "--features", feature,
+                "--manifest-path", str(manifest),
+                "--target-dir", str(target),
+            ]
+            if target_triple:
+                command.extend(("--target", target_triple))
+            command.extend(("--bin", bin_name))
+            subprocess.run(command, cwd=repo, check=True, env=env)
+        after_files = {}
+        for input_crate in dict.fromkeys((runtime_crate, *selected_crates)):
+            after_files.update(source_digests(repo, input_crate))
+        if after_files != files or git_head(repo) != source_commit:
+            raise ValueError("Native sources or their Git head changed during the standalone build")
 
-    profile_dir = "release" if release else "debug"
-    built_root = (target / target_triple / profile_dir) if target_triple else (target / profile_dir)
-    lock_sha = digest(lockfile)
-    binaries_report = {}
-    for bin_name in selected_bins:
-        manifest_sha = digest(repo / BINARY_SPECS[bin_name][1] / "Cargo.toml")
-        exe_name = standalone_binary_name(bin_name)
-        built_path = built_root / exe_name
-        payload = built_path.read_bytes()
-        sha = sha256(payload).hexdigest()
-        installed = output / "bins" / sha / exe_name
-        _install_artifact(installed, payload, sha)
-        per_bin_receipt = {
+        profile_dir = "release" if release else "debug"
+        built_root = (target / target_triple / profile_dir) if target_triple else (target / profile_dir)
+        lock_sha = digest(lockfile)
+        binaries_report = {}
+        for bin_name in selected_bins:
+            manifest_sha = digest(repo / BINARY_SPECS[bin_name][1] / "Cargo.toml")
+            exe_name = standalone_binary_name(bin_name)
+            built_path = built_root / exe_name
+            payload = built_path.read_bytes()
+            sha = sha256(payload).hexdigest()
+            installed = output / "bins" / sha / exe_name
+            _install_artifact(installed, payload, sha, mode=stat.S_IMODE(built_path.stat().st_mode))
+            per_bin_receipt = {
+                "schema_version": RECEIPT_SCHEMA_VERSION,
+                "kind": "native-game-build",
+                "source": {"commit": source_commit, "tree": source_tree},
+                "package": BINARY_SPECS[bin_name][0],
+                "target": bin_name,
+                "target_triple": resolved_triple,
+                "features": [feature],
+                "default_features": False,
+                "offline": bool(offline),
+                "locked": True,
+                "cpython_free": True,
+                "cargo_incremental": env.get("CARGO_INCREMENTAL"),
+                "cargo_target_dir": str(target),
+                "cargo": cargo_version,
+                "manifest_sha256": manifest_sha,
+                "lock_sha256": lock_sha,
+                "binary_sha256": sha,
+                "binary": str(installed),
+                "build_input_sha256": build_input_sha256,
+            }
+            if profile_sha256:
+                per_bin_receipt["release_environment"] = build_inputs["release_environment"]
+            receipt_id = json_digest(per_bin_receipt)
+            receipt_path = installed.parent / f"build-receipt-{bin_name}-{receipt_id}.json"
+            if not receipt_path.exists():
+                receipt_path.write_text(json.dumps(per_bin_receipt, indent=2), encoding="utf-8")
+            per_bin_receipt["receipt_path"] = str(receipt_path)
+            binaries_report[bin_name] = per_bin_receipt
+
+        record_native_cache(witness, files)
+        if len(selected_bins) == 1:
+            return binaries_report[selected_bins[0]]
+        bundle = {
             "schema_version": RECEIPT_SCHEMA_VERSION,
-            "kind": "native-game-build",
+            "kind": "standalone-native-bundle",
             "source": {"commit": source_commit, "tree": source_tree},
-            "package": BINARY_SPECS[bin_name][0],
-            "target": bin_name,
             "target_triple": resolved_triple,
             "features": [feature],
             "default_features": False,
             "offline": bool(offline),
             "locked": True,
             "cpython_free": True,
-            "cargo_incremental": "0",
+            "cargo_incremental": env.get("CARGO_INCREMENTAL"),
             "cargo_target_dir": str(target),
-            "cargo": cargo_version,
-            "manifest_sha256": manifest_sha,
-            "lock_sha256": lock_sha,
-            "binary_sha256": sha,
-            "binary": str(installed),
             "build_input_sha256": build_input_sha256,
+            "binaries": binaries_report,
         }
-        if profile_sha256:
-            per_bin_receipt["release_environment"] = build_inputs["release_environment"]
-        receipt_id = json_digest(per_bin_receipt)
-        receipt_path = installed.parent / f"build-receipt-{bin_name}-{receipt_id}.json"
-        if not receipt_path.exists():
-            receipt_path.write_text(json.dumps(per_bin_receipt, indent=2), encoding="utf-8")
-        per_bin_receipt["receipt_path"] = str(receipt_path)
-        binaries_report[bin_name] = per_bin_receipt
-
-    if len(selected_bins) == 1:
-        return binaries_report[selected_bins[0]]
-    bundle = {
-        "schema_version": RECEIPT_SCHEMA_VERSION,
-        "kind": "standalone-native-bundle",
-        "source": {"commit": source_commit, "tree": source_tree},
-        "target_triple": resolved_triple,
-        "features": [feature],
-        "default_features": False,
-        "offline": bool(offline),
-        "locked": True,
-        "cpython_free": True,
-        "cargo_incremental": "0",
-        "cargo_target_dir": str(target),
-        "build_input_sha256": build_input_sha256,
-        "binaries": binaries_report,
-    }
-    bundle_id = json_digest(bundle)
-    bundle_path = output / "bins" / f"standalone-bundle-{bundle_id}.json"
-    bundle_path.parent.mkdir(parents=True, exist_ok=True)
-    if not bundle_path.exists():
-        bundle_path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
-    bundle["receipt_path"] = str(bundle_path)
-    return bundle
+        bundle_id = json_digest(bundle)
+        bundle_path = output / "bins" / f"standalone-bundle-{bundle_id}.json"
+        bundle_path.parent.mkdir(parents=True, exist_ok=True)
+        if not bundle_path.exists():
+            bundle_path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+        bundle["receipt_path"] = str(bundle_path)
+        return bundle
 
 
 if __name__ == "__main__":

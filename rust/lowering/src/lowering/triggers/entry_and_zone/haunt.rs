@@ -1,8 +1,8 @@
 //! Printed Haunt requires its actual exile link and matched entry/death programs.
 
 use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, Operation, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, Operation, TriggerEvent};
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming,
 };
 use serde_json::json;
@@ -139,9 +139,9 @@ pub(crate) fn proves_printed_haunt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::{ObjectPredicate, TargetRequirement};
-    use _np_rules_native::game::events::Subscription;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ObjectPredicate, TargetRequirement};
+    use np_card_program::event_spec::Subscription;
+    use np_game_types::object::Zone;
 
     #[test]
     fn printed_haunt_closure_requires_the_original_link_and_matching_body() {

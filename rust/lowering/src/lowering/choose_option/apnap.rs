@@ -2,13 +2,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, CardType, HandSelection, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::choose_option::modes::missing_variant;
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
@@ -17,7 +17,7 @@ use crate::lowering::predicates::lower_object_predicate_ext;
 pub(crate) fn lower_rounded_third_choice(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, RoundingMode};
+    use np_card_program::artifacts::quantity::{AmountExpr, RoundingMode};
     use serde_json::json;
 
     let invalid = || err("rounded-third choice requires the ordered all-player life, hand, creature and land rounds");
@@ -182,7 +182,7 @@ pub(crate) fn lower_scheduled_upkeep_life_return(
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use crate::lowering::context::exact_keys;
-    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+    use np_card_program::artifacts::instruction::OptionalPaymentCost;
     use serde_json::json;
 
     let invalid = || err("life payment requires the precise affected upkeep player and declined permanent return");
@@ -543,7 +543,7 @@ pub(crate) fn lower_choose_cards_apnap_w7(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::json;
 
 
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn rounded_third_choice_stages_private_hand_then_public_permanent_rounds() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, RoundingMode};
+        use np_card_program::artifacts::quantity::{AmountExpr, RoundingMode};
         let raw = json!([{"amount":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"op":"lose_life","scope":"all_active_players"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["hand"]},"prompt":"Choose the required card(s) to discard.","then":"discard","zone":"hand"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"prompt":"Choose the required permanent(s) to sacrifice.","then":"sacrifice","zone":"battlefield"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["land"],"types_any":[],"zones":["battlefield"]},"prompt":"Choose the required permanent(s) to sacrifice.","then":"sacrifice","zone":"battlefield"}]);
         let caps = json!(["choice.affected_player.fixed_discard","choice.affected_player.fixed_sacrifice","life.change.effect","life.loss.third_current_player","resolution.effect_program.bound_references","resolution.effect_program.closed_components","resolution.effect_program.rounded_third_player_rounds","zone.change.destination_replacement"]);
         let mut ab = AbilityIR { event: "resolve".into(), active_zone: "stack".into(),

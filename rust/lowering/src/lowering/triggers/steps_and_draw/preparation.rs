@@ -134,8 +134,8 @@ pub(super) fn lower_step(
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::TriggerEvent;
-    use _np_rules_native::game::events::Subscription;
+    use np_card_program::artifacts::TriggerEvent;
+    use np_card_program::event_spec::Subscription;
 
     #[test]
     fn preparation_steps_bind_complete_live_guards_and_first_postcombat_main() {

@@ -1,5 +1,5 @@
 //! Lower static damage replacement (add/multiply), prevention (fixed/all), and
-//! damage-prevention prohibition rules into `_np_rules_native::game::artifacts::damage_rules::*`.
+//! damage-prevention prohibition rules into `np_card_program::artifacts::damage_rules::*`.
 
 use serde_json::{Map, Value};
 
@@ -8,15 +8,15 @@ use super::context::{
     exact_str, is_version_one, mana_color_from_symbol, require_keys,
 };
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::damage_rules::{
+use np_card_program::artifacts::damage_rules::{
     DamagePreventionAftermath, DamageRecipientPredicate, DamageRule, LinkedPrevention, PreventionProhibition,
     PreventionProhibitionScope,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, CounterMinimumFilter, ObjectPredicate, ObjectStatePredicate,
 };
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType, ManaColor};
+use np_game_types::object::Zone;
 
 const EVENT_DAMAGE: &str = "damage";
 const EVENT_PERMISSION: &str = "damage.permission";
@@ -388,7 +388,7 @@ fn lower_quantity_rule(
             }) && recipient == DamageRecipientPredicate::OpponentOrOpponentPermanent && combat.is_none()
             {
                 return finish_rule(ctx, DamageRule::AddProviderCounterToOpponentDamage {
-                    counter: _np_rules_native::game::artifacts::CounterKind::Fire,
+                    counter: np_card_program::artifacts::CounterKind::Fire,
                 });
             }
         }
@@ -466,7 +466,7 @@ fn parse_permanent_prevention_query(
             name => {
                 if let Some(card_type) = card_type_from_name(name) {
                     query.types_all.push(card_type);
-                } else if _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name) {
+                } else if np_card_program::vocabulary::CREATURE_SUBTYPES.contains(&name) {
                     query.subtypes_all.push(name.to_string());
                 } else {
                     return Err(invalid());
@@ -496,7 +496,7 @@ fn lower_filtered_prevent_all(
         || characteristics.and_then(Value::as_array).is_some_and(|items| {
             items.iter().any(|item| match item.as_str() {
                 Some("token") => true,
-                Some(name) => _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name),
+                Some(name) => np_card_program::vocabulary::CREATURE_SUBTYPES.contains(&name),
                 None => false,
             })
         });
@@ -588,7 +588,7 @@ fn lower_fixed_prevention_rule(
         && !is_v2_condition
         && target_types.and_then(Value::as_array).is_some_and(|items| {
             items.iter().any(|item| item.as_str().is_some_and(|name|
-                _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name)))
+                np_card_program::vocabulary::CREATURE_SUBTYPES.contains(&name)))
         })
     {
         if condition.len() != 6 || !condition.contains_key("combat") {
@@ -917,7 +917,7 @@ fn lower_prevent_all_rule(
         subtypes_any: source_subtype.iter().cloned().chain(subtypes_any).collect(),
         colors_all: colors_any,
         exclude_source,
-        keywords_all: if creature_with_first_strike { vec![_np_rules_native::game::artifacts::Keyword::FirstStrike] }
+        keywords_all: if creature_with_first_strike { vec![np_card_program::artifacts::Keyword::FirstStrike] }
             else { vec![] },
         state_predicate: enchanted_creature.then_some(ObjectStatePredicate {
             enchanted: Some(true), ..Default::default()

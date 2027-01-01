@@ -22,9 +22,9 @@ pub(crate) mod transform_copy_clone_phase;
 use super::context::{LoweringContext, LoweringError, LoweringResult, mana_color_from_symbol};
 use super::costs;
 use super::input::{AbilityIR, CardProgram, CardRecord, FaceIR, parse_type_line};
-use _np_rules_native::game::artifacts::entry::EntryRule;
-use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::entry::EntryRule;
+use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, CardType, EffectiveStat, ManaColor, ManaCost, Operation,
 };
 use serde_json::Value;
@@ -1997,8 +1997,8 @@ pub fn audit_extra_layout_readiness(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::quantity::{
         DefinedStat, QueryDomain, QueryQuantity, QueryReduction,
     };
     use serde_json::json;

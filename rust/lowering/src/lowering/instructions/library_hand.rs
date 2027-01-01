@@ -40,15 +40,15 @@ pub(crate) mod selection;
 pub(crate) mod top_order;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation,
     MAX_ANY_OF_BRANCHES,
     ObjectPredicate,
 };
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{
     AlternativeDiscardSpec,
     ApnapAction,
     ApnapSelection,
@@ -67,7 +67,7 @@ use _np_rules_native::game::artifacts::{
     MillPlayer,
     TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringError,
@@ -169,10 +169,10 @@ fn is_linked_exert_result(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
         return Ok(false);
     };
     Ok(matches!(crate::lowering::triggers::lower_trigger(ctx, ab)?,
-        Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                _np_rules_native::game::events::Subscription {
-                    timing: _np_rules_native::game::events::Timing::SelfExerted { .. }, ..
+        Some(np_card_program::artifacts::AbilityKind::Triggered {
+            event: np_card_program::artifacts::TriggerEvent::Subscription(
+                np_card_program::event_spec::Subscription {
+                    timing: np_card_program::event_spec::Timing::SelfExerted { .. }, ..
                 }
             )
         })))
@@ -183,7 +183,7 @@ fn lower_scry_amount(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::quantity::AmountExpr;
 
     require_exact_keys(map, &["op", "player", "count"])?;
     if ctx.schema_version < 6
@@ -403,7 +403,7 @@ pub(super) fn lower_mill(
         return mill::lower_enchanted_player_turn_graveyard_mill(ctx, map, targets);
     }
     if map.contains_key("upkeep_hand_count_mill") {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         require_exact_keys(map, &["op", "player", "count", "upkeep_hand_count_mill"])?;
         let ability = require_ability(ctx)?;
         let upkeep = serde_json::json!({"all":[{"field":"step","op":"eq","value":"upkeep"}]});
@@ -626,7 +626,7 @@ pub(super) fn lower_search(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if let Some(op @ ("search_opp_lib_onto_bf" | "search_lib_any_number_exile")) = str_field(map, "op") {
-        use _np_rules_native::game::artifacts::LibrarySearchDestination;
+        use np_card_program::artifacts::LibrarySearchDestination;
         let foreign = op == "search_opp_lib_onto_bf";
         let version = if foreign { "search_opp_lib_onto_bf_version" } else { "search_lib_any_number_exile_version" };
         let field = if foreign { "card_type" } else { "card_filter" };
@@ -770,7 +770,7 @@ fn lower_graveyard_search_copy(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::LibrarySearchRule;
+    use np_card_program::artifacts::LibrarySearchRule;
     let ability = require_ability(ctx)?;
     let expected = serde_json::json!({
         "op":"search","schema_version":27,"searching_player":"$controller","zone":"library",
@@ -1094,7 +1094,7 @@ pub(super) fn lower_fixed_library_selection(
         return lower_revealed_graveyard_treasure(ctx, map, targets, derivatives);
     }
     if map.contains_key("saddled_opponent_life_branch") {
-        use _np_rules_native::game::artifacts::RevealedTopLife;
+        use np_card_program::artifacts::RevealedTopLife;
         use serde_json::json;
         let ability = require_ability(ctx)?;
         if ctx.schema_version != 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
@@ -1135,8 +1135,8 @@ pub(super) fn lower_fixed_library_selection(
         return lower_top_land_tapped_or_hand(ctx, map, targets);
     }
     if matches!(map.get("schema_version").and_then(as_u16), Some(7 | 45)) {
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::{
             LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
         };
         let land = map.get("schema_version").and_then(as_u16) == Some(7);
@@ -1307,8 +1307,8 @@ fn lower_revealed_graveyard_treasure(
 fn lower_source_chosen_type_window(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::{
         LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
     };
     use serde_json::json;
@@ -1376,8 +1376,8 @@ fn lower_land_or_double_faced_window(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::{
         LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
     };
     require_exact_keys(map, &[
@@ -1429,9 +1429,9 @@ fn lower_fixed_battlefield_window(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::object_predicate::ManaValueFilter;
+    use np_card_program::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::{
         LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
     };
     let mut keys = vec![
@@ -1645,8 +1645,8 @@ fn lower_fixed_library_selection_base(
                     "selection_policy":"fixed_any","remainder_destination":"graveyard",
                     "remainder_order":"chosen","public_reveal":false,"selected_reveal":false}).as_object()
                 && matches!(crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ab)?,
-                    Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                        event: _np_rules_native::game::artifacts::TriggerEvent::SelfClassLevelChanged { level: 2 },
+                    Some(np_card_program::artifacts::AbilityKind::Triggered {
+                        event: np_card_program::artifacts::TriggerEvent::SelfClassLevelChanged { level: 2 },
                     })))
             || is_v6_damage_trigger(ctx)
             || matches!(
@@ -1882,7 +1882,7 @@ pub(super) fn lower_fixed_impulse_access(
         return selection::lower_upkeep_impulse_with_source_power(ctx, map, targets);
     }
     if let Some(version @ (7 | 8 | 20)) = map.get("schema_version").and_then(as_u16) {
-        use _np_rules_native::game::artifacts::CombatImpulse;
+        use np_card_program::artifacts::CombatImpulse;
         let mut fields = vec!["op", "player", "count", "duration", "schema_version"];
         if version == 20 {
             fields.push("combat_player_hit_result");
@@ -2026,7 +2026,7 @@ pub(super) fn lower_fixed_impulse_access(
         return Ok(Operation::Library { instruction: LibraryInstruction::PlayOpponentTopThisTurn });
     }
     if map.get("schema_version").and_then(as_u16) == Some(15) {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         use crate::lowering::tokens::{lower_fixed_token, lower_predefined_treasure_token};
         require_exact_keys(map, &["op", "schema_version", "player", "count", "duration"])?;
         let upkeep = serde_json::json!({"all":[
@@ -2101,7 +2101,7 @@ pub(super) fn lower_fixed_impulse_access(
     if let Some(count) = map.get("count").and_then(Value::as_object)
         && str_field(count, "kind") == Some("cast_x_effect_amount")
     {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let ability = require_ability(ctx)?;
         if ctx.schema_version < 6
             || !is_event_zone(ctx, "resolve", "stack")
@@ -2161,10 +2161,10 @@ fn lower_fixed_impulse_access_base(
                 && Some(map) == serde_json::json!({"op":"fixed_impulse_access","player":"$controller",
                     "count":1,"duration":"until_end_of_next_turn"}).as_object()
                 && matches!(crate::lowering::triggers::lower_trigger(ctx, ab)?,
-                    Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                        event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                            _np_rules_native::game::events::Subscription {
-                                timing: _np_rules_native::game::events::Timing::SourceTransformedInto { .. },
+                    Some(np_card_program::artifacts::AbilityKind::Triggered {
+                        event: np_card_program::artifacts::TriggerEvent::Subscription(
+                            np_card_program::event_spec::Subscription {
+                                timing: np_card_program::event_spec::Timing::SourceTransformedInto { .. },
                                 ..
                             })
                     })))
@@ -2393,7 +2393,7 @@ pub(super) fn lower_choose_cards_apnap(
         return Ok(Operation::ChooseCardsApnap { selection });
     }
     if map.contains_key("entry_sacrifice_power_life_draw") || map.contains_key("committed_sacrifice_token") {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             CommittedSacrificeSpec, SacrificeDomain, SacrificeFollowup,
         };
         let entry_power = map.contains_key("entry_sacrifice_power_life_draw");
@@ -2547,7 +2547,7 @@ pub(super) fn lower_choose_cards_apnap(
     let keep_three = map.contains_key("keep_three_then_sacrifice");
     let exile_greatest = map.contains_key("opponent_exile_greatest_mv");
     if combat_discard || keep_three || exile_greatest {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let mut keys = vec!["op", "actor", "count", "players", "predicate", "prompt", "then", "zone"];
         if combat_discard {
             keys.push("hidden");
@@ -3184,8 +3184,8 @@ fn lower_choose_cards_apnap_base(
                         .iter().all(|cap| ctx.has_capability(cap))
                     && count_val == &serde_json::json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}) =>
                     (1u16, Some(
-                        _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
-                            _np_rules_native::game::artifacts::quantity::BoundAmountRef::AnnouncedX
+                        np_card_program::artifacts::quantity::AmountExpr::Captured(
+                            np_card_program::artifacts::quantity::BoundAmountRef::AnnouncedX
                         )), None),
                 Some("half_quantity") => {
                     let expr =
@@ -3421,7 +3421,7 @@ pub(crate) fn lower_entry_clash(
     ctx: &LoweringContext<'_>,
     ability: &crate::lowering::input::AbilityIR,
 ) -> Option<Operation> {
-    use _np_rules_native::game::artifacts::ClashReward;
+    use np_card_program::artifacts::ClashReward;
     use serde_json::json;
     (ctx.schema_version >= 6 && ability.event == "permanent.enter.self"
         && ability.active_zone == "battlefield" && ability.target_schema.is_none()
@@ -3994,7 +3994,7 @@ mod tests {
 
     #[test]
     fn combat_impulse_binds_each_exact_player_and_count() {
-        use _np_rules_native::game::artifacts::CombatImpulse;
+        use np_card_program::artifacts::CombatImpulse;
         for (version, player, count, cap, mode) in [
             (7, "$context.target", json!(2), "zone.impulse_access.combat_damage_recipient_free",
                 CombatImpulse::PlayHitPlayerTopWithoutBaseManaCost { count: 2 }),
@@ -4055,7 +4055,7 @@ mod tests {
 
     #[test]
     fn live_impulse_matches_bound_entry_x_or_attack_history_and_rejects_other_query() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef, QueryDomain, TurnMetric};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef, QueryDomain, TurnMetric};
         for (event, extra_cap, count) in [
             ("permanent.enter.self", "quantity_expression.source_entry_x",
                 json!({"coefficient":1,"kind":"source_entry_x_amount","schema_version":1})),
@@ -4089,7 +4089,7 @@ mod tests {
 
     #[test]
     fn parley_token_reward_preserves_nonland_basis_and_controller() {
-        use _np_rules_native::game::artifacts::ParleyReward;
+        use np_card_program::artifacts::ParleyReward;
         let mut node = json!({
             "op":"reveal_each_library_top",
             "followup":{"schema_version":1,"instructions":[{"kind":"nonland","effect":{
@@ -4273,7 +4273,7 @@ mod tests {
         };
         assert!(matches!(lower(&program).unwrap(),Operation::Library {
             instruction:LibraryInstruction::MillAndFollowup { count:3,player:MillPlayer::Controller,
-                followup:_np_rules_native::game::artifacts::MillFollowup::ReturnFromOwnGraveyard {
+                followup:np_card_program::artifacts::MillFollowup::ReturnFromOwnGraveyard {
                     minimum:1, maximum:1, tapped:true, ..
                 }
             }
@@ -4304,7 +4304,7 @@ mod tests {
 
     #[test]
     fn revealed_partition_lowering_preserves_search_bounds_and_opponent_target() {
-        use _np_rules_native::game::artifacts::RevealedSearchPartition;
+        use np_card_program::artifacts::RevealedSearchPartition;
         for (version, minimum, maximum, partition) in [
             (31,3,3,RevealedSearchPartition::ThreeChooseOneForHand),
             (32,0,4,RevealedSearchPartition::UpToFourDifferentNamesChooseTwoForGraveyard),
@@ -4383,7 +4383,7 @@ mod tests {
 
     #[test]
     fn upkeep_mill_preserves_the_current_event_player_and_hand_count() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let (rec, mut prog) = make_mill_ctx_data("step.begin", "battlefield");
         prog.abilities[0].capability_dependencies.extend([
             "trigger.event.scheduled_player_result".to_string(), "zone.mill.opponent_hand_count".to_string()
@@ -4502,8 +4502,8 @@ mod tests {
 
     #[test]
     fn mill_uses_the_verified_sacrifice_slot_and_bound_player_target() {
-        use _np_rules_native::game::artifacts::cost::CostSlotId;
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef, PaidObjectCharacteristic};
+        use np_card_program::artifacts::cost::CostSlotId;
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef, PaidObjectCharacteristic};
         let (record, mut program) = make_mill_ctx_data("activate", "battlefield");
         let ability = &mut program.abilities[0];
         ability.capability_dependencies.extend([
@@ -4572,9 +4572,9 @@ mod tests {
             .expect("half_quantity mill lowers"),
             Operation::Library {
                 instruction: LibraryInstruction::MillAmount {
-                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                    amount: np_card_program::artifacts::quantity::AmountExpr::FractionOfSubject {
                         divisor: 2,
-                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Down,
+                        rounding: np_card_program::artifacts::quantity::RoundingMode::Down,
                     },
                     player: MillPlayer::Target { slot: 0 },
                 },
@@ -4597,13 +4597,13 @@ mod tests {
             .expect("current_controller_life_effect_amount mill lowers"),
             Operation::Library {
                 instruction: LibraryInstruction::MillAmount {
-                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery {
-                        quantity: _np_rules_native::game::artifacts::quantity::QueryQuantity {
-                            domain: _np_rules_native::game::artifacts::quantity::QueryDomain::ControllerLifeTotal,
-                            predicate: _np_rules_native::game::artifacts::object_predicate::ObjectPredicate::default(),
-                            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                    amount: np_card_program::artifacts::quantity::AmountExpr::PublicQuery {
+                        quantity: np_card_program::artifacts::quantity::QueryQuantity {
+                            domain: np_card_program::artifacts::quantity::QueryDomain::ControllerLifeTotal,
+                            predicate: np_card_program::artifacts::object_predicate::ObjectPredicate::default(),
+                            reduction: np_card_program::artifacts::quantity::QueryReduction::Count,
                         },
-                        read: _np_rules_native::game::artifacts::quantity::ObjectRead::Current,
+                        read: np_card_program::artifacts::quantity::ObjectRead::Current,
                     },
                     player: MillPlayer::Target { slot: 0 },
                 },
@@ -4809,7 +4809,7 @@ mod tests {
 
     #[test]
     fn impulse_x_binds_only_the_declared_spell_count() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let node = json!({
             "op": "fixed_impulse_access", "player": "$controller", "schema_version": 2,
             "duration": "until_end_of_next_turn",
@@ -5559,7 +5559,7 @@ mod tests {
             Operation::Library { instruction: LibraryInstruction::Selection {
                 selection: LibrarySelection::SearchTargetedLibrary {
                     min_count: 1, max_count: 1, library_player_slot: Some(0),
-                    destination: _np_rules_native::game::artifacts::LibrarySearchDestination::LibraryTop,
+                    destination: np_card_program::artifacts::LibrarySearchDestination::LibraryTop,
                     actor_is_library_player: true, reveal: false, name_target_slot: None, ..
                 }
             }}
@@ -5683,7 +5683,7 @@ mod tests {
 
     #[test]
     fn crime_selection_requires_paid_controller_and_private_graveyard_rest() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (record, mut program) = make_mill_ctx_data("player.committed_crime", "battlefield");
         let node = json!({
             "op": "fixed_library_selection", "player": "$controller", "look_count": 2,
@@ -5750,9 +5750,9 @@ mod tests {
 
     #[test]
     fn battlefield_window_admits_exact_private_controller_order() {
-        use _np_rules_native::game::artifacts::{LibrarySelectionMax, RemainderOrder};
-        use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::{LibrarySelectionMax, RemainderOrder};
+        use np_card_program::artifacts::object_predicate::ManaValueFilter;
+        use np_card_program::artifacts::quantity::AmountExpr;
         let mut node = json!({
             "op":"fixed_library_selection","schema_version":3,"player":"$controller",
             "look_count":6,"minimum":0,"maximum":2,"selection_policy":"up_to_matching",
@@ -5790,9 +5790,9 @@ mod tests {
 
     #[test]
     fn battlefield_window_preserves_random_bottom_type_limit_and_visibility() {
-        use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::object_predicate::ManaValueFilter;
+        use np_card_program::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::{
             LibrarySelectionMax, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
         };
         let (record, program) = make_mill_ctx_data("permanent.enter.self", "battlefield");
@@ -6080,9 +6080,9 @@ mod tests {
 
     #[test]
     fn lower_choose_cards_apnap_lowers_alternative_discard_and_felothar_shapes() {
-        use _np_rules_native::game::artifacts::Keyword;
-        use _np_rules_native::game::artifacts::cost::CostSlotId;
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::Keyword;
+        use np_card_program::artifacts::cost::CostSlotId;
+        use np_card_program::artifacts::quantity::{
             AmountExpr, BoundAmountRef, PaidObjectCharacteristic,
         };
 

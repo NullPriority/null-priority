@@ -1,17 +1,17 @@
 //! Closed single-card graveyard returns with a printed post-movement rider.
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::targets::lower_targets;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, ReanimateCreatureRider};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, ReanimateCreatureRider};
 use serde_json::{Map, Value, json};
 
 pub(in crate::lowering) fn lower_suspected_return(
     ctx: &LoweringContext<'_>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
-    kind: &_np_rules_native::game::artifacts::AbilityKind,
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
+    kind: &np_card_program::artifacts::AbilityKind,
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::AbilityKind;
+    use np_card_program::artifacts::AbilityKind;
 
     let Some(source) = ctx.current_ability else {
         return Ok(None);
@@ -150,8 +150,8 @@ pub(super) fn lower_legendary_keyword_choice(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     let expected = serde_json::json!({
         "op":"reanimate","schema_version":122,"source":"$stack",
         "card":"$target.0","controller":"$controller","tapped":false,

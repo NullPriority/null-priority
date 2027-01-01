@@ -3,7 +3,7 @@
 //! For Mirrodin!, and Job Select).
 //!
 //! Faithfully mirrors `scripts/native_pack/attachments.py`, `living_weapon.py`,
-//! and `entry_extensions.lower_enchant_forest` directly into `_np_rules_native::game::artifacts::*`.
+//! and `entry_extensions.lower_enchant_forest` directly into `np_card_program::artifacts::*`.
 
 pub(crate) mod operations;
 pub(crate) mod source;
@@ -19,15 +19,15 @@ use super::context::{
 use super::input::{AbilityIR, parse_type_line};
 use super::predicates::{lower_object_predicate, lower_object_predicate_ext, lower_power_bound};
 use super::tokens::{lower_fixed_token, register_token};
-use _np_rules_native::game::artifacts::attachment::{AuraEnchant, PlayerEnchant};
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::attachment::{AuraEnchant, PlayerEnchant};
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, Keyword, ManaColor, Operation, TargetRequirement, TokenDefinition,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 const ENCHANT_HANDLER: &str = "ability.static.enchant.v1";
 const ENCHANT_CAPABILITY: &str = "attachment.aura.simple_object";
@@ -1064,7 +1064,7 @@ fn lower_modified_creature_enchant(
     ability: &AbilityIR,
     spec: &Map<String, Value>,
 ) -> LoweringResult<AuraEnchant> {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+    use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
     ctx.require_version(6, "modified creature Enchant")?;
     let exact_domain = json!({
         "characteristic_forms_any": [], "colors_any": [], "colors_none": [],
@@ -1105,7 +1105,7 @@ fn lower_other_aura_enchant(
     ability: &AbilityIR,
     spec: &Map<String, Value>,
 ) -> LoweringResult<AuraEnchant> {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+    use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
 
     ctx.require_version(6, "creature with another Aura Enchant")?;
     let exact_domain = json!({
@@ -1438,8 +1438,8 @@ pub fn lower_attachment_trigger_with_derivatives(
         && ability.effects[0].get("effects").and_then(Value::as_array).is_some_and(|body|
             body.iter().any(|child| child.get("targeted_equipment_version").is_some()))
     {
-        use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-        use _np_rules_native::game::artifacts::RecipientRef;
+        use np_card_program::artifacts::recipient::OptionalControlled;
+        use np_card_program::artifacts::RecipientRef;
         let expected = json!({"op":"offer_optional_effect","player":"$controller", "effects":[{
             "op":"attach","attachment_kind":"equipment","targeted_equipment_version":1,
             "source":"$target_group.target_0","target":"$target_group.target_1"
@@ -2723,7 +2723,7 @@ mod tests {
             if optional.has_closed_body()
                 && optional.body == [Operation::AttachTargetEquipment { to_source:false }]));
         assert_eq!(Operation::optional_entry_equipment_groups()[1].count,
-            _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(1));
+            np_card_program::artifacts::action_targets::TargetCount::Fixed(1));
         ab.target_schema.as_mut().unwrap()["groups"][1]["count"] = json!(0);
         assert!(run(&ab).is_err());
     }
@@ -3293,7 +3293,7 @@ mod tests {
         assert_eq!(pred.types_all, vec![CardType::Creature]);
         assert_eq!(
             pred.power,
-            Some(_np_rules_native::game::artifacts::object_predicate::PowerBound::AtMost(3))
+            Some(np_card_program::artifacts::object_predicate::PowerBound::AtMost(3))
         );
 
         // Admitted: opponent controller relation with types_any (Seatower Imprisonment).

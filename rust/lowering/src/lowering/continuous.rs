@@ -1,4 +1,4 @@
-//! Lower source-bound continuous characteristic abilities into `_np_rules_native::game::artifacts::*`.
+//! Lower source-bound continuous characteristic abilities into `np_card_program::artifacts::*`.
 //!
 //! Covers anthems, fixed-query keyword/protection/ability grants, public-query and
 //! recipient-quantity anthems, public-state conditional modifiers and `EquipGrant`
@@ -16,8 +16,8 @@ use super::context::{
 };
 use super::input::{AbilityIR, parse_type_line};
 
-use _np_rules_native::game::artifacts::token::predefined_token_by_profile;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::token::predefined_token_by_profile;
+use np_card_program::artifacts::{
     AbilityKind, CardType, ManaColor, TokenCreationReplacementRule,
     TokenReplacementController, TokenReplacementEffect, TokenReplacementFilter,
     TokenReplacementQuantity, TokenReplacementSpec,
@@ -233,12 +233,12 @@ pub(super) const TEMPLATE_PRINTED_KEYWORDS: &str = "printed-keyword-list-v1";
 pub(super) fn lower_player_and_permanent_hexproof(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<Option<(AbilityKind, Vec<AbilityKind>)>> {
-    use _np_rules_native::game::artifacts::{ControllerRelation, Keyword, ObjectPredicate, PlayerTargetProtection};
-    use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ControllerRelation, Keyword, ObjectPredicate, PlayerTargetProtection};
+    use np_card_program::artifacts::continuous::RecipientBinding;
+    use np_game_types::object::Zone;
     let invalid = || LoweringError::native("unsupported controller and permanent hexproof pair");
     if ability.template_id() == Some("controller-turn-player-and-source-hexproof-v1") {
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use np_card_program::artifacts::quantity::PublicCondition;
         use serde_json::json;
         ctx.require_version(6, "controller's turn hexproof")?;
         require_static_shell(ability, EVENT_EVALUATE)?;
@@ -260,7 +260,7 @@ pub(super) fn lower_player_and_permanent_hexproof(
         let grant = common::build_envelope(
             ctx,
             common::source_object_recipient(),
-            _np_rules_native::game::layers::Modifier {
+            np_card_program::layer_spec::Modifier {
                 keywords: vec![Keyword::Hexproof], ..Default::default()
             },
             common::ContinuousQualifiers {
@@ -325,7 +325,7 @@ pub(super) fn lower_absolute_attached_restraint(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<(Option<AbilityKind>, AbilityKind)> {
-    use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+    use np_card_program::artifacts::{UntapStepRule, UntapStepRuleKind};
     use serde_json::json;
     let invalid = || LoweringError::native("unsupported absolute attached untap restraint");
     require_static_shell(ability, EVENT_EVALUATE)?;
@@ -541,7 +541,7 @@ pub fn lower_continuous(
                 ctx.schema_version,
             )?;
             if rule.required_faction
-                == Some(_np_rules_native::game::artifacts::TriggerMultiplierFaction::Mardu)
+                == Some(np_card_program::artifacts::TriggerMultiplierFaction::Mardu)
                 && ![
                     "trigger.participation.mardu_attack_multiplier",
                     "zone.entry.mardu_jeskai_designation",
@@ -562,7 +562,7 @@ pub fn lower_continuous(
                 .and_then(Value::as_str)
                 == Some(static_effects::prohibitions::HANDLER_TRIGGER_PROHIBITION_V2)
         {
-            use _np_rules_native::game::artifacts::{
+            use np_card_program::artifacts::{
                 TriggerProhibitionKind, TriggerProhibitionRule,
             };
             use static_effects::prohibitions::TriggerProhibitionRuleV2;
@@ -693,8 +693,8 @@ pub fn lower_continuous(
     match (handler_id, version) {
         (public_state_color::HANDLER, 1) => public_state_color::lower(ctx, ability, handler).map(Some),
         ("continuous.characteristics.linked-player-protection.v1", 1) => {
-            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            use np_card_program::artifacts::continuous::RecipientBinding;
+            use np_card_program::artifacts::protection::ProtectionQuality;
             ctx.require_version(6, "chosen player protection")?;
             common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
                 &["schema_version", "event", "handler_id"])?;
@@ -720,8 +720,8 @@ pub fn lower_continuous(
             anthem::lower_drawn_this_turn_anthem(ctx, ability, handler).map(Some),
         ("continuous.attached.source-chosen-color-protection.v1", 1)
         | ("continuous.attached.source-chosen-color-protection.v2", 2) => {
-            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            use np_card_program::artifacts::continuous::RecipientBinding;
+            use np_card_program::artifacts::protection::ProtectionQuality;
             ctx.require_version(6, "chosen color Aura protection")?;
             let retains_existing = version == 2;
             let template = if retains_existing {
@@ -771,7 +771,7 @@ pub fn lower_continuous(
             {
                 return Err(LoweringError::native("unsupported self crew and saddle bonus"));
             }
-            use _np_rules_native::game::artifacts::continuous::{GrantedAbility, RecipientBinding};
+            use np_card_program::artifacts::continuous::{GrantedAbility, RecipientBinding};
             common::build_envelope(
                 ctx,
                 RecipientBinding::SourceObject { predicate: common::bare_creature_predicate() },
@@ -820,7 +820,7 @@ pub fn lower_continuous(
         ("continuous.characteristics.fixed-opponent-base-toughness.v1", 1) =>
             static_effects::lower_opponent_base_toughness(ctx, ability, handler).map(Some),
         ("continuous.characteristics.linked-color-protection.v1", 1) => {
-            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            use np_card_program::artifacts::protection::ProtectionQuality;
             ctx.require_version(6,"source entry color protection")?;
             common::require_capabilities(ability, &[
                 "continuous.characteristics.linked_entry_color_protection",
@@ -936,7 +936,7 @@ pub fn lower_continuous(
             lower_unlimited_hand_size(ctx.schema_version, ability, handler).map(Some)
         }
         ("rule.cleanup.fixed-hand-size-setting.v1", 1) => {
-            use _np_rules_native::game::artifacts::EntryRule;
+            use np_card_program::artifacts::EntryRule;
 
             if ctx.schema_version < 6 || !ability.modes.is_empty()
                 || !ability.has_capability(CAP_FIXED_HAND_SIZE_ADJUSTMENT)
@@ -1002,7 +1002,7 @@ pub fn lower_continuous(
         ("ability.static.crew-power-bonus.v1" | "ability.static.crew-toughness-contribution.v1", 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::continuous::{GrantedAbility, RecipientBinding};
+            use np_card_program::artifacts::continuous::{GrantedAbility, RecipientBinding};
             let map = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
                 &["handler_id", "event", "schema_version", "fragment"])?;
             let (types, _) = common::source_face_types(ctx)?;
@@ -1035,8 +1035,8 @@ pub fn lower_continuous(
         ("continuous.keyword.nontoken-riot-grant.v1" | "continuous.keyword.other-spider-riot-grant.v1", 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::{ControllerRelation, Keyword};
-            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+            use np_card_program::artifacts::{ControllerRelation, Keyword};
+            use np_card_program::artifacts::continuous::RecipientBinding;
             common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
                 &["event", "handler_id", "schema_version"])?;
             let mut predicate = common::bare_creature_predicate();
@@ -1061,8 +1061,8 @@ pub fn lower_continuous(
             Ok(Some(AbilityKind::OwnedCreatureFlash))
         }
         ("continuous.characteristics.controlled-enchantment-animation.v1", 1) if ctx.schema_version >= 6 => {
-            use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-            use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition,
+            use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+            use np_card_program::artifacts::quantity::{ConditionSubject, PublicCondition,
                 QueryDomain, QueryQuantity, QueryReduction};
             let m = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
                 &["event","handler_id","schema_version","source_condition"])?;
@@ -1076,7 +1076,7 @@ pub fn lower_continuous(
                     reduction: QueryReduction::Count,
                     predicate: ObjectPredicate {
                         controller:ControllerRelation::ContextController,
-                        zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                        zones: vec![np_game_types::object::Zone::Battlefield],
                         types_all:vec![CardType::Enchantment], ..Default::default()
                     },
                 },
@@ -1089,8 +1089,8 @@ pub fn lower_continuous(
         ("continuous.characteristics.fixed-controlled-aura-recipient-setting.v1", 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::{ControllerRelation, Keyword};
-            use _np_rules_native::game::artifacts::continuous::{RecipientBinding, AttachedFormChange};
+            use np_card_program::artifacts::{ControllerRelation, Keyword};
+            use np_card_program::artifacts::continuous::{RecipientBinding, AttachedFormChange};
             let map = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
                 &["event","handler_id","schema_version","target","modifier"])?;
             common::require_capabilities(ability, &["continuous.characteristics.fixed_public_setting", "combat.block.flying"])?;
@@ -1149,7 +1149,7 @@ pub fn lower_continuous(
         (static_effects::combat_assignment::HANDLER_TOUGHNESS_ASSIGNMENT_V1, 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::{
+            use np_card_program::artifacts::{
                 ToughnessAssignmentRule, ToughnessAssignmentScope,
             };
             let spec = static_effects::combat_assignment::lower_toughness_assignment_v1(
@@ -1193,7 +1193,7 @@ pub fn lower_continuous(
         (attachment::activation::HANDLER_ATTACHED_ACTIVATION_RULE_V1, 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::AttachedActivationScope;
+            use np_card_program::artifacts::AttachedActivationScope;
             let spec = attachment::activation::lower_attached_activation_rule_v1(
                 ctx, ability, handler,
             )?;
@@ -1208,7 +1208,7 @@ pub fn lower_continuous(
             Ok(Some(AbilityKind::AttachedActivationRule { scope }))
         }
         (attachment::goad::HANDLER_ATTACHED_GOAD_V1, 1) if ctx.schema_version >= 6 => {
-            use _np_rules_native::game::artifacts::AttachedGoadSubtype;
+            use np_card_program::artifacts::AttachedGoadSubtype;
             let spec = attachment::goad::lower_attached_goad_v1(ctx, ability, handler)?;
             let source_subtype = match spec.source_subtype {
                 attachment::goad::AttachedGoadSubtype::Aura => AttachedGoadSubtype::Aura,
@@ -1221,7 +1221,7 @@ pub fn lower_continuous(
         (static_effects::prohibitions_static_ascend_init::HANDLER_TARGET_PROHIBITION_V1, 1)
             if ctx.schema_version >= 6 =>
         {
-            use _np_rules_native::game::artifacts::{
+            use np_card_program::artifacts::{
                 TargetProhibitionAffected, TargetProhibitionControllerRelation,
                 TargetProhibitionRestriction, TargetProhibitionRule, TargetProhibitionSourceKind,
             };
@@ -1291,7 +1291,7 @@ pub fn lower_continuous(
             static_effects::prohibitions_static_ascend_init::HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,
             1,
         ) if ctx.schema_version >= 6 => {
-            use _np_rules_native::game::artifacts::PlayerTargetProtection;
+            use np_card_program::artifacts::PlayerTargetProtection;
             use static_effects::prohibitions_static_ascend_init::{
                 PlayerProtectionKeyword, lower_controller_player_target_protection_v1,
             };
@@ -2198,7 +2198,7 @@ mod token_replacement_tests {
 mod player_target_protection_tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::PlayerTargetProtection;
+    use np_card_program::artifacts::PlayerTargetProtection;
     use serde_json::json;
     use static_effects::prohibitions_static_ascend_init::{
         CAP_PLAYER_STATIC_HEXPROOF_SHROUD, HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,

@@ -11,52 +11,7 @@ use crate::game::scheduler::StackEntry;
 use crate::game::state::{SeatId, State, Zone};
 use crate::game::wire::Error;
 
-pub(super) fn admit(
-    catalog: &Catalog,
-    ability: &AbilityDefinition,
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-    groups: &[TargetGroup],
-    operation: &Operation,
-    base: LandAnimationBase,
-) -> Result<bool, Error> {
-    operation.validate()?;
-    let AbilityKind::Activated { activation } = &ability.kind else {
-        return Ok(false);
-    };
-    if catalog.schema_version() < 6
-        || !catalog
-            .face_for_ability(&ability.id)
-            .is_some_and(|face| face.has_type(CardType::Land))
-        || activation.access != ActivationAccess::BattlefieldController
-        || activation.result != ActivationResult::Stack
-        || activation.timing != ActivationTiming::Priority
-        || activation.cost.reserves_source()
-        || activation.cost.has_non_mana_payment()
-        || activation.spend_restriction.is_some()
-        || !activation.requirements.is_empty()
-        || !targets.is_empty()
-        || !groups.is_empty()
-        || ability.has_mode_shape()
-        || instructions != std::slice::from_ref(operation)
-    {
-        return Ok(false);
-    }
-    Ok(match base {
-        LandAnimationBase::PaidX => {
-            activation.cost.costs_mana()
-                && ability.costs.as_ref()
-                    == Some(&CostSpec {
-                        x_units: 1,
-                        x_min: 1,
-                        ..Default::default()
-                    })
-        }
-        LandAnimationBase::GreatestOwnedCommanderManaValue => {
-            activation.cost.costs_mana() && ability.costs.is_none()
-        }
-    })
-}
+pub(super) use np_card_program::vocabulary::land_animation::admit;
 
 pub(super) fn execute(
     state: &mut State,
@@ -136,53 +91,9 @@ fn greatest_owned_commander_mana_value(
     Ok(greatest)
 }
 
-pub(super) fn admits_combat_step(ability: &AbilityDefinition) -> bool {
-    use crate::game::artifacts::TriggerEvent;
-    use crate::game::artifacts::trigger::PlayerRelation;
-    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
-    use crate::game::scheduler::Step;
-    matches!(
-        ability.kind,
-        AbilityKind::Triggered {
-            event: TriggerEvent::Subscription(Subscription {
-                source: SourceRoster::Battlefield,
-                cardinality: Cardinality::EachMember,
-                limit: None,
-                intervening: None,
-                timing: Timing::Step {
-                    step: Step::BeginningCombat,
-                    player: StepPlayer::Controller(PlayerRelation::Controller),
-                    only_first_postcombat_main: false
-                },
-            })
-        }
-    )
-}
+pub(super) use np_card_program::vocabulary::land_animation::admits_combat_step;
 
-pub(super) fn admit_announced(
-    catalog: &Catalog,
-    ability: &AbilityDefinition,
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-    groups: &[TargetGroup],
-    operation: &Operation,
-) -> Result<bool, Error> {
-    use crate::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
-    operation.validate()?;
-    Ok(catalog.schema_version() >= 6
-        && ability.costs.is_none()
-        && !ability.has_mode_shape()
-        && targets.is_empty()
-        && instructions == std::slice::from_ref(operation)
-        && admits_combat_step(ability)
-        && matches!(groups, [group] if *group == TargetGroup::new(
-            TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
-                types_any: vec![CardType::Land], ..Default::default()
-            }}, TargetCount::up_to(1)
-        )))
-}
+pub(super) use np_card_program::vocabulary::land_animation::admit_announced;
 
 pub(super) fn execute_announced(
     state: &mut State,

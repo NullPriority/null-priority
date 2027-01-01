@@ -19,74 +19,7 @@ use crate::game::scheduler::{SchedulerEvent, StackEntry, Step};
 use crate::game::state::{SeatId, State, Zone};
 use crate::game::wire::{Error, Target};
 
-pub(super) fn valid(
-    catalog: &Catalog,
-    ability: &AbilityDefinition,
-    result: DrawResultSource,
-) -> bool {
-    if result == DrawResultSource::OtherCreatureDiedThisTurn {
-        use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
-        return catalog.schema_version() == 6 && !ability.has_mode_shape() && ability.target_groups.is_empty()
-            && matches!(ability.kind, AbilityKind::Spell)
-            && (ability.targets == [TargetRequirement::Creature]
-                || matches!(ability.targets.as_slice(), [TargetRequirement::Object { predicate }]
-                    if *predicate == (crate::game::artifacts::ObjectPredicate {
-                        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
-                        ..Default::default()
-                    })))
-            && matches!(ability.instructions.as_slice(), [
-                Operation::DestructionBatch { batch: DestructionBatch {
-                    recipients: RecipientRef::AnnouncedTarget { slot:0 }, regeneration: RegenerationPolicy::Allowed,
-                }},
-                Operation::DrawFromResult { result:DrawResultSource::OtherCreatureDiedThisTurn },
-            ]);
-    }
-    if catalog.schema_version() != 6
-        || ability.has_mode_shape()
-        || !ability.target_groups.is_empty()
-        || ability.instructions != [Operation::DrawFromResult { result }]
-    {
-        return false;
-    }
-    if matches!(result, DrawResultSource::RevealedOpponentHand { .. }) {
-        return matches!(ability.kind, AbilityKind::Spell)
-            && ability.targets == [TargetRequirement::OpponentPlayer]
-            && ability.costs.is_none();
-    }
-    let AbilityKind::Triggered {
-        event:
-            TriggerEvent::Subscription(Subscription {
-                source: SourceRoster::Battlefield,
-                cardinality: Cardinality::EachMember,
-                intervening: None,
-                limit: None,
-                timing,
-            }),
-    } = &ability.kind
-    else {
-        return false;
-    };
-    ability.targets.is_empty()
-        && ability.costs.is_none()
-        && match result {
-            DrawResultSource::CombatHitPlayers => matches!(
-                timing,
-                Timing::SelfCombatDamage {
-                    recipient: SelfCombatDamageRecipient::Player,
-                    opponents_only: false,
-                }
-            ),
-            DrawResultSource::UpkeepSourceCounters => matches!(
-                timing,
-                Timing::Step {
-                    step: Step::Upkeep,
-                    player: StepPlayer::Controller(PlayerRelation::Any),
-                    only_first_postcombat_main: false,
-                }
-            ),
-            DrawResultSource::RevealedOpponentHand { .. } | DrawResultSource::OtherCreatureDiedThisTurn => false,
-        }
-}
+pub(super) use np_card_program::vocabulary::result_draws::valid;
 
 pub(super) fn execute(
     state: &mut State,

@@ -1,15 +1,15 @@
 //! Normalize exact legacy producer recipes into ordinary ordered hand effects.
 
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{
     HandSelection, LibraryInstruction, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 use super::helpers::require_ability;
@@ -99,12 +99,12 @@ pub(in crate::lowering) fn lower(
             vec![Operation::Library {
                 instruction: LibraryInstruction::MillAndFollowup {
                     count: 3,
-                    player: _np_rules_native::game::artifacts::MillPlayer::AllActive,
-                    followup: _np_rules_native::game::artifacts::MillFollowup::OwnGraveyardToHand {
+                    player: np_card_program::artifacts::MillPlayer::AllActive,
+                    followup: np_card_program::artifacts::MillFollowup::OwnGraveyardToHand {
                         maximum: 2,
                         predicate: ObjectPredicate {
                             zones: vec![Zone::Graveyard],
-                            types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                            types_all: vec![np_card_program::artifacts::CardType::Creature],
                             ..Default::default()
                         },
                     },

@@ -2,11 +2,11 @@
 
 use serde_json::json;
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, ControllerRelation, QualifiedContinuousModifier, RecipientBinding,
     continuous::GrantedAbility,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;

@@ -84,9 +84,9 @@ use crate::lowering::choose_option::mana_payment_sacrifice_opt::{
 use crate::lowering::context::{
     LoweringResult, err, exact_str, exact_u16, exact_u32, require_v6_version as require_v6,
 };
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, OptionalPaymentCost};
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, OptionalPaymentCost};
+use np_card_program::artifacts::recipient::RecipientRef;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -137,7 +137,7 @@ pub(crate) enum SourceSacrificeOutcome {
     /// empty `then_body` and `else_body: vec![Operation::SacrificeSource]`.
     Lowered(Operation),
     /// Strictly validated typed spec that requires a dedicated runtime/artifact
-    /// variant not yet present in `_np_rules_native::game::artifacts::instruction::Operation`.
+    /// variant not yet present in `np_card_program::artifacts::instruction::Operation`.
     NeedsRuntimeVariant(SourceSacrificeUpkeepSpec),
 }
 
@@ -723,7 +723,7 @@ pub(crate) fn parse_energy_upkeep_cost(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::ManaCost;
+    use np_card_program::artifacts::ManaCost;
     use serde_json::json;
 
     fn as_map(v: Value) -> Map<String, Value> {

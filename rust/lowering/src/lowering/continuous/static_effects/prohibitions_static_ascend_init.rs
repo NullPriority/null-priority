@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::{CardType, ManaColor};
+use np_card_program::artifacts::{CardType, ManaColor};
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_str_list,

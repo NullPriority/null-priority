@@ -35,9 +35,9 @@ use super::context::{
     exact_str_list, exact_u32, has_exact_keys,
 };
 use super::input::{AbilityIR, CardRecord, FaceIR};
-use _np_rules_native::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, Operation, TriggerEvent};
+use np_card_program::artifacts::entry::{EntryRule, IntrinsicCounterType};
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword, Operation, TriggerEvent};
 
 /// Canonical handler id for Crew activated abilities (`lowering::activations`).
 pub const CREW_HANDLER_ID: &str = "ability.activated.crew.v1";
@@ -565,10 +565,10 @@ pub fn lower_add_source_types_until_end_of_turn(
 pub(crate) fn lower_target_vehicle_animation(
     ctx: &super::context::LoweringContext<'_>,
     effect: &Value,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    targets: &[np_card_program::artifacts::TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+    use np_game_types::object::Zone;
     let fail = || LoweringError::native("vehicle animation needs its activated ability and one exact Vehicle target");
     if ctx.schema_version < 6
         || !["continuous.resolution.fixed_characteristics_until_end_of_turn",
@@ -1113,8 +1113,8 @@ mod tests {
     fn vehicle_animation_uses_the_announced_vehicle_without_overwriting_other_types() {
         use super::super::context::LoweringContext;
         use super::super::input::CardProgram;
-        use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+        use np_game_types::object::Zone;
         let effect = json!({"op":"add_types_until_end_of_turn","card":"$target.0","types":["Artifact","Creature"]});
         let ability = AbilityIR {
             event: "activate".into(), active_zone: "battlefield".into(), effects: vec![effect.clone()],

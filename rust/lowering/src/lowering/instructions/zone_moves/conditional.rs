@@ -2,10 +2,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{ImpulseDuration, TokenDefinition};
-use _np_rules_native::game::state::{LibraryPosition, Zone};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{ImpulseDuration, TokenDefinition};
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -96,8 +97,8 @@ pub(crate) fn lower_move_if_in_zone(
         return Ok(Operation::Haunt { target: 0 });
     }
     if map.contains_key("graveyard_arrival_exile_v1") {
-        use _np_rules_native::game::artifacts::{AbilityKind, ObjectPredicate, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use np_card_program::artifacts::{AbilityKind, ObjectPredicate, TriggerEvent};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
         require_exact_keys(map, &["op", "card", "from", "destination",
             "arrival_identity", "graveyard_arrival_exile_v1"], "move_if_in_zone")?;
         let ability = ctx.current_ability.ok_or_else(|| err("graveyard arrival lacks its trigger"))?;
@@ -567,7 +568,7 @@ mod tests {
 
     #[test]
     fn haunt_lowering_requires_paired_self_death_and_exact_exile_occurrence() {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
         let payload = json!({"op":"move_if_in_zone", "card":"$target.0", "permanent_haunt_version":1});
         let (record, mut program) = make_ctx_data(vec![payload.clone()]);
         let setup = &mut program.abilities[0];

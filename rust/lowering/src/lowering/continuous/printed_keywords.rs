@@ -14,23 +14,23 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::{lower_counter_kind, lower_modifier_keywords, lower_public_query};
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::{
     GrantedAbility, HexproofQuality, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::instruction::{CounterKind, Operation};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, DefinedStat, EffectiveStat, LinkedOpponentMetric, PublicCondition, QuantityModifier, QueryDomain,
     QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::event_spec::{
     AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_BATTLE_CRY, CAP_BUSHIDO, CAP_CHANGELING, CAP_DETHRONE, CAP_EXALTED, CAP_FLANKING,
@@ -1002,7 +1002,7 @@ pub fn lower_power_toughness_definition(
     if qty_map.get("multiplier").and_then(Value::as_i64) == Some(2)
         && qty_map.get("scope").and_then(Value::as_str) == Some("controller_zone")
     {
-        use _np_rules_native::game::artifacts::quantity::ZoneScope;
+        use np_card_program::artifacts::quantity::ZoneScope;
         ctx.require_version(6, "doubled characteristic count")?;
         let invalid = || LoweringError::native("unsupported doubled characteristic definition");
         if frag_version != 1 || !define_power || !define_toughness
@@ -1154,7 +1154,7 @@ pub fn lower_power_toughness_definition(
         let mut quantity = lower_public_query(&operand, ctx.schema_version)?;
         let expected = ObjectPredicate {
             zones: vec![Zone::Battlefield],
-            controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+            controller: np_card_program::artifacts::ControllerRelation::ContextController,
             types_all: vec![if named_total { CardType::Land } else { CardType::Creature }],
             exclude_source: mana_total,
             ..Default::default()
@@ -1189,7 +1189,7 @@ pub fn lower_power_toughness_definition(
             let lands = ObjectPredicate {
                 zones: vec![Zone::Battlefield],
                 types_all: vec![CardType::Land],
-                controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                controller: np_card_program::artifacts::ControllerRelation::ContextController,
                 ..ObjectPredicate::default()
             };
             if quantity.domain != QueryDomain::Battlefield || quantity.predicate != lands
@@ -1346,8 +1346,8 @@ pub fn lower_power_toughness_definition(
 fn lower_attacking_count_bushido(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<(String, AbilityKind, Vec<TargetRequirement>, Vec<Operation>)> {
-    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead};
+    use np_card_program::artifacts::object_predicate::CombatStateFilter;
+    use np_card_program::artifacts::quantity::{AmountExpr, ObjectRead};
     require_capabilities(ability, &[CAP_BUSHIDO])?;
     if !ability.has_coverage("runtime_static_handler")
         || !source_face_types(ctx)?.0.iter().any(|kind| kind == "creature")
@@ -1679,7 +1679,7 @@ fn station_stat_source(ctx: &LoweringContext<'_>, child: &AbilityIR) -> bool {
 fn lower_self_creature_and_aura_counts(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     let fail = || LoweringError::native("self creature and Aura bonus requires two exact controlled counts");
     let (types, _) = source_face_types(ctx)?;
     let [first, second] = ability.handlers.as_slice() else { return Err(fail()); };
@@ -1832,7 +1832,7 @@ pub fn lower_self_query_characteristic_modifier(
     };
 
     if spacecraft {
-        use _np_rules_native::game::artifacts::ControllerRelation;
+        use np_card_program::artifacts::ControllerRelation;
         let quantity = lower_public_query(&value["quantity"], ctx.schema_version)?;
         let controlled_artifacts = ObjectPredicate {
             zones: vec![Zone::Battlefield],
@@ -1854,7 +1854,7 @@ pub fn lower_self_query_characteristic_modifier(
     }
 
     if vehicle {
-        use _np_rules_native::game::artifacts::ControllerRelation;
+        use np_card_program::artifacts::ControllerRelation;
         let quantity = lower_public_query(&value["quantity"], ctx.schema_version)?;
         let hamsters = ObjectPredicate {
             zones: vec![Zone::Battlefield], controller:ControllerRelation::ContextController,
@@ -1877,7 +1877,7 @@ pub fn lower_self_query_characteristic_modifier(
             }))?;
             return build_envelope(ctx, RecipientBinding::SourceObject {
                 predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() },
-            }, _np_rules_native::game::layers::Modifier { keywords, ..empty_modifier() },
+            }, np_card_program::layer_spec::Modifier { keywords, ..empty_modifier() },
                 ContinuousQualifiers { condition, ..Default::default() },
             ).map(Some);
         }
@@ -1980,10 +1980,10 @@ pub fn lower_self_query_characteristic_modifier(
         && quantity.domain == QueryDomain::Battlefield
         && quantity.reduction == QueryReduction::Count
     {
-        use _np_rules_native::game::artifacts::continuous::{
+        use np_card_program::artifacts::continuous::{
             RecipientQuantityKind, RecipientQuantityModifier,
         };
-        use _np_rules_native::game::artifacts::ControllerRelation;
+        use np_card_program::artifacts::ControllerRelation;
 
         let controller = quantity.predicate.controller;
         let flying = ObjectPredicate {

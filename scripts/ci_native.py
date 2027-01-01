@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import subprocess
 import sys
@@ -40,11 +41,13 @@ def identity() -> dict:
 
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise RuntimeError("Native reuse requires Linux x64")
+    local_crate_roots = runpy.run_path(str(ROOT / "rust/migration/build_native.py"))["local_crate_roots"]
+    crates = local_crate_roots(ROOT, ROOT / "rust/python")
     # The tree binds generated files, Cargo features, backend and build configuration.
     run_git(
         ROOT, "diff", "--quiet", "HEAD", "--",
         "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
-        "rust/rules-runtime", "rust/python",
+        *(path.relative_to(ROOT).as_posix() for path in crates),
         "pyproject.toml", "quorune", "server",
     )
     return {

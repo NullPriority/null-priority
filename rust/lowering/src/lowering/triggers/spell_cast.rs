@@ -3,11 +3,11 @@
 pub(crate) mod extort;
 pub(crate) mod extort_s01_remaining;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Timing};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;
@@ -320,9 +320,9 @@ pub(super) fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) ->
             "self spell.cast trigger (TriggerEvent::SelfSpellCast) requires schema-v6",
         ));
     }
-    use _np_rules_native::game::artifacts::TriggerEvent;
+    use np_card_program::artifacts::TriggerEvent;
     if crate::lowering::choose_option::top_library_cast::plan(ability)
-        == Some(_np_rules_native::game::artifacts::instruction::TopLibraryCast::RevealFourSharedName)
+        == Some(np_card_program::artifacts::instruction::TopLibraryCast::RevealFourSharedName)
     {
         return Ok(AbilityKind::Triggered { event: TriggerEvent::SelfSpellCast });
     }
@@ -660,8 +660,8 @@ fn lower_colored_cast_counter_threshold(
     ability: &AbilityIR,
     condition: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::quantity::{
         PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     };
     use super::super::predicates::parse_color;
@@ -718,9 +718,9 @@ pub(super) fn lower_spell_cast_subscription(
         return Ok(None);
     }
     if schema_version >= 6 && crate::lowering::choose_option::top_library_cast::plan(ability)
-        == Some(_np_rules_native::game::artifacts::instruction::TopLibraryCast::RevealAtHandCastManaValue)
+        == Some(np_card_program::artifacts::instruction::TopLibraryCast::RevealAtHandCastManaValue)
     {
-        use _np_rules_native::game::artifacts::instruction::TopLibraryCast;
+        use np_card_program::artifacts::instruction::TopLibraryCast;
         return Ok(Some(AbilityKind::Triggered {
             event: TriggerEvent::Subscription(TopLibraryCast::hand_cast_subscription()),
         }));
@@ -1219,7 +1219,7 @@ pub(super) fn lower_spell_cast_subscription(
         SubjectRelation::Other
     };
     if first_x_cost_spell_this_turn {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
         match predicate.controller {
             ControllerRelation::Any => predicate.controller = ControllerRelation::ContextController,
             ControllerRelation::ContextController => {}
@@ -1398,8 +1398,8 @@ pub(super) fn lower_spell_cast_or_copy_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::quantity::PublicCondition;
 
     fn base_ability(event: &str, active_zone: &str, condition: Option<Value>) -> AbilityIR {
         AbilityIR {
@@ -1433,7 +1433,7 @@ mod tests {
             lower_spell_cast_subscription(6, &ability).unwrap()
         else { panic!("missing colored cast subscription") };
         assert!(matches!(sub.timing, Timing::SpellCast { predicate, .. }
-            if predicate.colors_any == [_np_rules_native::game::artifacts::ManaColor::Red]));
+            if predicate.colors_any == [np_card_program::artifacts::ManaColor::Red]));
         assert!(matches!(sub.intervening,
             Some(InterveningCondition::Public { condition: PublicCondition::QuantityAtMost { maximum: 2, .. } })));
         assert!(lower_spell_cast_subscription(5, &ability).is_err());

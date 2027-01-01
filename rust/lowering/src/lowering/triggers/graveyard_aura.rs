@@ -2,12 +2,12 @@
 
 use serde_json::json;
 
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, CardType, ObjectPredicate, RecipientRef, TriggerEvent};
-use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::ManaValueFilter;
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, CardType, ObjectPredicate, RecipientRef, TriggerEvent};
+use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::{AbilityIR, parse_type_line};

@@ -2,7 +2,7 @@
 //! keywords, face-down routes, intrinsic counter prohibitions, and Overload
 //! alternate spell prices.
 //!
-//! Directly reuses `_np_rules_native::game::artifacts::*` with zero mirror structs.
+//! Directly reuses `np_card_program::artifacts::*` with zero mirror structs.
 //! Ported from `scripts/native_pack/cast_permissions.py` and the closed
 //! casting-keyword / lifecycle / face-down specifications in `quorune/`.
 
@@ -36,28 +36,28 @@ use super::costs::{
 };
 use super::input::AbilityIR;
 use super::predicates::lower_object_predicate;
-use _np_rules_native::game::artifacts::cast_permissions::{
+use np_card_program::artifacts::cast_permissions::{
     AlternativeCastCondition, BattlefieldGrantOrigin, BattlefieldGrantTurnLimitedScope,
     BuybackAdditionalCost, CastPermission, CastRestriction, ExileCastTiming, FlashCondition,
     MorphAdditionalCost, SourceCastOrigin, TopOfLibraryFilter,
 };
-use _np_rules_native::game::artifacts::cost::{
+use np_card_program::artifacts::cost::{
     ExtendedManaCost, SpecialManaSymbol, parse_special_mana_symbol,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, MAX_ANY_OF_BRANCHES, ObjectPredicate,
 };
-use _np_rules_native::game::artifacts::selected_cost::{
+use np_card_program::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor, ManaCost};
-use _np_rules_native::game::effects::static_permissions::{
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword, ManaColor, ManaCost};
+use np_card_program::permission_spec::static_permissions::{
     HANDLER_ADDITIONAL_LAND_PLAY, HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
     HANDLER_LAND_PLAY_OWN_GRAVEYARD, HANDLER_LIBRARY_TOP_VISIBILITY,
     HANDLER_OPENING_HAND_BATTLEFIELD, LandPlayScope, LibraryTopScope, LibraryTopVisibility,
     StaticActionPermission, validate_static_permission,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 pub(crate) const REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: &str = "requires_complete_card_program";
 
@@ -1347,10 +1347,10 @@ fn verified_cast_condition_line<'a>(
 /// accepting a dropped rider just because its remaining query still parses.
 fn verify_public_cast_threshold(
     text: &str,
-    condition: &_np_rules_native::game::artifacts::quantity::PublicCondition,
+    condition: &np_card_program::artifacts::quantity::PublicCondition,
     flash: bool,
 ) -> LoweringResult<()> {
-    use _np_rules_native::game::artifacts::quantity::{PublicCondition, QueryDomain, TurnMetric};
+    use np_card_program::artifacts::quantity::{PublicCondition, QueryDomain, TurnMetric};
     let invalid = || LoweringError::native("public cast predicate differs from its printed clause");
     let PublicCondition::QuantityAtLeast { quantity, minimum, .. } = condition else {
         return Err(invalid());
@@ -1400,8 +1400,8 @@ fn lower_controlled_subtype_graveyard_cast(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::{ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::quantity::{
         ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     };
     let invalid = || LoweringError::native("graveyard cast subtype differs from its source clause");
@@ -6961,7 +6961,7 @@ mod tests {
 
     #[test]
     fn captured_spell_grant_predicates_accept_only_neutral_subtype_defaults() {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             cast_permissions::CascadeGrant, static_payment::StaticCastPaymentGrant,
         };
         use std::path::Path;
@@ -7131,7 +7131,7 @@ Whenever you cast a spell, you lose life equal to its mana value."##,
             }),
         );
         assert!(matches!(cascade_grants::lower(&ctx, &ability).unwrap(),
-            Some(AbilityKind::CascadeGrant { rule: _np_rules_native::game::artifacts::cast_permissions::CascadeGrant::ColorlessHand {
+            Some(AbilityKind::CascadeGrant { rule: np_card_program::artifacts::cast_permissions::CascadeGrant::ColorlessHand {
                 minimum: 7, instances:2,
             }})));
         let mut bad = record.clone();
@@ -7162,7 +7162,7 @@ Whenever you cast a spell, you lose life equal to its mana value."##,
             }),
         );
         assert!(matches!(cascade_grants::lower(&ctx,&ability).unwrap(),
-            Some(AbilityKind::CascadeGrant { rule: _np_rules_native::game::artifacts::cast_permissions::CascadeGrant::FirstFromExile })));
+            Some(AbilityKind::CascadeGrant { rule: np_card_program::artifacts::cast_permissions::CascadeGrant::FirstFromExile })));
         ability.handlers[0]["grant"]["origin"] = json!("hand");
         assert!(cascade_grants::lower(&ctx,&ability).is_err());
     }

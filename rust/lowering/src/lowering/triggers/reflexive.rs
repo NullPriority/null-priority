@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::instruction_path::InstructionBranch;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::instructions::lower_instruction_with_groups;
@@ -320,14 +320,14 @@ fn lower_reflexive_sacrifice_damage(
     ctx: &LoweringContext<'_>, program: &Map<String, Value>, body: &[Value],
     targets: &[TargetRequirement], groups: &[TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
     use serde_json::json;
     let invalid = || err("paid creature damage requires its exact attack, sacrifice and reflexive target");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let [damage] = body else { return Err(invalid()) };
     let doubled = match damage.pointer("/amount/double_for_subtype") {
         Some(Value::Null) => None,
-        Some(value) if value.as_str() == Some("giant") => Some(_np_rules_native::game::artifacts::quantity::SacrificePowerSubtype::Giant),
+        Some(value) if value.as_str() == Some("giant") => Some(np_card_program::artifacts::quantity::SacrificePowerSubtype::Giant),
         _ => return Err(invalid()),
     };
     let condition = json!({"field":"card","op":"eq","value":"$source.ref"});
@@ -364,7 +364,7 @@ fn lower_energy_attacking_subtype(
     ctx: &LoweringContext<'_>, program: &Map<String, Value>,
     targets: &[TargetRequirement], groups: &[TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::{CounterKind, CounterKeyword};
+    use np_card_program::artifacts::instruction::{CounterKind, CounterKeyword};
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("missing attack energy source"))?;
@@ -403,10 +403,11 @@ fn lower_energy_attacking_subtype(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::instruction::MultiTargetCounterAmount;
-    use _np_rules_native::game::artifacts::{ControllerRelation, CounterKind, ObjectPredicate};
-    use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::instruction::MultiTargetCounterAmount;
+    use np_card_program::artifacts::{ControllerRelation, CounterKind, ObjectPredicate};
+    use np_game_types::object::ExileLinkLifetime;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     fn make_ctx_data(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
@@ -622,10 +623,10 @@ mod tests {
                         amount: 2,
                     },
                     Operation::LifeBatch {
-                        batch: _np_rules_native::game::artifacts::recipient::LifeBatch {
-                            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(2),
+                        batch: np_card_program::artifacts::recipient::LifeBatch {
+                            amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(2),
                             losers: RecipientRef::AnnouncedTarget { slot: 0 },
-                            gain: _np_rules_native::game::artifacts::recipient::CompanionGain::None,
+                            gain: np_card_program::artifacts::recipient::CompanionGain::None,
                         },
                     },
                 ],
@@ -765,7 +766,7 @@ mod tests {
                 && targets == &vec![TargetRequirement::Object {
                     predicate: ObjectPredicate {
                         zones: vec![Zone::Battlefield],
-                        types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                        types_any: vec![np_card_program::artifacts::CardType::Creature],
                         controller: ControllerRelation::Opponent,
                         ..ObjectPredicate::default()
                     }

@@ -18,20 +18,20 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::lower_modifier_keywords;
 
-use _np_rules_native::game::artifacts::{AbilityKind, Keyword};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, Keyword};
+use np_card_program::artifacts::continuous::{
     AttachedFormChange, ContinuousModifier, ControlChange, GrantedAbility,
     QualifiedContinuousModifier, RecipientBinding, RecipientQuantityKind,
     RecipientQuantityModifier,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QuantityModifier,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_ATTACHED_FIXED, CAP_DECLARATION_TYPED, CAP_QUALIFIED_ATTACHED, EVENT_EVALUATE,
@@ -146,7 +146,7 @@ pub(super) fn fragment_kinds(fragments: &[Value]) -> Vec<String> {
 /// order, capitalizing each word (including after apostrophes and hyphens).
 /// Compare every entry before replacing that expansion with the Layer 4 flag.
 fn is_complete_creature_type_addition(operation: &Value) -> bool {
-    use _np_rules_native::game::effects::CREATURE_SUBTYPES;
+    use np_card_program::vocabulary::CREATURE_SUBTYPES;
     let Some(values) = operation.get("values").and_then(Value::as_array) else {
         return false;
     };
@@ -827,7 +827,7 @@ pub(crate) fn lower_attached_untap_pair(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<(AbilityKind, AbilityKind)> {
-    use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+    use np_card_program::artifacts::{UntapStepRule, UntapStepRuleKind};
     use serde_json::json;
 
     let invalid = || LoweringError::native("unsupported attached untap restraint pair");
@@ -929,7 +929,7 @@ pub(super) fn lower_type_replacement_grant(
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::json;
     let bad = || LoweringError::native("unsupported type-replacement grant");
     let map = require_handler(handler, "continuous.characteristics.type-replacement-grant.v2",
@@ -1147,7 +1147,7 @@ pub(super) fn lower_relationship_grant(
     let removal = has_exact_keys(removal, &["field","op","values"], "remove creature types")?;
     let names = removal["values"].as_array().ok_or_else(invalid)?;
     if removal["field"] != "subtypes"
-        || !_np_rules_native::game::effects::complete_creature_subtype_sequence(
+        || !np_card_program::vocabulary::complete_creature_subtype_sequence(
             names.iter().map(|name| name.as_str().unwrap_or_default()))
     { return Err(invalid()); }
     predicate.legendary = Some(false);
@@ -1863,7 +1863,7 @@ mod tests {
 
     #[test]
     fn attached_step_restraint_requires_its_exact_companion_and_scope() {
-        use _np_rules_native::game::artifacts::UntapStepRuleKind;
+        use np_card_program::artifacts::UntapStepRuleKind;
         let (rec, prog) = test_record_and_program("Artifact — Equipment", "");
         let ctx = LoweringContext::new(&rec, &prog, 6);
         let mut ability = ctrl_ability(&[
@@ -1990,7 +1990,7 @@ mod tests {
 
     #[test]
     fn expanded_creature_types_preserve_attached_bonuses_and_reject_near_misses() {
-        use _np_rules_native::game::effects::CREATURE_SUBTYPES;
+        use np_card_program::vocabulary::CREATURE_SUBTYPES;
         let names: Vec<String> = CREATURE_SUBTYPES.iter().map(|name| {
             let mut result = String::new();
             for word in name.split_inclusive(|c: char| !c.is_ascii_alphabetic()) {
@@ -2047,7 +2047,7 @@ mod tests {
 
     #[test]
     fn attached_name_and_controller_life_preserve_the_full_form() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let (rec, prog) = test_record_and_program("Enchantment — Aura", "Enchant creature");
         let ctx = LoweringContext::new(&rec, &prog, 6);
         let mut ability = ctrl_ability(&[CAP_ATTACHED_FIXED, "continuous.attached.fixed_name_setting",
@@ -2106,7 +2106,7 @@ mod tests {
                 RecipientBinding::EnchantedPlayerCreatures { .. }) && modifier.modifier.power == -1));
         handler["target"]["opponent"] = json!(true);
         assert!(lower_relationship_grant(&ctx,&ability,&handler,id).is_err());
-        assert!(!_np_rules_native::game::effects::complete_creature_subtype_sequence(
+        assert!(!np_card_program::vocabulary::complete_creature_subtype_sequence(
             ["Advisor", "Zubera"].into_iter()));
     }
 

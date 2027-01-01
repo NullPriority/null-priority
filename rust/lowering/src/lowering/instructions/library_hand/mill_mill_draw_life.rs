@@ -20,9 +20,9 @@ use crate::lowering::context::{
     LoweringResult, err, exact_str, exact_u16, exact_u32,
     require_exact_keys_in_label as require_exact_keys,
 };
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{LibraryInstruction, MillPlayer};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -800,8 +800,8 @@ pub(crate) fn lower_mill_w8(
                     if let MillPlayer::Target { slot } = player {
                         return Ok(MillDrawLifeOutcome::Lowered(Operation::Library {
                             instruction: LibraryInstruction::MillAmount {
-                                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
-                                    _np_rules_native::game::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
+                                amount: np_card_program::artifacts::quantity::AmountExpr::Captured(
+                                    np_card_program::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
                                         slot,
                                     },
                                 ),
@@ -1165,9 +1165,9 @@ mod tests {
             }) => {
                 assert_eq!(
                     amount,
-                    _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                    np_card_program::artifacts::quantity::AmountExpr::FractionOfSubject {
                         divisor: 2,
-                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Up,
+                        rounding: np_card_program::artifacts::quantity::RoundingMode::Up,
                     }
                 );
                 assert_eq!(player, MillPlayer::Target { slot: 0 });
@@ -1193,13 +1193,13 @@ mod tests {
             }) => {
                 assert_eq!(
                     amount,
-                    _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery {
-                        quantity: _np_rules_native::game::artifacts::quantity::QueryQuantity {
-                            domain: _np_rules_native::game::artifacts::quantity::QueryDomain::ControllerLifeTotal,
-                            predicate: _np_rules_native::game::artifacts::object_predicate::ObjectPredicate::default(),
-                            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                    np_card_program::artifacts::quantity::AmountExpr::PublicQuery {
+                        quantity: np_card_program::artifacts::quantity::QueryQuantity {
+                            domain: np_card_program::artifacts::quantity::QueryDomain::ControllerLifeTotal,
+                            predicate: np_card_program::artifacts::object_predicate::ObjectPredicate::default(),
+                            reduction: np_card_program::artifacts::quantity::QueryReduction::Count,
                         },
-                        read: _np_rules_native::game::artifacts::quantity::ObjectRead::Current,
+                        read: np_card_program::artifacts::quantity::ObjectRead::Current,
                     }
                 );
                 assert_eq!(player, MillPlayer::Target { slot: 0 });
@@ -1223,8 +1223,8 @@ mod tests {
             }) => {
                 assert_eq!(
                     amount,
-                    _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
-                        _np_rules_native::game::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
+                    np_card_program::artifacts::quantity::AmountExpr::Captured(
+                        np_card_program::artifacts::quantity::BoundAmountRef::TargetPlayerGraveyardCount {
                             slot: 0,
                         },
                     )

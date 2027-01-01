@@ -1,5 +1,7 @@
 //! Bind legal source origins and their alternative base prices to issued offers.
 
+use crate::game::artifacts::CardDefinitionExt as _;
+use crate::game::effects::cast_permissions::StaticCastRuleSpecRuntime;
 use super::PriorityContext;
 use super::cast_costs::{can_pay_escape_graveyard_cost, validate_escape_graveyard_cost};
 use crate::game::artifacts::cast_permissions::{

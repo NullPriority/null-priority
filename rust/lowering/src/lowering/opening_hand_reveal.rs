@@ -10,8 +10,8 @@
 
 use std::collections::BTreeSet;
 
-use _np_rules_native::game::artifacts::{Operation, TokenDefinition};
-use _np_rules_native::game::effects::opening_hand_reveal::{
+use np_card_program::artifacts::{Operation, TokenDefinition};
+use np_card_program::permission_spec::opening_hand_reveal::{
     CAP_OPENING_HAND_REVEAL, HANDLER_OPENING_HAND_REVEAL, OpeningRevealTiming,
 };
 use serde_json::Value;

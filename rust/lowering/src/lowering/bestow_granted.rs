@@ -6,7 +6,7 @@
 //! unrepresented shape (Role-token creation, Licid transform-to-Aura, and
 //! unsupported `granted_activated` / `granted_triggered` payment extensions).
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardDefinition, CastPermission, GrantedAbility, ManaColor,
 };
 use serde_json::{Map, Value};

@@ -1,16 +1,9 @@
 //! Per-incarnation battlefield designation installed by an actual entry choice.
 
 use crate::game::artifacts::{CardDefinition, EntryRule, ManaColor};
-use serde::{Deserialize, Serialize};
-
 use super::{Card, ObjectRef, SeatId, State, StateError, Zone};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SiegeMode {
-    Khans,
-    Dragons,
-}
+pub use np_game_types::object::SiegeMode;
 
 const MAX_CREATURE_TYPE_LEN: usize = 256;
 

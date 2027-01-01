@@ -16,10 +16,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
+use np_card_program::artifacts::{
     CardType, LibraryCardFilter, LibraryInstruction, LibrarySearchDestination, LibrarySelection,
     ManaColor,
 };

@@ -1,15 +1,15 @@
 //! Closed damage and life effects whose recipients are selected as a set.
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::action_targets::{
     TargetCount, TargetGroup, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryReduction, RoundingMode,
 };
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, DamageBatch, LifeBatch};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::recipient::{CompanionGain, DamageBatch, LifeBatch};
+use np_card_program::artifacts::{
     ControllerRelation, ObjectPredicate, Operation, RecipientRef,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 use super::super::helpers::{
@@ -176,7 +176,7 @@ pub(super) fn lower_optional_entrant_damage(
     map: &Map<String, Value>,
     source: &Map<String, Value>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
     let ability = require_ability(ctx)?;
     if ctx.schema_version < 6
         || !is_event_zone(ctx, "permanent.enter", "battlefield")
@@ -274,7 +274,7 @@ pub(super) fn lower_upkeep_treasure_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, quantity::AmountArithmetic};
+    use np_card_program::artifacts::{CardType, quantity::AmountArithmetic};
     let ability = require_ability(ctx)?;
     require_exact_keys(map, &["op", "source", "target", "amount"])?;
     if ctx.schema_version < 6
@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn selected_player_gain_distinguishes_fixed_and_live_maximum_amounts() {
         let group = TargetGroup::new(
-            _np_rules_native::game::artifacts::action_targets::TargetGroupId(0),
+            np_card_program::artifacts::action_targets::TargetGroupId(0),
             TargetRequirement::Player,
             TargetCount::AnyNumber { minimum: 0 },
         );
@@ -714,10 +714,10 @@ pub(in crate::lowering) fn attacking_creature_drain_target(ctx: &LoweringContext
 pub(in crate::lowering::instructions) fn lower_attacking_creature_drain(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     map: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
-    use _np_rules_native::game::artifacts::{
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    _derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
+    use np_card_program::artifacts::{
         CardType, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
         object_predicate::{CombatStateFilter, ControllerRelation},
         quantity::{AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction},
@@ -737,7 +737,7 @@ pub(in crate::lowering::instructions) fn lower_attacking_creature_drain(
         quantity: QueryQuantity {
             domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
             predicate: ObjectPredicate {
-                zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                zones: vec![np_game_types::object::Zone::Battlefield],
                 types_all: vec![CardType::Creature], controller: ControllerRelation::ContextController,
                 combat_state: Some(CombatStateFilter::Attacking), ..Default::default()
             },
@@ -756,7 +756,7 @@ pub(in crate::lowering::instructions) fn lower_attacking_creature_drain(
 pub(super) fn is_exact_auras_dealer_repeat(
     ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR, map: &Map<String, Value>,
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::DamageDealtFilter;
+    use np_card_program::artifacts::DamageDealtFilter;
     use serde_json::json;
     if ability.event != "damage.dealt" || !map.contains_key("enchanted_combat_dealer") { return Ok(false); }
     let type_line = ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str());
@@ -869,7 +869,7 @@ fn chosen_source_reflection_requires_the_exact_controller_aftermath() {
         super::lower_choose_damage_source(&ctx, ability.effects[0].as_object().unwrap(), &[], &mut vec![])
     };
     assert!(matches!(lower(&ability).unwrap(), Operation::ChooseDamageSource {
-        outcome: _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::ReflectNextToSourceController, ..
+        outcome: np_card_program::artifacts::instruction::ChooseDamageSourceOutcome::ReflectNextToSourceController, ..
     }));
     ability.effects[0]["shield"]["aftermath"][0]["per_prevented"] = json!(2);
     assert!(lower(&ability).is_err());

@@ -7,8 +7,8 @@ use crate::lowering::context::{
 };
 use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{LandManaPotentialScope, ManaOutput};
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost};
+use np_card_program::artifacts::activation::{LandManaPotentialScope, ManaOutput};
+use np_card_program::artifacts::{ManaColor, ManaCost};
 
 use super::catalog::{COLOR_KEYS, SourceMeta, mana_is_nonzero, parse_handler_envelope};
 

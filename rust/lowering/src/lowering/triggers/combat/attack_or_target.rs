@@ -2,8 +2,8 @@
 
 use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+use np_card_program::event_spec::{
     AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
 };
 use serde_json::json;
@@ -85,7 +85,7 @@ pub(crate) fn lower_self_attack_or_spell_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::events::{BecameTargetSubject, StackKindFilter};
+    use np_card_program::event_spec::{BecameTargetSubject, StackKindFilter};
 
     #[test]
     fn combined_self_attack_and_spell_target_keeps_both_committed_branches() {

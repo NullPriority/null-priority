@@ -6,6 +6,7 @@ mod cast_costs;
 mod cast_offers;
 mod convoke;
 pub(crate) mod colored_life;
+use crate::game::artifacts::CardDefinitionExt as _;
 use cast_offers::append_cast_offers;
 mod cast_paths;
 mod fixed_alternate;

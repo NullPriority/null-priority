@@ -3,12 +3,12 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::{
     CommittedSacrificeSpec, ManaColor, SacrificeDomain, SacrificeFollowup, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::predicates::lower_object_predicate_ext;
@@ -244,8 +244,8 @@ fn parse_followup(
             )?;
             if pred.types_any
                 != vec![
-                    _np_rules_native::game::artifacts::CardType::Creature,
-                    _np_rules_native::game::artifacts::CardType::Land,
+                    np_card_program::artifacts::CardType::Creature,
+                    np_card_program::artifacts::CardType::Land,
                 ]
             {
                 return Err(err(

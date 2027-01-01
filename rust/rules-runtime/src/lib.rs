@@ -5,8 +5,8 @@
 //!   standalone `np_native` runner binary.
 //! - **Consumers**: `np-lowering`, `np-python`, `null-priority-game-api`, and optionally
 //!   `np-browser-rules` (`projection` feature).
-//! - **Permitted dependencies**: Optional workspace deps `ring`, `serde`, and `serde_json`
-//!   behind `native-game` (no PyO3, server, HTTP, or UI dependencies).
+//! - **Permitted dependencies**: The pure `np-mana` solver and optional `np-game-types`,
+//!   `ring`, `serde`, and `serde_json` behind `native-game` (no PyO3, server, HTTP, or UI dependencies).
 //! - **Public entry points**: `_np_rules_native::game`, `command`, `canonical_wire`,
 //!   `continuous_layers`, `variable_counter_allocation`, and `bin/np_native.rs` (`np_native`).
 //! - **Invariants**: Deterministic server-authoritative rules evaluation, exact replay/state
@@ -14,12 +14,11 @@
 //! - **Exact focused tests**: `cargo test -p np-rules-native --lib` and targeted
 //!   `cargo test -p np-rules-native --test <game_*|...>`.
 //! - **Compatibility contracts**: Pure Rust 2024 edition targeting MSRV 1.101; `rlib`-only
-//!   with zero `pyo3` dependency; `native-game` feature gates `ring`/`serde`/`serde_json`.
+//!   with zero `pyo3` dependency; `native-game` feature gates `np-game-types`/`ring`/`serde`/`serde_json`.
 //!
 //! All PyO3 bindings and the `_np_rules_native` extension module are owned by
-//! the sibling `np-python` crate (`rust/python`). The pre-split module
-//! registration manifest for the 225 Python-only modules and `python_game`
-//! All 263 Python-only/helper modules and 47 mixed PyO3 bridges now live in `rust/python/src/`.
+//! the sibling `np-python` crate (`rust/python`). Pure mana algorithms live in
+//! `np-mana` and are reexported here for existing callers.
 
 #![recursion_limit = "256"]
 pub mod affected_permanents;
@@ -57,14 +56,13 @@ pub mod hybrid_warp;
 pub mod layer_order;
 pub mod linked_emblem_play;
 pub mod locked_effects;
-pub mod mana_search;
-pub mod mana_solver;
+// Preserve the existing public module paths while the solver compiles independently.
+pub use np_mana::{mana_search, mana_solver, ordered_mana, triggered_mana_variants};
 pub mod named_counter_activation_x;
 pub mod navigator_search;
 pub mod object_query;
 pub mod observer_interest;
 pub mod opponents_attacked;
-pub mod ordered_mana;
 pub mod owner_bottom_batch;
 pub mod paired_kicker;
 pub mod priority;
@@ -76,7 +74,6 @@ pub mod state_based;
 pub mod stun_removal_permission;
 pub mod target_matching;
 pub mod time_travel;
-pub mod triggered_mana_variants;
 pub mod turn_retained_color;
 pub mod type_cast_grant;
 

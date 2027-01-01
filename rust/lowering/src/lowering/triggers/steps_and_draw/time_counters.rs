@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::action_targets::TargetRequirement;
 
 use crate::lowering::context::{LoweringContext, LoweringResult};
 use crate::lowering::instructions::counters_tokens::placement_s01_remaining::{

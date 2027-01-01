@@ -1,7 +1,7 @@
 //! Printed Ripple closure for its native self-cast trigger.
 
 use super::{AbilityDefinition, AbilityIR, CardRecord};
-use _np_rules_native::game::artifacts::instruction::TopLibraryCast;
+use np_card_program::artifacts::instruction::TopLibraryCast;
 
 pub(super) fn printed_ripple_four(
     record: &CardRecord,

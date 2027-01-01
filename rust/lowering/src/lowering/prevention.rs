@@ -9,16 +9,16 @@
 mod attached;
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     CounterKind, DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
     DamageRedirectionDestination, DamageRedirectionScope, Operation, ShieldAftermath,
 };
-use _np_rules_native::game::artifacts::prevention_scope::{
+use np_card_program::artifacts::prevention_scope::{
     DamagePreventionScope, ScopeControllerRelation, ScopeObjectRef, ScopeTargetKind,
 };
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{ManaColor, TokenDefinition};
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{ManaColor, TokenDefinition};
 
 use super::context::{LoweringContext, LoweringResult, err};
 
@@ -1146,8 +1146,8 @@ fn shared_color_shield_requires_the_actual_announced_creature_anchor() {
 fn lower_shared_color_creature_shield(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     let amount = map.get("amount").and_then(Value::as_i64).and_then(|value| i32::try_from(value).ok())
         .filter(|&amount| amount > 0).ok_or_else(|| err("shared-color shields require a fixed positive amount"))?;
     if !ctx.current_ability.is_some_and(|ability| ability.event == "activate" && ability.active_zone == "battlefield"

@@ -11,13 +11,13 @@ use super::{
     get_predicate_parts, is_default_declaration_predicate, is_default_except,
     lower_declaration_object_predicate, self_declaration_ability, validate_restriction,
 };
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::PublicCondition;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
 
 pub(crate) const TEMPLATE_GLOBAL_SOURCE_CONTROLLER_ATTACK: &str =
     "global-source-controller-attack-v1";
@@ -558,9 +558,9 @@ pub(crate) fn lower_matching_companion_minimum(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::ManaColor;
-    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
-    use _np_rules_native::game::artifacts::Keyword;
+    use np_card_program::artifacts::ManaColor;
+    use np_card_program::artifacts::object_predicate::PowerBound;
+    use np_card_program::artifacts::Keyword;
     use serde_json::json;
 
     use crate::lowering::context::LoweringContext;

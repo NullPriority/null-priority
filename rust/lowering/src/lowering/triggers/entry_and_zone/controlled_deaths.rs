@@ -5,10 +5,10 @@ use super::super::common::{
 };
 use super::super::{COVERAGE_BATCH, COVERAGE_INTERVENING, COVERAGE_MULTI_EVENT};
 use crate::lowering::{context::LoweringResult, input::AbilityIR};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, ControllerRelation, ObjectPredicate,
 };
-use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
 use serde_json::json;
 
 pub(super) fn lower(v: u16, ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {

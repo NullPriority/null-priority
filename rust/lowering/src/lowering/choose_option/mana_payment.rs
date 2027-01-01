@@ -3,18 +3,18 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, err};
 
 pub(crate) fn energy_reanimation_group(
     ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
-) -> Option<_np_rules_native::game::artifacts::TargetGroup> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, TargetGroup};
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::state::Zone;
+) -> Option<np_card_program::artifacts::TargetGroup> {
+    use np_card_program::artifacts::{CardType, ObjectPredicate, TargetGroup};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_game_types::object::Zone;
     use serde_json::json;
     (ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
         && ability.modes.is_empty()
@@ -38,8 +38,8 @@ pub(crate) fn energy_reanimation_group(
 pub(crate) fn lower_target_value_energy_reanimation(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::RecipientRef;
-    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
+    use np_card_program::artifacts::RecipientRef;
+    use np_card_program::artifacts::instruction::OptionalPaymentCost;
 
     if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
         || ctx.current_instruction_index != Some(1) || !ctx.current_ability.is_some_and(|ability| {
@@ -58,10 +58,10 @@ pub(crate) fn lower_target_value_energy_reanimation(
 pub(crate) fn lower_target_value_energy_control(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, RecipientRef};
-    use _np_rules_native::game::artifacts::instruction::OptionalPaymentCost;
-    use _np_rules_native::game::layers::Duration;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate, RecipientRef};
+    use np_card_program::artifacts::instruction::OptionalPaymentCost;
+    use np_card_program::layer_spec::Duration;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     let invalid = || err("target-value energy needs its exact target domain and preceding energy gain");

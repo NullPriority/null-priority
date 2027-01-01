@@ -27,18 +27,18 @@ pub(crate) mod skip;
 pub(crate) mod turn_control;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, OptionalPaymentCost, RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::{
+use np_card_program::artifacts::instruction_path::{
     EffectCondition,
     InstructionBranch,
     MAX_CHILD_DEPTH,
 };
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{LibraryInstruction, ObjectPredicate, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{LibraryInstruction, ObjectPredicate, TokenDefinition};
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringError,
@@ -109,7 +109,7 @@ pub(super) fn lower_choose_objects_with_w7(
             return Err(invalid());
         }
         return Ok(Operation::DrawByPublicCount { quantity:
-            _np_rules_native::game::artifacts::instruction::PublicDrawCount::ControllerToughnessThresholds });
+            np_card_program::artifacts::instruction::PublicDrawCount::ControllerToughnessThresholds });
     }
     match super::super::choose_option::lower_controlled_return(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
@@ -172,7 +172,7 @@ pub(super) fn lower_unblocked_optional_draw(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+    use np_card_program::artifacts::recipient::OptionalControlled;
     if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !targets.is_empty()
         || !ctx.current_ability.is_some_and(|ability| {
             crate::lowering::triggers::combat::unblocked::is_legacy_unblocked_optional_draw(ability)
@@ -250,8 +250,8 @@ pub(super) fn lower_offer_optional_effect(
 
     let land_target = matches!(targets, [TargetRequirement::Object { predicate }]
         if predicate.zones == [Zone::Battlefield]
-            && (predicate.types_any == [_np_rules_native::game::artifacts::CardType::Land]
-                || predicate.types_all == [_np_rules_native::game::artifacts::CardType::Land]));
+            && (predicate.types_any == [np_card_program::artifacts::CardType::Land]
+                || predicate.types_all == [np_card_program::artifacts::CardType::Land]));
     let sacrifice_land = land_target && is_event_zone(ctx, "activate", "battlefield")
         && ctx.has_capability("activation.source_zone_change.fixed")
         && ctx.current_ability.and_then(|ab| ab.cost_schema.as_ref()).is_some_and(|cost|
@@ -381,7 +381,7 @@ pub(super) fn lower_offer_optional_effect(
         && ctx.instruction_child_depth == 0 && ctx.current_mode.is_none()
         && children[0].get("op").and_then(Value::as_str) == Some("search")
     {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             LandPlacement, LandSearch, LandSelector, LibrarySelection,
         };
         let ability = require_ability(ctx)?;
@@ -417,7 +417,7 @@ pub(super) fn lower_offer_optional_effect(
         });
     }
     if children.iter().any(|node| node.get("self_death_exile_reflexive").is_some()) {
-        use _np_rules_native::game::artifacts::instruction::DeathExileResult;
+        use np_card_program::artifacts::instruction::DeathExileResult;
         let fail = || err("self-death exile requires one untargeted may and an exact deferred target schema");
         if ctx.schema_version < 6 || !targets.is_empty() || has_schema_version
             || ctx.current_instruction_index != Some(0) || ctx.instruction_child_depth != 0
@@ -521,8 +521,8 @@ pub(super) fn lower_offer_draw(
             ])
             || !matches!(
                 crate::lowering::triggers::lower_trigger(ctx, ability)?,
-                Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                    event: _np_rules_native::game::artifacts::TriggerEvent::DamageDealtFiltered {
+                Some(np_card_program::artifacts::AbilityKind::Triggered {
+                    event: np_card_program::artifacts::TriggerEvent::DamageDealtFiltered {
                         filter, batch: false, limit: None, intervening: None,
                     }
                 }) if filter.combat_dealer_characteristics().is_some()
@@ -722,7 +722,7 @@ pub(super) fn lower_conditional_with_groups(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    target_groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.current_ability.is_some_and(|ability|
@@ -734,7 +734,7 @@ pub(super) fn lower_conditional_with_groups(
         return outcome::lower_upkeep_monarch_target_group_mill(ctx, map, targets, target_groups);
     }
     if let Some(version) = map.get("entrant_power_branch_version") {
-        use _np_rules_native::game::artifacts::instruction::EntrantPowerEffect;
+        use np_card_program::artifacts::instruction::EntrantPowerEffect;
         let fail = || err("entrant power branch requires its exact creature trigger, role and result");
         let ability = require_ability(ctx)?;
         if ctx.schema_version < 6 || !is_event_zone(ctx, "creature.enter", "battlefield")
@@ -831,7 +831,7 @@ fn lower_conditional_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    target_groups: &[np_card_program::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("attack_counter_hand_win") {
@@ -1269,17 +1269,17 @@ fn lower_counter_stack_target_base(
         require_exact_keys(map, &["op", "stack", "counter_destination"])?;
         match raw_dest.as_str() {
             Some("graveyard") => {
-                _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard
+                np_card_program::artifacts::instruction::CounterTargetDestination::Graveyard
             }
-            Some("exile") => _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Exile,
+            Some("exile") => np_card_program::artifacts::instruction::CounterTargetDestination::Exile,
             Some("owner_hand") => {
-                _np_rules_native::game::artifacts::instruction::CounterTargetDestination::OwnerHand
+                np_card_program::artifacts::instruction::CounterTargetDestination::OwnerHand
             }
             Some("library_top") => {
-                _np_rules_native::game::artifacts::instruction::CounterTargetDestination::OwnerLibraryTop
+                np_card_program::artifacts::instruction::CounterTargetDestination::OwnerLibraryTop
             }
             Some("library_bottom") => {
-                _np_rules_native::game::artifacts::instruction::CounterTargetDestination::OwnerLibraryBottom
+                np_card_program::artifacts::instruction::CounterTargetDestination::OwnerLibraryBottom
             }
             other => {
                 return Err(err(format!(
@@ -1290,7 +1290,7 @@ fn lower_counter_stack_target_base(
         }
     } else {
         require_exact_keys(map, &["op", "stack"])?;
-        _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard
+        np_card_program::artifacts::instruction::CounterTargetDestination::Graveyard
     };
     if !is_spell_source(ctx)
         || str_field(map, "stack") != Some("$target.0")
@@ -1318,9 +1318,9 @@ fn lower_counter_payment_result(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterPaymentResult;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-    use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
+    use np_card_program::artifacts::instruction::CounterPaymentResult;
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
 
     let fail = || err("counter payment requires its exact price, stack binding and result");
     if !is_spell_source(ctx) || ctx.schema_version < 6 || ctx.instruction_child_depth != 0
@@ -1500,7 +1500,7 @@ pub(super) fn lower_counter_unless_pay(
     if map.get("schema_version").and_then(as_u16) == Some(2)
         && map.get("cost").and_then(|price| price.get("GENERIC")).is_some_and(Value::is_object)
     {
-        use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
         let mut expected = serde_json::json!({
             "op": "counter_unless_pay", "schema_version": 2, "stack": "$target.0",
             "player": "$target.current_controller.0",
@@ -1880,7 +1880,7 @@ pub(super) fn lower_optional_mana_payment(
         {
             return Err(err("mana cumulative upkeep requires its exact upkeep choice and source"));
         }
-        return Ok(Operation::CumulativeUpkeepAddMana {color:_np_rules_native::game::artifacts::ManaColor::Red});
+        return Ok(Operation::CumulativeUpkeepAddMana {color:np_card_program::artifacts::ManaColor::Red});
     }
     if map.contains_key("cumulative_payment") {
         return lower_cumulative_object_payment(ctx, map, targets);
@@ -1936,8 +1936,8 @@ pub(super) fn lower_optional_mana_payment(
         }).as_object() == Some(map)
     {
         return Ok(Operation::OfferOptionalManaPayment {
-            payer: _np_rules_native::game::artifacts::RecipientRef::TargetController { slot: 0 },
-            price: _np_rules_native::game::artifacts::ManaCost { generic: 2, colored: [0; 6] },
+            payer: np_card_program::artifacts::RecipientRef::TargetController { slot: 0 },
+            price: np_card_program::artifacts::ManaCost { generic: 2, colored: [0; 6] },
             then_body: vec![],
             else_body: vec![Operation::ChangeSingleSpellTarget],
         });
@@ -2021,7 +2021,7 @@ fn lower_life_gain_draw_payment(
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use serde_json::json;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
     let ability = require_ability(ctx)?;
     if !exact_payment_frame(ctx, map)
@@ -2105,8 +2105,8 @@ fn lower_decline_only_nonmana_payment(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
     use crate::lowering::predicates::lower_object_predicate_ext;
 
     require_exact_keys(map, &["op", "player", "payment", "effects", "declined_effects", "schema_version"])?;
@@ -2170,7 +2170,7 @@ fn lower_decline_only_nonmana_payment(
     Ok(operation)
 }
 
-fn fixed_optional_mana_price(map: &Map<String, Value>) -> LoweringResult<_np_rules_native::game::artifacts::ManaCost> {
+fn fixed_optional_mana_price(map: &Map<String, Value>) -> LoweringResult<np_card_program::artifacts::ManaCost> {
     let payment = map["payment"].as_object().ok_or_else(|| err("expected a mana payment object"))?;
     require_exact_keys(payment, &["kind", "amount", "predicate", "requirements", "schema_version"])?;
     if str_field(payment, "kind") != Some("mana")
@@ -2228,8 +2228,8 @@ fn lower_life_gain_counter_payment(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::CounterKind;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::CounterKind;
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
     use crate::lowering::targets::is_creature_target_list;
 
     require_exact_keys(map, &["op","player","payment","cost","effects","schema_version",
@@ -2269,7 +2269,7 @@ fn lower_cast_player_sacrifice_unless_pay(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
+    use np_card_program::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
     use crate::lowering::predicates::lower_object_predicate_ext;
 
     require_exact_keys(map, &["op", "player", "payment", "cost", "effects", "declined_effects", "schema_version"])?;
@@ -2756,7 +2756,7 @@ fn lower_commander_learn(map: &Map<String, Value>) -> LoweringResult<Operation> 
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         EffectiveStat, NumericComparison, PublicCondition,
     };
     use serde_json::json;
@@ -2841,8 +2841,8 @@ mod tests {
             ability.event_condition = Some(json!({"all":clauses}));
             let ctx = LoweringContext::new(&record, &fixture_program, 6);
             assert!(matches!(crate::lowering::triggers::lower_trigger(&ctx, ability).unwrap(),
-                Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                    event: _np_rules_native::game::artifacts::TriggerEvent::DamageDealtFiltered {
+                Some(np_card_program::artifacts::AbilityKind::Triggered {
+                    event: np_card_program::artifacts::TriggerEvent::DamageDealtFiltered {
                         filter, batch: false, limit: None, intervening: None,
                     },
                 }) if filter.combat_dealer_characteristics().is_some()));
@@ -3034,7 +3034,7 @@ mod tests {
 
     #[test]
     fn life_gain_payment_uses_committed_amount_and_announced_creature() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let mana = json!({"B":0,"C":0,"G":0,"GENERIC":1,"R":0,"U":0,"W":1});
         let effect = json!({
             "op":"offer_optional_mana_payment","player":"$controller","schema_version":2,
@@ -3124,7 +3124,7 @@ mod tests {
 
     #[test]
     fn announced_x_counter_binds_target_controller_and_rejects_changed_costs() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let node = json!({
             "op":"counter_unless_pay", "schema_version":2, "stack":"$target.0",
             "player":"$target.current_controller.0",
@@ -4014,7 +4014,7 @@ mod tests {
 
     #[test]
     fn sacrificed_land_keeps_two_search_actors_and_entry_modes_separate() {
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::CardType;
         let info = json!({"index":0,"kind":"target_controller_information","schema_version":1});
         let basic = json!({"op":"search", "count":{"minimum":1,"maximum":1},
             "destination":"battlefield", "selector":{"supertypes":["basic"],"types":["land"]},
@@ -4334,7 +4334,7 @@ mod tests {
 
     #[test]
     fn doubled_counter_payment_reads_the_chosen_spells_paid_x() {
-        use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
         let mut node = json!({"op":"counter_unless_pay","schema_version":2,
             "player":"$target.current_controller.0","stack":"$target.0",
             "cost":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,
@@ -4367,7 +4367,7 @@ mod tests {
 
     #[test]
     fn conditional_counter_requires_exact_x_controller_and_result_timing() {
-        use _np_rules_native::game::artifacts::instruction::CounterPaymentResult;
+        use np_card_program::artifacts::instruction::CounterPaymentResult;
         let x = json!({"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1});
         let mut node = json!({"op":"counter_unless_pay","schema_version":4,
             "player":"$target.current_controller.0","stack":"$target.0","counter_destination":"exile",

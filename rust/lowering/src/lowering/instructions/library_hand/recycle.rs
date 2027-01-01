@@ -4,9 +4,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 // [refactor] split from w8_graveyard_hand_ext
@@ -40,7 +40,7 @@ pub(crate) fn lower_opponent_land_prefix_to_graveyard(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::LibraryInstruction;
+    use np_card_program::artifacts::LibraryInstruction;
     use serde_json::json;
     let invalid = || err("unsupported land-prefix trigger or reveal boundary");
     let ab = ctx.current_ability.ok_or_else(invalid)?;

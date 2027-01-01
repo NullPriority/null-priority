@@ -1,8 +1,8 @@
 ---
 title: "Implement a card"
 status: "current"
-authoritative_source: "simctl card commands, compiler trust checks, and fixture workflow"
-verified: "2026-12-25"
+authoritative_source: "simctl card commands, Rust lowering and admission owners, and fixture workflow"
+verified: "2027-01-01"
 audience: "card implementation contributors"
 maintenance: "hand-maintained"
 ---
@@ -95,6 +95,65 @@ Verify the current implementation, its registration and a behavioral witness.
   through its [rules owner](../architecture/rules-kernel.md#responsibility)
   and compare the result with pinned rules and a focused regression.
 
+### Choose the missing Rust layer
+
+Use the first failing boundary to choose the edit. A new card usually belongs
+to an existing mechanic family; its printed name belongs in the pinned input
+and behavioral witness.
+
+| Observed gap | Edit and evidence |
+| --- | --- |
+| The Oracle clause remains a compiler residual. | Extend the existing Python grammar or template. Preserve the complete source span and a nearby unsupported wording. |
+| CardProgram compiles, but Rust lowering rejects an otherwise supported descriptor. | Extend the matching family in `rust/lowering/src/lowering/`. Check exact fields, capability dependencies, face identity and target pack version. Reuse the native descriptor. |
+| Lowering produces a descriptor that native admission rejects. | Trace the diagnostic through the checked projection façade, version checks and effect admission. Fix incomplete lowering first. A new semantic contract needs the extension review described below. |
+| An admitted native action produces the wrong result. | Follow the legal offer through payment, scheduler, effect and event owners. Add a real command regression with rejection, rollback and replay checks. |
+| The rule works, but audit or deck readiness fails. | Repair the existing source, capability, registration or evidence dependency. Preserve the gameplay owner. |
+
+The authored [CardProgram V2 schema](../../schemas/card-program-v2.schema.json)
+and native card pack schema versions are separate contracts. Rust lowering
+consumes captured CardProgram data and produces native descriptors. It does
+not parse Oracle prose during a game. Use the existing closed operation and
+enum vocabularies; adding a new compiler stage, schema version or extension
+interface follows the [semantic node extension guide](semantic-node.md).
+
+### Rust owner map
+
+Start at the row for the missing behavior and follow its existing tests.
+Paths identify ownership, not a second registration mechanism.
+
+| Concern | Authoring or descriptor owner | Execution or verification owner |
+| --- | --- | --- |
+| Captured card, face and ability data | [`lowering/input.rs`](../../rust/lowering/src/lowering/input.rs), [`card_header.rs`](../../rust/lowering/src/lowering/card_header.rs), [`context.rs`](../../rust/lowering/src/lowering/context.rs) | [`lowering/project.rs`](../../rust/lowering/src/lowering/project.rs) binds captures and reports projection results. |
+| Native program and schema admission | [`card-program/src/artifacts/`](../../rust/card-program/src/artifacts/) contains program, instruction, activation, cost and target descriptors. | [`artifacts/projection.rs`](../../rust/card-program/src/artifacts/projection.rs) exposes checked compiler entry points; [`validation.rs`](../../rust/card-program/src/artifacts/validation.rs) and [`admission/`](../../rust/card-program/src/admission/) enforce supported compositions. |
+| Resolving instructions | [`lowering/instructions.rs`](../../rust/lowering/src/lowering/instructions.rs) dispatches to mechanic families; `artifacts/instruction.rs` owns the typed vocabulary. | [`game/effects.rs`](../../rust/rules-runtime/src/game/effects.rs) and its family modules execute within the scheduler transaction through canonical [`game/events/`](../../rust/rules-runtime/src/game/events/) commit owners. |
+| Triggers | [`lowering/triggers/`](../../rust/lowering/src/lowering/triggers/), program `artifacts/trigger.rs` and [`event_spec/`](../../rust/card-program/src/event_spec/) | `game/events/subscriptions.rs`, `events/triggers.rs` and occurrence owners capture event facts; `game/scheduler/placement.rs` handles stack placement and ordering. |
+| Continuous characteristics | [`lowering/continuous.rs`](../../rust/lowering/src/lowering/continuous.rs) and its families, program `artifacts/continuous.rs` and [`layer_spec/`](../../rust/card-program/src/layer_spec/) | [`game/layers.rs`](../../rust/rules-runtime/src/game/layers.rs) and `layers/` own current and prospective characteristic evaluation. |
+| Costs and activated abilities | [`lowering/costs.rs`](../../rust/lowering/src/lowering/costs.rs), [`lowering/activations/`](../../rust/lowering/src/lowering/activations/), `artifacts/cost.rs`, `activation.rs` and `selected_cost.rs` | [`game/actions/`](../../rust/rules-runtime/src/game/actions/) separates offers, declarations and payment; `events/mana_production.rs` commits mana production. |
+| Targets and private selections | [`lowering/targets.rs`](../../rust/lowering/src/lowering/targets.rs), instruction families, `artifacts/action_targets.rs` and private-selection descriptors | `game/effects/private_selection.rs`, `scheduler/choices.rs`, `scheduler/replies.rs` and `game/view/` preserve legal domains, continuations and actor visibility. |
+| Shared primitives and pure mana search | [`rust/game-types/`](../../rust/game-types/), [`rust/mana/`](../../rust/mana/) | Their package tests protect shared types and algorithms. Gameplay legality, state mutation and event publication remain in the runtime. |
+| Combat and play permissions | [`combat_spec/`](../../rust/card-program/src/combat_spec/), [`permission_spec/`](../../rust/card-program/src/permission_spec/) and the matching lowering families | Runtime `game/combat/`, `game/actions/` and permission owners bind descriptors to current objects and game facts. |
+| Shared mechanic predicates | [`vocabulary/`](../../rust/card-program/src/vocabulary/) contains pure shape queries used by validation and execution. | Extend the existing mechanic owner; a predicate must not obtain live state or mutate a game. |
+| Mechanic and command evidence | Colocated program, lowering and runtime unit tests, plus existing [`scenario_support.rs`](../../rust/rules-runtime/tests/common/scenario_support.rs) helpers | [`rust/engine-conformance/`](../../rust/engine-conformance/) owns tests that combine lowering and live games. [`rust/rules-runtime/tests/`](../../rust/rules-runtime/tests/) exercises native scenarios; [`rust/game-api/tests/`](../../rust/game-api/tests/) covers application and record boundaries. |
+
+In this table, unqualified descriptor paths such as `artifacts/instruction.rs`
+refer to `rust/card-program/src/`. Live binding modules at
+`rust/rules-runtime/src/game/artifacts/` retain payment evidence and methods
+that need an actual game object; their compatibility reexports are not another
+descriptor authority. New compiler code imports `np_card_program` directly.
+
+For an existing supported mechanic, extend its lowering production and focused
+tests without changing execution. For a new ability contract, add its typed
+descriptor and pure admission checks in `np-card-program`, then implement its
+live behavior through the existing runtime owner. Keep shape tests in the
+program crate, source translation tests in lowering, and command/replay tests
+in the runtime. Use `np-engine-conformance` when one test must exercise both
+translation and a live game. Its opt-in compiler test-support helpers contain
+fixtures and read-only projection queries; they cannot depend on the runtime.
+
+Compiler diagnostics use `InspectionCatalog` or the checked projection façade.
+Playable games require the full `VerifiedPack` admission path. Do not replace
+that path with a raw registry, a synthetic fixture, or a second card registry.
+
 ## Prepare an ownership batch
 
 Every card—single-PR or campaign, regardless of provider or queue—follows the
@@ -162,6 +221,40 @@ copiable typed ability fragments. For a targeted token producer, use the
 existing player-target template so the selected player owns the tokens and
 supplies any applicable creation replacements.
 
+## Check a Rust mechanic change
+
+Use the pinned toolchain from the repository root. The
+[native build and profiling guide](../../rust/rules-runtime/README.md)
+owns profiles, build caches and receipts. During iteration, select the changed
+package and mechanic's test module. For example, a mana activation lowering
+change uses these focused checks:
+
+```powershell
+cargo test --locked -p np-lowering --no-default-features --features native-game --lib lowering::activations::mana
+if ($LASTEXITCODE) { throw "Mana lowering checks failed" }
+cargo test --locked -p np-card-program --lib artifacts::activation::tests
+if ($LASTEXITCODE) { throw "Activation descriptor checks failed" }
+cargo run --locked -p xtask -- arch
+if ($LASTEXITCODE) { throw "Rust dependency boundary checks failed" }
+```
+
+Replace the filters with the actual affected owner and confirm that tests ran.
+Then select the relevant scenario binary under `rust/rules-runtime/tests/`
+with `--test`, including `artifact_admission` when changing schema or admission.
+Run the affected game-api boundary when changing application or saved-record
+behavior. Run `cargo test --locked -p np-engine-conformance` after changes to
+compiler/runtime composition. `np-card-program`, `np-mana` and `np-game-types`
+require their own package tests when changed; testing a dependent package does
+not run their unit tests.
+
+Reuse an existing test builder and record the expected source-derived result
+before invoking the implementation. A new mechanic witness needs its exact
+positive shape, malformed or unsupported neighbor, version boundary, real legal
+action and unchanged state after rejection. Extend replay and visibility checks
+when the behavior crosses those boundaries. Use the
+[changed-file gate](../development/agent-workflow.md#verify-and-finalize) to find
+the additional consumers affected by the edit.
+
 ## Verify the native program for a residual
 
 Use the same CardProgram that supplies the trusted deck. Keep each
@@ -182,7 +275,7 @@ for each comparison.
 ```powershell
 $review = "local/native-evidence/" + [Guid]::NewGuid().ToString("N")
 $py = ".venv/Scripts/python.exe"
-& $py -B .agents/skills/native-migration/scripts/review_card_batch.py --db $env:MTG_CARD_DB --binary $native --binary-sha256 $nativeDigest --stock-extension-sha256 $stockDigest --profile commander_review --card "Unsummon" --output $review
+& $py -B .agents/skills/native-migration/scripts/review_card_batch.py --db $env:MTG_CARD_DB --binary $native --binary-sha256 $nativeDigest --stock-extension-sha256 $stockDigest --profile commander_review --pack-version 5 --card "Unsummon" --output $review
 if ($LASTEXITCODE) { throw "Check the failed phase in $review" }
 ```
 
@@ -205,6 +298,26 @@ Keep every required definition in the first run. Record the exact failed
 ability, missing sibling and responsible owner when a step rejects the
 input. A separate diagnostic subset can help isolate the cause. Preserve
 the original rejection and make no whole-card claim from the subset.
+
+For the Rust schema-6 projection path, `np_project` accepts captured card data
+as `.json` or `.jsonl`, or a directory of JSONL blocks. This copyable example
+uses an existing captured fixture. Replace the input with the complete captured
+program for the card under review and keep its source identity with the output:
+
+```powershell
+$projection = "local/native-evidence/project-" + [Guid]::NewGuid().ToString("N")
+cargo run --locked -p np-lowering --no-default-features --features native-game --bin np_project -- --input rust/lowering/src/lowering/project/fixtures/warping_wail_capture.json --output $projection --schema-version 6 --profile commander_review --threads 1 --check-groups
+if ($LASTEXITCODE) { throw "Inspect projection diagnostics in $projection" }
+```
+
+Read `summary.json`, `demand.json` and `refusal-reasons.json`, including blocked
+ability findings. A completed projection command can still report blocked cards.
+This diagnostic command does not emit a playable pack or execute a match. Pack
+emission additionally requires exact provenance, source slots, derivative
+definitions and self-load validation. The standalone
+[`verify_card_program_pack.py`](../../rust/migration/verify_card_program_pack.py)
+can compare projection output and, with an explicit pack and deck selection,
+run native deck admission. Preserve the runtime and replay checks below.
 
 - The inventory shows which operations can be translated. The production
   issuer checks source completeness and binds the profile, capabilities

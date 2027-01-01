@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
 use crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::{
@@ -136,9 +136,9 @@ pub(crate) fn lower_same_graveyard_exile_with_drain(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use np_card_program::artifacts::action_targets::TargetGroup;
     let expected = serde_json::json!({
         "op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":2,
         "followup":{"outcome":"drain_two_once","schema_version":1,"scope":"up_to_two_same_graveyard"}
@@ -190,8 +190,8 @@ pub(crate) fn lower_exile_public_graveyard_targets(
     if let Some(followup) = map.get("followup") {
         use crate::lowering::context::is_event_zone;
         use super::super::helpers::has_all_caps;
-        use _np_rules_native::game::artifacts::ObjectPredicate;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_game_types::object::Zone;
         use serde_json::json;
         let exact = json!({
             "op":OP,"cards":"$targets","maximum_targets":1,
@@ -403,9 +403,9 @@ mod tests {
     fn graveyard_food_requires_the_exact_one_target_followup() {
         use crate::lowering::context::LoweringContext;
         use crate::lowering::instructions::zone_moves::destruction::tests::make_ctx_data;
-        use _np_rules_native::game::artifacts::ObjectPredicate;
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
+        use np_game_types::object::Zone;
         let effect = serde_json::json!({
             "op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":1,
             "followup":{"outcome":"create_one_food","schema_version":1,"scope":"one"}
@@ -440,9 +440,9 @@ mod tests {
 
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, schema_version: u16) -> (CardRecord, CardProgram) {
@@ -718,7 +718,7 @@ mod tests {
             let base = LoweringContext::new(&record, &program, 6);
             let ctx = base.for_ability(&program.abilities[0]).unwrap();
             let mut groups = lower_target_groups(&ctx, &schema).unwrap();
-            let lower = |index: usize, groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup]| {
+            let lower = |index: usize, groups: &[np_card_program::artifacts::action_targets::TargetGroup]| {
                 lower_instruction_with_groups(&ctx.for_instruction(index), &program.abilities[0].effects[index],
                     &[], groups, &mut vec![])
             };

@@ -7,13 +7,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     ChosenCreatureTypeResult, CreatureTypeAmount, CreatureTypeChoiceEffect,
     CreatureTypeTargetSet, Operation, RecipientRef,
 };
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_i32,
@@ -1128,7 +1128,7 @@ mod tests {
     #[test]
     fn test_choose_creature_type_target0_requires_battlefield_creature() {
         use crate::lowering::input::{CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::ObjectPredicate;
 
         let record = CardRecord::default();
         let program = CardProgram::default();

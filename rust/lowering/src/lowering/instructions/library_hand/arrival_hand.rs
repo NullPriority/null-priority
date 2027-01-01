@@ -1,8 +1,8 @@
 //! Bind private hand-to-battlefield moves following the source's draw.
 
 use super::{LoweringContext, LoweringResult, Map, Operation, TargetRequirement, Value, err};
-use _np_rules_native::game::artifacts::{CardType, HandSelection, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, HandSelection, ObjectPredicate};
+use np_game_types::object::Zone;
 use serde_json::json;
 
 pub(super) fn lower(
@@ -13,7 +13,7 @@ pub(super) fn lower(
     if effect.get("attacking_entry")==Some(&Value::Bool(true))
         && effect.get("schema_version").and_then(Value::as_u64)==Some(3)
     {
-        use _np_rules_native::game::artifacts::HandAttackerFilter;
+        use np_card_program::artifacts::HandAttackerFilter;
         let invalid = ||err("attacking hand arrival requires its exact source attack and private filter");
         let ability=ctx.current_ability.ok_or_else(invalid)?;
         let query=effect.get("query").ok_or_else(invalid)?;

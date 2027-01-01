@@ -1,5 +1,11 @@
 //! Parallel strict single-card lowering projection and JSONL capture loader.
 
+/// Pure fixtures and projection probes for conformance harnesses.
+/// This opt-in surface has no runtime dependency and is absent from normal builds.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_support;
+
 mod token_sources;
 mod cast_prices;
 
@@ -9,12 +15,12 @@ use self::cast_prices::{ravenous_printed_x_entry, verified_authored_spell_price,
 use super::context::keyword_from_name;
 use super::input::{CardProgram, CardRecord};
 use super::{AbilityFinding, CardProjection, CardStatus, lower_card_record};
-use _np_rules_native::game::artifacts::sticker_sheet::StickerSheet;
-use _np_rules_native::game::artifacts::projection::{
+use np_card_program::artifacts::sticker_sheet::StickerSheet;
+use np_card_program::artifacts::projection::{
     self, DerivativeAbilityKind, ProjectionCardSlots, ProjectionSlotRepresentation, ProjectionSourceSlot,
     ProjectionSourceSlotReceipt,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     self, CapabilityProfile, CardDefinition, CardType, DeckDefinition, DeckEntry, Keyword,
     PackProvenance, TokenDefinition,
 };
@@ -1337,7 +1343,7 @@ fn project_one_full(
     }
 }
 
-/// Strict single-card validation using `_np_rules_native::game::artifacts::projection::visit_card_issues`
+/// Strict single-card validation using `np_card_program::artifacts::projection::visit_card_issues`
 /// as the sole source of truth (zero duplicated mirror validators or leaked `Catalog`).
 fn validate_lowered_card(
     card: &CardDefinition,
@@ -2025,7 +2031,7 @@ fn exact_triggered_delayed_pair(
         DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming, NextCastSpellScope,
         StackCopySource, StackCopyTargetMode,
     };
-    use _np_rules_native::game::events::{
+    use np_card_program::event_spec::{
         Cardinality, SelfCombatDamageRecipient, SourceRoster, Subscription, Timing,
         death_observers::{DiesObserverFilter, DiesSubjectFilter},
     };
@@ -3626,37 +3632,27 @@ pub fn emit_verified_pack(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::{
-        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
-        ActivationSpec, ActivationTiming, CardProvenance, CardType, Catalog, ManaColor, ManaCost,
-        ManaOutput, Operation, activation_requirements::ActivationRequirements,
+    use super::test_support::{
+        sample_provenance_input, sample_config, sample_metadata, sample_finding, sample_card, sample_implicit_spell, sample_tap_mana_ability, make_entry, HEX40, HEX64_A, HEX64_B, HEX64_C, HEX64_D, HEX64_E, HEX64_F, HEX64_1,
     };
+    use np_card_program::artifacts::AbilityDefinition;
+    use np_card_program::artifacts::AbilityKind;
+    use np_card_program::artifacts::ActivationAccess;
+    use np_card_program::artifacts::ActivationCost;
+    use np_card_program::artifacts::ActivationResult;
+    use np_card_program::artifacts::ActivationSpec;
+    use np_card_program::artifacts::ActivationTiming;
+    use np_card_program::artifacts::CardProvenance;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::ProgramRegistry as Catalog;
+    use np_card_program::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaCost;
+    use np_card_program::artifacts::ManaOutput;
+    use np_card_program::artifacts::Operation;
+    use np_card_program::artifacts::activation_requirements::ActivationRequirements;
     use serde_json::json;
 
-    const HEX40: &str = "0123456789abcdef0123456789abcdef01234567";
-    const HEX64_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const HEX64_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const HEX64_C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-    const HEX64_D: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
-    const HEX64_E: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-    const HEX64_F: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
-    const HEX64_1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
-    fn sample_provenance_input() -> PackProvenanceInput {
-        PackProvenanceInput {
-            source_revision: Some(HEX40.to_owned()),
-            compiler_version: Some("oracle-ir-v1301".to_owned()),
-            card_program_schema_version: Some(2),
-            profile: Some("commander_review".to_owned()),
-            rules_source_sha256: Some(HEX64_A.to_owned()),
-            oracle_source_sha256: Some(HEX64_B.to_owned()),
-            rulings_source_sha256: Some(HEX64_C.to_owned()),
-            capability_registry_fingerprint: Some(HEX64_D.to_owned()),
-            capability_evidence_fingerprint: Some(HEX64_E.to_owned()),
-            authoring_inputs_sha256: Some(HEX64_F.to_owned()),
-            producer_extension_sha256: Some(HEX64_1.to_owned()),
-        }
-    }
 
     #[test]
     fn captured_fixed_kicker_land_spell_issues_both_cast_results() {
@@ -3846,69 +3842,12 @@ mod tests {
         Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap();
     }
 
-    fn sample_config() -> PackEmitConfig {
-        PackEmitConfig {
-            schema_version: 6,
-            profile: CapabilityProfile::CommanderReview,
-            scope: PackScope::Lowered,
-            allow_partial: false,
-            provenance: sample_provenance_input(),
-            decks: Vec::new(),
-        }
-    }
 
-    fn sample_metadata() -> ProgramMetadata {
-        ProgramMetadata {
-            compiler_version: Some("oracle-ir-v1301".to_owned()),
-            printed_front_x: None,
-            printed_special_prices: vec![],
-            printed_siege: None,
-            multikicker_price: None,
-            keyword_cast_price: None,
-            authored_spell_price: None,
-        bargain_reduction: None,
-            nonlegendary_partner: None,
-            token_trigger: None,
-            derivative_abilities: Vec::new(),
-            station_keyword_lines: BTreeMap::new(),
-            schema_version: Some(2),
-            capability_profile: Some("commander_review".to_owned()),
-            capability_registry_fingerprint: Some(HEX64_D.to_owned()),
-            stock_preflight_program_fingerprint: Some(HEX64_A.to_owned()),
-        }
-    }
 
-    fn sample_finding(
-        key: &str,
-        face_id: &str,
-        line: Option<u32>,
-        native_kind: Option<&str>,
-        keywords: Vec<&str>,
-    ) -> AbilityFinding {
-        AbilityFinding {
-            key: key.to_owned(),
-            ability_id: key.to_owned(),
-            face_id: Some(face_id.to_owned()),
-            line,
-            event: "none".to_owned(),
-            active_zone: "battlefield".to_owned(),
-            template_id: None,
-            capabilities: Vec::new(),
-            effect_ops: Vec::new(),
-            handler_ids: Vec::new(),
-            status: CardStatus::Lowered,
-            native_kind: native_kind.map(str::to_owned),
-            native_ops: Vec::new(),
-            keywords: keywords.into_iter().map(str::to_owned).collect(),
-            qualified_keyword_tags: Vec::new(),
-            nonfunctional_ability_word: None,
-            reason: None,
-        }
-    }
 
     #[test]
     fn captured_self_entry_role_and_optional_spell_prove_derivative_slots() {
-        use _np_rules_native::game::artifacts::projection::DerivativeAbilityKind;
+        use np_card_program::artifacts::projection::DerivativeAbilityKind;
 
         const COURTIER: &str = r#"{"record":{"color_identity":["W"],"colors":["W"],"defense":null,"faces":[],"keywords":["Lifelink","Role token"],"layout":"normal","loyalty":null,"mana_cost":"{2}{W}","mana_value":3.0,"power":"3","produced_mana":[],"toughness":"3","type_line":"Creature — Human Noble","oracle_id":"17916cf9-1e6c-41bd-96ce-2b050d828838","name":"Cursed Courtier","oracle_text":"Lifelink\nWhen this creature enters, create a Cursed Role token attached to it. (Enchanted creature is 1/1.)","commander_legal":true},"program":{"oracle_id":"17916cf9-1e6c-41bd-96ce-2b050d828838","compiler_version":"oracle-ir-v1301","faces":[{"face_id":"front","name":"Cursed Courtier","oracle_text_hash":"46e5308c53f8b700ab2883cbfa38f1c4b0598d8884a808113dd413a4b295e0c3","type_line":"Creature — Human Noble"}],"residuals":[],"oracle_source_hash":"46e5308c53f8b700ab2883cbfa38f1c4b0598d8884a808113dd413a4b295e0c3","rulings_source_hash":"75dc8c7592da33a4039606c4bade73e9fbeff8824d9069c066fe6f27cca9155e","fingerprint":"6dcc170657ec0e55e2935c04a1e96495697f772e50fc8f1d15e619e2b2fe063e","trust_level":"trusted","abilities":[{"key":"17916cf9-1e6c-41bd-96ce-2b050d828838:static:front:n1","ability_id":"static:front:n1","face_id":"front","event":"continuous","active_zone":"battlefield","trust_level":"trusted","coverage":["generated_oracle_ir","activated_ability","lifelink"],"provenance":{"face_id":"front","source_span":{"end":8,"line":1,"start":0},"template_id":"printed-keyword-list-v1"},"capability_dependencies":["damage.result.lifelink"]},{"key":"17916cf9-1e6c-41bd-96ce-2b050d828838:static:front:n2:role:1","ability_id":"static:front:n2:role:1","face_id":"front","event":"characteristics.evaluate","active_zone":"battlefield","trust_level":"trusted","coverage":["generated_oracle_ir","runtime_static_handler"],"provenance":{"face_id":"front","granted_only":true,"source_span":{"end":107,"line":2,"start":9},"template_id":"continuous-attached-fixed-characteristics-v1"},"capability_dependencies":["continuous.attached.fixed_characteristics"],"handlers":[{"condition":{"relation":"source_attached_object","types_all":["creature"]},"event":"characteristics.evaluate","handler_id":"continuous.attached.fixed-characteristics.v1","modifier":{"add_abilities":[],"add_ability_fragments":[],"add_rules_text":[],"base_power":1,"base_toughness":1,"color_operations":[],"power":0,"quantity":null,"quantity_power":0,"quantity_toughness":0,"remove_abilities":[],"remove_all_abilities":false,"toughness":0,"type_operations":[]},"schema_version":1}]},{"key":"17916cf9-1e6c-41bd-96ce-2b050d828838:trigger:front:n2","ability_id":"trigger:front:n2","face_id":"front","event":"permanent.enter.self","active_zone":"battlefield","trust_level":"trusted","coverage":["generated_oracle_ir","triggered_ability","current_ability_fragment_required","cr-603-handling-triggered-abilities","trigger-event-normalized-zone-change","predefined-role-token","cr-111-tokens"],"provenance":{"face_id":"front","source_span":{"end":107,"line":2,"start":9},"template_id":"create-predefined-role-v1"},"capability_dependencies":["attachment.aura.simple_object","continuous.attached.fixed_characteristics","state_based.role_attachment.uniqueness","token.creation.fixed_definition","token.creation.predefined_role","trigger.event.normalized_zone_change","trigger.placement.apnap"],"effects":[{"aura_target_ref":"$source.zone_object","characteristics":{"ability_fragments":[{"kind":"enchant","value":{"controller_relation":"any","object_kind":"creature","schema_version":1}},{"kind":"static_component","value":{"schema_version":1,"semantic_key":"17916cf9-1e6c-41bd-96ce-2b050d828838:static:front:n2:role:1"}}],"colors":[],"type_line":"Token Enchantment — Aura Role"},"controller":"$controller","name":"Cursed","op":"create_role_token","quantity":1}]}]}}"#;
         const MARK: &str = r#"{"record":{"color_identity":["R"],"colors":["R"],"defense":null,"faces":[],"keywords":["Role token"],"layout":"normal","loyalty":null,"mana_cost":"{1}{R}","mana_value":2.0,"power":null,"produced_mana":[],"toughness":null,"type_line":"Sorcery","oracle_id":"00807825-88e5-4b88-8527-a49f553a91be","name":"Witch's Mark","oracle_text":"You may discard a card. If you do, draw two cards.\nCreate a Wicked Role token attached to up to one target creature you control. (If you control another Role on it, put that one into the graveyard. Enchanted creature gets +1/+1. When this token is put into a graveyard, each opponent loses 1 life.)","commander_legal":true},"program":{"oracle_id":"00807825-88e5-4b88-8527-a49f553a91be","compiler_version":"oracle-ir-v1301","faces":[{"face_id":"front","name":"Witch's Mark","oracle_text_hash":"a9216571cfc9f7b5e3f3c4e5a53b0f5368ce3fb9a7961ae5a00abf082f61bcbe","type_line":"Sorcery"}],"residuals":[],"oracle_source_hash":"a9216571cfc9f7b5e3f3c4e5a53b0f5368ce3fb9a7961ae5a00abf082f61bcbe","rulings_source_hash":"5b4cca15d9ac570246d1891d23057a3b8febb302709139104fe5df4ea71eea56","fingerprint":"05e7078fe9a3deaa2ab07274188a2817efd9ee53114ca388fb126ffe5f04e4e8","trust_level":"trusted","abilities":[{"key":"00807825-88e5-4b88-8527-a49f553a91be:spell:front","ability_id":"spell:front","face_id":"front","event":"resolve","active_zone":"stack","trust_level":"trusted","coverage":["generated_oracle_ir","spell_resolution","fixed-optional-mana-payment","cr-121-drawing-a-card","predefined-role-token","cr-111-tokens","cr-115-targets"],"provenance":{"face_id":"front","source_span":{"end":298,"line":1,"start":0},"template_id":"composed-spell-effect-sequence-v1"},"capability_dependencies":["choice.affected_player.fixed_discard","effect.choice.optional_fixed_mana_payment","zone.change.destination_replacement","zone.draw.library_to_hand","attachment.aura.simple_object","continuous.attached.fixed_characteristics","life.change.effect","state_based.role_attachment.uniqueness","target.revalidate_resolution","token.creation.fixed_definition","token.creation.predefined_role","trigger.effect.fixed_event","trigger.event.normalized_zone_change","trigger.placement.apnap"],"effects":[{"effects":[{"count":2,"op":"draw","player":"$controller","private":true}],"op":"offer_optional_mana_payment","payment":{"amount":1,"kind":"discard","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":true,"owner":"$controller","subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["hand"]},"requirements":null,"schema_version":2},"player":"$controller","schema_version":2},{"aura_target_ref":"$target.0","characteristics":{"ability_fragments":[{"kind":"enchant","value":{"controller_relation":"any","object_kind":"creature","schema_version":1}},{"kind":"static_component","value":{"schema_version":1,"semantic_key":"00807825-88e5-4b88-8527-a49f553a91be:static:front:n2:role:1"}},{"kind":"granted_triggered","value":{"ability_id":"trigger:front:n2:granted:token:2","event":"permanent.graveyard.self","label":"When this enchantment is put into a graveyard from the battlefield, each opponent loses 1 life.","schema_version":1,"semantic_key":"00807825-88e5-4b88-8527-a49f553a91be:trigger:front:n2:granted:token:2"}}],"colors":[],"type_line":"Token Enchantment — Aura Role"},"controller":"$controller","name":"Wicked","op":"create_role_token","quantity":1}],"target_schema":{"categories":["permanent"],"controller_relation":"you","max":1,"min":0,"types_any":["creature"],"zones":["battlefield"]},"destination":"graveyard"},{"key":"00807825-88e5-4b88-8527-a49f553a91be:static:front:n2:role:1","ability_id":"static:front:n2:role:1","face_id":"front","event":"characteristics.evaluate","active_zone":"battlefield","trust_level":"trusted","coverage":["generated_oracle_ir","runtime_static_handler"],"provenance":{"face_id":"front","granted_only":true,"source_span":{"end":298,"line":2,"start":51},"template_id":"continuous-attached-fixed-characteristics-v1"},"capability_dependencies":["continuous.attached.fixed_characteristics"],"handlers":[{"condition":{"relation":"source_attached_object","types_all":["creature"]},"event":"characteristics.evaluate","handler_id":"continuous.attached.fixed-characteristics.v1","modifier":{"add_abilities":[],"add_ability_fragments":[],"add_rules_text":[],"base_power":null,"base_toughness":null,"color_operations":[],"power":1,"quantity":null,"quantity_power":0,"quantity_toughness":0,"remove_abilities":[],"remove_all_abilities":false,"toughness":1,"type_operations":[]},"schema_version":1}]},{"key":"00807825-88e5-4b88-8527-a49f553a91be:trigger:front:n2:granted:token:2","ability_id":"trigger:front:n2:granted:token:2","face_id":"front","event":"permanent.graveyard.self","active_zone":"battlefield","trust_level":"trusted","coverage":["generated_oracle_ir","granted_triggered_ability","cr-603-handling-triggered-abilities","fixed-typed-event-effect-trigger","trigger-event-normalized-zone-change","cr-119-life","cr-101-the-magic-golden-rules"],"provenance":{"face_id":"front","granted_only":true,"source_span":{"end":298,"line":2,"start":51},"template_id":"fixed-typed-effect-source-graveyard-trigger-v1"},"capability_dependencies":["life.change.effect","trigger.effect.fixed_event","trigger.event.normalized_zone_change","trigger.placement.apnap"],"effects":[{"amount":1,"op":"lose_life_each_opponent"}]}]}}"#;
@@ -4063,79 +4002,11 @@ mod tests {
         assert_eq!(checked_static_composition(&finding), None);
     }
 
-    fn sample_card(
-        id: &str,
-        name: &str,
-        card_types: Vec<CardType>,
-        legendary: bool,
-        basic: bool,
-        abilities: Vec<AbilityDefinition>,
-        keywords: Vec<Keyword>,
-    ) -> CardDefinition {
-        let is_creature = card_types.contains(&CardType::Creature);
-        let is_land = card_types.contains(&CardType::Land);
-        CardDefinition {
-            layout: Default::default(),
-            secondary_face: None,
-            id: id.to_owned(),
-            name: name.to_owned(),
-            card_types,
-            legendary,
-            basic,
-            snow: false,
-            world: false,
-            token: false,
-            subtypes: if basic && is_land {
-                vec!["Plains".to_owned()]
-            } else if is_creature {
-                vec!["Soldier".to_owned()]
-            } else {
-                Vec::new()
-            },
-            power: is_creature.then_some(2),
-            toughness: is_creature.then_some(2),
-            keywords,
-            colors: if is_land {
-                Vec::new()
-            } else {
-                vec![ManaColor::White]
-            },
-            color_identity: vec![ManaColor::White],
-            mana_cost: (!is_land).then_some(ManaCost {
-                generic: 1,
-                colored: [1, 0, 0, 0, 0, 0],
-            }),
-            aura_enchant: None,
-            abilities,
-            source: CardProvenance {
-                oracle_source_hash: HEX64_B.to_owned(),
-                rulings_source_hash: HEX64_C.to_owned(),
-                card_program_fingerprint: HEX64_A.to_owned(),
-                commander_legal: true,
-            },
-            saga_final_chapter: None,
-        }
-    }
 
-    fn sample_implicit_spell(card_id: &str, face_id: &str) -> AbilityDefinition {
-        AbilityDefinition {
-            id: format!("{card_id}:spell:{face_id}"),
-            kind: AbilityKind::Spell,
-            targets: Vec::new(),
-            instructions: Vec::new(),
-            costs: None,
-            modes: Vec::new(),
-            mode_count: None,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
-            target_groups: Vec::new(),
-        }
-    }
 
     #[test]
     fn selected_copy_batch_cards_preserve_their_exact_declarations_in_the_verified_pack() {
-        use _np_rules_native::game::artifacts::instruction::TokenCopyBatchSubjects;
+        use np_card_program::artifacts::instruction::TokenCopyBatchSubjects;
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
         use serde_json::json;
 
@@ -4202,372 +4073,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn discover_treasure_difference_uses_the_committed_hit_before_and_after_restore() {
-        use std::sync::Arc;
-        use _np_rules_native::game::Game;
-        use _np_rules_native::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone};
-        use _np_rules_native::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Viewer};
-        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
 
-        let id = "42000000-0000-0000-0000-000000000020";
-        let mut record = CardRecord {
-            oracle_id:id.into(), name:"Discover fixture".into(), layout:"normal".into(),
-            type_line:"Sorcery".into(), mana_cost:Some("{0}".into()),
-            oracle_text:"Discover 10. If the discovered card's mana value is less than 10, create a number of tapped Treasure tokens equal to the difference.".into(),
-            commander_legal:true, ..Default::default()
-        };
-        record.keywords = vec!["Discover".into()];
-        let spell = AbilityIR {
-            key:format!("{id}:spell:front"), ability_id:"spell:front".into(),
-            face_id:Some("front".into()), event:"resolve".into(), active_zone:"stack".into(),
-            destination:Some("graveyard".into()), trust_level:"trusted".into(),
-            coverage:vec!["generated_oracle_ir".into(),"spell_resolution".into()],
-            capability_dependencies:vec!["library.discover.controller".into(),"library.discover.tapped_treasure_difference".into()],
-            effects:vec![serde_json::json!({"op":"discover","schema_version":2,"player":"$controller","amount":10})],
-            provenance:serde_json::json!({"source_span":{"line":1}}),
-            ..Default::default()
-        };
-        let mut program = CardProgram {
-            oracle_id:id.into(), trust_level:"trusted".into(),
-            faces:vec![FaceIR {
-                face_id:"front".into(), name:record.name.clone(), type_line:record.type_line.clone(),
-                mana_cost:record.mana_cost.clone(), oracle_text:record.oracle_text.clone(), ..Default::default()
-            }],
-            oracle_source_hash:HEX64_B.into(), rulings_source_hash:HEX64_C.into(),
-            fingerprint:HEX64_A.into(), abilities:vec![spell], ..Default::default()
-        };
-        let lowered = lower_card_record(&record, &program, 6);
-        assert_eq!(lowered.status, CardStatus::Lowered, "{:?}", lowered.card_issue);
-        let card = lowered.card.unwrap();
-        assert_eq!(lowered.derivatives.len(), 1);
-        let treasure = lowered.derivatives[0].id.clone();
-        let hit_id = "42000000-0000-0000-0000-000000000021";
-        let hit_spell = sample_implicit_spell(hit_id, "front");
-        let mut hit = sample_card(hit_id, "Found creature fixture", vec![CardType::Creature],
-            false, false, vec![hit_spell], vec![]);
-        hit.mana_cost = Some(ManaCost {generic:2,colored:[1,0,0,0,0,0]});
-        let (bytes, _) = emit_verified_pack(vec![
-            make_entry(card.clone(), lowered.findings, lowered.derivatives),
-            make_entry(hit.clone(), vec![], vec![]),
-        ], &sample_config()).unwrap();
-        let catalog = Arc::new(Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap());
 
-        for has_hit in [false,true] {
-            let (actor,opponent) = (SeatId(0),SeatId(1));
-            let fc = |definition: &CardDefinition, zone| FixtureCard {
-                definition:definition.id.clone(), owner:actor, controller:actor, zone, tapped:false, commander:false,
-            };
-            let mut cards = vec![fc(&card,Zone::Hand)];
-            if has_hit { cards.push(fc(&hit,Zone::Library)); }
-            let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
-                game_id:format!("discover-difference-{has_hit}"), seed:4, first_player:actor, config:GameConfig::default(),
-                players:[actor,opponent].into_iter().map(|seat| FixturePlayer {
-                    label:format!("Seat {}",seat.0), life:40,
-                }).collect(),
-                cards,
-            }).unwrap();
-            let submit = |game: &mut Game, seat, filter:&dyn Fn(&Action)->bool, selection| {
-                let decision=game.observe(Viewer::Seat(seat)).unwrap().decision.unwrap();
-                let offer=decision.offers.iter().find(|offer| filter(&offer.action)).unwrap();
-                game.submit(&Command {
-                    pilot:seat, expected_revision:decision.revision, decision_id:decision.id, offer_id:offer.id,
-                    selection,
-                }).unwrap();
-            };
-            submit(&mut game, actor, &|action| matches!(action,Action::Cast{..}), Selection::default());
-            submit(&mut game, actor, &|action| *action==Action::Pass, Selection::default());
-            submit(&mut game, opponent, &|action| *action==Action::Pass, Selection::default());
-            if has_hit {
-                game=Game::restore(catalog.clone(),game.snapshot()).unwrap();
-                submit(&mut game, actor, &|action| *action==Action::Choose, Selection {
-                    choices:vec![ChoiceInput {
-                        slot:"discover_cast".into(),values:vec![ChoiceValue::Option{id:"hand".into()}],
-                    }],
-                });
-            }
-            let made:Vec<_>=game.trusted_state().battlefield().filter(|token| token.definition==treasure).collect();
-            assert_eq!(made.len(), if has_hit {7} else {0});
-            assert!(made.iter().all(|token| token.tapped && token.controller==actor));
-            assert_eq!(game.trusted_state().objects_in(actor,Zone::Hand).len(), usize::from(has_hit));
-            Game::restore(catalog.clone(),game.snapshot()).unwrap();
-        }
-
-        program.abilities[0].capability_dependencies.retain(|cap| cap != "library.discover.tapped_treasure_difference");
-        let invalid = lower_card_record(&record, &program, 6);
-        assert_eq!(invalid.status, CardStatus::BlockedNative);
-        assert!(invalid.card.is_none());
-    }
-
-    #[test]
-    fn source_preparation_emits_a_stock_pack_and_casts_the_paid_named_inset() {
-        use std::sync::Arc;
-        use _np_rules_native::game::Game;
-        use _np_rules_native::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone};
-        use _np_rules_native::game::wire::{Action, Command, Selection, Viewer};
-
-        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-
-        let id = "42000000-0000-0000-0000-000000000010";
-        let front = FaceIR {
-            face_id:"Landfall Scholar".into(), name:"Landfall Scholar".into(),
-            oracle_text:"Whenever a land you control enters, this creature becomes prepared.".into(),
-            type_line:"Creature — Human".into(), mana_cost:Some("{1}{G}".into()),
-            colors:vec!["G".into()], power:Some("2".into()), toughness:Some("2".into()),
-            ..Default::default()
-        };
-        let back = FaceIR {
-            face_id:"Study".into(), name:"Study".into(),
-            oracle_text:"You draw a card and gain 1 life.".into(),
-            type_line:"Sorcery".into(), mana_cost:Some("{G}{U}".into()),
-            colors:vec!["G".into(),"U".into()], ..Default::default()
-        };
-        let record = CardRecord {
-            oracle_id:id.into(),
-            name:format!("{} // {}", front.name, back.name),
-            layout:"prepare".into(),
-            color_identity:vec!["G".into(),"U".into()],
-            keywords:vec!["Prepared".into()],
-            faces:vec![front.clone(), back.clone()],
-            commander_legal:true,
-            ..Default::default()
-        };
-        let trigger = AbilityIR {
-            key:format!("{id}:trigger:{}:n1", front.face_id),
-            ability_id:format!("trigger:{}:n1", front.face_id),
-            face_id:Some(front.face_id.clone()),
-            event:"land.enter".into(),
-            active_zone:"battlefield".into(),
-            trust_level:"trusted".into(),
-            coverage:["generated_oracle_ir","triggered_ability","current_ability_fragment_required",
-                "fixed-typed-event-effect-trigger","trigger-event-normalized-zone-change","fixed-source-preparation"]
-                .into_iter().map(str::to_owned).collect(),
-            capability_dependencies:["card.preparation.source_result","trigger.effect.fixed_event",
-                "trigger.event.normalized_zone_change","trigger.placement.apnap"]
-                .into_iter().map(str::to_owned).collect(),
-            provenance:serde_json::json!({"source_span":{"line":1},"template_id":"fixed-typed-effect-controlled-land-entry-trigger-v1"}),
-            event_condition:Some(serde_json::json!({"field":"controller","op":"eq","value":"$source.controller"})),
-            effects:vec![serde_json::json!({
-                "op":"prepare_source","schema_version":1,
-                "spell":{"colors":["G","U"],"face_id":"Study","mana_cost":"{G}{U}","mana_value":2.0,
-                    "oracle_id":id,"schema_version":1,"type_line":"Sorcery"}
-            })],
-            ..Default::default()
-        };
-        let spell = AbilityIR {
-            key:format!("{id}:spell:Study"), ability_id:"spell:Study".into(),
-            face_id:Some(back.face_id.clone()), event:"resolve".into(), active_zone:"stack".into(),
-            destination:Some("graveyard".into()), trust_level:"trusted".into(),
-            coverage:["generated_oracle_ir","spell_resolution","fixed-controller-effect-sequence"]
-                .into_iter().map(str::to_owned).collect(),
-            capability_dependencies:["life.change.effect","resolution.effect_sequence.fixed_controller","zone.draw.library_to_hand"]
-                .into_iter().map(str::to_owned).collect(),
-            provenance:serde_json::json!({"source_span":{"line":1},"template_id":"fixed-controller-draw-effect-sequence-v1"}),
-            effects:vec![
-                serde_json::json!({"op":"draw","count":1,"player":"$controller","private":true}),
-                serde_json::json!({"op":"life","delta":1,"player":"$controller"}),
-            ],
-            ..Default::default()
-        };
-        let program = CardProgram {
-            oracle_id:id.into(), trust_level:"trusted".into(), faces:vec![front,back],
-            oracle_source_hash:HEX64_B.into(), rulings_source_hash:HEX64_C.into(),
-            fingerprint:HEX64_A.into(), abilities:vec![spell,trigger], ..Default::default()
-        };
-        let lowered = lower_card_record(&record, &program, 6);
-        assert_eq!(lowered.status, CardStatus::Lowered, "{:?}", lowered.card_issue);
-        let card = lowered.card.unwrap();
-        let land = |id: &str, name: &str, color: ManaColor| {
-            let mut ability = sample_tap_mana_ability(&format!("{id}:ability:ab1"));
-            let AbilityKind::Activated { activation } = &mut ability.kind else { unreachable!() };
-            let mut bundle = [0; 6];
-            bundle[color.index()] = 1;
-            activation.result = ActivationResult::Mana(ManaOutput::FixedBundle(bundle));
-            let finding = sample_finding(&ability.id, "front", Some(1), Some("activated"), vec![]);
-            let mut land = sample_card(id, name, vec![CardType::Land], false, false, vec![ability], vec![]);
-            land.color_identity = vec![color];
-            (land, finding)
-        };
-        let (blue, blue_finding) = land("42000000-0000-0000-0000-000000000011", "Blue land fixture", ManaColor::Blue);
-        let (green, green_finding) = land("42000000-0000-0000-0000-000000000012", "Green land fixture", ManaColor::Green);
-        let prepared = make_entry(card.clone(), lowered.findings, lowered.derivatives);
-        let (bytes, _) = emit_verified_pack(vec![
-            prepared,
-            make_entry(blue.clone(), vec![blue_finding], vec![]),
-            make_entry(green.clone(), vec![green_finding], vec![]),
-        ], &sample_config()).unwrap();
-        let catalog = Arc::new(Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap());
-        let (actor, opponent) = (SeatId(0), SeatId(1));
-        let fixture_card = |def: &CardDefinition, zone| FixtureCard {
-            definition: def.id.clone(), owner: actor, controller: actor, zone, tapped: false, commander: false,
-        };
-        let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
-            game_id: "verified-prepare-source".into(), seed: 9, first_player: actor, config: GameConfig::default(),
-            players: [actor, opponent].into_iter().map(|seat| FixturePlayer {
-                label: format!("Seat {}", seat.0), life: 40,
-            }).collect(),
-            cards: vec![
-                fixture_card(&card, Zone::Battlefield), fixture_card(&blue, Zone::Battlefield),
-                fixture_card(&green, Zone::Hand), fixture_card(&blue, Zone::Library),
-            ],
-        }).unwrap();
-        let carrier = game.trusted_state().battlefield().find(|obj| obj.definition == card.id).unwrap().reference();
-        let inset = card.secondary_face.as_ref().unwrap().abilities[0].id.clone();
-        let is_inset = |action: &Action| matches!(action, Action::Cast { source, ability }
-            if *source == carrier && ability == &inset);
-        let issue = |game: &Game, seat: SeatId, filter: &dyn Fn(&Action) -> bool| {
-            let decision = game.observe(Viewer::Seat(seat)).unwrap().decision.unwrap();
-            let offer = decision.offers.iter().find(|offer| filter(&offer.action))?;
-            Some(Command {
-                pilot: seat, expected_revision: decision.revision, decision_id: decision.id,
-                offer_id: offer.id, selection: Selection::default(),
-            })
-        };
-        assert!(issue(&game, actor, &is_inset).is_none());
-        let land = issue(&game, actor, &|action| matches!(action, Action::PlayLand { .. })).unwrap();
-        game.submit(&land).unwrap();
-        let pass_round = |game: &mut Game| {
-            for _ in [actor, opponent] {
-                let seat = game.decision_owner().unwrap();
-                let command = issue(game, seat, &|action| *action == Action::Pass).unwrap();
-                game.submit(&command).unwrap();
-            }
-        };
-        pass_round(&mut game);
-        assert!(game.trusted_state().object(carrier).unwrap().is_prepared());
-        let cast = issue(&game, actor, &is_inset).unwrap();
-        game.submit(&cast).unwrap();
-        assert!(!game.trusted_state().object(carrier).unwrap().is_prepared());
-        assert_eq!(game.trusted_state().battlefield().filter(|obj| obj.tapped).count(), 2);
-        let mut reopened = Game::restore(catalog, game.snapshot()).unwrap();
-        pass_round(&mut reopened);
-        assert_eq!(reopened.trusted_state().player(actor).unwrap().life, 41);
-        assert_eq!(reopened.trusted_state().objects_in(actor, Zone::Hand).len(), 1);
-        assert_eq!(reopened.trusted_state().object(carrier).unwrap().zone, Zone::Battlefield);
-        assert!(issue(&reopened, actor, &is_inset).is_none());
-
-        let mut wrong = program;
-        let source = wrong.abilities.iter_mut().find(|ability|
-            ability.has_capability("card.preparation.source_result")).unwrap();
-        source.effects[0]["spell"]["face_id"] = serde_json::json!("Foreign inset");
-        let rejected = lower_card_record(&record, &wrong, 6);
-        assert_eq!(rejected.status, CardStatus::BlockedNative);
-        assert!(rejected.card.is_none());
-    }
-
-    #[test]
-    fn verified_evoke_pack_binds_both_prices_and_replays_the_entry_trigger() {
-        use std::sync::Arc;
-        use _np_rules_native::game::Game;
-        use _np_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
-        use _np_rules_native::game::artifacts::{CastPermission, TriggerEvent, cast_permissions::evoke_entry_subscription};
-        use _np_rules_native::game::scheduler::StackKind;
-        use _np_rules_native::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone};
-        use _np_rules_native::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Viewer};
-
-        let id = "5365cf1d-a256-43fd-a141-02585cd96133";
-        let key = format!("{id}:static:front:n2");
-        let zero = ManaCost { generic: 0, colored: [0; 6] };
-        for hand_exile in [false, true] {
-            let mut finding = sample_finding(&key, "front", Some(2), Some("cast_permission"), vec![]);
-            finding.ability_id = "static:front:n2".into();
-            finding.event = "cast.cost".into();
-            finding.active_zone = "stack".into();
-            finding.native_ops = vec!["sacrifice_source_by_current_controller".into()];
-            finding.capabilities = vec!["casting.evoke.fixed_mana".into()];
-            let (permission, composition) = if hand_exile {
-                finding.template_id = Some("fixed-hand-exile-evoke-v1".into());
-                finding.handler_ids = vec!["casting.evoke.fixed-hand-exile.v1".into()];
-                finding.capabilities.splice(0..0, [
-                    "casting.additional_cost.zone_change.fixed_exile".into(),
-                    "casting.evoke.fixed_hand_exile".into(),
-                ]);
-                (CastPermission::EvokeHandExile { mana: zero, exile_hand_color: ManaColor::White },
-                    "evoke_hand_exile_entry")
-            } else {
-                finding.template_id = Some("fixed-mana-evoke-v2".into());
-                finding.handler_ids = vec!["casting.evoke.fixed-mana.v1".into()];
-                (CastPermission::Evoke { mana: zero, extended_mana: None }, "evoke_mana_entry")
-            };
-            let spell = sample_implicit_spell(id, "front");
-            let parent = AbilityDefinition {
-                id: key.clone(), kind: AbilityKind::CastPermission { permission }, ..spell.clone()
-            };
-            let entry = AbilityDefinition {
-                id: format!("{key}:evoke-entry"),
-                kind: AbilityKind::Triggered { event: TriggerEvent::Subscription(evoke_entry_subscription()) },
-                instructions: vec![Operation::SacrificeSourceByCurrentController], ..spell.clone()
-            };
-            let card = sample_card(id, "Evoke witness", vec![CardType::Creature], false, false,
-                vec![spell, parent, entry], vec![]);
-            let emit = |finding| emit_verified_pack(
-                vec![make_entry(card.clone(), vec![finding], vec![])], &sample_config(),
-            );
-            let (bytes, _) = emit(finding.clone()).unwrap();
-            let wire: Value = serde_json::from_slice(&bytes).unwrap();
-            let source = &wire["source_slots"]["cards"][0];
-            assert_eq!(source["implicit_permanent_spell"], true);
-            assert_eq!(source["slots"].as_array().unwrap().len(), 1);
-            assert_eq!(source["slots"][0]["representation"]["composition"], composition);
-            let mut forged = finding;
-            forged.handler_ids = vec!["casting.cost.offering.v1".into()];
-            assert!(emit(forged).is_err());
-
-            let catalog = Arc::new(Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap());
-            let alice = SeatId(0);
-            let bob = SeatId(1);
-            let mut game = Game::from_checked_fixture(Arc::clone(&catalog), Fixture {
-                game_id: format!("verified-evoke-{hand_exile}"), seed: 42, first_player: alice,
-                config: GameConfig::default(),
-                players: [alice, bob].into_iter().map(|seat| FixturePlayer {
-                    label: format!("Seat {}", seat.0), life: 40,
-                }).collect(),
-                cards: (0..if hand_exile { 2 } else { 1 }).map(|_| FixtureCard {
-                    definition: id.into(), owner: alice, controller: alice, zone: Zone::Hand,
-                    tapped: false, commander: false,
-                }).collect(),
-            }).unwrap();
-            let decision = game.observe(Viewer::Seat(alice)).unwrap().decision.unwrap();
-            let offer = decision.offers.iter().find(|offer|
-                offered_cast_route(offer) == Some(OfferedCastRoute::Evoke)).unwrap();
-            let Action::Cast { source, .. } = &offer.action else { panic!("missing Evoke source") };
-            let mut selection = Selection::default();
-            if hand_exile {
-                let slot = offer.choices.iter().find(|slot|
-                    matches!(slot.options.as_slice(), [ChoiceValue::CostObject { .. }])).unwrap();
-                selection.choices.push(ChoiceInput { slot: slot.id.clone(), values: slot.options.clone() });
-            }
-            game.submit(&Command {
-                pilot: alice, expected_revision: decision.revision, decision_id: decision.id,
-                offer_id: offer.id, selection,
-            }).unwrap();
-            let pass = |game: &mut Game, seat| {
-                let decision = game.observe(Viewer::Seat(seat)).unwrap().decision.unwrap();
-                let offer = decision.offers.iter().find(|offer| offer.action == Action::Pass).unwrap();
-                game.submit(&Command {
-                    pilot: seat, expected_revision: decision.revision, decision_id: decision.id,
-                    offer_id: offer.id, selection: Selection::default(),
-                }).unwrap();
-            };
-            pass(&mut game, alice);
-            pass(&mut game, bob);
-            let state = game.trusted_state();
-            let [trigger] = _np_rules_native::game::scheduler::stack(state) else {
-                panic!("Evoke must leave its own stack trigger");
-            };
-            assert_eq!(trigger.object.kind, StackKind::TriggeredAbility);
-            assert_eq!(state.card(source.id).unwrap().zone, Zone::Battlefield);
-            let mut restored = Game::restore(catalog, game.snapshot()).unwrap();
-            pass(&mut restored, alice);
-            pass(&mut restored, bob);
-            assert_eq!(restored.trusted_state().card(source.id).unwrap().zone, Zone::Graveyard);
-        }
-    }
 
     #[test]
     fn printed_combat_keyword_binds_kind_source_line_and_digest() {
         use artifacts::{CounterKind, TriggerEvent};
-        use _np_rules_native::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
         let id = "4a6b254e-76fb-4712-ac34-5e26c311b2e4";
         let key = format!("{id}:static:front:n2");
         let mut finding = sample_finding(&key, "front", Some(2), Some("triggered"), vec![]);
@@ -4820,7 +4332,7 @@ mod tests {
                 quantity: QueryQuantity {
                     domain: QueryDomain::Battlefield,
                     predicate: ObjectPredicate {
-                        zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                        zones: vec![np_game_types::object::Zone::Battlefield],
                         controller: artifacts::ControllerRelation::ContextController,
                         types_all: vec![CardType::Creature],
                         ..Default::default()
@@ -4875,76 +4387,7 @@ mod tests {
         }
     }
 
-    fn sample_tap_mana_ability(id: &str) -> AbilityDefinition {
-        AbilityDefinition {
-            id: id.to_owned(),
-            kind: AbilityKind::Activated {
-                activation: ActivationSpec {
-                    access: ActivationAccess::BattlefieldController,
-                    timing: ActivationTiming::Priority,
-                    cost: ActivationCost {
-                        mana: ManaCost {
-                            generic: 0,
-                            colored: [0; 6],
-                        },
-                        tap_source: true,
-                        untap_source: false,
-                        sacrifice_source: false,
-                        exile_source: false,
-                        discard_source: false,
-                        life_payment: 0,
-                        loyalty_delta: None,
-                        crew_power: None,
-                        energy_payment: 0,
-                        selected_cost: None,
-                        station: None,
-                    },
-                    result: ActivationResult::Mana(ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0])),
-                    spend_restriction: None,
-                    requirements: ActivationRequirements::default(),
-                },
-            },
-            targets: Vec::new(),
-            instructions: Vec::new(),
-            costs: None,
-            modes: Vec::new(),
-            mode_count: None,
-            min_modes: None,
-            max_modes: None,
-            allow_repeat_modes: false,
-            target_groups: Vec::new(),
-        }
-    }
 
-    fn make_entry(
-        card: CardDefinition,
-        findings: Vec<AbilityFinding>,
-        derivatives: Vec<TokenDefinition>,
-    ) -> ProjectedPackCard {
-        let sha = compute_definition_sha256(&card);
-        let row = ProjectedCardRow {
-            oracle_id: card.id.clone(),
-            name: card.name.clone(),
-            commander_legal: true,
-            status: CardStatus::Lowered,
-            card_issue: None,
-            findings,
-            strict_issues: Vec::new(),
-            definition_sha256: sha,
-            sticker_sheet: None,
-            derivative_count: derivatives.len(),
-            rejected_native_count: 0,
-            rejected_upstream_count: 0,
-            card_level_only: false,
-            blocker_class: BlockerClass::None,
-        };
-        ProjectedPackCard {
-            row,
-            card: Some(card),
-            derivatives,
-            metadata: sample_metadata(),
-        }
-    }
 
     fn make_blocked_entry(oracle_id: &str, name: &str, reason: &str) -> ProjectedPackCard {
         let row = ProjectedCardRow {
@@ -5062,8 +4505,8 @@ mod tests {
 
     #[test]
     fn equip_receipt_binds_only_the_matching_static_line_to_the_catalog() {
-        use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+        use np_game_types::object::Zone;
         let id = "00000000-0000-0000-0000-000000000040";
         let key = format!("{id}:catalog:front:ability:ab3");
         let mut equip = sample_tap_mana_ability(&key);
@@ -5120,10 +4563,10 @@ mod tests {
 
     #[test]
     fn equip_projection_emits_independent_printed_and_native_slots_on_named_faces() {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             CardFaceDefinition, CardLayout, ControllerRelation, ObjectPredicate, TargetRequirement,
         };
-        use _np_rules_native::game::state::Zone;
+        use np_game_types::object::Zone;
         let id = "00000000-0000-0000-0000-000000000041";
         let front = "A Fixture: Equipment";
         let back = "A Distinct Equipment";
@@ -5294,7 +4737,7 @@ mod tests {
 
     #[test]
     fn projection_named_transform_preserves_both_faces_and_rejects_reassignment() {
-        use _np_rules_native::game::artifacts::{CardFaceDefinition, CardLayout, TriggerEvent};
+        use np_card_program::artifacts::{CardFaceDefinition, CardLayout, TriggerEvent};
         let id = "30000000-0000-0000-0000-000000000051";
         let mut card = sample_card(id, "Chronicle // Witness", vec![CardType::Enchantment],
             false, false, vec![sample_implicit_spell(id, "Chronicle")], vec![]);
@@ -5670,8 +5113,8 @@ mod tests {
     fn siege_pack_binds_defense_and_reverse_spell_to_the_intrinsic_trigger() {
         use artifacts::{CardFaceDefinition, CardLayout, CardType, CounterKind, EntryRule, ObjectPredicate, TriggerEvent};
         use artifacts::entry::IntrinsicCounterType;
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+        use np_game_types::object::Zone;
         use serde_json::json;
 
         let id = "00000000-0000-4000-8000-000000000181";
@@ -5815,9 +5258,9 @@ mod tests {
         use artifacts::{CardFaceDefinition, CardLayout, GrantedAbility, ObjectPredicate, TargetRequirement, TriggerEvent};
         use artifacts::quantity::AmountExpr;
         use artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-        use _np_rules_native::game::layers::Modifier;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use np_card_program::layer_spec::Modifier;
+        use np_game_types::object::Zone;
 
         let id = "00000000-0000-0000-0000-000000000062";
         let (front, back) = ("Return", "Shore");
@@ -5895,7 +5338,7 @@ mod tests {
 
     #[test]
     fn named_adventure_and_split_slots_roundtrip_and_reject_cross_face_claims() {
-        use _np_rules_native::game::artifacts::{CardFaceDefinition, CardLayout};
+        use np_card_program::artifacts::{CardFaceDefinition, CardLayout};
         let id = "00000000-0000-0000-0000-000000000060";
         let front = "Copper Scout";
         let back = "Trace a Path";
@@ -6063,7 +5506,7 @@ mod tests {
     #[test]
     fn miracle_projector_emits_reveal_and_paid_trigger_as_distinct_bound_slots() {
         use super::super::miracle::{CAST, REVEAL};
-        use _np_rules_native::game::artifacts::{AbilityKind, CastPermission, ManaCost};
+        use np_card_program::artifacts::{AbilityKind, CastPermission, ManaCost};
         let id = "3db95f82-fa08-4c98-91c0-e97c9399f84b";
         let spell = sample_implicit_spell(id, "front");
         let mut trigger = spell.clone();
@@ -6120,7 +5563,7 @@ mod tests {
             DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming, NextCastSpellScope,
             StackCopySource, StackCopyTargetMode,
         };
-        use _np_rules_native::game::events::{
+        use np_card_program::event_spec::{
             Cardinality, SelfCombatDamageRecipient, SourceRoster, Subscription, Timing,
             death_observers::{DiesObserverFilter, DiesSubjectFilter},
         };
@@ -6207,8 +5650,8 @@ mod tests {
         use artifacts::object_predicate::{PowerBound, SeatRelation};
         use artifacts::recipient::OptionalControlled;
         use artifacts::{ObjectPredicate, RecipientRef, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use np_game_types::object::Zone;
 
         let id = "40000000-0000-0000-0000-000000000015";
         let spell = sample_implicit_spell(id, "front");
@@ -6281,156 +5724,10 @@ mod tests {
         assert!(verify(&good, &finding).is_err());
     }
 
-    #[test]
-    fn pinned_eldrazi_confluence_issues_one_source_and_resolves_three_repeated_creations() {
-        use _np_rules_native::game::{
-            Game,
-            state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone},
-            wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Viewer},
-        };
-
-        // Pinned Commander capture block-00000.jsonl, row 168.
-        let (input, captured_metadata) = decode_capture_value_with_metadata(
-            serde_json::from_str(include_str!("project/fixtures/eldrazi_confluence_capture.json")).unwrap(),
-            Path::new("block-00000.jsonl"), 168,
-        ).unwrap();
-        let options = ProjectionOptions {
-            schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
-        };
-        let projected = project_one_full(&input, captured_metadata, &options);
-        assert_eq!(projected.row.status, CardStatus::Lowered, "{:?}", projected.row);
-        let card = projected.card.as_ref().unwrap();
-        let creator = card.spell_ability().unwrap();
-        assert_eq!(creator.effective_mode_bounds(), Some((3, 3)));
-        assert!(creator.allow_repeat_modes);
-        let [token] = projected.derivatives.as_slice() else {
-            panic!("the repeatable mode owns one derivative definition");
-        };
-        assert_eq!(DerivativeAbilityKind::modal_sacrifice_mana_address(creator, &token.id), Some((2, 0)));
-        let [proof] = projected.metadata.derivative_abilities.as_slice() else {
-            panic!("the repeatable mode must issue exactly one mana-child source");
-        };
-        assert_eq!(proof.line, 4);
-        assert_eq!(proof.parent, creator.id);
-        assert_eq!(proof.token, token.id);
-        build_card_slots_for_projection(card, &projected.row.findings, &projected.metadata, 6).unwrap();
-
-        // Changing the authored quantity cannot re-use the known compiled token.
-        let original = lower_card_record(&input.record, &input.program, 6);
-        let mut altered = input.clone();
-        let parent = altered.program.abilities.iter_mut()
-            .find(|ability| ability.key == proof.parent).unwrap();
-        parent.target_schema.as_mut().unwrap()["modes"]["mode_3"]["effects"][0]["quantity"] = json!(2);
-        assert!(derivative_ability_sources(&altered, &original, 6).is_empty());
-
-        let mut wrong_bounds = creator.clone();
-        wrong_bounds.mode_count = Some(2);
-        assert_eq!(DerivativeAbilityKind::modal_sacrifice_mana_address(&wrong_bounds, &token.id), None);
-        let mut missing_permission = creator.clone();
-        missing_permission.costs = None;
-        assert_eq!(DerivativeAbilityKind::modal_sacrifice_mana_address(&missing_permission, &token.id), None);
-        let mut wrong_inventory = creator.clone();
-        let price = wrong_inventory.costs.as_mut().unwrap();
-        price.repeatable_modes.as_mut().unwrap().mode_ids.swap(0, 1);
-        assert_eq!(DerivativeAbilityKind::modal_sacrifice_mana_address(&wrong_inventory, &token.id), None);
-        let mut other_payment = creator.clone();
-        other_payment.costs.as_mut().unwrap().x_units = 1;
-        assert_eq!(DerivativeAbilityKind::modal_sacrifice_mana_address(&other_payment, &token.id), None);
-        let token_id = token.id.clone();
-
-        const LAND: &str = "00000000-0000-0000-0000-000000000007";
-        let mana_id = format!("{LAND}:mana:front");
-        let mut mana_ability = sample_tap_mana_ability(&mana_id);
-        let AbilityKind::Activated { activation } = &mut mana_ability.kind else { panic!() };
-        activation.result = ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]));
-        let mut land_card = sample_card(
-            LAND, "Colorless land fixture", vec![CardType::Land], false, false, vec![mana_ability], vec![],
-        );
-        land_card.color_identity.clear();
-        let mut land = make_entry(
-            land_card,
-            vec![sample_finding(&mana_id, "front", Some(1), Some("activated"), vec![])],
-            vec![],
-        );
-        land.metadata.capability_registry_fingerprint = projected.metadata.capability_registry_fingerprint.clone();
-        let mut config = sample_config();
-        config.provenance.capability_registry_fingerprint =
-            projected.metadata.capability_registry_fingerprint.clone();
-        let (bytes, receipt) = emit_verified_pack(vec![projected, land], &config).unwrap();
-        assert_eq!(receipt.tokens_included, 1);
-        let catalog = std::sync::Arc::new(Catalog::from_json_for(&bytes, CapabilityProfile::CommanderReview).unwrap());
-
-        let actor = SeatId(0);
-        let opponent = SeatId(1);
-        let cards = std::iter::once(FixtureCard {
-            definition: input.record.oracle_id.clone(), owner: actor, controller: actor,
-            zone: Zone::Hand, tapped: false, commander: false,
-        }).chain((0..4).map(|_| FixtureCard {
-            definition: LAND.into(), owner: actor, controller: actor,
-            zone: Zone::Battlefield, tapped: false, commander: false,
-        })).collect();
-        let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
-            game_id: "repeatable-token-source".into(), seed: 23, first_player: actor,
-            config: GameConfig::default(),
-            players: [actor, opponent].into_iter().map(|seat| FixturePlayer {
-                label: format!("Seat {}", seat.0), life: 40,
-            }).collect(),
-            cards,
-        }).unwrap();
-        fn command(
-            game: &Game, pilot: SeatId, pick: impl Fn(&Action) -> bool, choices: Vec<ChoiceInput>,
-        ) -> Command {
-            let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
-            let offer = decision.offers.iter().find(|offer| pick(&offer.action)).unwrap();
-            Command {
-                pilot, expected_revision: decision.revision, decision_id: decision.id,
-                offer_id: offer.id, selection: Selection { choices },
-            }
-        }
-
-        let lands: Vec<_> = game.trusted_state().battlefield()
-            .filter(|permanent| permanent.definition == LAND)
-            .map(|permanent| permanent.reference()).collect();
-        for land in lands {
-            let activate = command(&game, actor,
-                |action| matches!(action, Action::Activate { source, .. } if *source == land),
-                vec![]);
-            game.submit(&activate).unwrap();
-        }
-
-        let cast = |action: &Action| matches!(action, Action::Cast { .. });
-        let third = ChoiceValue::Option { id: "mode_2".into() };
-        let selected = |count| vec![ChoiceInput { slot: "mode".into(), values: vec![third.clone(); count] }];
-        let rejected = command(&game, actor, cast, selected(2));
-        let before = serde_json::to_value(game.snapshot()).unwrap();
-        assert!(game.submit(&rejected).is_err());
-        assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), before);
-
-        let accepted = command(&game, actor, cast, selected(3));
-        game.submit(&accepted).unwrap();
-        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
-        for seat in [actor, opponent] {
-            let pass = command(&game, seat, |action| *action == Action::Pass, vec![]);
-            game.submit(&pass).unwrap();
-        }
-        let tokens: Vec<_> = game.trusted_state().battlefield()
-            .filter(|permanent| permanent.definition == token_id)
-            .map(|permanent| permanent.reference()).collect();
-        assert_eq!(tokens.len(), 3);
-        let sacrifice = command(&game, actor,
-            |action| matches!(action, Action::Activate { source, .. } if *source == tokens[0]),
-            vec![]);
-        let produced = game.submit(&sacrifice).unwrap();
-        assert!(produced.events.iter().any(|event| matches!(&event.kind,
-            _np_rules_native::game::events::EventKind::ManaProduced { source, seat, bundle, .. }
-                if *source == tokens[0] && *seat == actor && *bundle == [0, 0, 0, 0, 0, 1])));
-        assert_eq!(game.trusted_state().battlefield()
-            .filter(|permanent| permanent.definition == token_id).count(), 2);
-    }
 
     #[test]
     fn pinned_top_library_land_and_mayhem_bind_their_strict_source_slots() {
-        use _np_rules_native::game::effects::static_permissions::StaticActionPermission;
+        use np_card_program::permission_spec::static_permissions::StaticActionPermission;
         let options = ProjectionOptions {
             schema_version: 6, profile: CapabilityProfile::CommanderReview, threads: 1,
         };
@@ -6713,8 +6010,8 @@ mod tests {
     fn enchanted_equipment_projection_binds_each_static_payload_to_its_quoted_source() {
         use artifacts::continuous::{ContinuousModifier, RecipientBinding};
         use artifacts::{AuraEnchant, ObjectPredicate};
-        use _np_rules_native::game::layers::Modifier;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::layer_spec::Modifier;
+        use np_game_types::object::Zone;
 
         let id = "40000000-0000-0000-0000-000000000045";
         let enchant = AuraEnchant {
@@ -6784,9 +6081,9 @@ mod tests {
     #[test]
     fn spell_granted_trigger_receipt_binds_exact_source_face_event_and_body() {
         use artifacts::{GrantedAbility, LibraryInstruction, ObjectPredicate, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-        use _np_rules_native::game::layers::Modifier;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use np_card_program::layer_spec::Modifier;
+        use np_game_types::object::Zone;
         let id = "40000000-0000-0000-0000-000000000002";
         let mut parent = sample_implicit_spell(id, "front");
         let local = "trigger:front:n1:granted";
@@ -6863,7 +6160,12 @@ mod tests {
 
     #[test]
     fn attached_goad_projection_binds_both_wires_to_one_checked_line() {
-        use _np_rules_native::game::{artifacts::{AttachedGoadSubtype, ContinuousModifier, ObjectPredicate, RecipientBinding}, layers::Modifier, state::Zone};
+        use np_card_program::artifacts::AttachedGoadSubtype;
+        use np_card_program::artifacts::ContinuousModifier;
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::RecipientBinding;
+        use np_card_program::layer_spec::Modifier;
+        use np_game_types::object::Zone;
         let id = "00000000-0000-0000-0000-000000000043";
         let mut primary = sample_implicit_spell(id, "front");
         primary.id = format!("{id}:static:front:n1");
@@ -6921,7 +6223,7 @@ mod tests {
         use artifacts::instruction::{CopySpecOrigin, TokenCopyException};
         use artifacts::quantity::{AmountExpr, BoundAmountRef};
         use artifacts::{AbilityKind, CostSpec, ManaCost, Operation, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
         use projection::KeywordCastPrice;
 
         let id = "00000000-0000-0000-0000-000000000097";
@@ -7180,10 +6482,10 @@ mod tests {
     fn permanent_kicker_and_bargain_slots_require_the_exact_price_and_entry_witness() {
         use artifacts::recipient::{DestructionBatch, RecipientRef, RegenerationPolicy};
         use artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement, TriggerEvent};
-        use _np_rules_native::game::events::{
+        use np_card_program::event_spec::{
             Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
         };
-        use _np_rules_native::game::state::Zone;
+        use np_game_types::object::Zone;
 
         let id = "00000000-0000-0000-0000-000000000097";
         let source_id = "static:front:n1";
@@ -7309,7 +6611,7 @@ mod tests {
         use artifacts::instruction::CopySpecOrigin;
         use artifacts::quantity::{AmountExpr, BoundAmountRef};
         use artifacts::{AbilityKind, CostSpec, ManaCost, Operation, TargetRequirement, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
 
         let id = "00000000-0000-0000-0000-000000000095";
         let static_key = format!("{id}:static:front:n1");
@@ -7516,7 +6818,7 @@ mod tests {
         use artifacts::LibraryInstruction;
         use artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
         use artifacts::{CostSpec, ManaCost, ObjectPredicate, Operation, RecipientRef, TargetRequirement, TriggerEvent};
-        use _np_rules_native::game::state::Zone;
+        use np_game_types::object::Zone;
 
         let id = "00000000-0000-0000-0000-000000000197";
         let trigger_id = format!("{id}:trigger:front:n1");
@@ -7704,8 +7006,8 @@ mod tests {
     fn ravenous_printed_x_receipt_requires_its_linked_draw_and_plus_counters() {
         use artifacts::quantity::{AmountExpr, BoundAmountRef};
         use artifacts::{CostSpec, CounterKind, EntryRule, ManaCost, ObjectPredicate, Operation, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::event_spec::{Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use np_game_types::object::Zone;
         let id = "00000000-0000-0000-0000-000000000198";
         let mana = ManaCost { generic: 1, colored: [1, 0, 0, 0, 0, 0] };
         let mut metadata = sample_metadata();
@@ -7771,7 +7073,7 @@ mod tests {
     fn printed_x_receipt_preserves_aura_cast_target_and_multiple_entry_consumers() {
         use artifacts::quantity::{AmountExpr, BoundAmountRef};
         use artifacts::{AuraEnchant, CostSpec, CounterKind, EntryRule, ManaCost, ObjectPredicate, Operation, TargetRequirement, TriggerEvent};
-        use _np_rules_native::game::state::Zone;
+        use np_game_types::object::Zone;
 
         let id = "00000000-0000-0000-0000-000000000096";
         let mana = ManaCost { generic: 1, colored: [0; 6] };

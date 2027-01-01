@@ -1,5 +1,5 @@
 use super::*;
-use _np_rules_native::game::artifacts::instruction::OptionalHandRedrawPlan;
+use np_card_program::artifacts::instruction::OptionalHandRedrawPlan;
 
 pub(in crate::lowering::instructions) fn lower(
     ctx: &LoweringContext<'_>,

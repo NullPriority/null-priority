@@ -3,12 +3,12 @@
 use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, Operation, RecipientRef, TargetRequirement, TokenDefinition,
     instruction::{CurrentTurnGraveyardReturn, PublicZoneSelection},
     recipient::OptionalControlled,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     Cardinality, SelfCombatDamageRecipient, SourceRoster, Timing,
 };
 

@@ -2,14 +2,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming, Operation,
 };
-use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
-use _np_rules_native::game::state::Zone;
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::recipient::RegenerationPolicy;
+use np_game_types::object::Zone;
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, str_field};
 use crate::lowering::quantities::lower_counter_kind;
@@ -55,7 +55,7 @@ fn graveyard_return_pair(
                 && (ctx.has_capability("trigger.delayed.other_controlled_death_owner_hand")
                     || ctx.has_capability("trigger.delayed.other_multicolored_death_owner_hand"))
                 && matches!(crate::lowering::triggers::lower_trigger(ctx, ability).ok().flatten(),
-                    Some(_np_rules_native::game::artifacts::AbilityKind::Triggered { event })
+                    Some(np_card_program::artifacts::AbilityKind::Triggered { event })
                         if event.is_observed_death_owner_hand()) =>
             Some((DelayedObjectBinding::ObservedCreatureDeathArrival, DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand)),
         ("return_paid_sacrifice_to_owner", "$context.paid_sacrifice_arrivals", 17)
@@ -95,8 +95,8 @@ pub(crate) fn companion_op_for_schedule_fixed_object_action(
 ) -> Option<Operation> {
     if source_bound_return(ctx, map) {
         return Some(Operation::OptionalControlled {
-            optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
-                actor: _np_rules_native::game::artifacts::RecipientRef::Controller,
+            optional: np_card_program::artifacts::recipient::OptionalControlled {
+                actor: np_card_program::artifacts::RecipientRef::Controller,
                 body: vec![Operation::ApplyDelayedReferredObject {
                     action: DelayedFixedObjectAction::ReturnWhileSourcePresent,
                 }],

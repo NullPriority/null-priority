@@ -1,9 +1,9 @@
 //! Lower committed `land.played` event triggers onto `Timing::LandPlayed`.
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 use super::COVERAGE_BATCH;

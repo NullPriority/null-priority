@@ -2,8 +2,8 @@
 
 use crate::lowering::context::{LoweringResult, exact_u32};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::TriggerEvent;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::TriggerEvent;
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, PlayerAttackedAttacker, SourceRoster, Subscription, Timing,
 };
 use serde_json::{Value, json};

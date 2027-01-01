@@ -3,13 +3,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     AttackDestinationScope,
     AttackingTokenSource,
     Operation,
 };
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{
     LoweringContext,
@@ -310,7 +310,7 @@ pub(crate) fn lower_choose_fixed_attacking_token_destinations(
     };
 
     if map.get("declared_defender_token").and_then(Value::as_u64) == Some(1) {
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::quantity::AmountExpr;
         if !declared_defender_token || player != "$controller" || !tapped
             || cleanup.is_some() || other_attacker_token_result || amount != AmountExpr::Fixed(1)
             || map.contains_key("token_cleanup") || map.contains_key("other_attacker_token_result")
@@ -476,9 +476,9 @@ pub(crate) fn lower_choose_attacking_token_destinations(
     let token_def = super::lower_fixed_creature_token_definition(ctx, chars.as_object().unwrap(), "Warrior", &chars)?;
     Ok(Operation::ChooseAttackingTokenDestinations {
         source: AttackingTokenSource::Fixed { token: register_token(derivatives, token_def) },
-        amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(count),
+        amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(count),
         tapped: true,
-        cleanup: Some(_np_rules_native::game::artifacts::instruction::TokenCleanup::SacrificeCreatedGroupAtEndStep),
+        cleanup: Some(np_card_program::artifacts::instruction::TokenCleanup::SacrificeCreatedGroupAtEndStep),
         destination_scope: AttackDestinationScope::ChooseAnyDefender,
         declared_defender_token: false,
         other_attacker_token_result: false,
@@ -487,9 +487,9 @@ pub(crate) fn lower_choose_attacking_token_destinations(
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::quantity::AmountExpr;
     use super::*;
-    use _np_rules_native::game::artifacts::instruction::TokenCleanup;
+    use np_card_program::artifacts::instruction::TokenCleanup;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
@@ -988,9 +988,9 @@ mod tests {
                 declared_defender_token: false, other_attacker_token_result: false,
             } if value == count && token == warrior.id));
             assert_eq!(warrior.name, "Warrior");
-            assert_eq!(warrior.card_types, [_np_rules_native::game::artifacts::CardType::Creature]);
+            assert_eq!(warrior.card_types, [np_card_program::artifacts::CardType::Creature]);
             assert_eq!(warrior.subtypes, ["warrior"]);
-            assert_eq!(warrior.colors, [_np_rules_native::game::artifacts::ManaColor::Red]);
+            assert_eq!(warrior.colors, [np_card_program::artifacts::ManaColor::Red]);
             assert_eq!((warrior.power, warrior.toughness), (Some(1), Some(1)));
             let expected_derivatives = derivs.clone();
             let mut wrong = effect.clone();

@@ -1,12 +1,12 @@
 //! Shared validation, target/group, amount, and source-context helpers for instruction lowering.
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::RecipientRef;
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::ManaCost;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::RecipientRef;
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::ManaCost;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringResult,
@@ -361,7 +361,7 @@ fn multikicker_amount(ctx: &LoweringContext<'_>, raw: &Value, role: &str) -> Low
     if doubled {
         Ok(Some(AmountExpr::Adjusted {
             expr: Box::new(amount),
-            arithmetic: _np_rules_native::game::artifacts::quantity::AmountArithmetic {
+            arithmetic: np_card_program::artifacts::quantity::AmountArithmetic {
                 multiplier: 2, ..Default::default()
             },
         }))
@@ -702,8 +702,8 @@ pub(super) fn require_event_zone_or_v6_damage(
 pub(super) fn is_single_expend_source(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::Timing;
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::Timing;
     let Some(ability) = ctx.current_ability else { return Ok(false); };
     if ability.event != "spell.mana_paid" || !targets.is_empty() || ability.target_schema.is_some()
         || ability.effects.len() != 1 || ability.effects[0].as_object() != Some(map)

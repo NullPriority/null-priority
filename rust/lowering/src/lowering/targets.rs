@@ -12,19 +12,19 @@ use super::predicates::{
     lower_power_bound, lower_toughness_bound, normalize_counter_name, parse_card_type, parse_color,
     parse_keyword,
 };
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::action_targets::{
     ActivationOpponentComparison, SharedPermanentTypeLink, SharedPermanentTypeScope,
     StackAbilityKind, TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
     TargetGroup, TargetGroupId, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
     DamageHistoryFilter, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
     ObjectStatePredicate, SeatRelation, StackItemFilter, TargetPredicateFilter,
 };
-use _np_rules_native::game::artifacts::cost::{CastModeLimitCondition, CastModeLimitSpec};
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::cost::{CastModeLimitCondition, CastModeLimitSpec};
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
+use np_game_types::object::Zone;
 
 /// One validated modal branch aligned with `lowering::mod.rs`.
 #[derive(Clone, Debug)]
@@ -2544,7 +2544,7 @@ fn validate_object_domain(
                         combined_stats_equal = true;
                     }
                     (Some("power_or_toughness"), Some(comparison @ ("at_least" | "at_most"))) => {
-                        use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
+                        use np_card_program::artifacts::object_predicate::{PowerBound, ToughnessBound};
                         let (power, toughness) = if comparison == "at_most" {
                             (PowerBound::AtMost(bound), ToughnessBound::AtMost(bound))
                         } else {
@@ -3824,7 +3824,7 @@ pub(crate) fn lower_multikicker_target_group(
             TargetGroupId(0),
             requirement.clone(),
             TargetCount::PaidAddon {
-                slot: _np_rules_native::game::artifacts::cost::CostSlotId(slot),
+                slot: np_card_program::artifacts::cost::CostSlotId(slot),
                 base: 1,
             },
         )
@@ -5344,7 +5344,7 @@ mod tests {
             assert!(matches!(
                 lower_targets(ctx, &bf_power).expect("bf power bound").as_slice(),
                 [TargetRequirement::Object { predicate }]
-                    if predicate.power == Some(_np_rules_native::game::artifacts::object_predicate::PowerBound::AtMost(2))
+                    if predicate.power == Some(np_card_program::artifacts::object_predicate::PowerBound::AtMost(2))
             ));
 
             let gy_power = json!({
@@ -5364,7 +5364,7 @@ mod tests {
             assert!(matches!(
                 gy_power_group.requirement,
                 TargetRequirement::OwnGraveyard { predicate, .. }
-                    if predicate.power == Some(_np_rules_native::game::artifacts::object_predicate::PowerBound::AtMost(2))
+                    if predicate.power == Some(np_card_program::artifacts::object_predicate::PowerBound::AtMost(2))
             ));
 
             // stack spell filters: types_any, types_none, mana_value_max, colors_any, subtypes_any, characteristic_forms_any, up_to
@@ -6513,7 +6513,7 @@ mod tests {
                     predicate: Some(ObjectPredicate {
                         zones: vec![Zone::Stack],
                         target_predicate: Some(TargetPredicateFilter::StackItem(
-                            _np_rules_native::game::artifacts::object_predicate::StackItemFilter::TargetsCreature,
+                            np_card_program::artifacts::object_predicate::StackItemFilter::TargetsCreature,
                         )),
                         ..ObjectPredicate::default()
                     }),
@@ -7837,7 +7837,7 @@ mod tests {
             );
             single_announced_spell["categories"] = json!(["spell", "ability"]);
 
-            use _np_rules_native::game::artifacts::object_predicate::StackItemFilter;
+            use np_card_program::artifacts::object_predicate::StackItemFilter;
             assert!(matches!(lower_targets(ctx, &single_announced_spell).unwrap().as_slice(),
                 [TargetRequirement::StackSpellOrAbility { predicate: Some(p), .. }]
                     if p.target_predicate == Some(TargetPredicateFilter::StackItem(
@@ -8064,7 +8064,7 @@ mod tests {
 
     #[test]
     fn combined_stat_creature_targets_keep_and_or_and_sum_distinct() {
-        use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
+        use np_card_program::artifacts::object_predicate::{PowerBound, ToughnessBound};
         let make = |stat: &str, comparison: &str, value: i32| serde_json::json!({
             "zones":["battlefield"], "categories":["permanent"], "count":1, "types_any":["creature"],
             "numeric_characteristic":{"characteristic":stat,"comparison":comparison,"value":value}
@@ -8101,7 +8101,7 @@ mod tests {
 
     #[test]
     fn lowers_suspended_toughness_and_equal_power_toughness_targets() {
-        use _np_rules_native::game::artifacts::object_predicate::ToughnessBound;
+        use np_card_program::artifacts::object_predicate::ToughnessBound;
 
         with_ctx(6, |ctx| {
             let direct_toughness = json!({

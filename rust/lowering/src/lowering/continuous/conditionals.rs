@@ -12,14 +12,14 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::{lower_modifier_keywords, lower_public_condition_ext};
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::continuous::{QualifiedContinuousModifier, RecipientBinding};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::continuous::{QualifiedContinuousModifier, RecipientBinding};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, EffectiveStat, NumericComparison, PowerAggregateReduction, PublicCondition,
     QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_ATTACHED_FIXED, CAP_BLOCK_CAPACITY, CAP_COMPOSITE_GRANT, CAP_CONDITIONAL,
@@ -202,7 +202,7 @@ pub(super) fn lower_continuous_public_condition(
         let name = exact_str(&query["literal_name"], "quantity.literal_name")?.to_owned();
         let expected = ObjectPredicate {
             zones: vec![Zone::Battlefield],
-            types_all: vec![_np_rules_native::game::artifacts::CardType::Artifact],
+            types_all: vec![np_card_program::artifacts::CardType::Artifact],
             subtypes_all: vec!["equipment".into()],
             literal_name: Some(name.clone()),
             ..ObjectPredicate::default()
@@ -309,7 +309,7 @@ fn lower_conditional_target(
         } else if ctx.schema_version >= 6 && power == 0 && toughness == 0
             && types.iter().any(|t| t == "artifact") && subtypes.iter().any(|t| t == "spacecraft")
             && condition == PublicCondition::ControllerTurn
-            && keywords == [_np_rules_native::game::artifacts::Keyword::Hexproof]
+            && keywords == [np_card_program::artifacts::Keyword::Hexproof]
             && ability.has_capability("target.protection.hexproof_permanent")
         {
             ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() }
@@ -393,7 +393,7 @@ fn lower_creature_count_recipient(
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     let attached = handler.get("condition_subject").is_some();
     let extra = if attached { "condition_subject" } else { "recipient" };
     let map = require_handler(handler, HANDLER_CONDITIONAL, 1, EVENT_EVALUATE, &[
@@ -516,8 +516,8 @@ pub(super) fn lower_conditional_grant_v2(
 pub(super) fn lower_as_unblocked_attacking_grant(
     ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation};
-    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    use np_card_program::artifacts::{CardType, ControllerRelation};
+    use np_card_program::artifacts::object_predicate::CombatStateFilter;
     let id = "continuous.as-unblocked-assignment.public-state.v1";
     let map = require_handler(handler, id, 4, EVENT_EVALUATE,
         &["handler_id","schema_version","event","source_condition","target","modifier"])?;
@@ -663,7 +663,7 @@ fn lower_conditional_grant_envelope(
                 v["label"].as_str() == Some("Whenever a creature you control dies, each opponent loses 1 life and you gain 1 life.")
                     && *minimum == 1 && quantity.domain == QueryDomain::Battlefield
                     && quantity.predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
-                        controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                        controller: np_card_program::artifacts::ControllerRelation::ContextController,
                         subtypes_all: vec!["cleric".into()], ..Default::default() })
             }
             _ => false,
@@ -795,8 +795,8 @@ pub(super) fn lower_cross_zone_addition(
     handler: &Value,
     id: &str,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::continuous::{AttachedFormChange, CrossZoneTypeAddition as Addition};
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::continuous::{AttachedFormChange, CrossZoneTypeAddition as Addition};
+    use np_card_program::artifacts::ControllerRelation;
     let invalid = || LoweringError::native("unsupported cross-zone type addition");
     if handler.get("requires_complete_card_program").and_then(Value::as_bool) != Some(true) {
         return Err(invalid());
@@ -1143,9 +1143,9 @@ fn lower_group_member_handler(
 pub(super) fn lower_linked_exile_form(
     ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value, id: &str,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::continuous::{RecipientQuantityKind, RecipientQuantityModifier};
-    use _np_rules_native::game::artifacts::Keyword;
-    use _np_rules_native::game::layers::LinkedExileModifierScope;
+    use np_card_program::artifacts::continuous::{RecipientQuantityKind, RecipientQuantityModifier};
+    use np_card_program::artifacts::Keyword;
+    use np_card_program::layer_spec::LinkedExileModifierScope;
     let last = id == "continuous.characteristics.linked-exile-creature.v1";
     let mut keys = vec!["event","handler_id","schema_version","binding_id"];
     if !last { keys.push("scope"); }
@@ -1329,9 +1329,9 @@ pub(super) fn lower_conditional_group(
                     ctx, &query, RecipientKind::Battlefield, false, true, false,
                 )?;
                 let mut expected = bare_creature_predicate();
-                expected.controller = _np_rules_native::game::artifacts::ControllerRelation::ContextController;
+                expected.controller = np_card_program::artifacts::ControllerRelation::ContextController;
                 expected.exclude_source = lands;
-                if lands { expected.types_all.push(_np_rules_native::game::artifacts::CardType::Land); }
+                if lands { expected.types_all.push(np_card_program::artifacts::CardType::Land); }
                 if binding.predicate() != &expected || guard.is_some() {
                     return Err(LoweringError::native("declared role differs from its creature query"));
                 }
@@ -1401,12 +1401,12 @@ pub(super) fn lower_conditional_group(
 #[cfg(test)]
 mod tests {
     use super::lower_continuous_public_condition;
-    use _np_rules_native::game::artifacts::ManaColor;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::ManaColor;
+    use np_card_program::artifacts::quantity::{
         ConditionSubject, EffectiveStat, NumericComparison, PowerAggregateReduction,
         PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
     };
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     #[test]
@@ -1731,7 +1731,7 @@ mod tests {
         use super::{CAP_CONDITIONAL, EVENT_EVALUATE};
         use crate::lowering::context::LoweringContext;
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-        use _np_rules_native::game::artifacts::AbilityKind;
+        use np_card_program::artifacts::AbilityKind;
 
         let type_line = "Creature — Angel";
         let oracle_text =

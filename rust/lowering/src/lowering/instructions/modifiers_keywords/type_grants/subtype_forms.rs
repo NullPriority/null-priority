@@ -1,8 +1,8 @@
 //! Bind additional creature subtypes with their precise duration and stat layer.
 
 use super::{LoweringContext, LoweringResult, Map, Operation, TargetRequirement, Value, err};
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, Keyword, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, ControllerRelation, Keyword, ObjectPredicate};
+use np_game_types::object::Zone;
 use serde_json::json;
 
 pub(super) fn lower(
