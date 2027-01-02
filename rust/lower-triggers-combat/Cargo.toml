@@ -8,8 +8,6 @@ publish.workspace = true
 [dependencies]
 np-card-program.workspace = true
 np-game-types.workspace = true
-np-lower-costs.workspace = true
-np-lower-layouts.workspace = true
 np-lower-triggers-core.workspace = true
 np-lower-queries.workspace = true
 np-lowering-input.workspace = true

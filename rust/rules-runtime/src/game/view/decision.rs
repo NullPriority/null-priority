@@ -1,15 +1,15 @@
 //! Full-runtime integration tests retained after wiring `np_rules_view::decision`.
 
-#[allow(unused_imports)]
+#[cfg(test)]
 use super::Observation;
-#[allow(unused_imports)]
+#[cfg(test)]
 use super::runtime_host::RuntimeViewHost;
-#[allow(unused_imports)]
+#[cfg(test)]
 use crate::game::wire::{Decision, Error};
-#[allow(unused_imports)]
+#[cfg(test)]
 use serde_json::Value;
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn project_decision(observation: &Observation, decision: &Decision) -> Result<Value, Error> {
     np_rules_view::decision::project_decision(&RuntimeViewHost, observation, decision)
 }

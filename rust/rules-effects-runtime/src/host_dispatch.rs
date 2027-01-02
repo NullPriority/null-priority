@@ -1,15 +1,10 @@
 //! Generic `EffectsFlowCallbacks` adapter parameterized over [`EffectsRuntimeCallbacks`].
-#![allow(unused_imports, unused_variables, dead_code, clippy::all)]
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 use std::sync::Arc;
 
 use np_card_program::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
-use np_card_program::artifacts::continuous::GrantedAbility;
-use np_card_program::artifacts::cost::{CostSlotId, ModeId};
 use np_card_program::artifacts::effect_operands::CanonicalEffect;
-use np_card_program::artifacts::entry::BasicLandType;
 use np_card_program::artifacts::instruction::*;
 use np_card_program::artifacts::instruction_path::{InstructionBranch, InstructionPath};
 use np_card_program::artifacts::library::*;
@@ -18,29 +13,15 @@ use np_card_program::artifacts::quantity::*;
 use np_card_program::artifacts::recipient::*;
 use np_card_program::artifacts::token_die::D20TokenResult;
 use np_card_program::artifacts::*;
-use np_card_program::combat_spec::DeclarationRestriction;
 use np_card_program::layer_spec::{Duration, Modifier, SourceContinuitySnapshot};
 use np_rules_combat::host::CombatHost;
 use np_rules_effects_dispatch::host::{
-    self as dh,
-    AdmittedInstruction, AdmittedModeBody, ApnapStep, AttachmentPurpose, AuraEntry,
-    AuraEntryProgress, AuthorizedLibraryPrompt, AuthorizedPrivatePrompt, BoundAbilityBody,
-    CharacteristicRead, CombatError, CounterAmountUpdate, CounterDestination, CounterDirection,
-    CounterDraft, CounterFollowupPolicy, CounterOutcome, CounterReceipt, DamageDraft,
-    DamageProgress, DepartureDemand, DestructionDraft, DestructionProgress, DrawMode,
-    DrawProgress, DrawResult, EnteringAttack, EntryAim, FaceDownArrival,
-    FaceUpExileProof, GoadBatchResult, HandInspectionProgress, LibraryProgress, LifeBatch,
+    AdmittedInstruction, AdmittedModeBody, ApnapStep, AttachmentPurpose, AuthorizedLibraryPrompt, AuthorizedPrivatePrompt, BoundAbilityBody, CounterAmountUpdate, CounterDestination, CounterFollowupPolicy, CounterOutcome, CounterReceipt, DepartureDemand, GoadBatchResult, HandInspectionProgress, LibraryProgress, LifeBatch,
     LifeGainPlan, ManaEffectOutcome, ManaRecipient, ManifestDreadResult, ManifestResult,
-    MatchContext, Occurrence, OpaqueValue, PaidSourceDeparture, PaymentQuote,
-    PermanentStatusChange, PredicateFacts, PrefixPlan, PreparedAuraAttachment,
-    PreparedCanonicalEffect, PreparedCounters, QuantitySnapshot, ResolvedCounterLeg, RevealedTop,
+    Occurrence, OpaqueValue, PaymentQuote, PrefixPlan,
+    PreparedCanonicalEffect, QuantitySnapshot, RevealedTop,
     SacrificeStep, SearchNamedProgress, TargetContext, TargetLibraryInspectionProgress,
-    TemptProgress, TextBoxSnapshot, TombPrompt, VentureMode, VentureProgress, ZoneDraft,
-    ZoneProgress,
-};
-use np_rules_effects_dispatch::types::{
-    EffectDecision as DEffectDecision, EffectProgress as DEffectProgress,
-    InstructionOutcome as DInstructionOutcome,
+    TemptProgress, TombPrompt, VentureMode, VentureProgress, ZoneDraft,
 };
 use np_rules_effects_library::host::{
     AdmittedInstruction as LAdmittedInstruction,
@@ -53,14 +34,9 @@ use np_rules_effects_library::host::{
     ScryPartition as LScryPartition,
 };
 use np_rules_effects_library::library::LibraryProgress as LLibraryProgress;
-use np_rules_effects_rules::host::{
-    ActiveAbilities as RActiveAbilities, AttachmentLink as RAttachmentLink,
-    ChildRequest as RChildRequest, MatchContext as RMatchContext, ReadStage as RReadStage,
-    ResolutionManaRequest as RResolutionManaRequest,
-    ResolutionPaymentAnswer as RResolutionPaymentAnswer,
-};
+use np_rules_effects_rules::host::ResolutionPaymentAnswer as RResolutionPaymentAnswer;
 use np_rules_effects_rules::{
-    EffectDecision as REffectDecision, EffectProgress as REffectProgress,
+    EffectProgress as REffectProgress,
     InstructionOutcome as RInstructionOutcome,
 };
 use np_rules_events_core::host::EventsCoreHost;
@@ -69,42 +45,34 @@ use np_rules_events_occurrences::host::EventOccurrencesHost;
 use np_rules_events_zones::host::EventsZonesHost;
 use np_rules_host_effects_flow::EffectsFlowCallbacks;
 use np_rules_layers::host::LayerHost;
-use np_rules_state::host::StateHost;
 use np_rules_state_data::actions::{PaidCostReceipt, ResolutionManaRequest};
 use np_rules_state_data::artifacts::Catalog;
 use np_rules_state_data::attachments::AuraEntryChoice;
-use np_rules_state_data::combat::attack_obligations::BlockingRequirement;
-use np_rules_state_data::combat::{AttackRecipient, CombatEvent};
 use np_rules_state_data::effects::choose_mana::ChooseManaRequest;
 use np_rules_state_data::effects::counter_kind_choice::Rule;
 use np_rules_state_data::effects::discover::DiscoverRequest;
 use np_rules_state_data::effects::dungeon::{DungeonId, DungeonRoomRef};
 use np_rules_state_data::effects::optional_payment::OptionalPaymentRequest;
-use np_rules_state_data::effects::private_selection::hand_inspection::{HandInspectionMove, HandInspectionRequest};
-use np_rules_state_data::effects::private_selection::target_library_inspection::{TargetLibraryInspectionMove, TargetLibraryInspectionRequest};
 use np_rules_state_data::effects::tempt::RingState;
 use np_rules_state_data::effects::*;
 use np_rules_state_data::events::damage::ReplacementChoice;
-use np_rules_state_data::events::departures::{DepartureReceipt, PaidDepartureKind, QuantityDemand};
-use np_rules_state_data::events::destruction_regeneration::{DeathExileMark, DestructionChoice, DestructionContinuation, DestructionProposal};
-use np_rules_state_data::events::library_disclosure::LibraryRevealReceipt;
+use np_rules_state_data::events::departures::DepartureReceipt;
+use np_rules_state_data::events::destruction_regeneration::{DestructionChoice, DestructionProposal};
 use np_rules_state_data::events::occurrences::TriggerContext;
-use np_rules_state_data::events::tap::CommittedTapCause;
-use np_rules_state_data::events::triggers::{Trigger, TriggerSpec};
+use np_rules_state_data::events::triggers::Trigger;
 use np_rules_state_data::events::zone::ZoneSelection;
-use np_rules_state_data::events::{DamageContinuation, DamageProposal, DamageSource, Event, EventError, EventId, EventKind, ZoneArrival, ZoneChoice, ZoneContinuation, ZoneOptions, ZoneProposal};
-use np_rules_state_data::layers::{CharacteristicFacts, CopyValues, PhaseReturn};
+use np_rules_state_data::events::{DamageProposal, DamageSource, Event, EventError, EventId, ZoneArrival, ZoneChoice, ZoneOptions, ZoneProposal};
+use np_rules_state_data::layers::CharacteristicFacts;
 use np_rules_state_data::scheduler::child_cast::ChildQuote;
 use np_rules_state_data::scheduler::miracle::Reveal as MiracleReveal;
 use np_rules_state_data::scheduler::types::{CounterTargetSnapshot, TurnState};
 use np_rules_state_data::scheduler::{NativeDecisionReceipt, StackEntry};
 use np_rules_state_data::state::{
-    Card, ChampionPairKey, ExileLinkLifetime, FaceState, LibraryPosition, ManaPool, ObjectRef,
+    ChampionPairKey, ExileLinkLifetime, LibraryPosition, ObjectRef,
     PermittedPlayPrice, PlayPermissionDuration, PlayerCounterName, SeatId, StackId, State,
-    StateError, SyntheticTokenForm, Zone,
+    StateError, Zone,
 };
 use np_rules_state_data::wire::{Action, ChoiceSlot, Error, Offer, Selection, Target};
-use np_rules_state_data::{attachments, combat};
 
 use crate::callbacks::EffectsRuntimeCallbacks;
 use crate::effects;
@@ -120,11 +88,7 @@ use crate::shims::choose_graveyard_return::ChooseGraveyardReturnRequestExt;
 use crate::shims::choose_mana::ChooseManaRequestExt;
 use crate::shims::choose_option::ChooseOptionRequestExt;
 use crate::shims::choose_untap_lands::ChooseUntapLandsChoiceExt;
-use crate::shims::cipher::EncodeRequestExt;
-use crate::shims::cipher::EncodeMoveExt;
-use crate::shims::cipher::CopyRequestExt;
 use crate::shims::clash::RequestExt2;
-use crate::shims::committed_sacrifice::SacrificeChoiceExt;
 use crate::shims::committed_sacrifice::CommittedSacrificePendingExt;
 use crate::shims::controlled_attachment_set::ControlledAttachmentChoiceExt;
 use crate::shims::copy_retarget::CopyRetargetRequestExt;
@@ -137,42 +101,26 @@ use crate::shims::cumulative_upkeep::ObjectRequestExt;
 use crate::shims::cumulative_upkeep::LifeRequestExt;
 use crate::shims::cumulative_upkeep::ManaRequestExt;
 use crate::shims::death_returns::AuraReturnExt;
-use crate::shims::delayed::DelayClockExt;
-use crate::shims::delayed::DelayedCleanupKindExt;
-use crate::shims::delayed::RegistrationExt;
-use crate::shims::delayed::DelayedTriggerExt;
-use crate::shims::designations::DayNightDesignationExt;
-use crate::shims::designations::DesignationStateExt;
 use crate::shims::discard_draw_up_to::DiscardDrawUpToChoiceExt;
 use crate::shims::discard_hands::RequestExt5;
 use crate::shims::discard_hands::DiscardHandsMoveExt;
 use crate::shims::discover::DiscoverRequestExt;
-use crate::shims::discover::DiscoverMoveExt;
 use crate::shims::draws::DrawHoldExt;
 use crate::shims::dungeon::RequestExt6;
-use crate::shims::dungeon::DungeonVisitExt;
-use crate::shims::dungeon::DungeonJourneyExt;
-use crate::shims::dungeon::DungeonStateExt;
 use crate::shims::dungeon::VentureRoomRequestExt;
 use crate::shims::exile_top_choose::ChooseExiledForPlayRequestExt;
 use crate::shims::exploit::ExploitRequestExt;
-use crate::shims::gain_control::ControlEffectExt;
 use crate::shims::library::LibraryRequestExt;
-use crate::shims::library_piles::RoundExt;
-use crate::shims::library_piles::WindowExt;
 use crate::shims::library_piles::PileRequestExt;
 use crate::shims::optional::OptionalManaRequestExt;
 use crate::shims::optional::OptionalRequestExt;
-use crate::shims::optional::OptionalBranchExt;
 use crate::shims::optional_payment::OptionalPaymentRequestExt;
 use crate::shims::own_commander::ReturnOwnCommanderRequestExt;
 use crate::shims::own_commander::OwnedCommanderManaValueRequestExt;
-use crate::shims::private_selection::RevealedHandExt;
 use crate::shims::private_selection::HandInspectionRequestExt;
 use crate::shims::private_selection::HandInspectionMoveExt;
 use crate::shims::private_selection::TargetLibraryInspectionRequestExt;
 use crate::shims::private_selection::TargetLibraryInspectionMoveExt;
-use crate::shims::private_selection::PrivateOperandExt;
 use crate::shims::private_selection::PrivateChoiceExt;
 use crate::shims::private_selection::PrivateChoiceExt2;
 use crate::shims::private_selection::PrivateMoveExt;
@@ -180,29 +128,22 @@ use crate::shims::private_selection::ApnapChoiceExt;
 use crate::shims::private_selection::ApnapMoveExt;
 use crate::shims::proliferate::ProliferateChoiceExt;
 use crate::shims::put_graveyard_targets_in_library::PutGraveyardTargetsInLibraryChoiceExt;
-use crate::shims::reanimation_riders::ArrivalKeywordChoiceExt;
 use crate::shims::reveal_colored_hand::RevealColoredHandChoiceExt;
 use crate::shims::search_departed_name::RequestExt7;
 use crate::shims::search_named::SearchNamedRequestExt;
-use crate::shims::search_partition::PresentationExt;
 use crate::shims::search_partition::RequestExt8;
 use crate::shims::soulbond::SoulbondRequestExt;
-use crate::shims::spell_names::ResolvingSpellNamesExt;
-use crate::shims::spell_names::SpellNameLedgerExt;
-use crate::shims::tempt::RingStateExt;
 use crate::shims::tempt::RingBearerRequestExt;
 use crate::shims::throne::ThroneRequestExt;
 use crate::shims::time_travel::TimeTravelChoiceExt;
 use crate::shims::tokens::AttackingTokenRequestExt;
 use crate::shims::tomb::TombRequestExt;
-use crate::shims::venture_wizard::WizardOfferExt;
 use np_rules_layers::CharacteristicFactsExt;
-use np_rules_state::{StateCountersExt, StateCountersExt2, StateEntryDesignationExt, StateExileLinksExt, StateGoadExt, CardLegacyExt, StateLegacyExt, LegacyPriorityAuthorityExt, StateLibraryExt, StateLibraryDisclosureExt, StateLinksExt, StateManaExt, StateObjectFormsExt, CardObjectsExt, StateObjectsExt, PlayPermissionDurationExt, ExileDesignationKindExt, GraveyardCastKindExt, TemporaryCastTimingGrantExt, ConsumedPlayPermissionExt, StatePlayPermissionsExt, PlayerCountersExt, StatePlayerCountersExt, StatePreparationExt, StatePrivateDomainsExt, StateRegistrationExt, GameConfigRegistrationExt, StateRngExt, StateTransactionExt, PlayerUpkeepClockExt, StateUpkeepClockExt, CardExt, PlayerExt, GameConfigExt, StateExt, StatePureExt, StateExileLinksPureExt, StateGoadPureExt, StateLibraryPureExt, StateLibraryDisclosurePureExt, StateLinksPureExt, StateManaPureExt, StateObjectFormsPureExt, StateObjectsPureExt, StatePlayPermissionsPureExt, StateRegistrationPureExt };
-use np_rules_events_zones::{ZoneProposalExt, ZoneChoiceKindExt, ZoneDepartureZoneExt, ZoneBasisExt, ZoneContinuationExt, ZoneOptionsExt, EventKindExt, ZoneDetailsZoneExt, EventStateExt, PaidEntryHasteExt, EntryPlanExt};
-use crate::types::PendingInstructionExt;
+use np_rules_state::StateLibraryPureExt;
+use np_rules_events_zones::ZoneContinuationExt;
 use crate::types::{
-    self, EffectDecision, EffectProgress, InstructionOutcome,
-    to_d_core_progress, to_d_library_progress_ep, to_d_outcome, to_d_permanents_progress,
+    self, EffectProgress, InstructionOutcome,
+    to_d_core_progress, to_d_library_progress_ep, to_d_permanents_progress,
     to_d_private_progress, to_d_progress, to_d_rules_progress, to_d_zones_progress,
     to_l_effect_progress, to_r_effect_progress,
 };
@@ -212,11 +153,6 @@ type CounterObject = ObjectRef;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EffectsRuntimeFlowCallbacks<C>(pub C);
-
-fn to_rt_match(ctx: MatchContext) -> np_rules_layers::MatchContext {
-    np_rules_layers::MatchContext { controller: ctx.controller, source: ctx.source }
-}
-
 
 fn take_zone_draft(draft: ZoneDraft) -> Result<np_rules_events_zones::events::zone::ZoneDraft, EventError> {
     draft.0.downcast::<np_rules_events_zones::events::zone::ZoneDraft>().map(|b| std::sync::Arc::unwrap_or_clone(b)).map_err(|_| EventError::Invalid("invalid ZoneDraft handle"))
@@ -410,14 +346,6 @@ fn to_d_revealed_top(r: shims::target_reveal::RevealedTop) -> RevealedTop {
 fn to_rt_revealed_top(r: RevealedTop) -> shims::target_reveal::RevealedTop {
     shims::target_reveal::RevealedTop { receipt: r.receipt, proposal: r.proposal }
 }
-
-fn to_rt_match_r(ctx: RMatchContext) -> np_rules_layers::MatchContext {
-    np_rules_layers::MatchContext { controller: ctx.controller, source: ctx.source }
-}
-fn to_rt_match_l(ctx: np_rules_effects_library::host::MatchContext) -> np_rules_layers::MatchContext {
-    np_rules_layers::MatchContext { controller: ctx.controller, source: ctx.source }
-}
-
 
 impl<C: EffectsRuntimeCallbacks> EffectsFlowCallbacks for EffectsRuntimeFlowCallbacks<C> {
     type StateHost = C::StateHost;

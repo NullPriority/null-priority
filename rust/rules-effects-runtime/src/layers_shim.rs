@@ -1,7 +1,5 @@
 //! Minimal internal `np-rules-layers` wrapper delegating via `EffectsRuntimeCallbacks::layer_host`.
 
-#![allow(dead_code, clippy::all)]
-
 use np_card_program::artifacts::entry::BasicLandType;
 use np_card_program::artifacts::ObjectPredicate;
 use np_rules_layers::{CharacteristicFacts, CharacteristicRead, MatchContext};
@@ -11,7 +9,7 @@ use np_rules_state_data::wire::Error;
 
 use crate::EffectsRuntimeCallbacks;
 
-pub(crate) use np_rules_layers::{active_source_abilities, MatchContext as LayerMatchContext};
+pub(crate) use np_rules_layers::active_source_abilities;
 
 pub(crate) fn current_characteristics<C: EffectsRuntimeCallbacks>(
     cb: &C,

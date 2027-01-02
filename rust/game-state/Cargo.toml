@@ -13,7 +13,6 @@ native-game = ["dep:np-game-catalog", "np-game-catalog/native-game", "dep:np-gam
 np-card-program = { workspace = true, optional = true }
 np-game-catalog = { workspace = true, optional = true }
 np-game-types = { workspace = true, optional = true }
-np-mana.workspace = true
 np-rule-kernel.workspace = true
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }

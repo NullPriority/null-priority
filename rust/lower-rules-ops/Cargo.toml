@@ -10,7 +10,6 @@ np-card-program.workspace = true
 np-game-types.workspace = true
 np-lower-attachments.workspace = true
 np-lower-cast-perms.workspace = true
-np-lower-combat-rules.workspace = true
 np-lower-continuous-effects.workspace = true
 np-lower-cost-rules.workspace = true
 np-lower-costs.workspace = true

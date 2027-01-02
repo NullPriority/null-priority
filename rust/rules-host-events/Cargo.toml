@@ -24,7 +24,6 @@ np-rules-events-zones = { workspace = true, optional = true }
 np-rules-events-departures = { workspace = true, optional = true }
 np-rules-effects-permissions = { workspace = true, optional = true }
 np-rules-events-domains = { workspace = true, optional = true }
-np-mana.workspace = true
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

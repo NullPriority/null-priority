@@ -1,8 +1,6 @@
 //! Thin runtime callback implementation wiring `np-rules-effects-runtime`
 //! and `np_rules_host_effects_flow::EffectsFlowAdapter` back into `np-rules-native`.
 
-#![allow(unused_imports, unused_variables, dead_code, clippy::all)]
-
 use np_card_program::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
 use np_card_program::artifacts::instruction::{CastPermissionGrant, MixedOwnerDestination, Operation};
 use np_card_program::artifacts::instruction_path::InstructionPath;
@@ -14,10 +12,7 @@ use np_rules_effects_rules::host::{
     ChildRequest as RChildRequest, ResolutionPaymentAnswer as RResolutionPaymentAnswer,
 };
 use np_rules_effects_runtime::callbacks::EffectsRuntimeCallbacks;
-use np_rules_effects_runtime::types::{
-    EffectProgress as REffectProgress, EffectDecision as REffectDecision,
-    InstructionOutcome as RInstructionOutcome,
-};
+use np_rules_effects_runtime::types::EffectProgress as REffectProgress;
 use np_rules_events_core::host::EventsCoreHost;
 use np_rules_events_domains::host::EventsDomainsHost;
 use np_rules_events_occurrences::host::EventOccurrencesHost;

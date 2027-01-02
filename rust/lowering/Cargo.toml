@@ -10,13 +10,12 @@ workspace = true
 
 [features]
 default = ["native-game"]
-native-game = ["dep:np-lower-activations", "dep:np-lower-activations-mana", "dep:np-lower-attachments", "dep:np-lower-batch", "dep:np-lower-cast-perms", "dep:np-lower-choose-option", "dep:np-lower-combat-rules", "dep:np-lower-continuous", "dep:np-lower-continuous-effects", "dep:np-lower-cost-rules", "dep:np-lower-costs", "dep:np-lower-inst-control", "dep:np-lower-inst-counters", "dep:np-lower-inst-damage", "dep:np-lower-inst-helpers", "dep:np-lower-inst-lib-search", "dep:np-lower-inst-lib-select", "dep:np-lower-inst-modifiers", "dep:np-lower-inst-zone-removal", "dep:np-lower-inst-zone-return", "dep:np-lower-rules-ops", "dep:np-lower-keywords", "dep:np-lower-layouts", "dep:np-lower-targets", "dep:np-lower-tokens", "dep:np-lower-triggers", "dep:np-lower-triggers-combat", "dep:np-lower-triggers-core", "dep:np-lowering-input", "dep:np-lower-queries", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["dep:np-lower-activations", "dep:np-lower-attachments", "dep:np-lower-batch", "dep:np-lower-cast-perms", "dep:np-lower-choose-option", "dep:np-lower-combat-rules", "dep:np-lower-continuous", "dep:np-lower-continuous-effects", "dep:np-lower-cost-rules", "dep:np-lower-inst-control", "dep:np-lower-inst-counters", "dep:np-lower-inst-damage", "dep:np-lower-inst-helpers", "dep:np-lower-inst-lib-search", "dep:np-lower-inst-lib-select", "dep:np-lower-inst-modifiers", "dep:np-lower-inst-zone-removal", "dep:np-lower-inst-zone-return", "dep:np-lower-rules-ops", "dep:np-lower-keywords", "dep:np-lower-layouts", "dep:np-lower-targets", "dep:np-lower-tokens", "dep:np-lower-triggers", "dep:np-lowering-input", "dep:np-lower-queries", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
 # Pure fixtures and read-only probes for conformance harnesses; no runtime dependency.
 test-support = ["native-game"]
 
 [dependencies]
 np-lower-activations = { workspace = true, optional = true }
-np-lower-activations-mana = { workspace = true, optional = true }
 np-lower-attachments = { workspace = true, optional = true }
 np-lower-batch = { workspace = true, optional = true }
 np-lower-cast-perms = { workspace = true, optional = true }
@@ -25,7 +24,6 @@ np-lower-combat-rules = { workspace = true, optional = true }
 np-lower-continuous = { workspace = true, optional = true }
 np-lower-continuous-effects = { workspace = true, optional = true }
 np-lower-cost-rules = { workspace = true, optional = true }
-np-lower-costs = { workspace = true, optional = true }
 np-lower-inst-control = { workspace = true, optional = true }
 np-lower-inst-counters = { workspace = true, optional = true }
 np-lower-inst-damage = { workspace = true, optional = true }
@@ -41,8 +39,6 @@ np-lower-layouts = { workspace = true, optional = true }
 np-lower-targets = { workspace = true, optional = true }
 np-lower-tokens = { workspace = true, optional = true }
 np-lower-triggers = { workspace = true, optional = true }
-np-lower-triggers-combat = { workspace = true, optional = true }
-np-lower-triggers-core = { workspace = true, optional = true }
 np-lowering-input = { workspace = true, optional = true }
 np-lower-queries = { workspace = true, optional = true }
 np-card-program = { workspace = true, optional = true }

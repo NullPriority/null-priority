@@ -1,51 +1,47 @@
 //! Extracted effects forwarding shims parameterized over [`EffectsRuntimeCallbacks`].
-#![allow(unused_imports, dead_code, ambiguous_glob_reexports, clippy::all)]
 
-use crate::EffectsRuntimeCallbacks;
-use crate::types::EffectProgress;
 
-#[allow(unused_imports)]
 mod shim_prelude {
     pub(super) use np_card_program::artifacts::*;
-    pub(super) use np_card_program::artifacts::action_targets::*;
+    
     pub(super) use np_card_program::artifacts::continuous::*;
-    pub(super) use np_card_program::artifacts::cost::*;
+    
     pub(super) use np_card_program::artifacts::effect_operands::*;
     pub(super) use np_card_program::artifacts::instruction::*;
-    pub(super) use np_card_program::artifacts::instruction_path::*;
-    pub(super) use np_card_program::artifacts::library::*;
+    
+    
     pub(super) use np_card_program::artifacts::quantity::*;
     pub(super) use np_card_program::artifacts::recipient::*;
     pub(super) use np_card_program::artifacts::token_die::*;
-    pub(super) use np_card_program::combat_spec::*;
+    
     pub(super) use np_card_program::layer_spec::*;
-    pub(super) use np_rules_state_data::actions::*;
-    pub(super) use np_rules_state_data::combat::*;
-    pub(super) use np_rules_state_data::effects::*;
-    pub(super) use np_rules_state_data::effects::basic_land_type::*;
-    pub(super) use np_rules_state_data::effects::choose_mana::*;
-    pub(super) use np_rules_state_data::effects::choose_option::*;
-    pub(super) use np_rules_state_data::effects::choose_untap_lands::*;
-    pub(super) use np_rules_state_data::effects::controlled_attachment_set::*;
-    pub(super) use np_rules_state_data::effects::copy_retarget::*;
-    pub(super) use np_rules_state_data::effects::counter_kind_choice::*;
-    pub(super) use np_rules_state_data::effects::counter_placement::*;
-    pub(super) use np_rules_state_data::effects::creature_type::*;
-    pub(super) use np_rules_state_data::effects::discover::*;
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     pub(super) use np_rules_state_data::effects::dungeon::*;
-    pub(super) use np_rules_state_data::effects::exploit::*;
-    pub(super) use np_rules_state_data::effects::library::*;
-    pub(super) use np_rules_state_data::effects::proliferate::*;
-    pub(super) use np_rules_state_data::effects::reveal_colored_hand::*;
-    pub(super) use np_rules_state_data::effects::soulbond::*;
-    pub(super) use np_rules_state_data::effects::tempt::*;
-    pub(super) use np_rules_state_data::effects::time_travel::*;
+    
+    
+    
+    
+    
+    
+    
     pub(super) use np_rules_state_data::events::*;
     pub(super) use np_rules_state_data::events;
-    pub(super) use np_rules_state_data::layers::*;
-    pub(super) use np_rules_state_data::scheduler::*;
+    
+    
     pub(super) use np_rules_state_data::state::*;
-    pub(super) use np_rules_state_data::wire::*;
+    
     pub(super) use std::collections::BTreeMap;
 }
 
@@ -79,12 +75,21 @@ pub(crate) fn p_to_rt_effect_progress(
 }
 
 pub mod action_permission_rules {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::action_permission_rules::*;
+    
+    
+    pub use np_rules_effects_permissions::action_permission_rules::{
+        ActionPermissionRule,
+        HANDLER_ACTIVATE_CONTROLLED_CREATURE_AS_HASTE,
+        HANDLER_CONTROLLED_PLANESWALKER_LOYALTY_TWICE,
+        HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
+        HANDLER_FOREST_PLAY_OWN_GRAVEYARD,
+        HANDLER_LIBRARY_TOP_ACTION_V2,
+        HANDLER_SELF_LOYALTY_INSTANT,
+        has_battlefield_opponent_more_lands_top_library_land_permission,
+        opponent_controls_more_lands,
+    };
     pub fn can_play_forest_from_own_graveyard<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, actor: np_rules_state_data::state::SeatId, candidate: np_rules_state_data::state::ObjectRef) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_permissions::action_permission_rules::can_play_forest_from_own_graveyard(&crate::flow_adapter(cb), state, catalog, actor, candidate)
     }
@@ -105,20 +110,27 @@ pub mod action_permission_rules {
     }
 }
 pub mod admission {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::admission::*;
+    
+    
+    
+    
+    pub use np_rules_effects_core::admission::{
+        AdmissionFailure,
+        AdmittedInstruction,
+        admit_ability_body,
+        exact_player_draw_loss_and_counter,
+        is_attached_creature_damage_binding,
+        is_fixed_discard_x_activation,
+        is_hand_channel_damage_x,
+        is_named_hand_cast_win,
+        validate_ability_operations,
+    };
 }
 pub mod airbend {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::airbend::*;
+    
+    
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, subjects: AirbendSubjects) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::airbend::proposals(&crate::board_adapter(cb), state, catalog, entry, subjects)
     }
@@ -127,12 +139,18 @@ pub mod airbend {
     }
 }
 pub mod amounts {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::amounts::*;
+    
+    
+    pub use np_rules_effects_core::amounts::{
+        QuantitySnapshot,
+        contains_fraction_of_subject,
+        eval_fraction_of_subject,
+        opponent_life_loss,
+        snapshot_public_query,
+        uses_target_player_battlefield_count,
+    };
     pub fn current_turn_events<'a, C: EffectsRuntimeCallbacks>(cb: &C, state: &'a np_rules_state_data::state::State) -> Result<Vec<&'a np_rules_state_data::events::Event>, np_rules_state_data::wire::Error> {
         np_rules_effects_core::amounts::current_turn_events(&crate::board_adapter(cb), state)
     }
@@ -164,21 +182,25 @@ pub mod amounts {
         np_rules_effects_core::amounts::paid_sacrifice_receipt(&crate::board_adapter(cb), state, catalog, entry, slot)
     }
     pub mod recipient_receipts {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::amounts::recipient_receipts::*;
+        
+        
+    
+    
+    pub use np_rules_effects_core::amounts::recipient_receipts::{
+        announced_opponents_creature_count,
+        graveyard_target_value,
+    };
     }
 }
 pub mod attached_permanent {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
+    
     use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::attached_permanent::*;
+    pub use np_rules_effects_permanents::attached_permanent::{
+        admits_transformed_aura_return,
+        modify_attached_eot,
+    };
     pub fn resolve_attached_permanent<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, source: np_rules_state_data::state::ObjectRef, required_types: &[np_card_program::artifacts::CardType], required_color: Option<np_card_program::artifacts::ManaColor>) -> Result<Option<np_rules_state_data::state::ObjectRef>, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::attached_permanent::resolve_attached_permanent(&crate::board_adapter(cb), state, catalog, source, required_types, required_color)
     }
@@ -220,20 +242,17 @@ pub mod attached_permanent {
     }
 }
 pub mod attack_milestone {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::attack_milestone::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::attack_milestone::{threshold_met, valid};
 }
 pub mod attack_modifiers {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::attack_modifiers::*;
+    
     pub fn modify_attackers_with_artifact_entry_bonus<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, subtype: &str, base: &np_card_program::layer_spec::Modifier, bonus: &np_card_program::layer_spec::Modifier) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::attack_modifiers::modify_attackers_with_artifact_entry_bonus(&crate::board_adapter(cb), state, catalog, entry, subtype, base, bonus)
     }
@@ -242,20 +261,31 @@ pub mod attack_modifiers {
     }
 }
 pub mod basic_land_type {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::basic_land_type::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::basic_land_type::{Request, RequestExt};
 }
 pub mod batch {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::batch::*;
+    
+    
+    pub use np_rules_effects_core::batch::{
+        Binding,
+        GroupedDamageKind,
+        Recipient,
+        checked_damage_total,
+        damage_proposals_from_targets,
+        damage_target_from_wire,
+        grouped_excess_threshold,
+        is_damageable_facts,
+        life_loss_batch,
+        prepare_grouped_two_role_damage,
+        token_controller,
+        uniform_damage_proposals,
+    };
     pub fn validate_damageable_target<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, target: np_rules_state_data::events::DamageTarget) -> Result<(), np_rules_state_data::wire::Error> {
         np_rules_effects_core::batch::validate_damageable_target(&crate::board_adapter(cb), state, catalog, target)
     }
@@ -275,20 +305,28 @@ pub mod batch {
         np_rules_effects_core::batch::bound_player(&crate::board_adapter(cb), state, catalog, entry, recipient)
     }
     pub mod allocated {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::batch::allocated::*;
+        
+        
+    
+    
+    pub use np_rules_effects_core::batch::allocated::{
+        prepare,
+        validate_distinct_targets_in,
+        validate_split_shares,
+    };
     }
     pub mod canonical {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::batch::canonical::*;
+        use crate::EffectsRuntimeCallbacks;
+        use crate::shims::shim_prelude::*;
+    
+    
+    pub use np_rules_effects_core::batch::canonical::{
+        PreparedCanonicalEffect,
+        commit_counter_batch,
+        commit_damage_batch,
+        commit_destruction_batch,
+        commit_zone_batch,
+    };
         pub fn prepare_creature_cohort<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, operation: &np_rules_state_data::artifacts::Operation) -> Result<Vec<np_rules_state_data::events::DamageProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_core::batch::canonical::prepare_creature_cohort(&crate::board_adapter(cb), state, catalog, entry, operation)
         }
@@ -298,12 +336,37 @@ pub mod batch {
     }
 }
 pub mod bindings {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::bindings::*;
+    
+    
+    pub use np_rules_effects_core::bindings::{
+        ResolvedRecipient,
+        attached_damage_recipient,
+        blocked_attacker,
+        bound_entry_controller,
+        bound_target_group,
+        committed_exact_damage_target,
+        context_player,
+        current_bound_target,
+        curses_on_controller,
+        declared_attack_recipient,
+        declared_target_groups,
+        hand_of_target,
+        legal_bound_object,
+        live_battlefield_source,
+        occurrence_controller,
+        paid_spell_receipt,
+        paid_tapped_activation_source,
+        prior_zone_target,
+        resolve_recipient,
+        shared_target_set,
+        target_context,
+        target_exists,
+        target_group_controllers,
+        validate_tapped_controller_source,
+        validate_targeted_damage_source,
+    };
     pub fn declared_player_target<C: EffectsRuntimeCallbacks>(cb: &C, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, slot: usize, expected: np_card_program::artifacts::TargetRequirement) -> Result<np_rules_state_data::state::SeatId, np_rules_state_data::wire::Error> {
         np_rules_effects_core::bindings::declared_player_target(&crate::board_adapter(cb), catalog, entry, slot, expected)
     }
@@ -354,31 +417,45 @@ pub mod bindings {
     }
 }
 pub mod bounded_hand_cast {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::bounded_hand_cast::*;
+    
+    
+    pub use np_rules_effects_permissions::bounded_hand_cast::{
+        BoundedHandCastRequest,
+        BoundedHandCastRequestExt,
+        admits_parent,
+        disclosed_equipped_parent,
+        permits_child,
+    };
     pub fn execute_bounded_hand_cast<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permissions::bounded_hand_cast::execute_bounded_hand_cast(&crate::flow_adapter(cb), state, catalog, entry, path).and_then(super::p_to_rt_effect_progress)
     }
     pub mod bounds {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::bounded_hand_cast::bounds::*;
+        
+        
+    
+    
+    pub use np_rules_effects_permissions::bounded_hand_cast::bounds::{
+        admits_parent,
+        announced_bound,
+        equipped_damage_bound,
+        live_bound,
+    };
     }
 }
 pub mod cases {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::cases::*;
+    
+    pub use np_rules_effects_core::cases::{
+        CaseSolveCondition,
+        is_case,
+        is_printed_case,
+        valid_solve_ability,
+        validate_card_roles,
+    };
     pub fn solve_condition_holds<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, source: np_rules_state_data::state::ObjectRef, controller: np_rules_state_data::state::SeatId, condition: CaseSolveCondition) -> Result<bool, np_rules_state_data::events::EventError> {
         np_rules_effects_core::cases::solve_condition_holds(&crate::board_adapter(cb), state, catalog, source, controller, condition)
     }
@@ -387,28 +464,73 @@ pub mod cases {
     }
 }
 pub mod cast_permissions {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::cast_permissions::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permissions::cast_permissions::{
+        CastProhibitionReason,
+        CastRuleError,
+        CastRuleWorld,
+        FIRST_CREATURE_GENERIC_REDUCTION,
+        LINKED_EXILE_NAMES_PROHIBITION_HANDLER_ID,
+        SPLIT_SECOND_GRANT_HANDLER_ID,
+        SPLIT_SECOND_HANDLER_ID,
+        STATIC_CAST_LIMIT_HANDLER_ID,
+        STATIC_CAST_PROHIBITION_HANDLER_ID,
+        STATIC_CAST_RULE_EVENT,
+        STATIC_CAST_TIMING_HANDLER_ID,
+        STATIC_UNCOUNTERABLE_HANDLER_ID,
+        SpellCastHistoryEvent,
+        SpellQuery,
+        SpellQueryRuntime,
+        SpellQueryView,
+        StackItemKind,
+        StackItemView,
+        StaticCastCondition,
+        StaticCastOriginZone,
+        StaticCastPlayerScope,
+        StaticCastRule,
+        StaticCastRuleKind,
+        StaticCastRuleSpec,
+        StaticCastRuleSpecRuntime,
+        StaticCastRuleValidation,
+        StaticPlayerRestrictionKind,
+        cast_limit_once_per_turn,
+        cast_prohibition,
+        cast_timing_query,
+        execute_grant_cast_permission,
+        first_creature_generic_cost_reduction,
+        normalize_card_name,
+        opponent_cast_x_permissions,
+        split_second_granted_active,
+        stack_uncounterable_query,
+        static_cast_maximum_x,
+    };
 }
 pub mod cast_targeted_graveyard {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::cast_targeted_graveyard::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permissions::cast_targeted_graveyard::{
+        CastTargetedGraveyardRequest,
+        CastTargetedGraveyardRequestExt,
+        GRAVEYARD_CAST_OPTION_CAST,
+        GRAVEYARD_CAST_OPTION_DECLINE,
+        GRAVEYARD_CAST_SLOT,
+        execute_cast_targeted_graveyard,
+        graveyard_card_mana_value,
+        has_cast_spell_this_turn,
+        resume_cast_targeted_graveyard,
+    };
 }
 pub mod champion {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::champion::*;
+    
+    
+    pub use np_rules_effects_zones::champion::{ChampionRequest, ChampionRequestExt, resume_move};
     pub fn source<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, entry: &np_rules_state_data::scheduler::StackEntry, entering: bool) -> Result<np_rules_state_data::state::ObjectRef, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::champion::source(&crate::board_adapter(cb), state, entry, entering)
     }
@@ -423,12 +545,17 @@ pub mod champion {
     }
 }
 pub mod choose_graveyard_return {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
+    
     use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::choose_graveyard_return::*;
+    pub use np_rules_effects_zones::choose_graveyard_return::{
+        ChooseGraveyardReturnRequest,
+        ChooseGraveyardReturnRequestExt,
+        ChooseGraveyardReturnStep,
+        ChooseOpponentRequest,
+        ChooseOpponentRequestExt,
+    };
     pub fn start<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, spec: &ChooseGraveyardReturnSpec) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::choose_graveyard_return::start(&crate::board_adapter(cb), state, catalog, entry, spec).map(|p| crate::types::zones_to_rt_progress(cb, p))
     }
@@ -440,12 +567,16 @@ pub mod choose_graveyard_return {
     }
 }
 pub mod choose_mana {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::choose_mana::*;
+    
+    
+    pub use np_rules_effects_zones::choose_mana::{
+        ChooseManaRequest,
+        ChooseManaRequestExt,
+        begin,
+        validate,
+    };
     pub fn optional_islands_request<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<Option<ChooseManaRequest>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::choose_mana::optional_islands_request(&crate::board_adapter(cb), state, catalog, entry)
     }
@@ -454,12 +585,16 @@ pub mod choose_mana {
     }
 }
 pub mod choose_option {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::choose_option::*;
+    
+    
+    pub use np_rules_effects_zones::choose_option::{
+        ChooseOptionRequest,
+        ChooseOptionRequestExt,
+        hand_surplus_receipt,
+        result_due,
+    };
     pub fn collective_proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<Vec<np_rules_state_data::events::damage::DamageProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::choose_option::collective_proposals(&crate::board_adapter(cb), state, catalog, entry, path)
     }
@@ -486,20 +621,36 @@ pub mod choose_option {
     }
 }
 pub mod choose_untap_lands {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::choose_untap_lands::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::choose_untap_lands::{
+        CHOOSE_UNTAP_LANDS_SLOT,
+        ChooseUntapLandsChoice,
+        ChooseUntapLandsChoiceExt,
+        MAX_CHOOSE_UNTAP_LANDS,
+    };
 }
 pub mod cipher {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::cipher::*;
+    
+    
+    pub use np_rules_effects_rules::cipher::{
+        CopyRequest,
+        CopyRequestExt,
+        ENCODE,
+        EncodeMove,
+        EncodeMoveExt,
+        EncodeRequest,
+        EncodeRequestExt,
+        cipher_trigger,
+        copy_creation_event,
+        decline_slot,
+        valid_definition,
+        valid_encode_departure,
+    };
     pub fn start_encode<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::cipher::start_encode(&crate::flow_adapter(cb), state, catalog, entry).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -523,31 +674,55 @@ pub mod cipher {
     }
 }
 pub mod clash {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::clash::*;
+    
+    
+    
+    
+    pub use np_rules_effects_library::clash::{Phase, Request, RequestExt2, begin};
 }
 pub mod committed_sacrifice {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::committed_sacrifice::*;
+    
+    
+    pub use np_rules_effects_zones::committed_sacrifice::{
+        CommittedSacrificePending,
+        CommittedSacrificePendingExt,
+        FollowupChoice,
+        FollowupChoiceKind,
+        FollowupDamageMove,
+        FollowupDrawMove,
+        FollowupMove,
+        SacrificeChoice,
+        SacrificeChoiceExt,
+        SacrificeMove,
+        SacrificeSeatChoice,
+        SacrificeStep,
+    };
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath) -> Result<SacrificeStep, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::committed_sacrifice::begin(&crate::board_adapter(cb), state, catalog, entry, path)
     }
 }
 pub mod conditional_counter {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::conditional_counter::*;
+    
+    
+    pub use np_rules_effects_rules::conditional_counter::{
+        CounterPaymentOutcome,
+        begin,
+        begin_dynamic,
+        count_object_counters,
+        generic_price,
+        is_post_counter_power_tax,
+        object_counter_at_least,
+        result_due,
+        resume_outcome,
+        source_counter_at_least,
+        target_counter_at_least,
+        validate,
+        validate_dynamic,
+    };
     pub fn dynamic_amount<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, slot: usize, amount: &np_card_program::artifacts::quantity::AmountExpr) -> Result<u32, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::conditional_counter::dynamic_amount(&crate::flow_adapter(cb), state, catalog, entry, slot, amount)
     }
@@ -559,23 +734,19 @@ pub mod conditional_counter {
     }
 }
 pub mod conditional_destruction {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::conditional_destruction::*;
+    
+    
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target: u8, condition: CreatureDestructionCondition) -> Result<Vec<np_rules_state_data::events::DestructionProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::conditional_destruction::proposals(&crate::board_adapter(cb), state, catalog, entry, target, condition)
     }
 }
 pub mod conditional_zone_moves {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
+    
     use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::conditional_zone_moves::*;
     pub fn execute_exile_death_arrivals_then_return_target_to_hand<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target: u8) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::conditional_zone_moves::execute_exile_death_arrivals_then_return_target_to_hand(&crate::board_adapter(cb), state, catalog, entry, target).map(|p| crate::types::zones_to_rt_progress(cb, p))
     }
@@ -590,23 +761,29 @@ pub mod conditional_zone_moves {
     }
 }
 pub mod connive {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::connive::*;
+    
+    
+    pub use np_rules_effects_permanents::connive::{
+        ConniveResult,
+        equipped_subject,
+        execute_connive,
+        execute_connive_one,
+    };
     pub fn publish<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, subject: np_rules_state_data::state::ObjectRef, actor: np_rules_state_data::state::SeatId) -> Result<(), np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::connive::publish(&crate::board_adapter(cb), state, catalog, entry, subject, actor)
     }
 }
 pub mod controlled_attachment_set {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::controlled_attachment_set::*;
+    
+    pub use np_rules_effects_permanents::controlled_attachment_set::{
+        ControlledAttachmentChoice,
+        ControlledAttachmentChoiceExt,
+    };
     pub fn attach_announced_pair<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::controlled_attachment_set::attach_announced_pair(&crate::board_adapter(cb), state, catalog, entry)
     }
@@ -615,31 +792,56 @@ pub mod controlled_attachment_set {
     }
 }
 pub mod copy_retarget {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::copy_retarget::*;
+    
+    
+    pub use np_rules_effects_permanents::copy_retarget::{
+        CopyRetargetRequest,
+        CopyRetargetRequestExt,
+        legal_single_change,
+        legal_stack_single_change,
+    };
     pub fn original_for_copy<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, entry: &np_rules_state_data::scheduler::StackEntry, source: &StackCopySource) -> Result<Option<np_rules_state_data::state::StackId>, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::copy_retarget::original_for_copy(&crate::board_adapter(cb), state, entry, source)
     }
 }
 pub mod copy_transform {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::copy_transform::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::copy_transform::{
+        CopyLayerSnapshot,
+        CopyTokenResult,
+        MISHRA_WARFORM_NAME,
+        MISHRA_WARFORM_SUBTYPE,
+        ResolvedCopyCharacteristics,
+        TokenCopyOverrides,
+        can_copy_transform,
+        create_copy_token_with_overrides,
+        install_transformed_return,
+        preserve_copy_layer_across_transform,
+        resolve_copy_characteristics,
+        schedule_copy_token_cleanups,
+        snapshot_copy_layer,
+        token_cleanup_due_turn,
+    };
 }
 pub mod counter_followup {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::counter_followup::*;
+    
+    pub use np_rules_effects_permanents::counter_followup::{
+        CounterDestination,
+        CounterFollowupPolicy,
+        CounterOutcome,
+        authorize_stack_counter_target,
+        execute,
+        record_snapshot,
+        snapshot_stack_target,
+    };
     pub fn counter_ability_and_destroy_source<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, resolving: &np_rules_state_data::scheduler::StackEntry, target: np_rules_state_data::state::StackId) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::counter_followup::counter_ability_and_destroy_source(&crate::board_adapter(cb), state, catalog, resolving, target)
     }
@@ -669,20 +871,27 @@ pub mod counter_followup {
     }
 }
 pub mod counter_kind_choice {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::counter_kind_choice::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::counter_kind_choice::{
+        CounterKindChoice,
+        CounterKindChoiceExt,
+        Rule,
+        RuleExt,
+    };
 }
 pub mod counter_placement {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::counter_placement::*;
+    
+    pub use np_rules_effects_permanents::counter_placement::{
+        CounterRemovalChoice,
+        CounterRemovalChoiceExt,
+        qualified_counter_attack_predicate,
+    };
     pub fn execute_place_counters_on_set<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, predicate: &np_card_program::artifacts::ObjectPredicate, kind: np_card_program::artifacts::CounterKind, count: u32) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::counter_placement::execute_place_counters_on_set(&crate::board_adapter(cb), state, catalog, entry, predicate, kind, count)
     }
@@ -736,12 +945,10 @@ pub mod counter_placement {
     }
 }
 pub mod creature_modifiers {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::creature_modifiers::*;
+    
     pub fn set_controller_base_to_x<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, amount: &np_card_program::artifacts::quantity::AmountExpr, all_creature_types: bool) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::creature_modifiers::set_controller_base_to_x(&crate::board_adapter(cb), state, catalog, entry, amount, all_creature_types)
     }
@@ -759,23 +966,34 @@ pub mod creature_modifiers {
     }
 }
 pub mod creature_type {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::creature_type::*;
+    
+    
+    pub use np_rules_effects_permanents::creature_type::{Plan, Request, RequestExt3, Step, TYPES};
     pub fn controlled_creatures_of_type<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, controller: np_rules_state_data::state::SeatId, subtype: &str) -> Result<u32, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::creature_type::controlled_creatures_of_type(&crate::board_adapter(cb), state, catalog, controller, subtype)
     }
 }
 pub mod cumulative_upkeep {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::cumulative_upkeep::*;
+    
+    
+    pub use np_rules_effects_rules::cumulative_upkeep::{
+        LifeRequest,
+        LifeRequestExt,
+        ManaRequest,
+        ManaRequestExt,
+        ObjectRequest,
+        ObjectRequestExt,
+        RequestExt4,
+        begin,
+        begin_hybrid,
+        can_sacrifice,
+        validate,
+        validate_hybrid,
+    };
     pub fn resume<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, request: np_rules_state_data::actions::ResolutionManaRequest, selection: &np_rules_state_data::wire::Selection) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::cumulative_upkeep::resume(&crate::flow_adapter(cb), state, catalog, entry, request, selection).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -789,21 +1007,18 @@ pub mod cumulative_upkeep {
         np_rules_effects_rules::cumulative_upkeep::begin_add_mana(&crate::flow_adapter(cb), state, catalog, entry, color).and_then(crate::types::r_to_rt_effect_progress)
     }
     pub mod units {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::cumulative_upkeep::units::*;
+        
+        
+    
+    
+    pub use np_rules_effects_rules::cumulative_upkeep::units::{Request, RequestExt4, begin};
     }
 }
 pub mod damage_recipient_tokens {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::damage_recipient_tokens::*;
+    
     pub fn capture_departing_artifacts<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, departing: &[np_rules_state_data::state::SeatId]) -> Result<BTreeMap<np_rules_state_data::state::SeatId, u32>, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::damage_recipient_tokens::capture_departing_artifacts(&crate::board_adapter(cb), state, catalog, departing)
     }
@@ -812,23 +1027,21 @@ pub mod damage_recipient_tokens {
     }
 }
 pub mod day_night {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::day_night::*;
+    
+    
+    pub use np_rules_effects_rules::day_night::{advance, enters_on_night_face, validate_journal};
     pub fn on_entry<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, object: np_rules_state_data::state::ObjectRef, arrival: np_rules_state_data::events::EventId) -> Result<(), np_rules_state_data::events::EventError> {
         np_rules_effects_rules::day_night::on_entry(&crate::flow_adapter(cb), state, catalog, object, arrival)
     }
 }
 pub mod death_combat {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::death_combat::*;
+    
+    
+    pub use np_rules_effects_zones::death_combat::prepare;
     pub fn own_death_damage_proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<Vec<np_rules_state_data::events::DamageProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::death_combat::own_death_damage_proposals(&crate::board_adapter(cb), state, catalog, entry)
     }
@@ -837,12 +1050,17 @@ pub mod death_combat {
     }
 }
 pub mod death_returns {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::death_returns::*;
+    
+    pub use np_rules_effects_zones::death_returns::{
+        AuraReturn,
+        AuraReturnExt,
+        AuraReturnZone,
+        is_bound_aura_death,
+        needs_aura_entry,
+    };
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, operation: &np_card_program::artifacts::Operation) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::death_returns::proposals(&crate::board_adapter(cb), state, catalog, entry, operation)
     }
@@ -854,12 +1072,39 @@ pub mod death_returns {
     }
 }
 pub mod delayed {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::delayed::*;
+    
+    
+    pub use np_rules_effects_permissions::delayed::{
+        CleanupBoundary,
+        DelayBoundary,
+        DelayClock,
+        DelayClockExt,
+        DelayCut,
+        DelayRepetition,
+        DelayStatus,
+        DelayedCleanupKind,
+        DelayedCleanupKindExt,
+        DelayedRegistration,
+        DelayedTrigger,
+        DelayedTriggerExt,
+        DelayedTriggerId,
+        DelayedTriggerRef,
+        Registration,
+        RegistrationExt,
+        ScheduledCleanup,
+        execute_scheduled_cleanup,
+        prepare_arrival_cut,
+        prepare_cut,
+        prepare_spell_cast_cut,
+        proves_arrival_firing,
+        schedule_blitz_sacrifice,
+        schedule_dash_return,
+        schedule_rebound_upkeep,
+        schedule_warp_exile,
+        valid_created_token_group,
+    };
     pub fn schedule_cleanup_for_kind<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, controller: np_rules_state_data::state::SeatId, objects: &[np_rules_state_data::state::ObjectRef], kind: np_rules_effects_permissions::delayed::DelayedCleanupKind, cause: np_rules_state_data::events::EventId, spec: Option<TriggerSpec>) -> Result<ScheduledCleanup, np_rules_state_data::events::EventError> {
         np_rules_effects_permissions::delayed::schedule_cleanup_for_kind(&crate::flow_adapter(cb), state, catalog, controller, objects, kind, cause, spec)
     }
@@ -867,29 +1112,58 @@ pub mod delayed {
         np_rules_effects_permissions::delayed::schedule_token_cleanup(&crate::flow_adapter(cb), state, catalog, controller, objects, cleanup, cause, spec)
     }
     pub mod arrival_watch {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::delayed::arrival_watch::*;
+        
+        
+    
+    
+    pub use np_rules_effects_permissions::delayed::arrival_watch::{
+        prepare_arrival_cut,
+        proves_arrival_firing,
+    };
     }
 }
 pub mod delayed_schedule {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::delayed_schedule::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permissions::delayed_schedule::{
+        execute_delayed_referred_object_action,
+        execute_schedule_delayed_trigger,
+        is_reanimation_departure,
+        reanimation_departure_proposals,
+        register_reanimation_departure,
+    };
 }
 pub mod designations {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::designations::*;
+    
+    
+    pub use np_rules_effects_rules::designations::{
+        ASCEND_PERMANENT_THRESHOLD,
+        DayNightChange,
+        DayNightDesignation,
+        DayNightDesignationExt,
+        DesignationChange,
+        DesignationState,
+        DesignationStateExt,
+        FaceState,
+        TransformFaceState,
+        TransformOutcome,
+        TransformTracker,
+        can_transform_object,
+        compute_day_night_transition,
+        controlled_permanent_count,
+        execute_transform_with_tracker,
+        install_transformed_entry,
+        resolve_transform_target,
+        should_grant_citys_blessing,
+        sync_daybound_nightbound,
+        transform_permanent_in_place,
+        try_grant_citys_blessing,
+        validate_transform_identity,
+    };
     pub fn execute_transform_operation<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target_slot: Option<u8>, ability_timestamp: Option<u64>) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::designations::execute_transform_operation(&crate::flow_adapter(cb), state, catalog, entry, target_slot, ability_timestamp).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -901,23 +1175,30 @@ pub mod designations {
     }
 }
 pub mod discard_draw_up_to {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::discard_draw_up_to::*;
+    
+    
+    pub use np_rules_effects_library::discard_draw_up_to::{
+        DISCARD_DRAW_UP_TO_SLOT,
+        DiscardDrawUpToChoice,
+        DiscardDrawUpToChoiceExt,
+    };
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, maximum: Option<u32>, draw_offset: u8) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::discard_draw_up_to::execute(&crate::flow_adapter(cb), state, catalog, entry, maximum, draw_offset).map(crate::types::l_to_rt_effect_progress)
     }
 }
 pub mod discard_hands {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::discard_hands::*;
+    
+    
+    pub use np_rules_effects_library::discard_hands::{
+        DiscardHandsMove,
+        DiscardHandsMoveExt,
+        RequestExt5,
+        execute_revealed_draws,
+    };
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath, players: &np_card_program::artifacts::RecipientRef, random_count: Option<u32>) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::discard_hands::execute(&crate::flow_adapter(cb), state, catalog, entry, path, players, random_count).map(crate::types::l_to_rt_effect_progress)
     }
@@ -931,12 +1212,20 @@ pub mod discard_hands {
         np_rules_effects_library::discard_hands::execute_shuffle(&crate::flow_adapter(cb), state, catalog, entry, path, all_players).map(crate::types::l_to_rt_effect_progress)
     }
     pub mod optional {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_library::EffectProgress;
+        use crate::EffectsRuntimeCallbacks;
+        use crate::shims::shim_prelude::*;
+    
     use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::discard_hands::optional::*;
+    pub use np_rules_effects_library::discard_hands::optional::{
+        Choices,
+        Request,
+        RequestExt5,
+        committed,
+        draw_plan,
+        finish_draws,
+        finish_move,
+        validate_move,
+    };
         pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath, plan: OptionalHandRedrawPlan) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::discard_hands::optional::begin(&crate::flow_adapter(cb), state, catalog, entry, path, plan).map(crate::types::l_to_rt_effect_progress)
         }
@@ -952,12 +1241,25 @@ pub mod discard_hands {
     }
 }
 pub mod discover {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::discover::*;
+    
+    
+    pub use np_rules_effects_library::discover::{
+        DISCOVER_CAST,
+        DISCOVER_OPTION_CAST,
+        DISCOVER_OPTION_HAND,
+        DiscoverMove,
+        DiscoverMoveExt,
+        DiscoverRequest,
+        DiscoverRequestExt,
+        Move,
+        discover_card_is_eligible,
+        discover_mana_value,
+        execute_discover_for_player,
+        resume_discover,
+        validated_exile_hit,
+    };
     pub fn authorized_exile_hit<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, parent: np_rules_state_data::state::StackId, announcement: np_rules_state_data::events::EventId, path: &np_card_program::artifacts::instruction_path::InstructionPath, source: np_rules_state_data::state::ObjectRef, limit: u32) -> Option<np_rules_state_data::state::SeatId> {
         np_rules_effects_library::discover::authorized_exile_hit(&crate::flow_adapter(cb), state, parent, announcement, path, source, limit)
     }
@@ -972,12 +1274,18 @@ pub mod discover {
     }
 }
 pub mod draws {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::draws::*;
+    
+    
+    pub use np_rules_effects_library::draws::{
+        DrawAttempt,
+        DrawHold,
+        DrawHoldExt,
+        apply_draw_replacement,
+        reveal_draw_anchor,
+        start_with_replacements,
+    };
     pub fn start<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, seat: np_rules_state_data::state::SeatId, amount: u32) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::draws::start(&crate::flow_adapter(cb), state, catalog, entry, seat, amount).map(crate::types::l_to_rt_effect_progress)
     }
@@ -988,31 +1296,59 @@ pub mod draws {
         np_rules_effects_library::draws::start_many(&crate::flow_adapter(cb), state, catalog, entry, plan).map(crate::types::l_to_rt_effect_progress)
     }
     pub mod public_count {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::draws::public_count::*;
+        use crate::EffectsRuntimeCallbacks;
+        use crate::shims::shim_prelude::*;
+    
+    
+    pub use np_rules_effects_library::draws::public_count::{draw_anchor, finish, read};
         pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, quantity: PublicDrawCount) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::draws::public_count::execute(&crate::flow_adapter(cb), state, catalog, entry, quantity).map(crate::types::l_to_rt_effect_progress)
         }
     }
 }
 pub mod dungeon {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::dungeon::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::dungeon::{
+        ALL_DUNGEONS,
+        DUNGEON_CHOICE_SLOT,
+        DungeonCompletionEvent,
+        DungeonId,
+        DungeonJourney,
+        DungeonJourneyExt,
+        DungeonRoomDef,
+        DungeonRoomRef,
+        DungeonState,
+        DungeonStateExt,
+        DungeonVisit,
+        DungeonVisitExt,
+        ORDINARY_DUNGEONS,
+        RequestExt6,
+        VentureMode,
+        VentureOutcome,
+        VentureProgress,
+        VentureRoomRequest,
+        VentureRoomRequestExt,
+        begin_venture,
+        commit_room_entry,
+        complete_active_if_bottommost,
+        decode_room_selection,
+        next_destinations,
+        take_initiative,
+        transfer_departing_initiative,
+    };
     pub mod rooms {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::dungeon::rooms::*;
+        use crate::EffectsRuntimeCallbacks;
+        use crate::shims::shim_prelude::*;
+    
+    
+    pub use np_rules_effects_rules::dungeon::rooms::{
+        begin_with_mode,
+        resume_with_authority,
+        validate_choice,
+    };
     pub fn ready<C: EffectsRuntimeCallbacks>(cb: &C, catalog: &np_rules_state_data::artifacts::Catalog, state: &np_rules_state_data::state::State, apnap: &[np_rules_state_data::state::SeatId]) -> Result<Vec<(np_rules_state_data::state::SeatId, DungeonVisit, np_rules_state_data::state::ObjectRef)>, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::dungeon::rooms::ready(&crate::flow_adapter(cb), catalog, state, apnap)
     }
@@ -1030,24 +1366,27 @@ pub mod dungeon {
     }
     }
     pub mod untap {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::dungeon::untap::*;
+        use crate::EffectsRuntimeCallbacks;
+        
+    
+    
+    pub use np_rules_effects_rules::dungeon::untap::{Request, RequestExt6, is_opponent_upkeep};
         pub fn resolve<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::dungeon::untap::resolve(&crate::flow_adapter(cb), state, catalog, entry).and_then(crate::types::r_to_rt_effect_progress)
         }
     }
 }
 pub mod earthbend {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::earthbend::*;
+    
+    pub use np_rules_effects_permanents::earthbend::{
+        EarthbendReturnMark,
+        EarthbendReturnOutcome,
+        record_zone_arrivals,
+        register_earthbend_return_mark,
+    };
     pub fn execute_earthbend<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target: u8, amount: &np_card_program::artifacts::quantity::AmountExpr) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::earthbend::execute_earthbend(&crate::board_adapter(cb), state, catalog, entry, target, amount)
     }
@@ -1056,23 +1395,26 @@ pub mod earthbend {
     }
 }
 pub mod echo {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::echo::*;
+    
+    
+    pub use np_rules_effects_rules::echo::{begin, validate};
     pub fn resume<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, request: np_rules_state_data::actions::ResolutionManaRequest, selection: &np_rules_state_data::wire::Selection) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::echo::resume(&crate::flow_adapter(cb), state, catalog, entry, request, selection).and_then(crate::types::r_to_rt_effect_progress)
     }
 }
 pub mod exile_top_choose {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::exile_top_choose::*;
+    
+    
+    pub use np_rules_effects_library::exile_top_choose::{
+        ChooseExiledForPlayRequest,
+        ChooseExiledForPlayRequestExt,
+        EXILE_TOP_CHOOSE_SLOT,
+        decode_choice,
+    };
     pub fn execute_exile_top_and_choose_for_play<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, count: u16, duration: ImpulseDuration, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::exile_top_choose::execute_exile_top_and_choose_for_play(&crate::flow_adapter(cb), state, catalog, entry, count, duration, path).map(crate::types::l_to_rt_effect_progress)
     }
@@ -1081,34 +1423,51 @@ pub mod exile_top_choose {
     }
 }
 pub mod exploit {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::exploit::*;
+    
+    
+    pub use np_rules_effects_zones::exploit::{
+        ExploitOutcome,
+        ExploitRequest,
+        ExploitRequestExt,
+        ExploitStep,
+        finish_sacrifice,
+    };
     pub fn publish_outcome<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, outcome: &ExploitOutcome) -> Result<Option<np_rules_state_data::events::EventId>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::exploit::publish_outcome(&crate::board_adapter(cb), state, catalog, entry, outcome)
     }
 }
 pub mod extra_combat {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::extra_combat::*;
+    
+    pub use np_rules_effects_permanents::extra_combat::untap_turn_attackers;
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath, plan: ExtraCombatPlan) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::extra_combat::execute(&crate::board_adapter(cb), state, catalog, entry, path, plan)
     }
 }
 pub mod gain_control {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::gain_control::*;
+    
+    
+    pub use np_rules_effects_permanents::gain_control::{
+        ControlEffect,
+        ControlEffectExt,
+        end_player_control_effects,
+        expire_end_of_turn_control,
+        is_admitted_control_duration,
+        is_attached_source_control,
+        next_expired_control_index,
+        projected_controllers,
+        projected_controllers_with_catalog,
+        prune_stale_control_effects,
+        synchronize_control_effects_with_catalog,
+        validate_control_journal,
+        validate_gain_control_operand,
+    };
     pub fn apply_gain_control<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, journal: &mut Vec<ControlEffect>, entry: &np_rules_state_data::scheduler::StackEntry, target_slot: u8, duration: np_card_program::layer_spec::Duration, source_bound: bool, source_snapshot: Option<SourceContinuitySnapshot>) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::gain_control::apply_gain_control(&crate::board_adapter(cb), state, journal, entry, target_slot, duration, source_bound, source_snapshot)
     }
@@ -1141,12 +1500,11 @@ pub mod gain_control {
     }
 }
 pub mod gain_control_set {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::gain_control_set::*;
+    
+    pub use np_rules_effects_permanents::gain_control_set::validate_gain_control_set_operand;
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, predicate: &np_card_program::artifacts::ObjectPredicate, duration: np_card_program::layer_spec::Duration, untap: bool, haste: bool, untap_before_control: bool) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::gain_control_set::execute(&crate::board_adapter(cb), state, catalog, entry, predicate, duration, untap, haste, untap_before_control)
     }
@@ -1170,12 +1528,21 @@ pub mod gain_control_set {
     }
 }
 pub mod goad {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::goad::*;
+    
+    pub use np_rules_effects_permanents::goad::{
+        DetainDesignation,
+        DetainTracker,
+        GoadBatchResult,
+        StateGoadExt,
+        SuspectTracker,
+        clear_controlled_creature_goads,
+        controlled_creatures,
+        count_goaded_creatures,
+        preferred_goad_defenders,
+    };
     pub fn execute_creature_set<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, scope: GoadCreatureScope) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::goad::execute_creature_set(&crate::board_adapter(cb), state, catalog, entry, scope)
     }
@@ -1190,12 +1557,10 @@ pub mod goad {
     }
 }
 pub mod graveyard_aura {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
     use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::graveyard_aura::*;
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, minimum: u32) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::graveyard_aura::proposals(&crate::board_adapter(cb), state, catalog, entry, minimum)
     }
@@ -1204,42 +1569,45 @@ pub mod graveyard_aura {
     }
 }
 pub mod intrinsic {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::intrinsic::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::intrinsic::IntrinsicRule;
 }
 pub mod keyword_share {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::keyword_share::*;
+    
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, suite: CombatKeywordSuite) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::keyword_share::execute(&crate::board_adapter(cb), state, catalog, entry, suite)
     }
 }
 pub mod kinship {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::kinship::*;
+    
+    
+    pub use np_rules_effects_library::kinship::{
+        CreatureTypeSnapshot,
+        library_card_creature_types,
+        source_creature_types,
+    };
     pub fn execute_kinship_reveal<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, operation: &np_card_program::artifacts::Operation, current_path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::kinship::execute_kinship_reveal(&crate::flow_adapter(cb), state, catalog, entry, operation, current_path).map(crate::types::l_to_rt_effect_progress)
     }
 }
 pub mod land_animation {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::land_animation::*;
+    
+    pub use np_rules_effects_permanents::land_animation::{
+        admit,
+        admit_announced,
+        admits_combat_step,
+    };
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, base: LandAnimationBase, color: np_card_program::artifacts::ManaColor, subtype: &str, keywords: &[np_card_program::artifacts::Keyword]) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::land_animation::execute(&crate::board_adapter(cb), state, catalog, entry, base, color, subtype, keywords)
     }
@@ -1248,12 +1616,23 @@ pub mod land_animation {
     }
 }
 pub mod library {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::library::*;
+    
+    
+    pub use np_rules_effects_library::library::{
+        AuthorizedLibraryPrompt,
+        EXPLORE_GRAVEYARD,
+        EXPLORE_TOP,
+        LibraryProgress,
+        LibraryRequest,
+        LibraryRequestExt,
+        MILL_FOLLOWUP_CARDS,
+        SURVEIL_GRAVEYARD,
+        SURVEIL_TOP,
+        require_creature_window_fallback,
+        require_revealed_creature,
+    };
     pub fn look_at_each_library_top<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, _catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::library::look_at_each_library_top(&crate::flow_adapter(cb), state, _catalog, entry).map(crate::types::l_to_rt_effect_progress)
     }
@@ -1286,23 +1665,32 @@ pub mod library {
     }
 }
 pub mod library_piles {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::library_piles::*;
+    
+    
+    pub use np_rules_effects_library::library_piles::{
+        PileRequest,
+        PileRequestExt,
+        Round,
+        RoundExt,
+        Window,
+        WindowExt,
+    };
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::library_piles::begin(&crate::flow_adapter(cb), state, catalog, entry, path).map(crate::types::l_to_rt_effect_progress)
     }
 }
 pub mod linked_exile {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::linked_exile::*;
+    
+    
+    pub use np_rules_effects_zones::linked_exile::{
+        LinkedReturnKey,
+        LinkedReturnOutcome,
+        copied_subtype_return,
+    };
     pub fn linked_exile_setup_proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, lifetime: np_rules_state_data::state::ExileLinkLifetime, subject: &LinkedExileSubject) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::linked_exile::linked_exile_setup_proposals(&crate::board_adapter(cb), state, catalog, entry, lifetime, subject)
     }
@@ -1331,21 +1719,22 @@ pub mod linked_exile {
         np_rules_effects_zones::linked_exile::place_return_entry_counters(&crate::board_adapter(cb), state, catalog, arrivals, entry_counters, cause)
     }
     pub mod cohorts {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::linked_exile::cohorts::*;
+        
+        
+    
+    
+    pub use np_rules_effects_zones::linked_exile::cohorts::{
+        battlefield_creature_sacrifice_proposals,
+        cast_entry_exchange_cause,
+        cast_entry_exchange_proposals,
+    };
     }
 }
 pub mod lone_blocker {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::lone_blocker::*;
+    
+    
     pub fn slot<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, bound_target: Option<np_rules_state_data::wire::Target>) -> Result<Option<(np_rules_state_data::state::SeatId, np_rules_state_data::wire::ChoiceSlot)>, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::lone_blocker::slot(&crate::flow_adapter(cb), state, catalog, entry, bound_target)
     }
@@ -1354,23 +1743,33 @@ pub mod lone_blocker {
     }
 }
 pub mod mana_op {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::mana_op::*;
+    
+    
+    pub use np_rules_effects_core::mana_op::{
+        ManaEffectOutcome,
+        ManaRecipient,
+        execute,
+        mana_bundle,
+        resolve_amount,
+        resolve_recipient,
+        retention_survives,
+    };
     pub fn execute_for_recipient<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, color: np_card_program::artifacts::ManaColor, amount: &np_card_program::artifacts::quantity::AmountExpr, retain_until: np_card_program::artifacts::ManaRetention, spend_restriction: Option<np_card_program::artifacts::ManaSpendRestriction>, recipient: ManaRecipient) -> Result<Option<ManaEffectOutcome>, np_rules_state_data::wire::Error> {
         np_rules_effects_core::mana_op::execute_for_recipient(&crate::board_adapter(cb), state, catalog, entry, color, amount, retain_until, spend_restriction, recipient)
     }
 }
 pub mod manifest {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::manifest::*;
+    
+    
+    pub use np_rules_effects_permanents::manifest::{
+        ManifestDreadResult,
+        ManifestResult,
+        manifest_library_card,
+    };
     pub fn put_private_cards_face_down<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, actor: np_rules_state_data::state::SeatId, domain: &np_rules_state_data::state::PrivateDomain, selected: &[np_rules_state_data::state::ObjectRef], cause: Option<np_rules_state_data::events::EventId>) -> Result<(), np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::manifest::put_private_cards_face_down(&crate::board_adapter(cb), state, catalog, actor, domain, selected, cause)
     }
@@ -1394,12 +1793,11 @@ pub mod manifest {
     }
 }
 pub mod modal_occurrence {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::modal_occurrence::*;
+    
+    
+    pub use np_rules_effects_core::modal_occurrence::Occurrence;
     pub fn active<'a, C: EffectsRuntimeCallbacks>(cb: &C, catalog: &'a np_rules_state_data::artifacts::Catalog, ability: &'a np_card_program::artifacts::AbilityDefinition, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<Option<Occurrence<'a>>, np_rules_state_data::wire::Error> {
         np_rules_effects_core::modal_occurrence::active(&crate::board_adapter(cb), catalog, ability, entry)
     }
@@ -1411,20 +1809,45 @@ pub mod modal_occurrence {
     }
 }
 pub mod mode_body {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::mode_body::*;
+    
+    
+    
+    
+    pub use np_rules_effects_core::mode_body::{
+        AdmittedInstruction,
+        AdmittedModeBody,
+        ModeRange,
+        at,
+        at_checked_occurrence,
+        at_in_range,
+        matching_instructions,
+        select_bodies,
+        select_bodies_for_ability,
+        select_bodies_for_ability_with_repeat,
+        select_bodies_in_range,
+        select_bodies_in_range_with_repeat,
+        select_optional_bodies_in_range,
+        total_instructions,
+        validate_unique_modes,
+    };
 }
 pub mod modifiers {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
     use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::modifiers::*;
+    pub use np_rules_effects_permanents::modifiers::{
+        RegisteredModifierBatch,
+        apply_source_characteristics_until_end_of_turn,
+        earthbend_target_is_live_land,
+        keywords_unique,
+        modify_all_matching_permanents_dynamic_until_end_of_turn,
+        modify_quantity_selection,
+        modify_source_quantity,
+        modify_target_quantity,
+        place_earthbend_counters,
+        resolve_earthbend_counter_amount,
+    };
     pub fn growth_of_turned_face_up_creature<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, power: i32, toughness: i32) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::modifiers::growth_of_turned_face_up_creature(&crate::board_adapter(cb), state, catalog, entry, power, toughness)
     }
@@ -1510,12 +1933,17 @@ pub mod modifiers {
     }
 }
 pub mod move_library {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::move_library::*;
+    
+    
+    pub use np_rules_effects_library::move_library::{
+        is_counter_reset_source_exile,
+        is_end_step_source_shuffle,
+        is_graveyard_death_source_exile,
+        is_opponent_death_battlefield_source_exile,
+        is_opponent_target_source_exile,
+    };
     pub fn execute_move_to_owner_library<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target: u8, position: np_rules_state_data::state::LibraryPosition, path: Option<&np_card_program::artifacts::instruction_path::InstructionPath>) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::move_library::execute_move_to_owner_library(&crate::flow_adapter(cb), state, catalog, entry, target, position, path).map(crate::types::l_to_rt_effect_progress)
     }
@@ -1524,12 +1952,20 @@ pub mod move_library {
     }
 }
 pub mod normalized {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_core::EffectProgress;
     use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::normalized::*;
+    pub use np_rules_effects_core::normalized::{
+        ReanimateExecutionResult,
+        ReanimateOptions,
+        committed_excess_damage,
+        execute_reanimate_targets,
+        execute_reanimate_targets_op,
+        execute_return_linked_exiled,
+        prepare_reanimate_targets,
+        prepare_return_linked_exiled,
+    };
     pub fn prepare<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<Option<np_rules_effects_core::batch::canonical::PreparedCanonicalEffect>, np_rules_state_data::wire::Error> {
         np_rules_effects_core::normalized::prepare(&crate::board_adapter(cb), state, catalog, entry, path)
     }
@@ -1541,20 +1977,43 @@ pub mod normalized {
     }
 }
 pub mod opening_hand_reveal {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::opening_hand_reveal::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::opening_hand_reveal::{
+        CAP_OPENING_HAND_REVEAL,
+        HANDLER_OPENING_HAND_REVEAL,
+        OpeningRevealTiming,
+        opening_hand_reveal_candidates_for_seat,
+        opening_hand_reveal_candidates_for_viewer,
+    };
 }
 pub mod optional {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::optional::*;
+    
+    
+    pub use np_rules_effects_core::optional::{
+        OptionalAnswer,
+        OptionalBranch,
+        OptionalBranchExt,
+        OptionalManaOutcome,
+        OptionalManaRequest,
+        OptionalManaRequestExt,
+        OptionalRequest,
+        OptionalRequestExt,
+        answer_from_mana,
+        optional_choice_anchor,
+        prepare_optional_hybrid_wb_mana,
+        prepare_optional_mana,
+        result_limit,
+        retarget_declined,
+        valid_event_result,
+        validate_optional_actor,
+        validate_optional_hybrid_wb_mana,
+        validate_optional_mana,
+    };
     pub fn result_available<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_core::optional::result_available(&crate::board_adapter(cb), state, catalog, entry)
     }
@@ -1563,28 +2022,42 @@ pub mod optional {
     }
 }
 pub mod optional_payment {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::optional_payment::*;
+    
+    
+    
+    
+    pub use np_rules_effects_core::optional_payment::{
+        OPTIONAL_PAYMENT_ANSWER,
+        OPTIONAL_PAYMENT_OBJECTS,
+        OptionalPaymentOutcome,
+        OptionalPaymentRequest,
+        OptionalPaymentRequestExt,
+    };
 }
 pub mod original_retarget {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::original_retarget::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::original_retarget::{
+        read_selection,
+        slots,
+        validate_replacements,
+    };
 }
 pub mod own_commander {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::own_commander::*;
+    
+    
+    pub use np_rules_effects_rules::own_commander::{
+        OWNED_COMMANDER_MV_SLOT,
+        OwnedCommanderManaValueRequest,
+        OwnedCommanderManaValueRequestExt,
+        RETURN_OWN_COMMANDER_SLOT,
+        ReturnOwnCommanderRequest,
+        ReturnOwnCommanderRequestExt,
+    };
     pub fn execute_return_own_commander_to_hand<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::own_commander::execute_return_own_commander_to_hand(&crate::flow_adapter(cb), state, catalog, entry, path).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -1599,23 +2072,25 @@ pub mod own_commander {
     }
 }
 pub mod parley {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::parley::*;
+    
+    
+    pub use np_rules_effects_library::parley::draw_plan;
     pub fn resolve<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, reward: &ParleyReward) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::parley::resolve(&crate::flow_adapter(cb), state, catalog, entry, reward).map(crate::types::l_to_rt_effect_progress)
     }
 }
 pub mod path {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::path::*;
+    
+    
+    pub use np_rules_effects_core::path::{
+        cast_during_own_main_phase,
+        enter_branch,
+        enter_optional_mana_branch,
+    };
     pub fn operation_at<'a, C: EffectsRuntimeCallbacks>(cb: &C, catalog: &'a np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<&'a np_card_program::artifacts::Operation, np_rules_state_data::wire::Error> {
         np_rules_effects_core::path::operation_at(&crate::board_adapter(cb), catalog, entry, path)
     }
@@ -1630,20 +2105,21 @@ pub mod path {
     }
 }
 pub mod player_hit {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::player_hit::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::player_hit::{
+        grouped_player_hit,
+        player_hit,
+        received_combat_hit,
+    };
 }
 pub mod prevention {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::prevention::*;
+    
+    
     pub fn apply_target_players_creature_combat<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_core::prevention::apply_target_players_creature_combat(&crate::board_adapter(cb), state, entry)
     }
@@ -1667,66 +2143,142 @@ pub mod prevention {
     }
 }
 pub mod private_selection {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::*;
+    
+    
+    
+    
+    pub use np_rules_effects_private::private_selection::{
+        AcceptedPrivateChoice,
+        ApnapChoice,
+        ApnapChoiceExt,
+        ApnapMove,
+        ApnapMoveExt,
+        ApnapSeatChoice,
+        ApnapStep,
+        AuthorizedApnapPrompt,
+        AuthorizedPrivatePrompt,
+        ChoiceBounds,
+        ChosenMove,
+        HandInspectionMoveExt,
+        HandInspectionRequestExt,
+        Placement,
+        PrivateChoice,
+        PrivateChoiceExt,
+        PrivateChoiceExt2,
+        PrivateMove,
+        PrivateMoveExt,
+        PrivateOperand,
+        PrivateOperandExt,
+        RevealedHandExt,
+        TargetLibraryInspectionMoveExt,
+        TargetLibraryInspectionRequestExt,
+        evaluate_search_decision,
+        hand_redraw_player,
+        insert_distinct_name,
+        matches_land_selector,
+        matches_library_card_filter,
+    };
     pub mod arrival_hand {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::arrival_hand::*;
+        
+        
+    
+    
+    pub use np_rules_effects_private::private_selection::arrival_hand::{
+        ATTACK_AIM,
+        aim_target,
+        apply_put_land_life,
+        candidates,
+        capture_aim,
+        checked_aim,
+        controlled_land_count,
+        eligible_attackers,
+        land_count_bounded_permanent_filter,
+    };
     }
     pub mod hand_inspection {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::hand_inspection::*;
+        use crate::EffectsRuntimeCallbacks;
+        
+    
+    
+    pub use np_rules_effects_private::private_selection::hand_inspection::{
+        AuthorizedHandInspectionPrompt,
+        ExileHandOutcome,
+        HAND_INSPECTION_SLOT,
+        HAND_REVEAL_SELECT_SLOT,
+        HandCardFilter,
+        HandCardFilterRuntime,
+        HandChooser,
+        HandDisclosure,
+        HandInspectionAction,
+        HandInspectionMove,
+        HandInspectionMoveExt,
+        HandInspectionOffer,
+        HandInspectionProgress,
+        HandInspectionPublicMetadata,
+        HandInspectionRequest,
+        HandInspectionRequestExt,
+        HandInspectionStage,
+        HandInspectionTarget,
+        HandKnowledgeEntry,
+        HandVisibility,
+        PendingExilePlayGrant,
+        RevealedHand,
+        RevealedHandCard,
+        RevealedHandExt,
+        choose_from_hand,
+        choose_from_opponent_hand,
+        exile_hand_card_until_source_leaves,
+        predicate_matches_hand_card,
+        resolve_target,
+        reveal_hand,
+        reveal_hand_subset,
+        validate_operation_shape,
+    };
         pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath, target: HandInspectionTarget, visibility: HandVisibility, chooser: HandChooser, action: HandInspectionAction, predicate: Option<&np_card_program::artifacts::ObjectPredicate>, optional_owner_play_tax: Option<np_card_program::artifacts::ManaCost>) -> Result<HandInspectionProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::private_selection::hand_inspection::begin(&crate::board_adapter(cb), state, catalog, entry, path, target, visibility, chooser, action, predicate, optional_owner_play_tax)
         }
     }
     pub mod keep_permanent_types {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::keep_permanent_types::*;
+        
+        
+    
+    
+    pub use np_rules_effects_private::private_selection::keep_permanent_types::{KeepPlan, chooser};
     }
     pub mod shared_entry_return {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::shared_entry_return::*;
+        
+        
+    
+    
+    pub use np_rules_effects_private::private_selection::shared_entry_return::eligible;
     }
     pub mod target_library_inspection {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::private_selection::target_library_inspection::*;
+        use crate::EffectsRuntimeCallbacks;
+        use crate::shims::shim_prelude::*;
+    
+    
+    pub use np_rules_effects_private::private_selection::target_library_inspection::{
+        TargetLibraryInspectionMove,
+        TargetLibraryInspectionMoveExt,
+        TargetLibraryInspectionProgress,
+        TargetLibraryInspectionRequest,
+        TargetLibraryInspectionRequestExt,
+    };
         pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath, target_slot: u8, count: u16, mode: TargetLibraryInspectionMode, opponent_only: bool) -> Result<TargetLibraryInspectionProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::private_selection::target_library_inspection::begin(&crate::board_adapter(cb), state, catalog, entry, path, target_slot, count, mode, opponent_only)
         }
     }
 }
 pub mod proliferate {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::proliferate::*;
+    
+    pub use np_rules_effects_permanents::proliferate::{
+        PROLIFERATE_SLOT,
+        ProliferateChoice,
+        ProliferateChoiceExt,
+    };
     pub fn double_controller_counters<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::proliferate::double_controller_counters(&crate::board_adapter(cb), state, entry)
     }
@@ -1738,12 +2290,10 @@ pub mod proliferate {
     }
 }
 pub mod public_object_choice {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::public_object_choice::*;
+    
     pub fn slot<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, choice: PublicObjectChoice) -> Result<Option<np_rules_state_data::wire::ChoiceSlot>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::public_object_choice::slot(&crate::board_adapter(cb), state, catalog, entry, choice)
     }
@@ -1758,12 +2308,14 @@ pub mod public_object_choice {
     }
 }
 pub mod put_graveyard_targets_in_library {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::put_graveyard_targets_in_library::*;
+    
+    
+    pub use np_rules_effects_zones::put_graveyard_targets_in_library::{
+        PutGraveyardTargetsInLibraryChoice,
+        PutGraveyardTargetsInLibraryChoiceExt,
+    };
     pub fn announced_player<C: EffectsRuntimeCallbacks>(cb: &C, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<np_rules_state_data::state::SeatId, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::put_graveyard_targets_in_library::announced_player(&crate::board_adapter(cb), entry)
     }
@@ -1778,12 +2330,11 @@ pub mod put_graveyard_targets_in_library {
     }
 }
 pub mod reanimation {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::reanimation::*;
+    
+    
+    pub use np_rules_effects_zones::reanimation::{entry_counters, is_followup_return};
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, operation: &np_card_program::artifacts::Operation) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::reanimation::proposals(&crate::board_adapter(cb), state, catalog, entry, operation)
     }
@@ -1795,12 +2346,14 @@ pub mod reanimation {
     }
 }
 pub mod reanimation_riders {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::reanimation_riders::*;
+    
+    
+    pub use np_rules_effects_zones::reanimation_riders::{
+        ArrivalKeywordChoice,
+        ArrivalKeywordChoiceExt,
+    };
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, rider: ReanimateCreatureRider) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::reanimation_riders::proposals(&crate::board_adapter(cb), state, catalog, entry, rider)
     }
@@ -1812,45 +2365,45 @@ pub mod reanimation_riders {
     }
 }
 pub mod remove_from_combat {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::remove_from_combat::*;
+    
+    pub use np_rules_effects_permanents::remove_from_combat::execute;
     pub fn execute_ordered<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, subject: RemoveFromCombatSubject, untap_before: bool, untap_after: bool) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::remove_from_combat::execute_ordered(&crate::board_adapter(cb), state, catalog, entry, subject, untap_before, untap_after)
     }
 }
 pub mod result_draws {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::result_draws::*;
+    
+    
+    pub use np_rules_effects_library::result_draws::{plan, valid};
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, result: DrawResultSource) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_library::result_draws::execute(&crate::flow_adapter(cb), state, catalog, entry, result).map(crate::types::l_to_rt_effect_progress)
     }
 }
 pub mod return_random_gy {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::return_random_gy::*;
+    
+    
     pub fn execute<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, count: RandomGraveyardCount, subject: RandomGraveyardSubject, subtype: Option<&str>, creature_to_battlefield: bool) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::return_random_gy::execute(&crate::board_adapter(cb), state, catalog, entry, count, subject, subtype, creature_to_battlefield).map(|p| crate::types::zones_to_rt_progress(cb, p))
     }
 }
 pub mod reveal_colored_hand {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::reveal_colored_hand::*;
+    
+    
+    pub use np_rules_effects_private::reveal_colored_hand::{
+        REVEAL_COLORED_HAND_SLOT,
+        RevealColoredHandChoice,
+        RevealColoredHandChoiceExt,
+        scaled_disclosure_amount,
+    };
     pub fn damage_proposal<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, target: u8, amount: u32) -> Result<Option<np_rules_state_data::events::DamageProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_private::reveal_colored_hand::damage_proposal(&crate::board_adapter(cb), state, catalog, entry, target, amount)
     }
@@ -1859,12 +2412,16 @@ pub mod reveal_colored_hand {
     }
 }
 pub mod reveal_until {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
+    
     use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::reveal_until::*;
+    pub use np_rules_effects_private::reveal_until::{
+        PrefixPlan,
+        REVEAL_UNTIL_BOTTOM,
+        REVEAL_UNTIL_GRAVEYARD,
+        decode_remainder_order,
+    };
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath, instruction: LibraryInstruction, predicate_groups: &[Vec<np_card_program::artifacts::ObjectPredicate>], selection: RevealUntilSelection, stop_count: u16, stop_count_expr: Option<&np_card_program::artifacts::quantity::AmountExpr>, selected_destination: RevealUntilSelectedDestination, entry_tapped: bool, remainder_destination: np_card_program::artifacts::private_selection::LibraryRestDestination, remainder_order: RemainderOrder) -> Result<LibraryProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::reveal_until::begin(&crate::board_adapter(cb), state, catalog, entry, path, instruction, predicate_groups, selection, stop_count, stop_count_expr, selected_destination, entry_tapped, remainder_destination, remainder_order)
     }
@@ -1876,34 +2433,34 @@ pub mod reveal_until {
     }
 }
 pub mod revealed_exile {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::revealed_exile::*;
+    
+    
     pub fn proposals<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, targeted: bool) -> Result<Vec<np_rules_state_data::events::ZoneProposal>, np_rules_state_data::wire::Error> {
         np_rules_effects_private::revealed_exile::proposals(&crate::board_adapter(cb), state, catalog, entry, targeted)
     }
 }
 pub mod search_departed_name {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::search_departed_name::*;
+    
+    
+    pub use np_rules_effects_private::search_departed_name::{Movement, Request, RequestExt7};
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, at: &np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::search_departed_name::begin(&crate::board_adapter(cb), state, catalog, entry, at).map(|p| crate::types::priv_to_rt_progress(cb, p))
     }
 }
 pub mod search_named {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::search_named::*;
+    
+    
+    pub use np_rules_effects_private::search_named::{
+        SearchNamedProgress,
+        SearchNamedRequest,
+        SearchNamedRequestExt,
+    };
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, instruction_path: np_card_program::artifacts::instruction_path::InstructionPath, name: String, optional: bool) -> Result<SearchNamedProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::search_named::begin(&crate::board_adapter(cb), state, catalog, entry, instruction_path, name, optional)
     }
@@ -1912,23 +2469,29 @@ pub mod search_named {
     }
 }
 pub mod search_partition {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_private::EffectProgress;
-    use np_rules_effects_private::host::*;
-    pub use np_rules_effects_private::search_partition::*;
+    
+    
+    pub use np_rules_effects_private::search_partition::{
+        Partitioned,
+        Phase,
+        Presentation,
+        PresentationExt,
+        Request,
+        RequestExt8,
+        Revealed,
+    };
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath, partition: RevealedSearchPartition) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_private::search_partition::begin(&crate::board_adapter(cb), state, catalog, entry, path, partition).map(|p| crate::types::priv_to_rt_progress(cb, p))
     }
 }
 pub mod seat_draw_offer {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_library::EffectProgress;
-    use np_rules_effects_library::host::*;
-    pub use np_rules_effects_library::seat_draw_offer::*;
+    
+    
+    pub use np_rules_effects_library::seat_draw_offer::{draw_plan, draw_stage, finish};
     pub fn slot<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, seat: np_rules_state_data::state::SeatId) -> Result<np_rules_state_data::wire::ChoiceSlot, np_rules_state_data::wire::Error> {
         np_rules_effects_library::seat_draw_offer::slot(&crate::flow_adapter(cb), state, catalog, entry, seat)
     }
@@ -1940,12 +2503,11 @@ pub mod seat_draw_offer {
     }
 }
 pub mod selection_targets {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::selection_targets::*;
+    
+    
+    pub use np_rules_effects_core::selection_targets::select_controlled_by_target_player_recipients;
     pub fn modify_controller_then_untap<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, power: i32, toughness: i32, subtypes: Option<&[String]>) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_core::selection_targets::modify_controller_then_untap(&crate::board_adapter(cb), state, catalog, entry, power, toughness, subtypes)
     }
@@ -1954,28 +2516,53 @@ pub mod selection_targets {
     }
 }
 pub mod siege_defeat {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::siege_defeat::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::siege_defeat::{
+        DefenseCounterTransition,
+        SIEGE_SUBTYPE,
+        SiegeCastResolution,
+        SiegeDefeatOutcome,
+        SiegeTransformedCastPlan,
+        apply_defense_counter_change,
+        assign_battle_protector,
+        back_spell,
+        current_battle_protector,
+        defeat_program,
+        defense_counter_count,
+        eligible_battle_protectors,
+        exile_defeated_siege_for_cast,
+        is_battle_card,
+        is_battle_defeated_by_counters,
+        is_battle_permanent,
+        is_front_face_siege,
+        is_last_defense_removed,
+        is_siege_battle_card,
+        is_siege_battle_permanent,
+        resolve_siege_optional_cast_choice,
+        validate_battle_protector_assignment,
+    };
 }
 pub mod soulbond {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::soulbond::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permanents::soulbond::{
+        SoulbondRequest,
+        SoulbondRequestExt,
+        candidate_still_unpaired,
+        pair_still_continuous,
+    };
 }
 pub mod spell_gift {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::spell_gift::*;
+    
+    
+    pub use np_rules_effects_rules::spell_gift::{admitted, fish_token};
     pub fn deliver<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, token: &np_card_program::artifacts::CardId, create_token: impl FnOnce( &mut np_rules_state_data::state::State, &np_rules_state_data::artifacts::Catalog, &np_rules_state_data::scheduler::StackEntry, &np_card_program::artifacts::CardId, np_rules_state_data::state::SeatId, ) -> Result<bool, np_rules_state_data::wire::Error>) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::spell_gift::deliver(&crate::flow_adapter(cb), state, catalog, entry, token, create_token).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -1984,31 +2571,52 @@ pub mod spell_gift {
     }
 }
 pub mod spell_grants {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::spell_grants::*;
+    
+    
+    
+    
+    pub use np_rules_effects_permissions::spell_grants::{
+        cascade_instances,
+        payment_modifiers,
+        publish,
+        validate_journal,
+    };
 }
 pub mod spell_names {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::spell_names::*;
+    
+    
+    pub use np_rules_effects_permissions::spell_names::{
+        CardNameDesignation,
+        CastNameHistory,
+        ResolvingSpellNames,
+        ResolvingSpellNamesExt,
+        SpellNameLedger,
+        SpellNameLedgerExt,
+        begin_resolution,
+        clear_card_name_designation,
+        designate_card_name,
+        designated_card_name,
+        finish_resolution,
+        has_name_cast_before,
+        named_hand_cast_after_another,
+        names_intersect,
+        object_matches_designated_name,
+        object_matches_name,
+        resolving_matches_name,
+        split_canonical_names,
+    };
     pub fn record_cast<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, event: np_rules_state_data::events::EventId) -> Result<(), np_rules_state_data::wire::Error> {
         np_rules_effects_permissions::spell_names::record_cast(&crate::flow_adapter(cb), state, catalog, event)
     }
 }
 pub mod static_payment {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::static_payment::*;
+    
+    
+    pub use np_rules_effects_permissions::static_payment::{controller_at_payment, record_paid};
     pub fn active_grants<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, actor: np_rules_state_data::state::SeatId, card: &np_rules_state_data::state::Card, face: np_rules_state_data::state::FaceState, method: CastMethod) -> Result<Vec<np_rules_state_data::artifacts::static_payment::StaticCastPaymentSource>, np_rules_state_data::wire::Error> {
         np_rules_effects_permissions::static_payment::active_grants(&crate::flow_adapter(cb), state, catalog, actor, card, face, method)
     }
@@ -2017,23 +2625,65 @@ pub mod static_payment {
     }
 }
 pub mod static_permissions {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_permissions::EffectProgress;
-    use np_rules_effects_permissions::host::*;
-    pub use np_rules_effects_permissions::static_permissions::*;
+    
+    
+    pub use np_rules_effects_permissions::static_permissions::{
+        HANDLER_ADDITIONAL_LAND_PLAY,
+        HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
+        HANDLER_DOUBLE_TAP_MANA_V1,
+        HANDLER_EQUIP_INSTANT_V1,
+        HANDLER_HAND_VISIBILITY_V1,
+        HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+        HANDLER_LIBRARY_SEARCH_RULE_V1,
+        HANDLER_LIBRARY_TOP_VISIBILITY,
+        HANDLER_MANA_ANY_COLOR_V1,
+        HANDLER_MANA_ANY_TYPE_CREATURE_V1,
+        HANDLER_MANA_WHITE_AS_RED_V1,
+        HANDLER_OPENING_HAND_BATTLEFIELD,
+        HANDLER_TRIPLE_BASIC_LAND_TAP_MANA_V1,
+        HANDLER_TRIPLE_TAP_MANA_V1,
+        HandVisibilityScope,
+        LandPlayScope,
+        LibrarySearchDecision,
+        LibrarySearchPlayerScope,
+        LibrarySearchRuleMode,
+        LibraryTopScope,
+        LibraryTopVisibility,
+        StaticActionPermission,
+        StaticManaSpendingMode,
+        StaticManaSpendingSpec,
+        StaticPermissionSource,
+        additional_land_plays_for_player,
+        can_activate_equip_at_instant,
+        can_play_land_from_own_graveyard,
+        can_viewer_see_library_top,
+        effective_land_plays_per_turn,
+        effective_tap_mana_multiplier,
+        eligible_opening_hand_battlefield,
+        evaluate_library_search_permission,
+        graveyard_land_play_candidates,
+        has_land_play_own_graveyard_permission,
+        is_active_battlefield_source,
+        is_hand_publicly_visible_to_viewer,
+        is_library_top_public,
+        is_opening_hand_battlefield_eligible,
+        static_mana_spending_modes,
+        validate_static_permission,
+        visible_library_top_for_viewer,
+        visible_library_tops_for_viewer,
+        visible_opening_hand_candidates_for_viewer,
+    };
     pub fn may_play_own_discarded_land<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, printed: &np_card_program::artifacts::CardDefinition, actor: np_rules_state_data::state::SeatId, source: np_rules_state_data::state::ObjectRef) -> bool {
         np_rules_effects_permissions::static_permissions::may_play_own_discarded_land(&crate::flow_adapter(cb), state, printed, actor, source)
     }
 }
 pub mod tap_state {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tap_state::*;
+    
     pub fn tap_selection_while_source_remains_tapped<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, predicate: &np_card_program::artifacts::ObjectPredicate) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::tap_state::tap_selection_while_source_remains_tapped(&crate::board_adapter(cb), state, catalog, entry, predicate)
     }
@@ -2054,12 +2704,23 @@ pub mod tap_state {
     }
 }
 pub mod target_reveal {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_core::EffectProgress;
     use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::target_reveal::*;
+    pub use np_rules_effects_core::target_reveal::{
+        AuraHost,
+        CompletedEffectResult,
+        EffectResultReceipt,
+        RevealedTop,
+        aura_slot,
+        clear_revealed_to,
+        is_revealed_to,
+        reveal_object_to,
+        reveal_object_to_all_live,
+        revealed_viewers,
+        validate_previous_result,
+    };
     pub fn commit_target_shuffle<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, authored: &np_card_program::artifacts::instruction_path::InstructionPath, arrivals: &[np_rules_state_data::events::ZoneArrival]) -> Result<EffectResultReceipt, np_rules_state_data::wire::Error> {
         np_rules_effects_core::target_reveal::commit_target_shuffle(&crate::board_adapter(cb), state, catalog, entry, authored, arrivals)
     }
@@ -2098,12 +2759,11 @@ pub mod target_reveal {
     }
 }
 pub mod temporary_activation {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::temporary_activation::*;
+    
+    
+    pub use np_rules_effects_rules::temporary_activation::{definition, publish_copy};
     pub fn publish<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, recipient: Option<np_rules_state_data::state::ObjectRef>) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::temporary_activation::publish(&crate::flow_adapter(cb), state, catalog, entry, recipient).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -2118,20 +2778,29 @@ pub mod temporary_activation {
     }
 }
 pub mod tempt {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
-    use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::tempt::*;
+    
+    
+    
+    
+    pub use np_rules_effects_rules::tempt::{
+        MAX_EMBLEM_LEVEL,
+        RING_BEARER_SLOT,
+        RingBearerRequest,
+        RingBearerRequestExt,
+        RingState,
+        RingStateExt,
+        TemptOutcome,
+        TemptProgress,
+        begin_tempt_with_ring,
+        ring_bearer_candidates,
+    };
 }
 pub mod throne {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::throne::*;
+    
+    
+    pub use np_rules_effects_rules::throne::{ROOM, Stage, ThroneRequest, ThroneRequestExt};
     pub fn start<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::throne::start(&crate::flow_adapter(cb), state, catalog, entry, path).and_then(crate::types::r_to_rt_effect_progress)
     }
@@ -2140,23 +2809,21 @@ pub mod throne {
     }
 }
 pub mod time_travel {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::time_travel::*;
+    
+    pub use np_rules_effects_permanents::time_travel::{TimeTravelChoice, TimeTravelChoiceExt};
     pub fn adjust_all<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, add: bool, amount: u16) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::time_travel::adjust_all(&crate::board_adapter(cb), state, catalog, entry, add, amount)
     }
 }
 pub mod token_die {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::token_die::*;
+    
+    pub use np_rules_effects_permanents::token_die::{admits, admits_self_combat_draw};
     pub fn draw_count<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<u32, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::token_die::draw_count(&crate::board_adapter(cb), state, entry)
     }
@@ -2168,12 +2835,17 @@ pub mod token_die {
     }
 }
 pub mod tokens {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tokens::*;
+    
+    pub use np_rules_effects_permanents::tokens::{
+        AttackingTokenRequestExt,
+        attacking_aim_is_live,
+        create_attacking_tokens_with_aims,
+        create_token_copy,
+        validate_creation_flags,
+    };
     pub fn player_total_count<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, actor: np_rules_state_data::state::SeatId, measure: TokenPlayerMeasure) -> Result<u32, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::tokens::player_total_count(&crate::board_adapter(cb), state, actor, measure)
     }
@@ -2256,81 +2928,92 @@ pub mod tokens {
         np_rules_effects_permanents::tokens::execute_choose_myriad_token_destinations(&crate::board_adapter(cb), state, catalog, entry)
     }
     pub mod attacking {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tokens::attacking::*;
+        
+        
+    
+    
+    pub use np_rules_effects_permanents::tokens::attacking::{
+        AttackingTokenRequest,
+        AttackingTokenRequestExt,
+        PreparedEntry,
+        PreparedTokenSlot,
+        begin,
+    };
     }
     pub mod copy_batch {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tokens::copy_batch::*;
+        
+        
+    
+    
+    pub use np_rules_effects_permanents::tokens::copy_batch::{controlled_sources, subjects};
     }
     pub mod declared_attack {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tokens::declared_attack::*;
+        
+        
+    
+    
+    pub use np_rules_effects_permanents::tokens::declared_attack::{actor, execute};
     }
     pub mod encore {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
+        use crate::EffectsRuntimeCallbacks;
+        
     use np_rules_effects_permanents::EffectProgress;
-    use np_rules_effects_permanents::host::*;
-    pub use np_rules_effects_permanents::tokens::encore::*;
+    
+    pub use np_rules_effects_permanents::tokens::encore::ForcedAttackTarget;
         pub fn execute_encore_tokens<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_permanents::tokens::encore::execute_encore_tokens(&crate::board_adapter(cb), state, catalog, entry)
         }
     }
 }
 pub mod tomb {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::tomb::*;
+    
+    
+    pub use np_rules_effects_zones::tomb::{Offer, Stage, TombPrompt, TombRequest, TombRequestExt};
     pub fn begin<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: np_card_program::artifacts::instruction_path::InstructionPath, room: TombChoiceRoom) -> Result<crate::types::EffectProgress, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::tomb::begin(&crate::board_adapter(cb), state, catalog, entry, path, room).map(|p| crate::types::zones_to_rt_progress(cb, p))
     }
 }
 pub mod turn_result {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_core::EffectProgress;
-    use np_rules_effects_core::host::*;
-    pub use np_rules_effects_core::turn_result::*;
+    
+    
+    pub use np_rules_effects_core::turn_result::{
+        EndTurnPlan,
+        authored_turn_operation,
+        extra_turn_beneficiary,
+        is_targeted_untap_skip_and_tap,
+        plan_end_the_turn,
+        turn_skip_beneficiary,
+        turn_skip_plan,
+        turn_skip_request,
+    };
     pub fn tap_target_player_announced_permanents<C: EffectsRuntimeCallbacks>(cb: &C, state: &mut np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_core::turn_result::tap_target_player_announced_permanents(&crate::board_adapter(cb), state, catalog, entry)
     }
 }
 pub mod venture_limits {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::venture_limits::*;
+    
+    
     pub fn can_venture<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, actor: np_rules_state_data::state::SeatId) -> Result<bool, np_rules_state_data::wire::Error> {
         np_rules_effects_rules::venture_limits::can_venture(&crate::flow_adapter(cb), state, catalog, actor)
     }
 }
 pub mod venture_wizard {
-    #[allow(unused_imports)]
-    use super::shim_prelude::*;
+    
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_rules::EffectProgress;
-    use np_rules_effects_rules::host::*;
-    pub use np_rules_effects_rules::venture_wizard::*;
+    
+    
+    pub use np_rules_effects_rules::venture_wizard::{
+        WizardOffer,
+        WizardOfferExt,
+        captured,
+        is_room,
+    };
     pub fn disclosed_copy<C: EffectsRuntimeCallbacks>(cb: &C, state: &np_rules_state_data::state::State, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, _source: np_rules_state_data::state::ObjectRef) -> bool {
         np_rules_effects_rules::venture_wizard::disclosed_copy(&crate::flow_adapter(cb), state, catalog, entry, _source)
     }
@@ -2351,12 +3034,23 @@ pub mod venture_wizard {
     }
 }
 pub mod zone_results {
-    #[allow(unused_imports)]
     use super::shim_prelude::*;
     use crate::EffectsRuntimeCallbacks;
-    use np_rules_effects_zones::EffectProgress;
+    
     use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::zone_results::*;
+    pub use np_rules_effects_zones::zone_results::{
+        RecycleGraveyardsContinuation,
+        RecycleGraveyardsStep,
+        destroy_target_facts,
+        exact_food_token,
+        life_from_destroy_target_subtype,
+        prior_zone_has_card_type,
+        prior_zone_is_permanent_card,
+        public_moves,
+        public_moves_enters_tapped,
+        retained_player_moves,
+        return_to_hand_result,
+    };
     pub fn departure_demands<C: EffectsRuntimeCallbacks>(cb: &C, catalog: &np_rules_state_data::artifacts::Catalog, entry: &np_rules_state_data::scheduler::StackEntry, path: Option<&np_card_program::artifacts::instruction_path::InstructionPath>) -> Result<BTreeMap<np_rules_state_data::state::ObjectRef, DepartureDemand>, np_rules_state_data::wire::Error> {
         np_rules_effects_zones::zone_results::departure_demands(&crate::board_adapter(cb), catalog, entry, path)
     }
@@ -2406,19 +3100,22 @@ pub mod zone_results {
         np_rules_effects_zones::zone_results::decline_madness_to_graveyard(&crate::board_adapter(cb), state, entry, exiled_object)
     }
     pub mod graveyard_exile_results {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::zone_results::graveyard_exile_results::*;
+        
+        
+    
+    
+    pub use np_rules_effects_zones::zone_results::graveyard_exile_results::{
+        admits_graveyard_exile_copies,
+        clue_after_graveyard_exile,
+        is_graveyard_clue_trigger,
+        life_after_graveyard_exile,
+        selected_graveyard_exiles,
+    };
     }
     pub mod mixed_exile {
-        #[allow(unused_imports)] use crate::EffectsRuntimeCallbacks;
-        #[allow(unused_imports)] use crate::shims::shim_prelude::*;
-        #[allow(unused_imports)]
-    use np_rules_effects_zones::EffectProgress;
-    use np_rules_effects_zones::host::*;
-    pub use np_rules_effects_zones::zone_results::mixed_exile::*;
+        
+        
+    
+    
     }
 }

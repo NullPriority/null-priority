@@ -1,20 +1,20 @@
 //! Full-runtime integration tests retained after wiring `np_rules_view::forms`.
 
-#[allow(unused_imports)]
+#[cfg(test)]
 use super::Observation;
-#[allow(unused_imports)]
+#[cfg(test)]
 use super::runtime_host::RuntimeViewHost;
-#[allow(unused_imports)]
+#[cfg(test)]
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Offer};
-#[allow(unused_imports)]
+#[cfg(test)]
 use serde_json::Value;
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn choice_field(observation: &Observation, slot: &ChoiceSlot, index: usize) -> Result<Value, Error> {
     np_rules_view::forms::choice_field(&RuntimeViewHost, observation, slot, index)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn slot_ref(observation: &Observation, index: usize, slot: &ChoiceSlot) -> String {
     np_rules_view::forms::slot_ref(observation, index, slot)
 }

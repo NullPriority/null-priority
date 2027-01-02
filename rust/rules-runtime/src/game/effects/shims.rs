@@ -1,6 +1,5 @@
 //! Thin forwarding shims delegating `crate::game::effects::<mod>::*`
 //! to `np-rules-host-effects-board` and `np-rules-host-effects-flow` macros.
-#![allow(unused_imports, dead_code, ambiguous_glob_reexports, clippy::all)]
 
 np_rules_host_effects_board::define_effects_board_shims!();
 np_rules_host_effects_flow::define_effects_flow_shims!();

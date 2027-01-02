@@ -1,8 +1,6 @@
 //! Thin forwarding shim wiring `np-rules-effects-{private,library,core,zones,permanents,rules,dispatch}`
 //! into `np-rules-native`.
 
-#![allow(unused_imports, dead_code, ambiguous_glob_reexports, clippy::all)]
-
 #[allow(unused_imports)]
 use crate::game::ext_prelude::*;
 

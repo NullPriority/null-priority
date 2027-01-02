@@ -1,7 +1,5 @@
 //! Extracted effects orchestration parameterized over [`EffectsRuntimeCallbacks`].
-#![allow(unused_imports, unused_variables, dead_code, clippy::all)]
 
-use np_card_program::artifacts::cost::ModeId;
 use np_card_program::artifacts::effect_operands::CanonicalEffect;
 use np_card_program::artifacts::instruction::*;
 use np_card_program::artifacts::instruction_path::{InstructionBranch, InstructionPath};
@@ -9,27 +7,24 @@ use np_card_program::artifacts::library::LibraryInstruction;
 use np_card_program::artifacts::quantity::AmountExpr;
 use np_rules_state_data::artifacts::Catalog;
 use np_card_program::artifacts::{
-    AbilityDefinition, AbilityId, AbilityKind, CardId, CardType, CounterKind,
-    Keyword, ManaColor, ManaCost, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
+    AbilityDefinition, CardId, CardType, CounterKind, ManaColor, ManaCost, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
 };
 use np_rules_effects_dispatch::targets::SpliceStep;
 use np_rules_effects_private::private_selection::{AuthorizedPrivatePrompt, PrivateOperand};
 use np_rules_effects_library::library::AuthorizedLibraryPrompt;
 use np_rules_effects_rules::host::ResolutionPaymentAnswer as RResolutionPaymentAnswer;
 use np_rules_state_data::actions::ResolutionManaRequest;
-use np_rules_state_data::artifacts::cost::ModeId as _ModeId;
 use np_rules_combat::attachments::PreparedAuraAttachment;
-use np_rules_state_data::effects::{ApprovedOptional, ChooseDamageSourceRequest, EffectContinuation, InstructionFrame, PendingInstruction};
+use np_rules_state_data::effects::{ApprovedOptional, EffectContinuation, InstructionFrame, PendingInstruction};
 use np_rules_state_data::events::{self as ev_data, EventError, EventId, EventKind, ZoneArrival, ZoneChoice, ZoneOptions, ZoneProposal};
 use np_rules_state_data::scheduler::{NativeDecisionReceipt, StackEntry};
-use np_rules_state_data::state::{ObjectRef, PrivateZoneScope, SeatId, StackId, State, Zone};
-use np_rules_state_data::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Offer, Selection, Target};
+use np_rules_state_data::state::{ObjectRef, PrivateZoneScope, SeatId, State, Zone};
+use np_rules_state_data::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, Selection, Target};
 use np_rules_events_domains::counters::{CounterDirection, ResolvedCounterLeg};
 use np_rules_events_domains::damage::DamageProgress;
 use np_rules_events_core::subscriptions::DrawMode;
 use np_rules_events_domains::draw_progress::DrawResult;
 use np_rules_events_domains::life::{LifeBatch, LifeGainPlan};
-use np_rules_events_departures::events::destruction_regeneration::DestructionProgress;
 use np_rules_events_zones::events::zone::ZoneProgress;
 
 use crate::callbacks::EffectsRuntimeCallbacks;
@@ -49,7 +44,6 @@ use crate::shims::cipher::EncodeRequestExt;
 use crate::shims::cipher::EncodeMoveExt;
 use crate::shims::cipher::CopyRequestExt;
 use crate::shims::clash::RequestExt2;
-use crate::shims::committed_sacrifice::SacrificeChoiceExt;
 use crate::shims::committed_sacrifice::CommittedSacrificePendingExt;
 use crate::shims::controlled_attachment_set::ControlledAttachmentChoiceExt;
 use crate::shims::copy_retarget::CopyRetargetRequestExt;
@@ -62,12 +56,6 @@ use crate::shims::cumulative_upkeep::ObjectRequestExt;
 use crate::shims::cumulative_upkeep::LifeRequestExt;
 use crate::shims::cumulative_upkeep::ManaRequestExt;
 use crate::shims::death_returns::AuraReturnExt;
-use crate::shims::delayed::DelayClockExt;
-use crate::shims::delayed::DelayedCleanupKindExt;
-use crate::shims::delayed::RegistrationExt;
-use crate::shims::delayed::DelayedTriggerExt;
-use crate::shims::designations::DayNightDesignationExt;
-use crate::shims::designations::DesignationStateExt;
 use crate::shims::discard_draw_up_to::DiscardDrawUpToChoiceExt;
 use crate::shims::discard_hands::RequestExt5;
 use crate::shims::discard_hands::DiscardHandsMoveExt;
@@ -75,16 +63,10 @@ use crate::shims::discover::DiscoverRequestExt;
 use crate::shims::discover::DiscoverMoveExt;
 use crate::shims::draws::DrawHoldExt;
 use crate::shims::dungeon::RequestExt6;
-use crate::shims::dungeon::DungeonVisitExt;
-use crate::shims::dungeon::DungeonJourneyExt;
-use crate::shims::dungeon::DungeonStateExt;
 use crate::shims::dungeon::VentureRoomRequestExt;
 use crate::shims::exile_top_choose::ChooseExiledForPlayRequestExt;
 use crate::shims::exploit::ExploitRequestExt;
-use crate::shims::gain_control::ControlEffectExt;
 use crate::shims::library::LibraryRequestExt;
-use crate::shims::library_piles::RoundExt;
-use crate::shims::library_piles::WindowExt;
 use crate::shims::library_piles::PileRequestExt;
 use crate::shims::optional::OptionalManaRequestExt;
 use crate::shims::optional::OptionalRequestExt;
@@ -92,12 +74,10 @@ use crate::shims::optional::OptionalBranchExt;
 use crate::shims::optional_payment::OptionalPaymentRequestExt;
 use crate::shims::own_commander::ReturnOwnCommanderRequestExt;
 use crate::shims::own_commander::OwnedCommanderManaValueRequestExt;
-use crate::shims::private_selection::RevealedHandExt;
 use crate::shims::private_selection::HandInspectionRequestExt;
 use crate::shims::private_selection::HandInspectionMoveExt;
 use crate::shims::private_selection::TargetLibraryInspectionRequestExt;
 use crate::shims::private_selection::TargetLibraryInspectionMoveExt;
-use crate::shims::private_selection::PrivateOperandExt;
 use crate::shims::private_selection::PrivateChoiceExt;
 use crate::shims::private_selection::PrivateChoiceExt2;
 use crate::shims::private_selection::PrivateMoveExt;
@@ -109,12 +89,8 @@ use crate::shims::reanimation_riders::ArrivalKeywordChoiceExt;
 use crate::shims::reveal_colored_hand::RevealColoredHandChoiceExt;
 use crate::shims::search_departed_name::RequestExt7;
 use crate::shims::search_named::SearchNamedRequestExt;
-use crate::shims::search_partition::PresentationExt;
 use crate::shims::search_partition::RequestExt8;
 use crate::shims::soulbond::SoulbondRequestExt;
-use crate::shims::spell_names::ResolvingSpellNamesExt;
-use crate::shims::spell_names::SpellNameLedgerExt;
-use crate::shims::tempt::RingStateExt;
 use crate::shims::tempt::RingBearerRequestExt;
 use crate::shims::throne::ThroneRequestExt;
 use crate::shims::time_travel::TimeTravelChoiceExt;
@@ -122,11 +98,11 @@ use crate::shims::tokens::AttackingTokenRequestExt;
 use crate::shims::tomb::TombRequestExt;
 use crate::shims::venture_wizard::WizardOfferExt;
 use crate::types::cause;
-use np_rules_state::{StateCountersExt, StateCountersExt2, StateEntryDesignationExt, StateExileLinksExt, StateGoadExt, CardLegacyExt, StateLegacyExt, LegacyPriorityAuthorityExt, StateLibraryExt, StateLibraryDisclosureExt, StateLinksExt, StateManaExt, StateObjectFormsExt, CardObjectsExt, StateObjectsExt, PlayPermissionDurationExt, ExileDesignationKindExt, GraveyardCastKindExt, TemporaryCastTimingGrantExt, ConsumedPlayPermissionExt, StatePlayPermissionsExt, PlayerCountersExt, StatePlayerCountersExt, StatePreparationExt, StatePrivateDomainsExt, StateRegistrationExt, GameConfigRegistrationExt, StateRngExt, StateTransactionExt, PlayerUpkeepClockExt, StateUpkeepClockExt, CardExt, PlayerExt, GameConfigExt, StateExt, StatePureExt, StateExileLinksPureExt, StateGoadPureExt, StateLibraryPureExt, StateLibraryDisclosurePureExt, StateLinksPureExt, StateManaPureExt, StateObjectFormsPureExt, StateObjectsPureExt, StatePlayPermissionsPureExt, StateRegistrationPureExt };
-use np_rules_events_zones::{ZoneProposalExt, ZoneChoiceKindExt, ZoneDepartureZoneExt, ZoneBasisExt, ZoneContinuationExt, ZoneOptionsExt, EventKindExt, ZoneDetailsZoneExt, EventStateExt, PaidEntryHasteExt, EntryPlanExt};
-use np_rules_layers::{SourceContinuityHistoryExt, CharacteristicFactsExt, CopyValuesExt, TimedModifierExt, PhasingLifecycleExt, PhaseReturnExt, PhasingRecordExt, SoulbondPairExt, PermanentStatusesExt};
+use np_rules_state::{StatePrivateDomainsExt, StatePureExt, StateLibraryPureExt, StateObjectsPureExt, StatePlayPermissionsPureExt};
+use np_rules_events_zones::ZoneProposalExt;
+use np_rules_layers::CharacteristicFactsExt;
 use crate::types::{
-    self, EffectDecision, EffectProgress, InstructionFrameExt, InstructionOutcome,
+    self, EffectProgress, InstructionFrameExt,
     ChooseDamageSourceRequestExt, PendingInstructionExt,
     completed, core_to_rt_progress, d_to_rt_progress, effect_error, invalid_state,
     match_context, pending_effect, perm_to_rt_progress, to_core_outcome,

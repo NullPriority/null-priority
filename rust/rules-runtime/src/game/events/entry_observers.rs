@@ -1,31 +1,13 @@
 //! Thin shim forwarding to np_rules_events_zones::events::entry_observers.
 
-#[allow(unused_imports)]
 use crate::game::ext_prelude::*;
-#[allow(unused_imports)]
 use super::{
-    CommittedTapCause, DamageContinuation, DamageModifier, DamageProposal,
-    DamageSource, DamageTarget, DepartureCause, DepartureDemand, DepartureReceipt, DrawFacts,
-    DrawMode, Event, EventError, EventId, EventKind, LibraryActionKind, ModifierId,
-    NewDamageModifier, PaidDepartureKind, Subscription, Timing, Trigger, TriggerContext,
-    TriggerId, TriggerReceiptId, TriggerSpec, ZoneArrival, ZoneContinuation, ZoneDraft,
-    ZoneOptions, ZoneProgress, ZoneProposal,
+    EventError, EventId,
 };
-#[allow(unused_imports)]
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityId, CardDefinition, CardId, CardType, Catalog, CounterKind,
-    ManaBundle, ManaColor, ManaCost, ManaRetention, ManaSpendRestriction, ObjectPredicate,
+    Catalog, CounterKind,
 };
-#[allow(unused_imports)]
-use crate::game::combat::{AttackDeclaration, AttackRecipient, DeclaredBlockPair};
-#[allow(unused_imports)]
-use crate::game::layers::CharacteristicFacts;
-#[allow(unused_imports)]
-use crate::game::scheduler::{StackEntry, Step};
-#[allow(unused_imports)]
-use crate::game::state::{Card, ManaPool, ManaSourceLot, ObjectRef, RoomDoor, SeatId, StackId, State, Zone};
-#[allow(unused_imports)]
-use std::collections::{BTreeMap, BTreeSet};
+use crate::game::state::{ObjectRef, SeatId, State};
 
 pub use np_rules_events_zones::events::entry_observers::{EntryForm, BattleEntryStatus, IntrinsicEntryCheck};
 pub(super) use np_rules_events_zones::events::entry_observers::needs_departure_names;

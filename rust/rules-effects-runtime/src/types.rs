@@ -1,7 +1,5 @@
 //! Shared effect progress types, extension traits, and cross-crate outcome converters.
 
-#![allow(dead_code, clippy::all)]
-
 use np_card_program::artifacts::instruction_path::InstructionPath;
 use np_rules_effects_dispatch::types::{
     EffectDecision as DEffectDecision, EffectProgress as DEffectProgress,
@@ -22,95 +20,37 @@ use np_rules_host_effects_board::types::{
 use np_rules_state_data::effects::{
     ChooseDamageSourceRequest, EffectContinuation, InstructionFrame, PendingInstruction,
 };
-use np_rules_state_data::events::EventId;
 use np_rules_state_data::scheduler::StackEntry;
 use np_rules_state_data::state::SeatId;
 use np_rules_state_data::wire::{Error, ErrorCode, ErrorContext};
-use crate::shims::basic_land_type::RequestExt;
 use crate::shims::bounded_hand_cast::BoundedHandCastRequestExt;
 use crate::shims::cast_targeted_graveyard::CastTargetedGraveyardRequestExt;
-use crate::shims::champion::ChampionRequestExt;
-use crate::shims::choose_graveyard_return::ChooseOpponentRequestExt;
-use crate::shims::choose_graveyard_return::ChooseGraveyardReturnRequestExt;
-use crate::shims::choose_mana::ChooseManaRequestExt;
 use crate::shims::choose_option::ChooseOptionRequestExt;
-use crate::shims::choose_untap_lands::ChooseUntapLandsChoiceExt;
-use crate::shims::cipher::EncodeRequestExt;
-use crate::shims::cipher::EncodeMoveExt;
-use crate::shims::cipher::CopyRequestExt;
 use crate::shims::clash::RequestExt2;
-use crate::shims::committed_sacrifice::SacrificeChoiceExt;
 use crate::shims::committed_sacrifice::CommittedSacrificePendingExt;
-use crate::shims::controlled_attachment_set::ControlledAttachmentChoiceExt;
-use crate::shims::copy_retarget::CopyRetargetRequestExt;
-use crate::shims::counter_kind_choice::RuleExt;
-use crate::shims::counter_kind_choice::CounterKindChoiceExt;
-use crate::shims::counter_placement::CounterRemovalChoiceExt;
 use crate::shims::creature_type::RequestExt3;
-use crate::shims::cumulative_upkeep::RequestExt4;
 use crate::shims::cumulative_upkeep::ObjectRequestExt;
-use crate::shims::cumulative_upkeep::LifeRequestExt;
-use crate::shims::cumulative_upkeep::ManaRequestExt;
-use crate::shims::death_returns::AuraReturnExt;
-use crate::shims::delayed::DelayClockExt;
-use crate::shims::delayed::DelayedCleanupKindExt;
-use crate::shims::delayed::RegistrationExt;
-use crate::shims::delayed::DelayedTriggerExt;
-use crate::shims::designations::DayNightDesignationExt;
-use crate::shims::designations::DesignationStateExt;
-use crate::shims::discard_draw_up_to::DiscardDrawUpToChoiceExt;
 use crate::shims::discard_hands::RequestExt5;
 use crate::shims::discard_hands::DiscardHandsMoveExt;
 use crate::shims::discover::DiscoverRequestExt;
-use crate::shims::discover::DiscoverMoveExt;
-use crate::shims::draws::DrawHoldExt;
-use crate::shims::dungeon::RequestExt6;
-use crate::shims::dungeon::DungeonVisitExt;
-use crate::shims::dungeon::DungeonJourneyExt;
-use crate::shims::dungeon::DungeonStateExt;
-use crate::shims::dungeon::VentureRoomRequestExt;
 use crate::shims::exile_top_choose::ChooseExiledForPlayRequestExt;
-use crate::shims::exploit::ExploitRequestExt;
-use crate::shims::gain_control::ControlEffectExt;
 use crate::shims::library::LibraryRequestExt;
-use crate::shims::library_piles::RoundExt;
-use crate::shims::library_piles::WindowExt;
 use crate::shims::library_piles::PileRequestExt;
 use crate::shims::optional::OptionalManaRequestExt;
-use crate::shims::optional::OptionalRequestExt;
-use crate::shims::optional::OptionalBranchExt;
 use crate::shims::optional_payment::OptionalPaymentRequestExt;
-use crate::shims::own_commander::ReturnOwnCommanderRequestExt;
-use crate::shims::own_commander::OwnedCommanderManaValueRequestExt;
-use crate::shims::private_selection::RevealedHandExt;
 use crate::shims::private_selection::HandInspectionRequestExt;
 use crate::shims::private_selection::HandInspectionMoveExt;
 use crate::shims::private_selection::TargetLibraryInspectionRequestExt;
 use crate::shims::private_selection::TargetLibraryInspectionMoveExt;
-use crate::shims::private_selection::PrivateOperandExt;
 use crate::shims::private_selection::PrivateChoiceExt;
-use crate::shims::private_selection::PrivateChoiceExt2;
 use crate::shims::private_selection::PrivateMoveExt;
 use crate::shims::private_selection::ApnapChoiceExt;
 use crate::shims::private_selection::ApnapMoveExt;
-use crate::shims::proliferate::ProliferateChoiceExt;
-use crate::shims::put_graveyard_targets_in_library::PutGraveyardTargetsInLibraryChoiceExt;
-use crate::shims::reanimation_riders::ArrivalKeywordChoiceExt;
-use crate::shims::reveal_colored_hand::RevealColoredHandChoiceExt;
 use crate::shims::search_departed_name::RequestExt7;
 use crate::shims::search_named::SearchNamedRequestExt;
-use crate::shims::search_partition::PresentationExt;
 use crate::shims::search_partition::RequestExt8;
-use crate::shims::soulbond::SoulbondRequestExt;
-use crate::shims::spell_names::ResolvingSpellNamesExt;
-use crate::shims::spell_names::SpellNameLedgerExt;
-use crate::shims::tempt::RingStateExt;
-use crate::shims::tempt::RingBearerRequestExt;
 use crate::shims::throne::ThroneRequestExt;
-use crate::shims::time_travel::TimeTravelChoiceExt;
-use crate::shims::tokens::AttackingTokenRequestExt;
 use crate::shims::tomb::TombRequestExt;
-use crate::shims::venture_wizard::WizardOfferExt;
 
 pub use np_rules_effects_dispatch::cause;
 pub use np_rules_effects_core::target_reveal::EffectResultReceipt;
@@ -271,10 +211,6 @@ pub fn match_context(entry: &StackEntry) -> np_rules_layers::MatchContext {
         controller: entry.object.controller,
         source: entry.object.source,
     }
-}
-
-pub(crate) fn cause_opt(entry: &StackEntry) -> Option<EventId> {
-    cause(entry)
 }
 
 pub fn d_to_rt_outcome(o: DInstructionOutcome) -> InstructionOutcome {

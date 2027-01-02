@@ -9,10 +9,6 @@ publish.workspace = true
 default = ["native-game"]
 native-game = [
     "dep:np-card-program",
-    "dep:np-game-catalog",
-    "np-game-catalog/native-game",
-    "dep:np-game-state",
-    "np-game-state/native-game",
     "dep:np-game-types",
     "dep:np-rules-state-data",
     "np-rules-state-data/native-game",
@@ -22,8 +18,6 @@ native-game = [
 
 [dependencies]
 np-card-program = { workspace = true, optional = true }
-np-game-catalog = { workspace = true, optional = true }
-np-game-state = { workspace = true, optional = true }
 np-game-types = { workspace = true, optional = true }
 np-rules-state-data = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }

@@ -7,8 +7,6 @@ publish.workspace = true
 
 [dependencies]
 np-game-types.workspace = true
-np-program-combat.workspace = true
-np-program-costs.workspace = true
 np-program-events.workspace = true
 np-program-ir.workspace = true
 np-program-permissions.workspace = true

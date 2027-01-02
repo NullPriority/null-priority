@@ -5,19 +5,14 @@
 //! and `EffectsBoardCallbacks`), plus ONLY the true upward calls into `actions::*`,
 //! `scheduler::*`, and runtime-only helpers outside this crate's dependencies.
 
-#![allow(clippy::all)]
-
-use std::ops::Range;
-
 use np_card_program::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
-use np_card_program::artifacts::cost::ModeId;
 use np_card_program::artifacts::instruction::{CastPermissionGrant, MixedOwnerDestination, Operation};
 use np_card_program::artifacts::instruction_path::InstructionPath;
 use np_card_program::artifacts::{AbilityDefinition, TargetRequirement};
 use np_rules_state_data::artifacts::Catalog;
 use np_rules_combat::host::CombatHost;
 use np_rules_effects_dispatch::host::{
-    BoundAbilityBody, OpaqueValue, PaymentQuote as LPaymentQuote, TargetContext,
+    BoundAbilityBody, OpaqueValue, TargetContext,
 };
 use np_rules_effects_library::host::ScryPartition as LScryPartition;
 use np_rules_effects_rules::host::{
@@ -42,7 +37,7 @@ use np_rules_state_data::scheduler::miracle::Reveal as MiracleReveal;
 use np_rules_state_data::scheduler::types::TurnState;
 use np_rules_state_data::scheduler::{NativeDecisionReceipt, StackEntry};
 use np_rules_state_data::state::{ObjectRef, SeatId, StackId, State, Zone};
-use np_rules_state_data::wire::{Action, ChoiceSlot, Error, Offer, Selection, Target};
+use np_rules_state_data::wire::{ChoiceSlot, Error, Offer, Selection, Target};
 
 use crate::types::EffectProgress;
 

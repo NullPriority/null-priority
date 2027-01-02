@@ -1,14 +1,12 @@
 //! Minimal internal `np-rules-events-*` wrapper delegating via `EffectsRuntimeCallbacks`.
 
-#![allow(dead_code, clippy::all)]
-
 use std::collections::BTreeMap;
 
 use np_card_program::artifacts::{CounterKind, ManaBundle};
 use np_rules_effects_dispatch::host::{DestructionProgress, FaceUpExileProof};
 use np_rules_events_core::subscriptions::DrawMode;
 use np_rules_events_domains::counters::{
-    CounterDirection, CounterReceipt, PreparedCounters, ResolvedCounterLeg,
+    CounterReceipt, PreparedCounters, ResolvedCounterLeg,
 };
 use np_rules_events_domains::damage::DamageProgress;
 use np_rules_events_domains::draw_progress::DrawResult;
