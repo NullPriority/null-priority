@@ -19,12 +19,13 @@
 mod activation_sources;
 mod browser_auth;
 mod browser_view;
-mod checkpoint_io;
+pub(crate) use null_priority_record_codec::{
+    checkpoint_io, decision, record_event, record_layout, record_state,
+};
 mod combat_end;
 mod combat_end_contract;
 mod command_gate;
 mod command_journal;
-mod decision;
 mod envelope;
 mod fingerprint;
 mod http;
@@ -42,10 +43,7 @@ mod priority_pump;
 mod priority_round;
 mod priority_submission;
 mod priority_submission_contract;
-mod record_event;
-mod record_layout;
 mod record_save;
-mod record_state;
 mod step_entry;
 mod step_mana;
 mod step_mana_contract;

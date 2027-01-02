@@ -48,7 +48,7 @@ impl CardDefinitionExt for CardDefinition {
         let active = match card.zone {
             Zone::Battlefield => matches!(self.layout, CardLayout::Transform | CardLayout::Flip | CardLayout::ModalDfc),
             Zone::Stack => self.layout.allows_back_face_on_stack()
-                || crate::game::effects::siege_defeat::back_spell(self).is_some(),
+                || np_card_program::vocabulary::siege::back_spell(self).is_some(),
             _ => false,
         };
         self.secondary_face.as_ref().filter(|_| active)

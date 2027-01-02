@@ -1061,7 +1061,11 @@ pub(super) fn finalize_card_definition_with_secondary(
     if expected_keywords.contains("prepared") && !actual_keywords.contains("prepared")
         && let Some(inset) = &secondary_face
         && layouts_extra::preparation::has_source_result(
-            &LoweringContext::new(record, program, schema_version), &header.primary_face_id, &abilities, inset,
+            &LoweringContext::new(record, program, schema_version),
+            &header.primary_face_id,
+            &abilities,
+            inset,
+            exact_conditional_creation_clause,
         )
     {
         actual_keywords.insert("prepared".to_owned());
@@ -1335,4 +1339,32 @@ fn is_v6_non_creature_keyword_allowed(
         other if vehicle => battles_vehicles::is_v6_vehicle_keyword_allowed(other),
         _ => false,
     }
+}
+
+fn exact_conditional_creation_clause(
+    ctx: &LoweringContext<'_>,
+    front: &str,
+    source: &np_lowering_input::input::AbilityIR,
+) -> bool {
+    use super::cast_permissions::{char_slice, source_span, without_parenthetical_reminder};
+    if source.key != format!("{}:{}", ctx.record.oracle_id, source.ability_id) {
+        return false;
+    }
+    let Some(text) = super::printed_heading::heading_face_oracle_text(ctx.record, front, front) else {
+        return false;
+    };
+    let Some((start, end, line)) = source_span(source) else {
+        return false;
+    };
+    let Some(clause) = char_slice(text, start, end) else {
+        return false;
+    };
+    usize::try_from(line)
+        .ok()
+        .and_then(|line| line.checked_sub(1))
+        .and_then(|line| text.lines().nth(line))
+        == Some(clause)
+        && without_parenthetical_reminder(clause).ends_with(
+            ". Then if an opponent controls more creatures than you, this creature becomes prepared.",
+        )
 }

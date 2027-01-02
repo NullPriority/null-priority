@@ -15,6 +15,16 @@ native-game = ["np-rules-native/native-game", "dep:np-ai", "dep:ring", "dep:serd
 
 [dependencies]
 np-ai = { workspace = true, optional = true }
+np-py-combat.workspace = true
+np-py-costs.workspace = true
+np-py-scalars-targets.workspace = true
+np-py-spells.workspace = true
+np-py-state.workspace = true
+np-py-tokens-destroy.workspace = true
+np-py-turns-misc.workspace = true
+np-py-wire.workspace = true
+np-py-zones.workspace = true
+np-python-bridge.workspace = true
 np-rules-native.workspace = true
 pyo3 = { workspace = true, features = ["extension-module"] }
 ring = { workspace = true, optional = true }

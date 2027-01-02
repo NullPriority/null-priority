@@ -270,9 +270,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-game-catalog"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-game-types"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-combat-rules"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
  "serde",
  "serde_json",
 ]
@@ -283,6 +307,19 @@ version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-types",
+ "np-lower-queries",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-layouts"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-costs",
  "np-lower-queries",
  "np-lowering-input",
  "serde",
@@ -318,7 +355,9 @@ version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-types",
+ "np-lower-combat-rules",
  "np-lower-costs",
+ "np-lower-layouts",
  "np-lower-queries",
  "np-lower-targets",
  "np-lowering-input",
@@ -382,6 +421,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-program-ir"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-permissions",
+ "np-program-queries",
+ "np-program-targets",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-program-permissions"
 version = "0.1.0"
 dependencies = [
@@ -412,15 +467,113 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-py-combat"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-costs"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-scalars-targets"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-spells"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-state"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-tokens-destroy"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-turns-misc"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-wire"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
+name = "np-py-zones"
+version = "0.1.0"
+dependencies = [
+ "np-python-bridge",
+ "np-rules-native",
+ "pyo3",
+]
+
+[[package]]
 name = "np-python"
 version = "0.1.0"
 dependencies = [
  "np-ai",
+ "np-py-combat",
+ "np-py-costs",
+ "np-py-scalars-targets",
+ "np-py-spells",
+ "np-py-state",
+ "np-py-tokens-destroy",
+ "np-py-turns-misc",
+ "np-py-wire",
+ "np-py-zones",
+ "np-python-bridge",
  "np-rules-native",
  "pyo3",
  "ring",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "np-python-bridge"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
 ]
 
 [[package]]
@@ -436,6 +589,7 @@ name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
  "np-card-program",
+ "np-game-catalog",
  "np-game-types",
  "np-mana",
  "np-rule-kernel",
@@ -461,6 +615,7 @@ dependencies = [
  "base64",
  "chrono",
  "np-rules-native",
+ "null-priority-record-codec",
  "percent-encoding",
  "ring",
  "rusqlite",
@@ -489,6 +644,19 @@ dependencies = [
  "null-priority-game-api",
  "pyo3",
  "serde_json",
+]
+
+[[package]]
+name = "null-priority-record-codec"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "np-rules-native",
+ "ring",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
 ]
 
 [[package]]

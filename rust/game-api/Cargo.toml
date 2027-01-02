@@ -6,11 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-native-game = ["np-rules-native/native-game"]
+native-game = ["np-rules-native/native-game", "null-priority-record-codec/native-game"]
 
 [dependencies]
 base64 = "=0.22.1"
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+null-priority-record-codec.workspace = true
 percent-encoding = "=2.3.2"
 np-rules-native.workspace = true
 ring.workspace = true
@@ -20,6 +21,9 @@ serde_json.workspace = true
 subtle = "=2.6.1"
 tempfile = "=3.27.0"
 tiny_http = "=0.12.0"
+
+[dev-dependencies]
+null-priority-record-codec = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

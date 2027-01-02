@@ -280,19 +280,7 @@ pub(crate) const PLAYER_ZONES: &[(Zone, &str)] = &[
     (Zone::Outside, "outside"),
 ];
 
-pub(crate) fn malformed(path: &str) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!("invalid legacy checkpoint field {path}"),
-    )
-}
-
-pub(crate) fn unsupported(path: &str) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!("legacy gameplay field {path} has no compatible native boundary"),
-    )
-}
+pub(crate) use null_priority_record_codec::{malformed, unsupported};
 
 /// Decodes a required checkpoint member, mapping deserialization failures to
 /// `ErrorKind::InvalidData` via [`malformed`] (distinct from

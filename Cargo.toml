@@ -10,19 +10,34 @@ members = [
     "rust/program-events",
     "rust/program-targets",
     "rust/program-permissions",
+    "rust/program-ir",
     "rust/card-program",
+    "rust/game-catalog",
     "rust/rules-runtime",
     "rust/native-cli",
     "rust/lowering-input",
     "rust/lower-queries",
     "rust/lower-targets",
     "rust/lower-costs",
+    "rust/lower-layouts",
+    "rust/lower-combat-rules",
     "rust/lowering",
     "rust/engine-conformance",
     "rust/ai",
     "rust/sim",
+    "rust/python-bridge",
+    "rust/py-combat",
+    "rust/py-costs",
+    "rust/py-scalars-targets",
+    "rust/py-spells",
+    "rust/py-state",
+    "rust/py-tokens-destroy",
+    "rust/py-turns-misc",
+    "rust/py-wire",
+    "rust/py-zones",
     "rust/python",
     "rust/browser-runtime",
+    "rust/game-api-record-codec",
     "rust/game-api",
     "rust/game-api/python-host",
     "rust/game-api/bench-pyo3",
@@ -45,13 +60,28 @@ np-program-combat = { path = "rust/program-combat" }
 np-program-events = { path = "rust/program-events" }
 np-program-targets = { path = "rust/program-targets" }
 np-program-permissions = { path = "rust/program-permissions" }
+np-program-ir = { path = "rust/program-ir" }
 np-ai = { path = "rust/ai" }
 np-card-program = { path = "rust/card-program" }
+np-game-catalog = { path = "rust/game-catalog", default-features = false }
 np-lowering-input = { path = "rust/lowering-input" }
 np-lower-queries = { path = "rust/lower-queries" }
 np-lower-targets = { path = "rust/lower-targets" }
 np-lower-costs = { path = "rust/lower-costs" }
+np-lower-layouts = { path = "rust/lower-layouts" }
+np-lower-combat-rules = { path = "rust/lower-combat-rules" }
+np-python-bridge = { path = "rust/python-bridge" }
+np-py-combat = { path = "rust/py-combat" }
+np-py-costs = { path = "rust/py-costs" }
+np-py-scalars-targets = { path = "rust/py-scalars-targets" }
+np-py-spells = { path = "rust/py-spells" }
+np-py-state = { path = "rust/py-state" }
+np-py-tokens-destroy = { path = "rust/py-tokens-destroy" }
+np-py-turns-misc = { path = "rust/py-turns-misc" }
+np-py-wire = { path = "rust/py-wire" }
+np-py-zones = { path = "rust/py-zones" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
+null-priority-record-codec = { path = "rust/game-api-record-codec", default-features = false }
 null-priority-game-api = { path = "rust/game-api", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["arbitrary_precision", "raw_value"] }

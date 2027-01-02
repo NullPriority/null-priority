@@ -7,7 +7,7 @@
 mod activate;
 pub mod admission;
 mod cast;
-pub(crate) mod dialect;
+pub(crate) use null_priority_record_codec::native_record::dialect;
 mod fork;
 pub use fork::{LegacyScryForkRequest, NativeScryFork, NativeScryForkReceipt, fork_verified_scry};
 pub mod opening;

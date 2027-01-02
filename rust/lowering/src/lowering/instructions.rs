@@ -640,7 +640,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::tokens::copy_source_copy_clone_phase::lower_become_copy,
     ),
     ("prepare_source", lower_prepare_source),
-    ("target_creature_become_prepared", super::layouts_extra::preparation::lower_prepare_target),
+    ("target_creature_become_prepared", lower_prepare_target_adapter),
     ("become_saddled", lower_become_saddled),
     (
         "add_types_until_end_of_turn",
@@ -2453,3 +2453,18 @@ fn lower_ninjutsu_entry(
 
 #[cfg(test)]
 mod tests;
+
+fn lower_prepare_target_adapter(
+    ctx: &LoweringContext<'_>,
+    map: &serde_json::Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    super::layouts_extra::preparation::lower_prepare_target(
+        ctx,
+        map,
+        targets,
+        derivatives,
+        super::targets::lower_targets,
+    )
+}

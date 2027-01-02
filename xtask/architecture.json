@@ -27,13 +27,29 @@
     "np-lower-targets": 2,
     "np-native-cli": 4,
     "np-lower-costs": 2,
-    "np-program-permissions": 1
+    "np-lower-layouts": 2,
+    "np-lower-combat-rules": 2,
+    "np-program-permissions": 1,
+    "np-program-ir": 1,
+    "np-game-catalog": 2,
+    "np-python-bridge": 3,
+    "np-py-combat": 3,
+    "np-py-costs": 3,
+    "np-py-scalars-targets": 3,
+    "np-py-spells": 3,
+    "np-py-state": 3,
+    "np-py-tokens-destroy": 3,
+    "np-py-turns-misc": 3,
+    "np-py-wire": 3,
+    "np-py-zones": 3,
+    "null-priority-record-codec": 3
   },
   "allowed_edges": {
     "np-game-types": [],
     "np-mana": [],
     "np-rules-native": [
       "np-card-program",
+      "np-game-catalog",
       "np-game-types",
       "np-mana",
       "np-rule-kernel"
@@ -52,10 +68,13 @@
       "np-lowering-input",
       "np-lower-queries",
       "np-lower-targets",
-      "np-lower-costs"
+      "np-lower-costs",
+      "np-lower-combat-rules",
+      "np-lower-layouts"
     ],
     "null-priority-game-api": [
-      "np-rules-native"
+      "np-rules-native",
+      "null-priority-record-codec"
     ],
     "np-browser-rules": [
       "np-rule-kernel"
@@ -63,7 +82,17 @@
     "np-python": [
       "np-rules-native",
       "np-lowering",
-      "np-ai"
+      "np-ai",
+      "np-python-bridge",
+      "np-py-combat",
+      "np-py-costs",
+      "np-py-scalars-targets",
+      "np-py-spells",
+      "np-py-state",
+      "np-py-tokens-destroy",
+      "np-py-turns-misc",
+      "np-py-wire",
+      "np-py-zones"
     ],
     "null-priority-python-host": [
       "null-priority-game-api"
@@ -137,6 +166,73 @@
       "np-game-types",
       "np-program-queries",
       "np-program-costs"
+    ],
+    "np-program-ir": [
+      "np-game-types",
+      "np-program-queries",
+      "np-program-costs",
+      "np-program-combat",
+      "np-program-events",
+      "np-program-targets",
+      "np-program-permissions"
+    ],
+    "np-game-catalog": [
+      "np-game-types",
+      "np-card-program"
+    ],
+    "np-lower-layouts": [
+      "np-card-program",
+      "np-game-types",
+      "np-lowering-input",
+      "np-lower-queries",
+      "np-lower-costs"
+    ],
+    "np-lower-combat-rules": [
+      "np-card-program",
+      "np-game-types",
+      "np-lowering-input",
+      "np-lower-queries",
+      "np-lower-targets"
+    ],
+    "np-python-bridge": [],
+    "np-py-combat": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-costs": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-scalars-targets": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-spells": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-state": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-tokens-destroy": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-turns-misc": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-wire": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "np-py-zones": [
+      "np-python-bridge",
+      "np-rules-native"
+    ],
+    "null-priority-record-codec": [
+      "np-rules-native"
     ]
   },
   "adapter_cdylib_crates": [
@@ -147,6 +243,16 @@
   ],
   "external_dep_allowlist": {
     "pyo3": [
+      "np-python-bridge",
+      "np-py-combat",
+      "np-py-costs",
+      "np-py-scalars-targets",
+      "np-py-spells",
+      "np-py-state",
+      "np-py-tokens-destroy",
+      "np-py-turns-misc",
+      "np-py-wire",
+      "np-py-zones",
       "np-python",
       "null-priority-python-host",
       "null-priority-pyo3-poc"
@@ -244,23 +350,19 @@
   "legacy_source_debt": {
     "np-rules-native": {
       "reason": "Existing state, events and execution cycles remain to be separated into bounded mechanic owners.",
-      "max_production_lines": 248034
+      "max_production_lines": 247616
     },
     "np-lowering": {
       "reason": "Existing cross-family grammar and composition cycles remain after input, query, target and price extraction.",
-      "max_production_lines": 261341
+      "max_production_lines": 244288
     },
     "np-card-program": {
       "reason": "Recursive ability/instruction descriptors and admission/catalog coupling remain after leaf extraction.",
       "max_production_lines": 54933
     },
-    "np-python": {
-      "reason": "Existing Python host binding and migration owners remain oversized.",
-      "max_production_lines": 105384
-    },
     "null-priority-game-api": {
       "reason": "Existing host command, persistence and historical record adapters remain oversized.",
-      "max_production_lines": 52139
+      "max_production_lines": 48463
     }
   }
 }

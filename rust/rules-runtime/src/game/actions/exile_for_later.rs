@@ -17,12 +17,25 @@ const FORETELL_PRICE: ManaCost = ManaCost {
     colored: [0; 6],
 };
 
-impl ExileForLaterKind {
+trait ExileForLaterKindExt {
+    fn designation(self) -> ExileDesignationKind;
+    fn price(self, printed: &CardDefinition) -> Option<ManaCost>;
+    fn timing(
+        self,
+        state: &State,
+        catalog: &Catalog,
+        actor: SeatId,
+        source: ObjectRef,
+        context: PriorityContext,
+    ) -> Result<bool, Error>;
+}
+
+impl ExileForLaterKindExt for ExileForLaterKind {
     fn designation(self) -> ExileDesignationKind {
         match self {
-            Self::Foretell => ExileDesignationKind::Foretell,
-            Self::Plot => ExileDesignationKind::Plot,
-            Self::Suspend => ExileDesignationKind::Suspend,
+            ExileForLaterKind::Foretell => ExileDesignationKind::Foretell,
+            ExileForLaterKind::Plot => ExileDesignationKind::Plot,
+            ExileForLaterKind::Suspend => ExileDesignationKind::Suspend,
         }
     }
 
@@ -36,13 +49,13 @@ impl ExileForLaterKind {
                         super::AbilityKind::CastPermission {
                             permission: super::CastPermission::Foretell { .. },
                         },
-                        Self::Foretell,
+                        ExileForLaterKind::Foretell,
                     ) => Some(FORETELL_PRICE),
                     (
                         super::AbilityKind::CastPermission {
                             permission: super::CastPermission::Plot { mana },
                         },
-                        Self::Plot,
+                        ExileForLaterKind::Plot,
                     ) => Some(*mana),
                     (
                         super::AbilityKind::CastPermission {
@@ -52,7 +65,7 @@ impl ExileForLaterKind {
                                     time_counters,
                                 },
                         },
-                        Self::Suspend,
+                        ExileForLaterKind::Suspend,
                     ) if *time_counters > 0 => Some(*mana),
                     _ => None,
                 });
@@ -69,9 +82,9 @@ impl ExileForLaterKind {
         context: PriorityContext,
     ) -> Result<bool, Error> {
         match self {
-            Self::Foretell => Ok(context.is_active_player),
-            Self::Plot => Ok(context.sorcery_timing()),
-            Self::Suspend => suspend::hand_timing(catalog, state, actor, source),
+            ExileForLaterKind::Foretell => Ok(context.is_active_player),
+            ExileForLaterKind::Plot => Ok(context.sorcery_timing()),
+            ExileForLaterKind::Suspend => suspend::hand_timing(catalog, state, actor, source),
         }
     }
 }

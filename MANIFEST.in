@@ -53,4 +53,34 @@ include rust/lower-costs/Cargo.toml
 recursive-include rust/lower-costs/src *.rs *.json *.jsonl
 include rust/program-permissions/Cargo.toml
 recursive-include rust/program-permissions/src *.rs *.json *.jsonl
+include rust/program-ir/Cargo.toml
+recursive-include rust/program-ir/src *.rs *.json *.jsonl
+include rust/game-catalog/Cargo.toml
+recursive-include rust/game-catalog/src *.rs *.json *.jsonl
+include rust/lower-combat-rules/Cargo.toml
+recursive-include rust/lower-combat-rules/src *.rs *.json *.jsonl
+include rust/lower-layouts/Cargo.toml
+recursive-include rust/lower-layouts/src *.rs *.json *.jsonl
+include rust/python-bridge/Cargo.toml
+recursive-include rust/python-bridge/src *.rs *.json *.jsonl
+include rust/py-combat/Cargo.toml
+recursive-include rust/py-combat/src *.rs *.json *.jsonl
+include rust/py-costs/Cargo.toml
+recursive-include rust/py-costs/src *.rs *.json *.jsonl
+include rust/py-scalars-targets/Cargo.toml
+recursive-include rust/py-scalars-targets/src *.rs *.json *.jsonl
+include rust/py-spells/Cargo.toml
+recursive-include rust/py-spells/src *.rs *.json *.jsonl
+include rust/py-state/Cargo.toml
+recursive-include rust/py-state/src *.rs *.json *.jsonl
+include rust/py-tokens-destroy/Cargo.toml
+recursive-include rust/py-tokens-destroy/src *.rs *.json *.jsonl
+include rust/py-turns-misc/Cargo.toml
+recursive-include rust/py-turns-misc/src *.rs *.json *.jsonl
+include rust/py-wire/Cargo.toml
+recursive-include rust/py-wire/src *.rs *.json *.jsonl
+include rust/py-zones/Cargo.toml
+recursive-include rust/py-zones/src *.rs *.json *.jsonl
+include rust/game-api-record-codec/Cargo.toml
+recursive-include rust/game-api-record-codec/src *.rs *.json *.jsonl
 recursive-include rust/ai/tests *.rs *.json *.jsonl

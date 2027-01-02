@@ -10,12 +10,14 @@ workspace = true
 
 [features]
 default = ["native-game"]
-native-game = ["dep:np-lower-costs", "dep:np-lower-targets", "dep:np-lowering-input", "dep:np-lower-queries", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["dep:np-lower-combat-rules", "dep:np-lower-costs", "dep:np-lower-layouts", "dep:np-lower-targets", "dep:np-lowering-input", "dep:np-lower-queries", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
 # Pure fixtures and read-only probes for conformance harnesses; no runtime dependency.
 test-support = ["native-game"]
 
 [dependencies]
+np-lower-combat-rules = { workspace = true, optional = true }
 np-lower-costs = { workspace = true, optional = true }
+np-lower-layouts = { workspace = true, optional = true }
 np-lower-targets = { workspace = true, optional = true }
 np-lowering-input = { workspace = true, optional = true }
 np-lower-queries = { workspace = true, optional = true }
