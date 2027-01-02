@@ -223,7 +223,7 @@ pub(crate) mod layers {
 #[cfg(feature = "native-game")]
 #[allow(unreachable_pub)]
 pub(crate) mod profile {
-    #[inline] pub fn scope<T>(_name: &'static str, f: impl FnOnce() -> T) -> T { f() }
+    #[inline] pub fn scope(_name: &'static str) {}
 }
 
 #[cfg(feature = "native-game")]

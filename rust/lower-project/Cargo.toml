@@ -10,6 +10,7 @@ workspace = true
 
 [features]
 default = ["native-game"]
+test-support = ["native-game"]
 native-game = ["dep:np-lowering", "dep:np-lowering-input", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
 
 [dependencies]

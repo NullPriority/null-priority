@@ -1,11 +1,9 @@
 //! Canonical structural operand checks shared with composed instructions.
 
-use np_game_types::error::{Error, ErrorCode};
+use np_game_types::error::Error;
 use np_program_queries::quantity::AmountExpr;
 
-pub fn invalid_artifact(detail: &'static str) -> Error {
-    Error::new(ErrorCode::InvalidArtifact, detail)
-}
+pub use np_game_types::error::invalid_artifact;
 
 pub fn validate_positive_amount_expr(
     amount: &AmountExpr,

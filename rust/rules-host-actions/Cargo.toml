@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 default = ["native-game"]
-native-game = ["dep:np-card-program", "dep:np-game-catalog", "np-game-catalog/native-game", "dep:np-game-state", "np-game-state/native-game", "dep:np-game-types", "dep:np-rules-state-data", "np-rules-state-data/native-game", "dep:np-rules-state", "np-rules-state/native-game", "dep:np-rules-layers", "np-rules-layers/native-game", "dep:np-rules-combat", "np-rules-combat/native-game", "dep:np-rules-view", "np-rules-view/native-game", "dep:np-rules-events-core", "np-rules-events-core/native-game", "dep:np-rules-events-occurrences", "np-rules-events-occurrences/native-game", "dep:np-rules-events-zones", "np-rules-events-zones/native-game", "dep:np-rules-events-domains", "np-rules-events-domains/native-game", "dep:np-rules-actions-targets", "np-rules-actions-targets/native-game", "dep:np-rules-actions-payment", "np-rules-actions-payment/native-game", "dep:np-rules-actions-casting", "np-rules-actions-casting/native-game", "dep:ring", "dep:serde", "dep:serde_json", "np-rule-kernel/native-game"]
+native-game = ["dep:np-card-program", "dep:np-game-catalog", "np-game-catalog/native-game", "dep:np-game-state", "np-game-state/native-game", "dep:np-game-types", "dep:np-rules-state-data", "np-rules-state-data/native-game", "dep:np-rules-state", "np-rules-state/native-game", "dep:np-rules-layers", "np-rules-layers/native-game", "dep:np-rules-combat", "np-rules-combat/native-game", "dep:np-rules-events-core", "np-rules-events-core/native-game", "dep:np-rules-events-occurrences", "np-rules-events-occurrences/native-game", "dep:np-rules-events-zones", "np-rules-events-zones/native-game", "dep:np-rules-events-domains", "np-rules-events-domains/native-game", "dep:np-rules-actions-targets", "np-rules-actions-targets/native-game", "dep:np-rules-actions-payment", "np-rules-actions-payment/native-game", "dep:np-rules-actions-casting", "np-rules-actions-casting/native-game", "dep:ring", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 np-card-program = { workspace = true, optional = true }
@@ -18,7 +18,6 @@ np-rules-state-data = { workspace = true, optional = true }
 np-rules-state = { workspace = true, optional = true }
 np-rules-layers = { workspace = true, optional = true }
 np-rules-combat = { workspace = true, optional = true }
-np-rules-view = { workspace = true, optional = true }
 np-rules-events-core = { workspace = true, optional = true }
 np-rules-events-occurrences = { workspace = true, optional = true }
 np-rules-events-zones = { workspace = true, optional = true }
@@ -27,7 +26,6 @@ np-rules-actions-targets = { workspace = true, optional = true }
 np-rules-actions-payment = { workspace = true, optional = true }
 np-rules-actions-casting = { workspace = true, optional = true }
 np-mana.workspace = true
-np-rule-kernel.workspace = true
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

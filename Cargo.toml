@@ -172,7 +172,6 @@ np-lower-keywords = { path = "rust/lower-keywords" }
 np-lower-rules-ops = { path = "rust/lower-rules-ops" }
 np-lower-choose-option = { path = "rust/lower-choose-option" }
 np-lower-batch = { path = "rust/lower-batch" }
-np-lower-project = { path = "rust/lower-project" }
 np-lowering = { path = "rust/lowering", default-features = false }
 np-lower-inst-helpers = { path = "rust/lower-inst-helpers" }
 np-lower-inst-lib-search = { path = "rust/lower-inst-lib-search" }
@@ -198,7 +197,6 @@ np-py-turns-misc = { path = "rust/py-turns-misc" }
 np-py-wire = { path = "rust/py-wire" }
 np-py-zones = { path = "rust/py-zones" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
-np-rules-diff-runner = { path = "rust/rules-diff-runner", default-features = false }
 np-rules-host-events = { path = "rust/rules-host-events", default-features = false }
 np-rules-host-scheduler = { path = "rust/rules-host-scheduler", default-features = false }
 np-rules-host-effects-board = { path = "rust/rules-host-effects-board", default-features = false }

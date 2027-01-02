@@ -111,9 +111,7 @@ pub(crate) mod combat {
 #[cfg(feature = "native-game")]
 pub(crate) mod profile {
     #[inline]
-    pub fn scope<T>(_name: &'static str, f: impl FnOnce() -> T) -> T {
-        f()
-    }
+    pub fn scope(_name: &'static str) {}
 }
 
 #[cfg(feature = "native-game")]

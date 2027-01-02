@@ -210,3 +210,39 @@ described in the [generated reports section](docs/development/ci-pipeline.md#gen
 Use Conventional Commit subjects. Before opening or updating a pull request
 or diagnosing CI, follow the [CI pipeline](docs/development/ci-pipeline.md)
 and the [agent development workflow](docs/development/agent-workflow.md).
+
+## Rust crate architecture & compile-time guidelines
+
+Enforce these invariants when adding or refactoring first-party Rust crates
+(verified by `xtask arch` and [xtask/architecture.json](xtask/architecture.json)):
+
+1. **Bounded crate size:** Keep every first-party Rust crate within **5,000–15,000**
+   authored production lines (hard policy cap **15,000**; tests and genuinely
+   generated code count separately). Small cohesive crates may stay below 5,000.
+   Do not reintroduce `legacy_source_debt` exceptions.
+2. **Wide, shallow DAG:** Group code by responsibility and isolate independently
+   changing mechanics, compiler families, and adapters so ordinary edits leave
+   unrelated siblings cached. Keep shared helpers in the lowest crate that owns
+   their types (e.g., error helpers like `invalid_artifact` in `np-game-types`,
+   not `admission`/`validation`), and trim unused crate dependencies promptly.
+3. **Host trait dispatch over cycles or globals:** Break cross-subsystem cycles
+   with narrow `&dyn *Host` traits (never thread-local global overrides, never
+   fabricated args or silent stubs). Split zero-host `*PureExt` traits from
+   host-taking `*Ext` traits where it avoids forwarding bloat.
+4. **No oversized hub/utility crates:** Keep `np-rules-native` as a thin
+   wiring/facade crate over domain and host crates rather than dumping new
+   mechanics into it or creating a monolithic `common`/`utils` crate.
+5. **Exactness & testing parity:** Preserve APIs, feature gates
+   (`--no-default-features` and default features), serde schemas, deterministic
+   hashes, RNG streams, and game behavior. Put test-only modules behind
+   `#[cfg(test)]`. Never weaken assertions or `xtask arch` checks.
+6. **Numeric safety & scaling:** Prefer `checked_*` arithmetic and explicit
+   errors over silent `saturating_*` clamping or narrow-integer truncation, and
+   use cohorting/bucketing or incremental choice UI rather than raising $O(2^n)$
+   enumeration caps.
+7. **Verification & Windows toolchain:** On Windows PowerShell 5.1, use `;` (not
+   `&&`/`||`), run `cargo +1.101.0` with `$env:RUST_MIN_STACK = "16777216"`, keep
+   `dev`/`test` Cargo profiles fast (`debug = 0`, `incremental = true`,
+   `codegen-units = 256`), and verify `xtask arch` reports
+   `status: "ok"`, `violation_count: 0`, `oversized_crates: 0`, and
+   `cycle_nodes: []`.

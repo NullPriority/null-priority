@@ -85,7 +85,7 @@ use super::state::{
 use super::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection, Target};
 use serde::{Deserialize, Serialize};
 pub use np_card_program::vocabulary::CREATURE_SUBTYPES;
-use np_card_program::admission::invalid_artifact;
+use np_game_types::error::invalid_artifact;
 use np_card_program::vocabulary::activation::stack_activation;
 pub use np_card_program::vocabulary::complete_creature_subtype_sequence;
 

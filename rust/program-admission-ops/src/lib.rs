@@ -46,9 +46,7 @@ pub trait AdmissionCatalog: MechanicsCatalog {
     }
 }
 
-pub fn invalid_artifact(detail: impl Into<String>) -> Error {
-    Error::new(ErrorCode::InvalidArtifact, detail)
-}
+pub use np_game_types::error::invalid_artifact;
 
 #[cfg(test)]
 pub(crate) mod test_support {

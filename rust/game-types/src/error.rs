@@ -88,6 +88,10 @@ impl Error {
     }
 }
 
+pub fn invalid_artifact(detail: impl Into<String>) -> Error {
+    Error::new(ErrorCode::InvalidArtifact, detail)
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(context) = &self.unsupported {
