@@ -26,6 +26,8 @@ pub mod counters;
 #[cfg(feature = "native-game")]
 pub mod damage;
 #[cfg(feature = "native-game")]
+pub(crate) mod damage_host_adapter;
+#[cfg(feature = "native-game")]
 pub mod draw_progress;
 #[cfg(feature = "native-game")]
 pub mod initiative;
@@ -39,8 +41,6 @@ pub mod mana_potential;
 pub mod mana_production;
 #[cfg(feature = "native-game")]
 pub mod player_speed;
-#[cfg(feature = "native-game")]
-pub(crate) mod protection;
 #[cfg(feature = "native-game")]
 pub mod scalar_mana;
 #[cfg(feature = "native-game")]

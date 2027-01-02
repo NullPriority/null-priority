@@ -2645,9 +2645,25 @@ pub fn commit_modifier_payments(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    #[ignore = "requires full np-rules-native"]
-    fn return_to_owner_hand_maps_to_hand_destination() {}
+    fn return_to_owner_hand_maps_to_hand_destination() {
+        let operation = match SelectedOperation::ReturnToOwnerHand {
+            SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+            SelectedOperation::Discard => PaidDepartureKind::Discard,
+            SelectedOperation::Exile => PaidDepartureKind::Exile,
+            SelectedOperation::ReturnToOwnerHand => PaidDepartureKind::ReturnToOwnerHand,
+            SelectedOperation::Tap => unreachable!(),
+        };
+        let destination = match operation {
+            PaidDepartureKind::Exile => Zone::Exile,
+            PaidDepartureKind::ReturnToOwnerHand => Zone::Hand,
+            _ => Zone::Graveyard,
+        };
+        assert_eq!(operation, PaidDepartureKind::ReturnToOwnerHand);
+        assert_eq!(destination, Zone::Hand);
+    }
     #[test]
     #[ignore = "requires full np-rules-native"]
     fn announced_x_life_commit_pays_exact_x_allows_zero_and_rejects_unpayable_atomically() {}
@@ -2674,7 +2690,7 @@ mod tests {
     fn blight_and_any_of_and_literal_name_activation_costs_enforce_cr_rules() {}
 }
 
-// Preserved verbatim from rules-runtime (requires full np-rules-native fixtures/runtime):
+// UNIQUE-DEFERRED-TO-RUNTIME: 8 tests require events::emit, move_zone, events_after, tail, matches_damage_history_before, and RuntimePaymentHost (return_to_owner_hand_maps_to_hand_destination restored above).
 #[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

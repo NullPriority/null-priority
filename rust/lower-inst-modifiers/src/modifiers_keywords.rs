@@ -1,14 +1,15 @@
 //! Continuous temporary modifiers, keyword parsing, color keys, and transform lowering.
 
 use np_card_program::OperationValidateExt;
-pub mod stat_changes_modifiers_pump;
-pub mod stat_changes_modify_multi;
-pub mod stat_changes_stat_switch;
-pub mod stat_switch;
+pub use np_lower_inst_stats::{
+    stat_changes,
+    stat_changes_modifiers_pump,
+    stat_changes_modify_multi,
+    stat_changes_stat_switch,
+    stat_switch,
+    type_grants,
+};
 pub mod type_grants_modifiers_pump;
-
-pub mod stat_changes;
-pub mod type_grants;
 mod selection_targets;
 
 use serde_json::{Map, Value};
@@ -860,19 +861,7 @@ fn lower_target_or_source_modifier_base(
     })
 }
 
-pub(super) fn optional_modifier_keywords(
-    map: &Map<String, Value>,
-    schema_version: u16,
-) -> LoweringResult<Vec<Keyword>> {
-    match map.get("keywords") {
-        Some(Value::Null) if schema_version >= 6 => Ok(Vec::new()),
-        Some(value) => lower_modifier_keywords(value, schema_version),
-        None if schema_version >= 6 => Ok(Vec::new()),
-        None => Err(err(
-            "modifier requires `keywords` field prior to schema version 6",
-        )),
-    }
-}
+pub(super) use np_lower_inst_stats::optional_modifier_keywords;
 
 pub fn lower_target_group_color(
     ctx: &LoweringContext<'_>,

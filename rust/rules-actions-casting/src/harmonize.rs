@@ -15,11 +15,7 @@ use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceValue, Error, ErrorCode, Offer};
 use std::borrow::Cow;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Choice {
-    pub subject: ObjectRef,
-    pub power: i32,
-}
+pub use crate::host::HarmonizeChoice as Choice;
 
 pub fn priced_spell<'a>(
     definition: &CardDefinition,

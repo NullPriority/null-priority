@@ -15,13 +15,13 @@ pub mod committed_tokens;
 pub mod common;
 pub mod cycling;
 pub mod entry_and_zone;
-pub mod graveyard_aura;
+pub use np_lower_triggers_zone::graveyard_aura;
 pub mod intervening;
 pub mod land_played;
 pub mod predicates;
 pub mod spell_cast;
 pub mod tap_mana;
-pub mod tapped_arrival;
+pub use np_lower_triggers_zone::tapped_arrival;
 pub mod targeting;
 
 pub const COVERAGE_FRAGMENT: &str = "current_ability_fragment_required";

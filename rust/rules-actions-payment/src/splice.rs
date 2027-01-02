@@ -800,7 +800,7 @@ mod tests {
     fn splice_validation_allows_instant_or_sorcery_and_rejects_creature() {}
 }
 
-// Preserved verbatim from rules-runtime (requires full np-rules-native fixtures/runtime):
+// UNIQUE-DEFERRED-TO-RUNTIME: 4 splice tests require apply_priority_offer, priority_offers, effects execution, and np-rules-runtime Game fixtures.
 #[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

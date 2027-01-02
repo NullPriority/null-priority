@@ -18,11 +18,7 @@ use np_rules_state_data::events::{EventKind};
 use np_rules_state_data::state::{AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use np_rules_state_data::wire::Error;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MatchContext {
-    pub controller: SeatId,
-    pub source: Option<ObjectRef>,
-}
+pub use crate::MatchContext;
 
 /// Complete closed filter specification over typed object facts.
 /// Zero-allocation mirror ready for `ObjectPredicate` extensions once S08/S10 land.

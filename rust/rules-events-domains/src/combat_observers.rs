@@ -89,25 +89,7 @@ pub fn publish_blocks(
 
 /// The batch trigger watches qualifying creatures, with one occurrence per
 /// actual player recipient in a committed combat damage step.
-pub fn is_trample_damage_cohort(event: &TriggerEvent) -> bool {
-    use crate::game::artifacts::damage_filter::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
-    use crate::game::artifacts::{CardType, Keyword, ObjectPredicate};
-
-    matches!(event, TriggerEvent::DamageDealtFiltered {
-        filter, batch: true, limit: None, intervening: None,
-    } if *filter == (DamageDealtFilter {
-        combat_only: Some(true),
-        recipient: DamageRecipientFilter::Player,
-        source_relation: DamageSourceRelation::ControlledBySourceController,
-        source_predicate: Some(ObjectPredicate {
-            zones: vec![Zone::Battlefield],
-            types_all: vec![CardType::Creature],
-            keywords_all: vec![Keyword::Trample],
-            ..ObjectPredicate::default()
-        }),
-        ..DamageDealtFilter::default()
-    }))
-}
+pub use np_rules_events_damage::is_trample_damage_cohort;
 
 struct PlayerHit<'a> {
     goaded: bool,

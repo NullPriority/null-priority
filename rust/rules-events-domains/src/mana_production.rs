@@ -3061,9 +3061,7 @@ pub fn produce_chosen_effect_mana(
 }
 
 #[cfg(test)]
-#[cfg(any())] // deferred: requires full np-rules-native integration harness
-mod tests {
-    #[allow(unused_imports)] use crate::game::ext_prelude::*;
+mod pure_tests {
     use super::*;
 
     #[test]
@@ -3149,6 +3147,14 @@ mod tests {
             false
         ));
     }
+}
+
+#[cfg(test)]
+// UNIQUE-DEFERRED-TO-RUNTIME: 11 unique mana production/storage/sacrifice tests (requires State::from_fixture + EventsDomainsHost harness)
+#[cfg(any())]
+mod tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
+    use super::*;
 
     #[test]
     fn triggered_mana_choice_wires_crypt_ghast_and_vernal_bloom() {

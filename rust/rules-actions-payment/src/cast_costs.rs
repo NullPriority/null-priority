@@ -1338,24 +1338,7 @@ pub fn spell_default_destination(
 
 /// Single authoritative candidate check shared by Escape offering,
 /// announcement validation, and commitment.
-pub fn escape_candidate_is_valid(
-    state: &State,
-    actor: SeatId,
-    source: ObjectRef,
-    candidate: ObjectRef,
-) -> bool {
-    if candidate.id == source.id {
-        return false;
-    }
-    let Ok(card) = state.object(candidate) else {
-        return false;
-    };
-    card.zone == Zone::Graveyard
-        && card.owner == actor
-        && card.physical.is_some()
-        && !card.face_down
-        && card.known_to.contains(&actor)
-}
+pub use np_rules_actions_costs::actions_root::escape_candidate_is_valid;
 
 pub fn can_pay_escape_graveyard_cost(
     state: &State,
@@ -1446,17 +1429,25 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "requires full np-rules-native"]
     fn cleave_price_keeps_permission_tax_and_increases_through_commit() {
-        #[cfg(any())]
         {
             use crate::host::OriginAuthority;
             use crate::game::actions::declaration::Terms;
             use crate::game::artifacts::cast_permissions::CastMethod;
             let base = ManaCost { generic: 2, colored: [0, 1, 0, 0, 0, 0] };
-            let ability = crate::game::artifacts::fixture_ability(
-                "test:alternate", AbilityKind::CleavedSpell { mana: base }, vec![], vec![],
-            );
+            let ability = AbilityDefinition {
+                id: "test:alternate".into(),
+                kind: AbilityKind::CleavedSpell { mana: base },
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![],
+            };
             for (permission, expected) in [
                 (None, 3),
                 (Some(PermittedPlayPrice::Printed), 3),

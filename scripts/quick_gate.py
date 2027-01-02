@@ -130,7 +130,7 @@ _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
 _NATIVE_PROFILE_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/profile_native.py",
     "rust/native-cli/src/main.rs",
-    "rust/rules-runtime/src/game/profile.rs",
+    "rust/rules-interface/src/profile.rs",
 })
 
 _PROMOTION_CONTRACT_PREFIXES = (

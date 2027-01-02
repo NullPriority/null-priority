@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::forms::{EarlyFacts, early_facts};
 use super::modifiers;
 use super::predicates::PredicateFacts;
-use super::quantities::{base_values, public_condition_holds};
+use super::quantities::public_condition_holds;
 use super::{EffectiveCreature, MatchContext, definition};
 use np_rules_state_data::artifacts::protection::ProtectionQuality;
 use np_rules_state_data::artifacts::{
@@ -23,19 +23,7 @@ use np_rules_state_data::wire::{Error, ErrorCode};
 
 
 
-pub trait CharacteristicFactsExt: Sized {
-    fn has_type(&self, card_type: CardType) -> bool;
-    fn has_keyword(&self, keyword: Keyword) -> bool;
-}
-
-impl CharacteristicFactsExt for CharacteristicFacts {
-    fn has_type(&self, card_type: CardType) -> bool {
-        self.types.contains(&card_type)
-    }
-    fn has_keyword(&self, keyword: Keyword) -> bool {
-        self.keywords.contains(&keyword)
-    }
-}
+pub use np_rules_layers_queries::CharacteristicFactsExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CastingSubject {
@@ -768,4 +756,127 @@ pub fn effective_creature(host: &dyn LayerHost, state: &State,
         toughness,
         keywords: values.keywords,
     }))
+}
+
+pub(super) fn base_values(
+    host: &dyn LayerHost,
+    state: &State,
+    catalog: &Catalog,
+    card: &Card,
+    early: &EarlyFacts<'_>,
+    contextual_controller: SeatId,
+) -> Result<modifiers::ResultValues, Error> {
+    use super::keyword_order::grant_keywords;
+    use super::quantities::{ReadStage, read_quantity};
+    use crate::host::counter_name;
+    use np_rules_state_data::artifacts::quantity::{EffectiveStat, QueryDomain, QueryQuantity};
+
+    let invalid_state = |detail: &'static str| Error::new(ErrorCode::InvalidState, detail);
+    let mut values = modifiers::ResultValues::printed(early.printed, card);
+    if early.has_type(CardType::Creature) && super::owned_creature_flash(host, state, catalog, card)? {
+        grant_keywords(&mut values.keywords, &[Keyword::Flash]);
+    }
+    if card.zone == Zone::Battlefield && card.permanent_statuses().unearthed {
+        grant_keywords(&mut values.keywords, &[Keyword::Haste]);
+    }
+    if card.zone == Zone::Battlefield && catalog.schema_version() >= 6 {
+        if let Some(exc) = state
+            .copied_token_form(card.reference())
+            .and_then(|f| f.exception.as_ref())
+        {
+            grant_keywords(&mut values.keywords, &exc.add_keywords);
+        }
+    }
+    let context = MatchContext {
+        controller: contextual_controller,
+        source: Some(card.reference()),
+    };
+    for ability in early
+        .printed
+        .filter(|_| early.ability_loss_at.is_none())
+        .into_iter()
+        .flat_map(|printed| printed.live_programs(card))
+    {
+        let AbilityKind::StatDefinition { definition } = &ability.kind else {
+            continue;
+        };
+        // A CDA reads the precise current card even off the battlefield.
+        // Ordinary resolving SourceCounter operands still need a live permanent.
+        let read_term = |term: &QueryQuantity| -> Result<i32, Error> {
+            if let QueryDomain::SourceCounter { counter } = term.domain {
+                let count = card.counters.get(counter_name(counter)).copied().unwrap_or(0);
+                return i32::try_from(count).map_err(|_| invalid_state("stat counter overflow"));
+            }
+            read_quantity(host, state, catalog, term, context, ReadStage::StablePublic)?
+                .ok_or_else(|| invalid_state("characteristic definition requires available public facts"))
+        };
+        let quantity = match &definition.quantity.domain {
+            QueryDomain::Sum { terms } => {
+                let mut total = 0i32;
+                for term in terms {
+                    total = total.checked_add(read_term(term)?)
+                        .ok_or_else(|| invalid_state("stat sum overflow"))?;
+                }
+                total
+            }
+            _ => read_term(&definition.quantity)?,
+        };
+        let value = quantity
+            .checked_add(definition.offset)
+            .ok_or_else(|| invalid_state("stat definition offset overflow"))?;
+        let slot = match definition.characteristic {
+            EffectiveStat::Power => &mut values.power,
+            EffectiveStat::Toughness => &mut values.toughness,
+        };
+        if slot.replace(value).is_some() {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "base stat defined more than once"));
+        }
+    }
+    if let Some((power, toughness)) = early.base_override {
+        values.power = Some(power);
+        values.toughness = Some(toughness);
+    }
+    if !early.has_type(CardType::Creature) {
+        values.power = None;
+        values.toughness = None;
+    } else if values.power.is_none() || values.toughness.is_none() {
+        let target_ref = card.reference();
+        // The earlier type layer has already seen the copy. Read its Layer 1
+        // stats before rejecting a creature whose printed face has no stats.
+        if card.zone == Zone::Battlefield {
+            let copied_stat = |get: fn(&super::forms::CopyValues) -> Option<Option<i32>>| {
+                state.continuous_effects.iter().enumerate().filter_map(|(index, effect)| {
+                    if effect.target != target_ref || super::forms::copy_duration_survived_cleanup(
+                        effect.duration, effect.applied_turn, state.turn_sequence(),
+                    ) {
+                        return None;
+                    }
+                    let copy = effect.copy_values.as_ref()?;
+                    let stat = get(copy).or_else(|| {
+                        (copy.power.is_none() && copy.toughness.is_none()
+                            && copy.card_types.as_ref().is_some_and(|types| !types.contains(&CardType::Creature)))
+                            .then_some(None)
+                    })?;
+                    Some((effect.copy_timestamp.unwrap_or(0), index, stat))
+                }).max_by_key(|&(timestamp, index, _)| (timestamp, index))
+                    .and_then(|(_, _, stat)| stat)
+            };
+            values.power = values.power.or_else(|| copied_stat(|copy| copy.power));
+            values.toughness = values.toughness.or_else(|| copied_stat(|copy| copy.toughness));
+        }
+        for effect in &state.continuous_effects {
+            if effect.target == target_ref {
+                if let Some(p) = effect.base_power {
+                    values.power = Some(p);
+                }
+                if let Some(t) = effect.base_toughness {
+                    values.toughness = Some(t);
+                }
+            }
+        }
+        if values.power.is_none() || values.toughness.is_none() {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "admitted creature lacks a fixed or defined stat"));
+        }
+    }
+    Ok(values)
 }

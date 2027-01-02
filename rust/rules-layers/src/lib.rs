@@ -78,10 +78,12 @@ mod crate_impl {
         plan_departure_phase_in, plan_phase_in, plan_phase_out, plan_untap_phasing,
     };
     pub use self::predicates::{
-        ExtendedObjectFilters, MatchContext, matches, matches_any, matches_live_combat_state,
+        ExtendedObjectFilters, matches, matches_any, matches_live_combat_state,
         matches_source_facts, matches_with_state, select_battlefield, select_battlefield_any,
         select_battlefield_extended,
     };
+    pub use np_rules_layers_queries::{EffectiveCreature, MatchContext};
+    pub(crate) use np_rules_layers_queries::definition;
     pub use self::quantities::{
         BASIC_LAND_TYPES, ExtendedReduction, ReadStage, controller_largest_creature_type_group,
         count_controlled_distinct_basic_land_types, count_controlled_type, count_devotion,
@@ -116,10 +118,6 @@ mod crate_impl {
     #[cfg(test)]
     mod tests;
 
-    use np_rules_state_data::artifacts::{CardDefinition, Catalog, Keyword};
-    use np_rules_state_data::state::Card;
-    use np_rules_state_data::wire::{Error, ErrorCode};
-
     /// A changeling shares a type with any typed creature, including another
     /// changeling. Artifact, enchantment and land subtypes never qualify.
     pub fn share_creature_type(left: &CharacteristicFacts, right: &CharacteristicFacts) -> bool {
@@ -138,22 +136,6 @@ mod crate_impl {
     pub fn share_land_type(left: &CharacteristicFacts, right: &CharacteristicFacts) -> bool {
         left.subtypes.iter().any(|k| {
             forms::is_land_subtype(k) && right.subtypes.iter().any(|o| k.eq_ignore_ascii_case(o))
-        })
-    }
-
-    #[derive(Clone, Debug, Eq, PartialEq)]
-    pub struct EffectiveCreature {
-        pub power: i32,
-        pub toughness: i32,
-        pub keywords: Vec<Keyword>,
-    }
-    impl EffectiveCreature {
-        pub fn has_keyword(&self, keyword: Keyword) -> bool { self.keywords.contains(&keyword) }
-    }
-
-    pub(crate) fn definition<'a>(catalog: &'a Catalog, card: &Card) -> Result<&'a CardDefinition, Error> {
-        catalog.card(&card.definition).ok_or_else(|| {
-            Error::new(ErrorCode::InvalidState, format!("live object has an unknown card definition: {}", card.definition))
         })
     }
 }

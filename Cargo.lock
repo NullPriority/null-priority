@@ -658,12 +658,30 @@ dependencies = [
  "np-lower-cost-rules",
  "np-lower-costs",
  "np-lower-inst-helpers",
+ "np-lower-inst-stats",
  "np-lower-layouts",
  "np-lower-queries",
  "np-lower-targets",
  "np-lower-tokens",
  "np-lower-triggers",
  "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-stats"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-inst-helpers",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-triggers",
  "np-lowering-input",
  "serde",
  "serde_json",
@@ -866,8 +884,21 @@ dependencies = [
  "np-lower-costs",
  "np-lower-layouts",
  "np-lower-queries",
+ "np-lower-triggers-zone",
  "np-lowering-input",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-triggers-zone"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lowering-input",
  "serde_json",
 ]
 
@@ -1009,10 +1040,25 @@ dependencies = [
  "np-program-combat",
  "np-program-costs",
  "np-program-events",
+ "np-program-ir-specs",
  "np-program-permissions",
  "np-program-queries",
  "np-program-targets",
  "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-program-ir-specs"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-queries",
+ "np-program-targets",
  "serde",
  "serde_json",
 ]
@@ -1203,7 +1249,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "np-rules-actions-casting"
+name = "np-rules-actions-activate"
 version = "0.1.0"
 dependencies = [
  "np-card-program",
@@ -1218,6 +1264,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-rules-actions-casting"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rules-actions-activate",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-actions-costs"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-mana",
+ "np-rules-state-data",
+ "serde",
+]
+
+[[package]]
 name = "np-rules-actions-payment"
 version = "0.1.0"
 dependencies = [
@@ -1226,6 +1300,7 @@ dependencies = [
  "np-game-state",
  "np-game-types",
  "np-mana",
+ "np-rules-actions-costs",
  "np-rules-state-data",
  "ring",
  "serde",
@@ -1277,6 +1352,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-rules-effects-amounts"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-rules-state-data",
+ "serde",
+]
+
+[[package]]
 name = "np-rules-effects-core"
 version = "0.1.0"
 dependencies = [
@@ -1285,6 +1369,7 @@ dependencies = [
  "np-game-state",
  "np-game-types",
  "np-mana",
+ "np-rules-effects-amounts",
  "np-rules-state-data",
  "ring",
  "serde",
@@ -1446,6 +1531,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-rules-events-damage"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-rules-state-data",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-rules-events-departures"
 version = "0.1.0"
 dependencies = [
@@ -1469,6 +1567,7 @@ dependencies = [
  "np-game-state",
  "np-game-types",
  "np-mana",
+ "np-rules-events-damage",
  "np-rules-state-data",
  "ring",
  "serde",
@@ -1636,6 +1735,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-rules-interface"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-rules-actions-payment",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-rules-layers"
 version = "0.1.0"
 dependencies = [
@@ -1645,10 +1757,19 @@ dependencies = [
  "np-game-types",
  "np-mana",
  "np-rule-kernel",
+ "np-rules-layers-queries",
  "np-rules-state-data",
  "ring",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "np-rules-layers-queries"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-rules-state-data",
 ]
 
 [[package]]
@@ -1684,6 +1805,7 @@ dependencies = [
  "np-rules-host-effects-flow",
  "np-rules-host-events",
  "np-rules-host-scheduler",
+ "np-rules-interface",
  "np-rules-layers",
  "np-rules-sba-artifacts",
  "np-rules-scheduler-core",

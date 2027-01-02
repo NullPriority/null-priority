@@ -6,6 +6,8 @@
 //! handlers extracted from `rules-runtime/src/game/effects/`.
 
 #[cfg(feature = "native-game")]
+mod amounts_host;
+#[cfg(feature = "native-game")]
 pub mod compat;
 #[cfg(feature = "native-game")]
 mod ext_prelude;
@@ -54,31 +56,10 @@ use crate::compat::CostDeclarationExt as _;
 use np_rules_state_data::wire::{Error, ErrorCode, ErrorContext, Target};
 
 #[cfg(feature = "native-game")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InstructionOutcome {
-    ControllerLoses,
-    Applied,
-    Skipped,
-    Exhausted,
-}
-
-#[cfg(feature = "native-game")]
-#[derive(Clone, Debug)]
-pub enum EffectProgress {
-    Complete(InstructionOutcome),
-    CompleteWithReceipt {
-        outcome: InstructionOutcome,
-        receipt: EffectResultReceipt,
-    },
-    Pending(EffectDecision),
-}
-
-#[cfg(feature = "native-game")]
-#[derive(Clone, Debug)]
-pub struct EffectDecision {
-    pub actor: SeatId,
-    pub continuation: EffectContinuation,
-}
+pub use np_rules_effects_amounts::{
+    EffectDecision, EffectProgress, InstructionOutcome, cause, completed, effect_error,
+    invalid_state, match_context,
+};
 
 #[cfg(feature = "native-game")]
 pub mod admission;
@@ -139,30 +120,6 @@ pub use self::turn_result::{
 pub use np_card_program::admission::invalid_artifact;
 
 #[cfg(feature = "native-game")]
-pub fn invalid_state(error: impl std::fmt::Display) -> Error {
-    Error::new(ErrorCode::InvalidState, error.to_string())
-}
-
-#[cfg(feature = "native-game")]
-pub fn effect_error(entry: &StackEntry, error: impl Into<Error>) -> Error {
-    error.into().with_context(ErrorContext {
-        source: entry.object.source,
-        ability: entry.object.program.ability.clone(),
-        controller: Some(entry.object.controller),
-        ..ErrorContext::default()
-    })
-}
-
-#[cfg(feature = "native-game")]
-pub fn completed(applied: bool) -> EffectProgress {
-    EffectProgress::Complete(if applied {
-        InstructionOutcome::Applied
-    } else {
-        InstructionOutcome::Skipped
-    })
-}
-
-#[cfg(feature = "native-game")]
 pub fn pending_effect(
     entry: &StackEntry,
     pending: PendingInstruction,
@@ -186,22 +143,6 @@ pub fn pending_effect_for(
             approved: None,
         },
     })
-}
-
-#[cfg(feature = "native-game")]
-pub fn match_context(entry: &StackEntry) -> MatchContext {
-    MatchContext {
-        controller: entry.object.controller,
-        source: entry.object.source,
-    }
-}
-
-#[cfg(feature = "native-game")]
-pub fn cause(entry: &StackEntry) -> Option<EventId> {
-    entry
-        .trigger_occurrence
-        .map(|receipt| receipt.discovery.unwrap_or(receipt.cause))
-        .or(entry.action_announcement)
 }
 
 #[cfg(feature = "native-game")]

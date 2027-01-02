@@ -229,3 +229,21 @@ recursive-include rust/lower-batch/src *.rs *.json *.jsonl
 include rust/lower-project/Cargo.toml
 recursive-include rust/lower-project/src *.rs *.json *.jsonl
 recursive-include rust/lower-project/tests *.rs *.json *.jsonl
+include rust/rules-effects-amounts/Cargo.toml
+recursive-include rust/rules-effects-amounts/src *.rs *.json *.jsonl
+include rust/rules-layers-queries/Cargo.toml
+recursive-include rust/rules-layers-queries/src *.rs *.json *.jsonl
+include rust/rules-actions-costs/Cargo.toml
+recursive-include rust/rules-actions-costs/src *.rs *.json *.jsonl
+include rust/rules-interface/Cargo.toml
+recursive-include rust/rules-interface/src *.rs *.json *.jsonl
+include rust/lower-inst-stats/Cargo.toml
+recursive-include rust/lower-inst-stats/src *.rs *.json *.jsonl
+include rust/program-ir-specs/Cargo.toml
+recursive-include rust/program-ir-specs/src *.rs *.json *.jsonl
+include rust/rules-events-damage/Cargo.toml
+recursive-include rust/rules-events-damage/src *.rs *.json *.jsonl
+include rust/lower-triggers-zone/Cargo.toml
+recursive-include rust/lower-triggers-zone/src *.rs *.json *.jsonl
+include rust/rules-actions-activate/Cargo.toml
+recursive-include rust/rules-actions-activate/src *.rs *.json *.jsonl

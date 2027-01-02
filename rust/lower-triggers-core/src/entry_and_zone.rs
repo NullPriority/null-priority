@@ -3,19 +3,19 @@
 #[allow(unused_imports)]
 use np_card_program::OperationValidateExt;
 pub mod counters;
-pub mod death_dies_combat;
-pub mod death_return;
-pub mod haunt;
+pub use np_lower_triggers_zone::death_dies_combat;
+pub use np_lower_triggers_zone::death_return;
+pub use np_lower_triggers_zone::haunt;
 mod entry_cast_population;
 
 pub mod arrivals;
 mod chosen_type;
 mod attacking_deaths;
 
-pub mod death;
+pub use np_lower_triggers_zone::death;
 pub mod exploit;
-pub mod mutate;
-pub mod permanent_graveyard_attached;
+pub use np_lower_triggers_zone::mutate;
+pub use np_lower_triggers_zone::permanent_graveyard_attached;
 mod controlled_deaths;
 pub mod token_creation;
 pub mod renown;

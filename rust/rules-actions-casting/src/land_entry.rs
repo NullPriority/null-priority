@@ -20,12 +20,7 @@ use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PendingLandPlay {
-    pub announcement: LandAnnouncement,
-    pub continuation: ZoneContinuation,
-}
+pub use crate::host::PendingLandPlay;
 
 pub fn prepare_land_play(
     host: &dyn ActionsCastingHost,
@@ -409,8 +404,10 @@ mod tests {
     #[ignore = "requires full np-rules-native runtime"]
     fn crucible_static_permission_wires_through_catalog_prepare_and_commit() {}
 
+    // UNIQUE-DEFERRED-TO-RUNTIME: 4 unique tests require State::empty/Fixture/FixtureCard + RuntimeActionsHost (full np-rules-native runtime).
+    // Confirmed 0 duplicates in rules-runtime/src/game/**/*.rs.
     #[cfg(test)]
-#[cfg(any())]
+    #[cfg(any())]
     #[allow(dead_code, unused_imports)]
     mod verbatim_native_tests {
         #[cfg(test)]

@@ -6,6 +6,8 @@ pub(crate) mod bridge;
 #[cfg(feature = "native-game")]
 pub mod callbacks;
 #[cfg(feature = "native-game")]
+mod combat_shims;
+#[cfg(feature = "native-game")]
 pub(crate) mod ext;
 #[cfg(feature = "native-game")]
 pub mod host_core;
@@ -15,6 +17,12 @@ pub mod host_permanents;
 pub mod host_private;
 #[cfg(feature = "native-game")]
 pub mod host_zones;
+#[cfg(feature = "native-game")]
+mod layer_shims;
+#[cfg(feature = "native-game")]
+mod shims;
+#[cfg(feature = "native-game")]
+mod state_shims;
 #[cfg(feature = "native-game")]
 pub mod types;
 

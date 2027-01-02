@@ -107,7 +107,16 @@
     "np-rules-effects-runtime": 2,
     "np-rules-sba-artifacts": 2,
     "np-rules-effects-permissions": 2,
-    "np-rules-events-departures": 2
+    "np-rules-events-departures": 2,
+    "np-rules-effects-amounts": 2,
+    "np-rules-layers-queries": 2,
+    "np-rules-actions-costs": 2,
+    "np-rules-interface": 2,
+    "np-lower-inst-stats": 2,
+    "np-program-ir-specs": 1,
+    "np-rules-events-damage": 2,
+    "np-lower-triggers-zone": 2,
+    "np-rules-actions-activate": 2
   },
   "allowed_edges": {
     "np-game-types": [],
@@ -125,10 +134,11 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
-      "np-rule-kernel"
+      "np-rule-kernel",
+      "np-rules-layers-queries",
+      "np-rules-state-data"
     ],
     "np-rules-combat": [
       "np-card-program",
@@ -152,39 +162,40 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
       "np-rule-kernel",
-      "np-rules-state",
-      "np-rules-layers",
+      "np-rules-actions-casting",
+      "np-rules-actions-payment",
+      "np-rules-actions-targets",
       "np-rules-combat",
-      "np-rules-view",
+      "np-rules-effects-core",
+      "np-rules-effects-dispatch",
+      "np-rules-effects-library",
+      "np-rules-effects-permanents",
+      "np-rules-effects-permissions",
+      "np-rules-effects-private",
+      "np-rules-effects-rules",
+      "np-rules-effects-runtime",
+      "np-rules-effects-zones",
       "np-rules-events-core",
+      "np-rules-events-departures",
+      "np-rules-events-domains",
       "np-rules-events-occurrences",
       "np-rules-events-zones",
-      "np-rules-events-domains",
-      "np-rules-scheduler-core",
-      "np-rules-scheduler-flows",
-      "np-rules-actions-targets",
-      "np-rules-actions-payment",
-      "np-rules-actions-casting",
-      "np-rules-effects-private",
-      "np-rules-effects-library",
-      "np-rules-effects-core",
-      "np-rules-effects-zones",
-      "np-rules-effects-permanents",
-      "np-rules-effects-rules",
-      "np-rules-effects-dispatch",
-      "np-rules-host-events",
-      "np-rules-host-scheduler",
+      "np-rules-host-actions",
       "np-rules-host-effects-board",
       "np-rules-host-effects-flow",
-      "np-rules-host-actions",
-      "np-rules-effects-runtime",
+      "np-rules-host-events",
+      "np-rules-host-scheduler",
+      "np-rules-interface",
+      "np-rules-layers",
       "np-rules-sba-artifacts",
-      "np-rules-effects-permissions",
-      "np-rules-events-departures"
+      "np-rules-scheduler-core",
+      "np-rules-scheduler-flows",
+      "np-rules-state",
+      "np-rules-state-data",
+      "np-rules-view"
     ],
     "xtask": [],
     "np-ai": [
@@ -334,12 +345,13 @@
     ],
     "np-program-ir": [
       "np-game-types",
-      "np-program-queries",
-      "np-program-costs",
       "np-program-combat",
+      "np-program-costs",
       "np-program-events",
-      "np-program-targets",
-      "np-program-permissions"
+      "np-program-ir-specs",
+      "np-program-permissions",
+      "np-program-queries",
+      "np-program-targets"
     ],
     "np-program-mechanics": [
       "np-game-types",
@@ -438,10 +450,11 @@
     "np-lower-triggers-core": [
       "np-card-program",
       "np-game-types",
-      "np-lowering-input",
-      "np-lower-queries",
       "np-lower-costs",
-      "np-lower-layouts"
+      "np-lower-layouts",
+      "np-lower-queries",
+      "np-lower-triggers-zone",
+      "np-lowering-input"
     ],
     "np-lower-cost-rules": [
       "np-card-program",
@@ -661,20 +674,21 @@
     "np-lower-inst-modifiers": [
       "np-card-program",
       "np-game-types",
-      "np-lowering-input",
-      "np-lower-queries",
-      "np-lower-targets",
-      "np-lower-costs",
-      "np-lower-layouts",
-      "np-lower-combat-rules",
       "np-lower-attachments",
       "np-lower-cast-perms",
-      "np-lower-cost-rules",
+      "np-lower-combat-rules",
       "np-lower-continuous-effects",
+      "np-lower-cost-rules",
+      "np-lower-costs",
+      "np-lower-inst-helpers",
+      "np-lower-inst-stats",
+      "np-lower-layouts",
+      "np-lower-queries",
+      "np-lower-targets",
       "np-lower-tokens",
-      "np-lower-triggers-core",
       "np-lower-triggers",
-      "np-lower-inst-helpers"
+      "np-lower-triggers-core",
+      "np-lowering-input"
     ],
     "np-lower-inst-control": [
       "np-card-program",
@@ -827,10 +841,11 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
-      "np-rule-kernel"
+      "np-rule-kernel",
+      "np-rules-events-damage",
+      "np-rules-state-data"
     ],
     "np-rules-scheduler-core": [
       "np-card-program",
@@ -893,10 +908,11 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
-      "np-rule-kernel"
+      "np-rule-kernel",
+      "np-rules-actions-costs",
+      "np-rules-state-data"
     ],
     "np-rules-actions-targets": [
       "np-card-program",
@@ -911,10 +927,11 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
-      "np-rule-kernel"
+      "np-rule-kernel",
+      "np-rules-actions-activate",
+      "np-rules-state-data"
     ],
     "np-rules-effects-private": [
       "np-card-program",
@@ -938,10 +955,11 @@
       "np-card-program",
       "np-game-catalog",
       "np-game-state",
-      "np-rules-state-data",
       "np-game-types",
       "np-mana",
-      "np-rule-kernel"
+      "np-rule-kernel",
+      "np-rules-effects-amounts",
+      "np-rules-state-data"
     ],
     "np-rules-effects-zones": [
       "np-card-program",
@@ -1152,6 +1170,68 @@
       "np-rules-state-data",
       "np-mana",
       "np-rule-kernel"
+    ],
+    "np-rules-effects-amounts": [
+      "np-card-program",
+      "np-rules-state-data"
+    ],
+    "np-rules-layers-queries": [
+      "np-card-program",
+      "np-rules-state-data"
+    ],
+    "np-rules-actions-costs": [
+      "np-card-program",
+      "np-game-catalog",
+      "np-game-state",
+      "np-mana",
+      "np-rules-state-data"
+    ],
+    "np-rules-interface": [
+      "np-card-program",
+      "np-rules-actions-payment",
+      "np-rules-state-data",
+      "np-rules-view"
+    ],
+    "np-lower-inst-stats": [
+      "np-card-program",
+      "np-game-types",
+      "np-lower-attachments",
+      "np-lower-cast-perms",
+      "np-lower-inst-helpers",
+      "np-lower-queries",
+      "np-lower-targets",
+      "np-lower-triggers",
+      "np-lowering-input"
+    ],
+    "np-program-ir-specs": [
+      "np-game-types",
+      "np-program-combat",
+      "np-program-costs",
+      "np-program-events",
+      "np-program-queries",
+      "np-program-targets"
+    ],
+    "np-rules-events-damage": [
+      "np-card-program",
+      "np-game-catalog",
+      "np-game-state",
+      "np-game-types",
+      "np-rules-state-data"
+    ],
+    "np-lower-triggers-zone": [
+      "np-card-program",
+      "np-game-types",
+      "np-lower-layouts",
+      "np-lower-queries",
+      "np-lowering-input"
+    ],
+    "np-rules-actions-activate": [
+      "np-card-program",
+      "np-game-catalog",
+      "np-game-state",
+      "np-game-types",
+      "np-mana",
+      "np-rules-state-data"
     ]
   },
   "adapter_cdylib_crates": [

@@ -106,6 +106,15 @@ members = [
     "rust/game-api",
     "rust/game-api/python-host",
     "rust/game-api/bench-pyo3",
+    "rust/rules-effects-amounts",
+    "rust/rules-layers-queries",
+    "rust/rules-actions-costs",
+    "rust/rules-interface",
+    "rust/lower-inst-stats",
+    "rust/program-ir-specs",
+    "rust/rules-events-damage",
+    "rust/lower-triggers-zone",
+    "rust/rules-actions-activate",
     "xtask",
 ]
 default-members = ["rust/rules-runtime", "rust/native-cli"]
@@ -206,6 +215,15 @@ np-rules-effects-runtime = { path = "rust/rules-effects-runtime", default-featur
 np-rules-sba-artifacts = { path = "rust/rules-sba-artifacts", default-features = false }
 np-rules-effects-permissions = { path = "rust/rules-effects-permissions", default-features = false }
 np-rules-events-departures = { path = "rust/rules-events-departures", default-features = false }
+np-rules-effects-amounts = { path = "rust/rules-effects-amounts", default-features = false }
+np-rules-layers-queries = { path = "rust/rules-layers-queries", default-features = false }
+np-rules-actions-costs = { path = "rust/rules-actions-costs", default-features = false }
+np-rules-interface = { path = "rust/rules-interface", default-features = false }
+np-lower-inst-stats = { path = "rust/lower-inst-stats" }
+np-program-ir-specs = { path = "rust/program-ir-specs" }
+np-rules-events-damage = { path = "rust/rules-events-damage", default-features = false }
+np-lower-triggers-zone = { path = "rust/lower-triggers-zone" }
+np-rules-actions-activate = { path = "rust/rules-actions-activate", default-features = false }
 null-priority-record-codec = { path = "rust/game-api-record-codec", default-features = false }
 null-priority-record-cohort1 = { path = "rust/game-api-record-cohort1", default-features = false }
 null-priority-record-combat = { path = "rust/game-api-record-combat", default-features = false }

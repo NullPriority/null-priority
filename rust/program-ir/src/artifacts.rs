@@ -27,24 +27,21 @@ pub use np_program_targets::attachment;
 pub use np_program_targets::private_selection;
 pub use np_program_targets::validation::invalid_artifact;
 
-pub mod cast_watch;
 pub mod continuous;
 pub mod deck_construction;
 pub mod emblem;
-pub mod entry;
 pub mod instruction;
 pub mod instruction_path;
 pub mod library;
 pub mod program;
 pub mod recipient;
 pub mod token;
-pub mod token_die;
-pub mod token_modes;
 
-use np_game_types::error::{Error, ErrorCode};
+pub use np_program_ir_specs::artifacts_meta::*;
+pub use np_program_ir_specs::{cast_watch, entry, token_die, token_modes};
+
 use np_game_types::object::Zone;
 use serde::{Deserialize, Serialize};
-use std::fmt;
 
 pub use action_targets::{
     ActivationAbilityScope, ActivationCostModifier, ActivationOpponentComparison,
@@ -178,36 +175,6 @@ pub fn parse_flat_derivative_index(id: &str, ability: &str) -> Option<usize> {
     let raw = id.strip_prefix(&prefix)?;
     let value: usize = raw.parse().ok()?;
     (value.to_string() == raw).then_some(value)
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CapabilityProfile {
-    Traditional,
-    CommanderDuel,
-    #[default]
-    CommanderReview,
-}
-
-impl CapabilityProfile {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Traditional => "traditional",
-            Self::CommanderDuel => "commander_duel",
-            Self::CommanderReview => "commander_review",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Result<Self, ArtifactError> {
-        match name {
-            "traditional" => Ok(Self::Traditional),
-            "commander_duel" => Ok(Self::CommanderDuel),
-            "commander_review" => Ok(Self::CommanderReview),
-            _ => Err(ArtifactError::new(format!(
-                "Unknown capability profile {name:?}"
-            ))),
-        }
-    }
 }
 
 /// A printed combat keyword can remain on a permanent while it is
@@ -606,111 +573,6 @@ impl CardDefinition {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeckEntry {
-    pub card: CardId,
-    pub quantity: u16,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeckDefinition {
-    pub name: String,
-    pub commander: CardId,
-    pub main: Vec<DeckEntry>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CardProvenance {
-    pub oracle_source_hash: String,
-    pub rulings_source_hash: String,
-    pub card_program_fingerprint: String,
-    pub commander_legal: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PackProvenance {
-    pub source_revision: String,
-    pub compiler_version: String,
-    pub card_program_schema_version: u16,
-    pub profile: String,
-    pub rules_source_sha256: String,
-    pub oracle_source_sha256: String,
-    pub rulings_source_sha256: String,
-    pub capability_registry_fingerprint: String,
-    pub capability_evidence_fingerprint: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub authoring_inputs_sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub producer_extension_sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_receipt: Option<ProfileReceipt>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProfileReceipt {
-    pub profile: CapabilityProfile,
-    pub card_programs_sha256: String,
-}
-
-#[derive(Debug)]
-pub struct ArtifactError(String);
-
-impl ArtifactError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
-
-impl fmt::Display for ArtifactError {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(out)
-    }
-}
-
-impl std::error::Error for ArtifactError {}
-
-impl From<ArtifactError> for Error {
-    fn from(error: ArtifactError) -> Self {
-        Self::new(ErrorCode::InvalidArtifact, error.to_string())
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CommanderPairingKind {
-    Partner,
-    #[serde(rename = "partner with")]
-    PartnerWith,
-    #[serde(rename = "choose a background")]
-    ChooseABackground,
-    #[serde(rename = "doctor's companion")]
-    DoctorsCompanion,
-    #[serde(rename = "partner—character select")]
-    CharacterSelect,
-    #[serde(rename = "partner—father & son")]
-    FatherAndSon,
-    #[serde(rename = "partner—friends forever")]
-    FriendsForever,
-    #[serde(rename = "partner—survivors")]
-    Survivors,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CommanderPermission {
-    MayBeCommander,
-    Pairing {
-        pairing: CommanderPairingKind,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        partner_name: Option<String>,
-    },
-}
-
 /// Discard one card for two draws, with a separate optional Wicked Role host.
 pub fn optional_wicked_role_leading_effect(groups: &[TargetGroup]) -> Option<Operation> {
     use action_targets::{TargetCount, TargetGroupId};
@@ -859,4 +721,3 @@ pub fn ordinary_equip_for_version(ability: &AbilityDefinition, version: u16) -> 
 pub fn ordinary_equip(ability: &AbilityDefinition) -> bool {
     ordinary_equip_for_version(ability, 0)
 }
-

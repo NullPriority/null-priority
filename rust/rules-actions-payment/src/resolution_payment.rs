@@ -560,22 +560,6 @@ fn invalid(detail: &str) -> Error {
     invalid_selection(detail)
 }
 
-
-impl From<WardCost> for WardPaymentCost {
-    fn from(cost: WardCost) -> Self {
-        match cost {
-            WardCost::Mana(mana) => Self::Mana { mana, snow: 0 },
-            WardCost::PayLife(amount) => Self::PayLife { amount },
-            WardCost::CollectEvidence(minimum) => Self::CollectEvidence { minimum },
-            WardCost::DiscardOrGeneric(generic) => Self::DiscardOrGeneric { generic },
-            WardCost::Discard(count) => Self::Discard { count },
-            WardCost::DiscardRandom => Self::DiscardRandom,
-            WardCost::SacrificePermanent => Self::SacrificePermanent,
-            WardCost::Sacrifice(scope) => Self::Sacrifice { scope },
-        }
-    }
-}
-
 /// Trigger conditions captured before costs can change the battlefield.
 pub struct PreparedWard {
     pub source: ObjectRef,
@@ -1374,7 +1358,7 @@ mod tests {
     fn ward_facade_rejects_underpaid_and_counters_on_decline_without_mutating_state() {}
 }
 
-// Preserved verbatim from rules-runtime (requires full np-rules-native fixtures/runtime):
+// UNIQUE-DEFERRED-TO-RUNTIME: 2 ward facade tests require ward_trigger_candidates and RuntimePaymentHost / np-rules-runtime.
 #[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

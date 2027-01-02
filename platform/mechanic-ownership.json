@@ -429,7 +429,7 @@
         "rust/lower-cast-perms/src/cast_permissions/restrictions.rs",
         "rust/lower-choose-option/src/keep_permanents.rs",
         "rust/lower-continuous-effects/src/grants/activated.rs",
-        "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_modifiers_pump.rs",
+        "rust/lower-inst-stats/src/stat_changes_modifiers_pump.rs",
         "rust/lower-inst-modifiers/src/modifiers_keywords/type_grants_modifiers_pump.rs"
       ],
       "subdomain": "lowering.cast_permissions",
@@ -1031,12 +1031,12 @@
       "retired_source": "lowering/src/lowering/w8_inst_modify_multi.rs (retired)",
       "disposition": "partition by function",
       "actual_homes": [
-        "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_modify_multi.rs",
+        "rust/lower-inst-stats/src/stat_changes_modify_multi.rs",
         "rust/lower-targets/src/targets/multiplicity.rs"
       ],
       "subdomain": "lowering.instructions.modifiers_keywords",
       "mechanism": "inst modify multi (stat changes modify multi)",
-      "current_path": "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_modify_multi.rs",
+      "current_path": "rust/lower-inst-stats/src/stat_changes_modify_multi.rs",
       "current_symbols": [
         "ANIMATE_CHAR_KEYS",
         "ANIMATE_TAPPED_KEYS",
@@ -1046,7 +1046,7 @@
       ],
       "ownership": {
         "schema": "rust/rule-kernel/src/generated_wire.rs",
-        "lowering": "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_modify_multi.rs",
+        "lowering": "rust/lower-inst-stats/src/stat_changes_modify_multi.rs",
         "admission": "rust/rules-effects-core/src/admission.rs",
         "execution": null
       },
@@ -1124,12 +1124,12 @@
       "retired_source": "lowering/src/lowering/w8_inst_stat_switch.rs (retired)",
       "disposition": "partition by function",
       "actual_homes": [
-        "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_stat_switch.rs",
-        "rust/lower-inst-modifiers/src/modifiers_keywords/stat_switch.rs"
+        "rust/lower-inst-stats/src/stat_changes_stat_switch.rs",
+        "rust/lower-inst-stats/src/stat_switch.rs"
       ],
       "subdomain": "lowering.instructions.modifiers_keywords",
       "mechanism": "inst stat switch (stat changes stat switch)",
-      "current_path": "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_stat_switch.rs",
+      "current_path": "rust/lower-inst-stats/src/stat_changes_stat_switch.rs",
       "current_symbols": [
         "CAST_X_KEYS",
         "CONTROLLER_EXPERIENCE_KEYS",
@@ -1139,7 +1139,7 @@
       ],
       "ownership": {
         "schema": "rust/rule-kernel/src/generated_wire.rs",
-        "lowering": "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes_stat_switch.rs",
+        "lowering": "rust/lower-inst-stats/src/stat_changes_stat_switch.rs",
         "admission": "rust/rules-effects-core/src/admission.rs",
         "execution": null
       },
@@ -1464,7 +1464,7 @@
         "rust/lower-continuous/src/printed_keywords/decayed.rs",
         "rust/lower-inst-counters/src/counters_tokens/transfer_s01_keywords.rs",
         "rust/lower-tokens/src/tokens/myriad_s01_keywords.rs",
-        "rust/lower-triggers-core/src/entry_and_zone/death_return.rs",
+        "rust/lower-triggers-zone/src/death_return.rs",
         "rust/lower-triggers-core/src/spell_cast/extort.rs"
       ],
       "subdomain": "lowering.continuous.printed_keywords",
@@ -1781,7 +1781,7 @@
       "disposition": "partition by function",
       "actual_homes": [
         "rust/lower-triggers-combat/src/combat/damage_dies_combat.rs",
-        "rust/lower-triggers-core/src/entry_and_zone/death_dies_combat.rs"
+        "rust/lower-triggers-zone/src/death_dies_combat.rs"
       ],
       "subdomain": "lowering.triggers.combat",
       "mechanism": "trig dies combat (damage dies combat)",
@@ -2138,8 +2138,8 @@
       "actual_homes": [
         "rust/lower-inst-damage/src/targeted_damage.rs",
         "rust/lower-inst-damage/src/scoped_damage.rs",
-        "rust/lower-inst-modifiers/src/modifiers_keywords/stat_changes.rs",
-        "rust/lower-inst-modifiers/src/modifiers_keywords/type_grants.rs"
+        "rust/lower-inst-stats/src/stat_changes.rs",
+        "rust/lower-inst-stats/src/type_grants.rs"
       ],
       "subdomain": "lowering.instructions.damage_life",
       "mechanism": "damage modifiers (targeted damage)",
@@ -2170,11 +2170,11 @@
       "retired_source": "lowering/src/lowering/w9_dies_trigger.rs (retired)",
       "disposition": "single-duty candidate",
       "actual_homes": [
-        "rust/lower-triggers-core/src/entry_and_zone/death.rs"
+        "rust/lower-triggers-zone/src/death.rs"
       ],
       "subdomain": "lowering.triggers.entry_and_zone",
       "mechanism": "dies trigger (death)",
-      "current_path": "rust/lower-triggers-core/src/entry_and_zone/death.rs",
+      "current_path": "rust/lower-triggers-zone/src/death.rs",
       "current_symbols": [
         "ColorFilter",
         "DiesCounterFilter",
@@ -2184,7 +2184,7 @@
       ],
       "ownership": {
         "schema": "rust/rule-kernel/src/generated_wire.rs",
-        "lowering": "rust/lower-triggers-core/src/entry_and_zone/death.rs",
+        "lowering": "rust/lower-triggers-zone/src/death.rs",
         "admission": null,
         "execution": null
       },

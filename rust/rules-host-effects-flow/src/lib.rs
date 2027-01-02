@@ -13,6 +13,8 @@ pub mod host_dispatch;
 pub mod host_library;
 #[cfg(feature = "native-game")]
 pub mod host_rules;
+#[cfg(feature = "native-game")]
+mod shims;
 
 #[cfg(feature = "native-game")]
 pub use callbacks::EffectsFlowCallbacks;

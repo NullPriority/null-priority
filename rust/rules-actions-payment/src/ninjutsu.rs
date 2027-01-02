@@ -486,8 +486,9 @@ mod tests {
     #[ignore = "requires full np-rules-native runtime"]
     fn rejects_normal_ninjutsu_from_command_zone_and_missing_reveal_on_restore() {}
 
+    // UNIQUE-DEFERRED-TO-RUNTIME: 4 tests require combat::declare_attackers/declare_blockers/begin_combat_with_receipt, events::emit, move_zone, and RuntimePaymentHost.
     #[cfg(test)]
-#[cfg(any())]
+    #[cfg(any())]
     #[allow(dead_code, unused_imports)]
     mod verbatim_native_tests {
         #[cfg(test)]

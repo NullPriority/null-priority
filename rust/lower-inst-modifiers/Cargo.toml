@@ -15,6 +15,7 @@ np-lower-continuous-effects.workspace = true
 np-lower-cost-rules.workspace = true
 np-lower-costs.workspace = true
 np-lower-inst-helpers.workspace = true
+np-lower-inst-stats.workspace = true
 np-lower-layouts.workspace = true
 np-lower-queries.workspace = true
 np-lower-targets.workspace = true

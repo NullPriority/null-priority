@@ -16,9 +16,8 @@ use super::forms::{
 };
 use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits, grant_keywords};
 use super::predicates::{MatchContext, PredicateFacts, matches_with_state};
-use super::quantities::{
-    base_values, public_condition_holds, quantity_stat_deltas_excluding_recipient,
-};
+use super::facts::base_values;
+use super::quantities::{public_condition_holds, quantity_stat_deltas_excluding_recipient};
 use np_rules_state_data::artifacts::continuous::{
     EquipGrant, GrantedAbility, HexproofQuality, QualifiedContinuousModifier, RecipientBinding,
     RecipientQuantityKind as ContinuousRecipientQuantityKind, RecipientQuantityModifier,

@@ -47,55 +47,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::EffectProgress;
 
-/// Canonical 5 basic land types (matches `layers::BASIC_LAND_TYPES`).
-pub const BASIC_LAND_TYPES: [BasicLandType; 5] = [
-    BasicLandType::Plains, BasicLandType::Island, BasicLandType::Swamp,
-    BasicLandType::Mountain, BasicLandType::Forest,
-];
+pub use np_rules_effects_amounts::host::{
+    BASIC_LAND_TYPES, CounterAmountUpdate, CounterDirection, CounterReceipt, CrimeRecord,
+    DepartureDemand, EventChanges, EventTimeInfo, ExtendedReduction, MatchContext,
+    PaidCounterRemoval, PaymentQuote, PreparedCounters, QuoteDomainUpdate, QuotedSlotDomain,
+    ReadStage, ResolvedCounterLeg, RevealedCreature, TargetContext,
+};
+
 /// Reply slot name matching `scheduler::replies::SELECTION_CARDS`.
 pub const SELECTION_CARDS: &str = "selection_cards";
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct MatchContext { pub controller: SeatId, pub source: Option<ObjectRef> }
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct TargetContext { pub actor: SeatId, pub source: Option<ObjectRef>, pub source_stack: Option<np_rules_state_data::state::StackId> }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadStage { StablePublic, Complete }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RevealedCreature { pub object: ObjectRef, pub colorless: bool, pub power: Option<i32>, pub mana_value: u32 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ExtendedReduction {
-    Count, MaximumNameCount, Maximum(EffectiveStat), MaximumPowerOrToughness,
-    Minimum(EffectiveStat), Sum(EffectiveStat), DistinctTypes, DistinctPermanentTypes,
-    DistinctSubtypes, DistinctColors, DistinctPublicNames, Distinct(EffectiveStat),
-    MaximumManaValue, SumManaValue, DistinctManaValues, NamedCounterTotal(CounterKind),
-}
-impl From<QueryReduction> for ExtendedReduction {
-    fn from(v: QueryReduction) -> Self {
-        match v {
-            QueryReduction::Count => Self::Count,
-            QueryReduction::MaximumNameCount => Self::MaximumNameCount,
-            QueryReduction::Maximum(s) => Self::Maximum(s),
-            QueryReduction::MaximumPowerOrToughness => Self::MaximumPowerOrToughness,
-            QueryReduction::Minimum(s) => Self::Minimum(s),
-            QueryReduction::Sum(s) => Self::Sum(s),
-            QueryReduction::DistinctTypes => Self::DistinctTypes,
-            QueryReduction::DistinctPermanentTypes => Self::DistinctPermanentTypes,
-            QueryReduction::DistinctSubtypes => Self::DistinctSubtypes,
-            QueryReduction::DistinctColors => Self::DistinctColors,
-            QueryReduction::DistinctPublicNames => Self::DistinctPublicNames,
-            QueryReduction::Distinct(s) => Self::Distinct(s),
-            QueryReduction::MaximumManaValue => Self::MaximumManaValue,
-            QueryReduction::SumManaValue => Self::SumManaValue,
-            QueryReduction::DistinctManaValues => Self::DistinctManaValues,
-            QueryReduction::NamedCounterTotal(k) => Self::NamedCounterTotal(k),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PermanentStatusChange {
@@ -104,36 +64,7 @@ pub enum PermanentStatusChange {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CounterDirection { Place, Remove, PayRemoval }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ResolvedCounterLeg {
-    pub object: ObjectRef, pub counter: CounterKind, pub direction: CounterDirection,
-    pub amount: u32, pub cause: Option<EventId>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CounterAmountUpdate { pub object: ObjectRef, pub counter: CounterKind, pub before: u32, pub after: u32 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CounterReceipt { pub event: EventId, pub update: CounterAmountUpdate }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuraEntry { SpellTarget(ObjectRef), SpellTargetPlayer(SeatId), EffectRecipient(ObjectRef), EffectPlayer(SeatId), Unspecified }
-
-#[derive(Clone)]
-pub struct PreparedCounters(pub Arc<dyn Any + Send + Sync>);
-
-impl PreparedCounters {
-    pub fn new<T: Any + Send + Sync>(value: T) -> Self { Self(Arc::new(value)) }
-    pub fn downcast_ref<T: Any + Send + Sync>(&self) -> Option<&T> { self.0.downcast_ref::<T>() }
-}
-
-impl std::fmt::Debug for PreparedCounters {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PreparedCounters").finish_non_exhaustive()
-    }
-}
 
 #[derive(Clone)]
 pub struct DestructionDraft(pub Arc<dyn Any + Send + Sync>);
@@ -147,22 +78,6 @@ impl std::fmt::Debug for DestructionDraft {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DestructionDraft").finish_non_exhaustive()
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PaidCounterRemoval { pub payer: SeatId, pub ability: String, pub slot: CostSlotId, pub subject: ObjectRef, pub counter: CounterKind, pub amount: u32 }
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub struct DepartureDemand {
-    pub effective: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub offering_cost: bool,
-    pub damage: bool, pub attachments: bool, pub attack_declaration: Option<EventId>,
-    pub quantities: Vec<QuantityDemand>,
-    #[serde(default)] pub counters: bool,
-    #[serde(default)] pub modified: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub attacking: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -259,42 +174,10 @@ pub struct BoundAbilityBody<'a> {
     pub instructions: &'a [Operation], pub mode: Option<ModeId>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PaymentQuote {
-    pub next: Vec<ChoiceSlot>, pub can_finish: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub price: Option<QuotedManaPrice>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub updates: Vec<QuoteDomainUpdate>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuoteDomainUpdate { pub slot: String, pub domain: QuotedSlotDomain }
-impl QuoteDomainUpdate {
-    pub fn constrained(slot: &ChoiceSlot) -> Self {
-        Self { slot: slot.id.clone(), domain: QuotedSlotDomain::Constrained { min: slot.min, max: slot.max, options: slot.options.clone() } }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum QuotedSlotDomain { Unchanged, Inactive, Constrained { min: u16, max: u16, options: Vec<ChoiceValue> } }
-
 pub enum ResolutionPaymentAnswer { Declined, Paid(ManaPool) }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EventTimeInfo { pub turn_sequence: u64, pub phase: EventTimePhase, pub active_player: Option<SeatId> }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceAuraAttachment { pub source: ObjectRef, pub recipient: AttachmentTarget }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CrimeRecord { pub event: EventId, pub stack: np_rules_state_data::state::StackId, pub actor: SeatId, pub turn_sequence: u64 }
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct EventChanges { pub objects: Vec<ObjectRef>, pub players: Vec<SeatId> }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
