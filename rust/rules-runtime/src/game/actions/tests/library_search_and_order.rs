@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::{
     A, AbilityKind, Action, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     Arc, B, BOLT, CardType, ChoiceValue, ELVES, EventKind, FOREST, Fixture, FixturePlayer, Game,
@@ -75,7 +76,7 @@ fn artifact_scaled_private_window_commits_ordered_remainder_after_restore() {
     use crate::game::artifacts::library::{LibrarySelectionMax, RemainderOrder,
         VariableSelectedDestination, VariableSelectionPolicy};
     use crate::game::artifacts::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
-    use crate::game::scheduler::replies::{LIBRARY_BOTTOM_ORDER, SELECTION_CARDS};
+    use np_rules_scheduler_core::scheduler::replies::{LIBRARY_BOTTOM_ORDER, SELECTION_CARDS};
     const ISLAND: &str = "40000000-0000-4000-8000-000000000246";
     const DRIVER: &str = "40000000-0000-4000-8000-000000000247";
     let operation = Operation::Library { instruction: LibraryInstruction::VariableSelection {

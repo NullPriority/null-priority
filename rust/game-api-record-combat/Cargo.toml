@@ -1,0 +1,24 @@
+﻿[package]
+name = "null-priority-record-combat"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+native-game = ["np-rules-native/native-game", "null-priority-record-codec/native-game", "null-priority-record-cohort1/native-game"]
+test-support = ["native-game", "null-priority-record-codec/test-support"]
+
+[dependencies]
+np-rules-native.workspace = true
+null-priority-record-codec.workspace = true
+null-priority-record-cohort1.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+null-priority-record-codec = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

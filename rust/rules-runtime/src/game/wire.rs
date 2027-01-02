@@ -12,6 +12,7 @@ pub type Transition = np_game_catalog::wire::Transition<Event>;
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::events::EventError;
     use crate::game::state::{ObjectId, ObjectRef, SeatId, StateError};

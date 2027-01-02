@@ -1,0 +1,27 @@
+[package]
+name = "np-lower-project"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["native-game"]
+native-game = ["dep:np-lowering", "dep:np-lowering-input", "dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+np-lowering = { workspace = true, optional = true, features = ["native-game"] }
+np-lowering-input = { workspace = true, optional = true }
+np-card-program = { workspace = true, optional = true }
+np-game-types = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "np_project"
+path = "src/bin/np_project.rs"
+required-features = ["native-game"]

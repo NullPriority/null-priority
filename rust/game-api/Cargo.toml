@@ -6,12 +6,16 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-native-game = ["np-rules-native/native-game", "null-priority-record-codec/native-game"]
+native-game = ["np-rules-native/native-game", "null-priority-record-codec/native-game", "null-priority-record-cohort1/native-game", "null-priority-record-combat/native-game", "null-priority-record-flow/native-game", "null-priority-native-record/native-game"]
 
 [dependencies]
 base64 = "=0.22.1"
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+null-priority-native-record.workspace = true
 null-priority-record-codec.workspace = true
+null-priority-record-cohort1.workspace = true
+null-priority-record-combat.workspace = true
+null-priority-record-flow.workspace = true
 percent-encoding = "=2.3.2"
 np-rules-native.workspace = true
 ring.workspace = true

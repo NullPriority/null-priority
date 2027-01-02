@@ -111,6 +111,65 @@ impl std::ops::Deref for Catalog {
     }
 }
 
+impl MechanicsCatalog for Catalog {
+    fn schema_version(&self) -> u16 {
+        self.registry.schema_version()
+    }
+    fn card_for_ability(&self, id: &str) -> Option<&CardDefinition> {
+        self.registry.card_for_ability(id)
+    }
+    fn face_for_ability(&self, id: &str) -> Option<CardFaceRef<'_>> {
+        self.registry.face_for_ability(id)
+    }
+    fn token(&self, id: &str) -> Option<&CardDefinition> {
+        self.registry.token(id)
+    }
+    fn token_at_instruction_root(
+        &self,
+        id: &str,
+        parent_ability: &str,
+        root: usize,
+    ) -> Option<&CardDefinition> {
+        self.registry.token_at_instruction_root(id, parent_ability, root)
+    }
+}
+
+impl np_card_program::admission::AdmissionCatalog for Catalog {
+    fn card(&self, id: &str) -> Option<&CardDefinition> {
+        self.registry.card(id)
+    }
+    fn ability(&self, id: &str) -> Option<&AbilityDefinition> {
+        self.registry.ability(id)
+    }
+    fn validate_operation(&self, operation: &Operation) -> Result<(), np_game_types::error::Error> {
+        np_card_program::admission::AdmissionCatalog::validate_operation(&self.registry, operation)
+    }
+    fn is_exact_treasure(&self, card: &CardDefinition) -> bool {
+        np_card_program::admission::AdmissionCatalog::is_exact_treasure(&self.registry, card)
+    }
+    fn is_exact_ability_token(&self, card: &CardDefinition) -> bool {
+        np_card_program::admission::AdmissionCatalog::is_exact_ability_token(&self.registry, card)
+    }
+    fn is_exact_ability_token_for_pack(&self, card: &CardDefinition, version: u16) -> bool {
+        np_card_program::admission::AdmissionCatalog::is_exact_ability_token_for_pack(&self.registry, card, version)
+    }
+}
+
+impl np_card_program::admission::AdmissionHost for Catalog {
+    fn operation_requires_v4(&self, operation: &Operation) -> bool {
+        np_card_program::admission::AdmissionHost::operation_requires_v4(&self.registry, operation)
+    }
+    fn operation_requires_v5(&self, operation: &Operation) -> bool {
+        np_card_program::admission::AdmissionHost::operation_requires_v5(&self.registry, operation)
+    }
+    fn operation_requires_v6(&self, operation: &Operation) -> bool {
+        np_card_program::admission::AdmissionHost::operation_requires_v6(&self.registry, operation)
+    }
+    fn validate_token_for_pack(&self, token: &TokenDefinition, version: u16) -> bool {
+        np_card_program::admission::AdmissionHost::validate_token_for_pack(&self.registry, token, version)
+    }
+}
+
 #[cfg(test)]
 mod fixture_definitions {
     include!(concat!(

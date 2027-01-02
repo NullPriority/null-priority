@@ -11,9 +11,45 @@ members = [
     "rust/program-targets",
     "rust/program-permissions",
     "rust/program-ir",
+    "rust/program-mechanics",
+    "rust/program-admission-ops",
+    "rust/program-admission",
+    "rust/program-validation",
     "rust/card-program",
     "rust/game-catalog",
+    "rust/game-state",
+    "rust/rules-state-data",
+    "rust/rules-state",
+    "rust/rules-layers",
+    "rust/rules-combat",
+    "rust/rules-view",
+    "rust/rules-events-occurrences",
+    "rust/rules-events-core",
+    "rust/rules-events-zones",
+    "rust/rules-events-domains",
+    "rust/rules-scheduler-core",
+    "rust/rules-scheduler-flows",
+    "rust/rules-actions-payment",
+    "rust/rules-actions-targets",
+    "rust/rules-actions-casting",
+    "rust/rules-effects-private",
+    "rust/rules-effects-library",
+    "rust/rules-effects-core",
+    "rust/rules-effects-zones",
+    "rust/rules-effects-permanents",
+    "rust/rules-effects-rules",
+    "rust/rules-effects-dispatch",
     "rust/rules-runtime",
+    "rust/rules-diff-runner",
+    "rust/rules-host-events",
+    "rust/rules-host-scheduler",
+    "rust/rules-host-effects-board",
+    "rust/rules-host-effects-flow",
+    "rust/rules-host-actions",
+    "rust/rules-effects-runtime",
+    "rust/rules-sba-artifacts",
+    "rust/rules-effects-permissions",
+    "rust/rules-events-departures",
     "rust/native-cli",
     "rust/lowering-input",
     "rust/lower-queries",
@@ -21,7 +57,32 @@ members = [
     "rust/lower-costs",
     "rust/lower-layouts",
     "rust/lower-combat-rules",
+    "rust/lower-attachments",
+    "rust/lower-cast-perms",
+    "rust/lower-triggers-core",
+    "rust/lower-cost-rules",
+    "rust/lower-activations-mana",
+    "rust/lower-activations",
+    "rust/lower-continuous",
+    "rust/lower-keywords",
+    "rust/lower-rules-ops",
+    "rust/lower-choose-option",
+    "rust/lower-inst-helpers",
+    "rust/lower-inst-lib-search",
+    "rust/lower-inst-lib-select",
+    "rust/lower-inst-zone-removal",
+    "rust/lower-inst-zone-return",
+    "rust/lower-inst-damage",
+    "rust/lower-inst-counters",
+    "rust/lower-inst-modifiers",
+    "rust/lower-inst-control",
+    "rust/lower-triggers-combat",
+    "rust/lower-triggers",
+    "rust/lower-continuous-effects",
+    "rust/lower-tokens",
     "rust/lowering",
+    "rust/lower-batch",
+    "rust/lower-project",
     "rust/engine-conformance",
     "rust/ai",
     "rust/sim",
@@ -38,6 +99,10 @@ members = [
     "rust/python",
     "rust/browser-runtime",
     "rust/game-api-record-codec",
+    "rust/game-api-record-cohort1",
+    "rust/game-api-record-combat",
+    "rust/game-api-record-flow",
+    "rust/game-api-native-record",
     "rust/game-api",
     "rust/game-api/python-host",
     "rust/game-api/bench-pyo3",
@@ -61,15 +126,67 @@ np-program-events = { path = "rust/program-events" }
 np-program-targets = { path = "rust/program-targets" }
 np-program-permissions = { path = "rust/program-permissions" }
 np-program-ir = { path = "rust/program-ir" }
+np-program-mechanics = { path = "rust/program-mechanics" }
+np-program-admission-ops = { path = "rust/program-admission-ops" }
+np-program-admission = { path = "rust/program-admission" }
+np-program-validation = { path = "rust/program-validation" }
 np-ai = { path = "rust/ai" }
 np-card-program = { path = "rust/card-program" }
 np-game-catalog = { path = "rust/game-catalog", default-features = false }
+np-game-state = { path = "rust/game-state", default-features = false }
+np-rules-state-data = { path = "rust/rules-state-data", default-features = false }
+np-rules-state = { path = "rust/rules-state", default-features = false }
+np-rules-layers = { path = "rust/rules-layers", default-features = false }
+np-rules-combat = { path = "rust/rules-combat", default-features = false }
+np-rules-view = { path = "rust/rules-view", default-features = false }
+np-rules-events-occurrences = { path = "rust/rules-events-occurrences", default-features = false }
+np-rules-events-core = { path = "rust/rules-events-core", default-features = false }
+np-rules-events-zones = { path = "rust/rules-events-zones", default-features = false }
+np-rules-events-domains = { path = "rust/rules-events-domains", default-features = false }
+np-rules-scheduler-core = { path = "rust/rules-scheduler-core", default-features = false }
+np-rules-scheduler-flows = { path = "rust/rules-scheduler-flows", default-features = false }
+np-rules-actions-payment = { path = "rust/rules-actions-payment", default-features = false }
+np-rules-actions-targets = { path = "rust/rules-actions-targets", default-features = false }
+np-rules-actions-casting = { path = "rust/rules-actions-casting", default-features = false }
+np-rules-effects-private = { path = "rust/rules-effects-private", default-features = false }
+np-rules-effects-library = { path = "rust/rules-effects-library", default-features = false }
+np-rules-effects-core = { path = "rust/rules-effects-core", default-features = false }
+np-rules-effects-zones = { path = "rust/rules-effects-zones", default-features = false }
+np-rules-effects-permanents = { path = "rust/rules-effects-permanents", default-features = false }
+np-rules-effects-rules = { path = "rust/rules-effects-rules", default-features = false }
+np-rules-effects-dispatch = { path = "rust/rules-effects-dispatch", default-features = false }
 np-lowering-input = { path = "rust/lowering-input" }
 np-lower-queries = { path = "rust/lower-queries" }
 np-lower-targets = { path = "rust/lower-targets" }
 np-lower-costs = { path = "rust/lower-costs" }
 np-lower-layouts = { path = "rust/lower-layouts" }
 np-lower-combat-rules = { path = "rust/lower-combat-rules" }
+np-lower-attachments = { path = "rust/lower-attachments" }
+np-lower-cast-perms = { path = "rust/lower-cast-perms" }
+np-lower-triggers-core = { path = "rust/lower-triggers-core" }
+np-lower-cost-rules = { path = "rust/lower-cost-rules" }
+np-lower-activations-mana = { path = "rust/lower-activations-mana" }
+np-lower-activations = { path = "rust/lower-activations" }
+np-lower-continuous = { path = "rust/lower-continuous" }
+np-lower-keywords = { path = "rust/lower-keywords" }
+np-lower-rules-ops = { path = "rust/lower-rules-ops" }
+np-lower-choose-option = { path = "rust/lower-choose-option" }
+np-lower-batch = { path = "rust/lower-batch" }
+np-lower-project = { path = "rust/lower-project" }
+np-lowering = { path = "rust/lowering", default-features = false }
+np-lower-inst-helpers = { path = "rust/lower-inst-helpers" }
+np-lower-inst-lib-search = { path = "rust/lower-inst-lib-search" }
+np-lower-inst-lib-select = { path = "rust/lower-inst-lib-select" }
+np-lower-inst-zone-removal = { path = "rust/lower-inst-zone-removal" }
+np-lower-inst-zone-return = { path = "rust/lower-inst-zone-return" }
+np-lower-inst-damage = { path = "rust/lower-inst-damage" }
+np-lower-inst-counters = { path = "rust/lower-inst-counters" }
+np-lower-inst-modifiers = { path = "rust/lower-inst-modifiers" }
+np-lower-inst-control = { path = "rust/lower-inst-control" }
+np-lower-triggers-combat = { path = "rust/lower-triggers-combat" }
+np-lower-triggers = { path = "rust/lower-triggers" }
+np-lower-continuous-effects = { path = "rust/lower-continuous-effects" }
+np-lower-tokens = { path = "rust/lower-tokens" }
 np-python-bridge = { path = "rust/python-bridge" }
 np-py-combat = { path = "rust/py-combat" }
 np-py-costs = { path = "rust/py-costs" }
@@ -81,7 +198,21 @@ np-py-turns-misc = { path = "rust/py-turns-misc" }
 np-py-wire = { path = "rust/py-wire" }
 np-py-zones = { path = "rust/py-zones" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
+np-rules-diff-runner = { path = "rust/rules-diff-runner", default-features = false }
+np-rules-host-events = { path = "rust/rules-host-events", default-features = false }
+np-rules-host-scheduler = { path = "rust/rules-host-scheduler", default-features = false }
+np-rules-host-effects-board = { path = "rust/rules-host-effects-board", default-features = false }
+np-rules-host-effects-flow = { path = "rust/rules-host-effects-flow", default-features = false }
+np-rules-host-actions = { path = "rust/rules-host-actions", default-features = false }
+np-rules-effects-runtime = { path = "rust/rules-effects-runtime", default-features = false }
+np-rules-sba-artifacts = { path = "rust/rules-sba-artifacts", default-features = false }
+np-rules-effects-permissions = { path = "rust/rules-effects-permissions", default-features = false }
+np-rules-events-departures = { path = "rust/rules-events-departures", default-features = false }
 null-priority-record-codec = { path = "rust/game-api-record-codec", default-features = false }
+null-priority-record-cohort1 = { path = "rust/game-api-record-cohort1", default-features = false }
+null-priority-record-combat = { path = "rust/game-api-record-combat", default-features = false }
+null-priority-record-flow = { path = "rust/game-api-record-flow", default-features = false }
+null-priority-native-record = { path = "rust/game-api-native-record", default-features = false }
 null-priority-game-api = { path = "rust/game-api", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["arbitrary_precision", "raw_value"] }

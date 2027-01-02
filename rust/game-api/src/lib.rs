@@ -26,24 +26,19 @@ mod combat_end;
 mod combat_end_contract;
 mod command_gate;
 mod command_journal;
-mod envelope;
-mod fingerprint;
+pub(crate) use null_priority_native_record::{
+    fingerprint, priority_pump, priority_submission_contract,
+};
 mod http;
 #[cfg(feature = "native-game")]
-pub mod native_record;
-#[cfg(feature = "native-game")]
-mod native_record_state;
+pub use null_priority_native_record::native_record;
 mod prepared_pass;
-mod prepared_rules;
 mod priority_authority;
 mod priority_execution;
 mod priority_handoff;
 mod priority_journal;
-mod priority_pump;
 mod priority_round;
 mod priority_submission;
-mod priority_submission_contract;
-mod record_save;
 mod step_entry;
 mod step_mana;
 mod step_mana_contract;
@@ -64,22 +59,19 @@ pub use decision::{
     DecisionError, PriorityControl, PriorityDecision, PriorityDecisions, PriorityGrant,
     PriorityIssue,
 };
-pub use envelope::{CommandEnvelope, EnvelopeError};
-pub use fingerprint::{FingerprintError, RequestFingerprint};
+pub use null_priority_native_record::{
+    CommandEnvelope, EnvelopeError, FingerprintError, FixedManaProduction, GameRecordDirectory,
+    JournalUpdate, PreparedAbility, PreparedCardPrograms, PreparedEffect, PriorityEpochs,
+    PriorityFrame, PriorityWindowPlan, PriorityWindowPlanError, RecordUpdate, RequestFingerprint,
+    WindowOutcome, plan_priority_window,
+};
 pub use http::serve_command_request;
 pub use prepared_pass::PreparedPassRules;
-pub use prepared_rules::{
-    FixedManaProduction, PreparedAbility, PreparedCardPrograms, PreparedEffect,
-};
 pub use priority_authority::{AdministrativeTransition, NativePriorityGame, NativePriorityRules, PriorityCommandContext};
 pub use priority_execution::PriorityWindow;
 pub use priority_handoff::StagedPriorityHandoff;
 pub use priority_journal::{
     DecisionObservation, PriorityHoldSnapshot, PriorityJournalContext, StagedPriorityJournals,
-};
-pub use priority_pump::{
-    PriorityEpochs, PriorityFrame, PriorityWindowPlan, PriorityWindowPlanError, WindowOutcome,
-    plan_priority_window,
 };
 pub use priority_round::{
     PriorityContinuation, PriorityContinuationError, PriorityReadCursor, PriorityWindowRead,
@@ -88,7 +80,6 @@ pub use priority_round::{
 pub use priority_submission::{PreparedPriorityPass, PrioritySubmissionError};
 pub use record_event::{GameEvent, TraceLevel};
 pub use record_layout::{CHECKPOINT_SHA256, PERSISTENCE_SHA256, RECORD_JOURNALS};
-pub use record_save::{GameRecordDirectory, JournalUpdate, RecordUpdate};
 pub use record_state::{CheckpointDraft, EncodedCheckpoint, VerifiedCheckpoint};
 use serde::Serialize;
 pub use step_entry::{

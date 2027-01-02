@@ -1,5 +1,7 @@
 //! Lower admitted `CardProgram` amount operands, public queries, and conditions.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod counter_amount;
 pub mod paid_object_activation;
 pub mod public_count;

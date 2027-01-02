@@ -2,6 +2,8 @@
 //!
 //! Complete spell-price and permission composition remains in `np-lowering`.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod additional;
 pub mod alternative;
 pub mod announced_x;

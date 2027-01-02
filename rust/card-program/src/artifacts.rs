@@ -1,714 +1,56 @@
 //! Immutable, source-pinned gameplay input emitted by the offline CardProgram exporter.
+//!
+//! Core IR types, mechanics helpers, admission logic, and validation routines
+//! live in `np-program-{ir,mechanics,admission-ops,admission,validation}`. This
+//! module re-exports their public API and owns `ProgramRegistry` (`Catalog`),
+//! verified pack decoding/assembly, inspection models, and trait bindings.
 
-pub use np_program_targets::action_targets;
-pub mod awaken;
-pub use np_program_costs::static_payment;
-pub use np_program_costs::activation;
-pub mod temporary_activation;
-pub use np_program_costs::activation_requirements;
-pub use np_program_targets::allocated_damage;
-pub mod attachment;
-pub mod cast_permissions;
-pub mod cast_watch;
-pub mod continuous;
-pub use np_program_costs::cost;
-pub use np_program_queries::damage_filter;
-pub use np_program_combat::damage_rules;
-pub mod deck_construction;
-mod derivative_address;
-mod dungeon;
-#[cfg(test)]
-pub(crate) use self::derivative_address::derivative_id;
-pub(crate) use self::derivative_address::derivative_id_for_mode;
-pub mod effect_operands;
-pub mod emblem;
-pub mod entry;
-pub mod instruction;
-pub mod token_die;
-pub mod instruction_path;
-pub use np_program_queries::land_type_override;
-mod legacy;
-pub mod library;
-pub use np_program_costs::mana_combination;
-pub use np_program_costs::mana_rider;
-pub use np_program_queries::object_predicate;
-pub use np_program_targets::private_selection;
-mod program;
-pub use np_program_combat::prevention_scope;
-pub mod projection;
-pub use np_program_combat::protection;
-pub use np_program_queries::quantity;
-pub mod recipient;
-mod registration;
-pub use np_program_costs::selected_cost;
-pub(crate) mod source_slots;
-pub mod sticker_sheet;
-pub use np_program_combat::target_prohibition;
-pub mod target_plan;
-pub use target_plan::{
+pub use np_program_ir::artifacts::*;
+pub use np_program_mechanics::artifacts::{
+    attachment, awaken, cast_permissions, cast_watch, deck_construction, derivative_address,
+    effect_operands, entry, fingerprint, reanimation_departure, sha256_hex, stamp_token_digests,
+    sticker_sheet, target_plan, temporary_activation, write_canonical,
+};
+pub use np_program_mechanics::artifacts::target_plan::{
     optional_destroy_player_mill_body, optional_destroy_player_mill_groups,
     optional_exile_power_life_body, optional_exile_power_life_groups,
 };
-pub mod token;
-pub use np_program_events::trigger;
-pub use np_program_events::turn_step_skip_rule;
-pub use np_program_events::untap_rule;
-pub(crate) mod validation;
+pub use np_program_validation::registration::{
+    CardPrinting, OriginalCardIdentity, PrintingMarks, RegisteredDeck, RegisteredDeckEntry,
+    RegistrationCatalog, RegistrationRole, RegistrationScope, RulesSetupProfile,
+};
+pub use np_program_validation::validation::{
+    AdmissionStage, ArtifactIssue, ValidationCatalog,
+};
+pub use np_program_validation::token::{
+    blood_discard_cost, exact_three_of_one_color, is_exact_ability_token,
+    is_exact_ability_token_for_pack, is_sacrifice_for_colorless, virtuous_role_quantity,
+};
+pub use np_program_validation::validation::CardDefinitionValidateExt;
+pub use np_program_validation::{
+    OperationValidateExt, TokenValidateExt, canonical_hex, is_cast_entry_graveyard_exchange,
+    operation_requires_v4, operation_requires_v5, operation_requires_v6, oracle_id,
+    registration, requires_v4_recipient, source_slots, validate_emblem_definition,
+    validate_operation, validate_token_for_pack, validate_token_shape, validation,
+};
 
-use np_game_types::error::{Error, ErrorCode};
-use ring::digest::{SHA256, digest};
-use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fmt};
+#[cfg(test)]
+pub(crate) use self::derivative_address::derivative_id;
+pub(crate) use self::derivative_address::derivative_id_for_mode;
+pub use np_program_mechanics::artifacts::MechanicsCatalog;
 
-pub use action_targets::{
-    ActivationAbilityScope, ActivationCostModifier, ActivationOpponentComparison,
-    ActivationSubjectRelation, ActivationTargetCondition, ActivationTargetRelation,
-    CastCostModifier, SharedPermanentTypeLink, SharedPermanentTypeScope, StackAbilityKind,
-    TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup, TargetRequirement,
-};
-pub use activation::{
-    ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
-    ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
-};
-pub use activation_requirements::{
-    ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements,
-    ManaAdjustmentDirection,
-};
-pub use attachment::AuraEnchant;
-pub use cast_permissions::{
-    BattlefieldGrantOrigin, BattlefieldGrantTurnLimitedScope, CastMethod, CastPermission,
-    ExileCastTiming, FaceDownMethod, FlashCondition, SourceCastOrigin, TopOfLibraryFilter,
-};
-pub use continuous::{
-    ContinuousModifier, ControlChange, GrantedAbility, HexproofQuality, LevelerBand, LevelerBands,
-    QualifiedContinuousModifier, RecipientBinding, RecipientQuantityKind,
-    RecipientQuantityModifier, StationSymbol, StationSymbols,
-};
-pub use cost::{
-    CostSpec, ModeId, SpliceCostSpec, SpliceQuality, SpliceTapCostSpec, SpliceZoneChangeOp,
-    SpliceZoneChangeSpec,
-};
-pub use damage_filter::{
-    DamageDealtContext, DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
-};
-pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
-pub use deck_construction::{
-    ConstructionGrant, DECK_CONSTRUCTION_RULE_SCHEMA_VERSION, DeckConstructionRule,
-    DeckConstructionRuleKind,
-};
-pub use emblem::{CreateEmblemSpec, EMBLEM_DEFINITION_SCHEMA_VERSION, EmblemDefinition};
-pub use entry::{
-    CounterReplacementCondition, DevourMultiplier, DevourQuality, DrawReplacementRule,
-    EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
-    LandCountMetric,
-};
-pub use instruction::{
-    AttachmentReturnGraveyardScope, AttachmentReturnTiming, AttackDestinationScope,
-    AttackingTokenSource, ChosenCreatureTypeResult, ColoredHandFollowup, ConniveCardRef,
-    ConnivePlayerRef, CounterKind,
-    CreatureTypeAmount, CreatureTypeChoiceEffect, CreatureTypeTargetSet, DestroyAllFollowup,
-    EventObjectRef, ExchangePermanentRef, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
-    ExtraCombatUntapScope, ManaRetention, MultiTargetCounterAmount, NextSpellCostAmount,
-    NextSpellCostDuration, NextSpellCostGrant, Operation, SourceCostCharacteristic,
-    ReanimateDelayedDeparture,
-    ReanimateDeparture, ReanimateEndStep, ReanimateFollowup, ReanimateHasteDuration,
-    ReanimateReturnController, ReanimateSubtypeBonusTokens, ReanimateTransformOverride,
-    RecipientRef, RemoveFromCombatSubject, SupportSourceContext, UntapLandsControllerScope,
-};
-pub use instruction_path::InstructionPath;
-pub use library::{
-    RevealedSearchPartition,
-    BasicLandDestination, CombatImpulse, ImpulseDuration, LibraryInstruction, LibrarySelectionMax,
-    ClashReward, MillFollowup, ParleyReward, RevealedTopLife,
-    MillPlayer, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
-    VariableSelectedDestination, VariableSelectionPolicy,
-};
-pub use mana_rider::ImmediateManaRider;
-pub use object_predicate::{
-    CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
-    DamageHistoryFilter, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
-    ObjectStatePredicate, PowerBound, SeatRelation, TargetPredicateFilter, ToughnessBound,
-};
-pub use prevention_scope::{
-    DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
-    ScopeObjectRef, ScopeTargetKind,
-};
-pub use private_selection::{
-    AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec,
-    HandAttackerFilter, HandSelection, KeepChoiceActor, KeepPermanentTypes, LandPlacement,
-    LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
-    LibrarySelection, LibrarySearchRule, SacrificeDomain, SacrificeFollowup,
-};
-pub use program::{
-    AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
-    BattlefieldActivationBanScope, CharacteristicDefinition, CounterProhibitionRule, CounterProhibitionRelation,
-    CounterProhibitionTargetKind, ExertAsAttacksSpec,
-    HandSizeScope, LegendRuleExemption, PlayerActivationBanScope, PlayerTargetProtection,
-    ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
-    TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
-    TokenReplacementSpec, ToughnessAssignmentRule, ToughnessAssignmentScope,
-    TriggerMultiplierFaction, TriggerMultiplierPredicate, TriggerMultiplierPredicateV2,
-    TriggerMultiplierRuleV2, TriggerProhibitionKind, TriggerProhibitionRule,
-};
-pub use target_prohibition::{
-    TargetProhibitionAffected, TargetProhibitionControllerRelation, TargetProhibitionRestriction,
-    TargetProhibitionRule, TargetProhibitionSourceKind,
-};
-pub use quantity::{
-    AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH,
-    NumericComparison, PowerAggregateReduction, QueryQuantity, RoundingMode, TurnMetric, ZoneScope,
-};
-pub use registration::{
-    CardPrinting, CommanderPairingKind, CommanderPermission, OriginalCardIdentity, PrintingMarks,
-    RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope, RulesSetupProfile,
-};
-pub use token::TokenDefinition;
-mod token_modes;
-pub use token_modes::{TokenCopyMode, TokenNameMode, TokenRuleModes};
-pub use trigger::TriggerEvent;
-pub use turn_step_skip_rule::{
-    TURN_STEP_SKIP_RULE_SCHEMA_VERSION, TurnStepSkipRule, TurnStepSkipScope,
-    TurnStepSkipTarget,
-};
-pub use untap_rule::{
-    UNTAP_STEP_RULE_SCHEMA_VERSION, UntapPublicCondition, UntapStepEffect, UntapStepRule,
-    UntapStepRuleKind, UntapSubject, UntapTurnRelation,
-};
+mod dungeon;
+mod inspection;
+mod legacy;
+pub mod projection;
 pub mod variant_setup;
 
-// Internal `token` tables (`PREDEFINED_TOKENS`/`predefined_ability_token_by_subtype`)
-// remain `pub(crate)` in `artifacts::token`; `PredefinedTokenKind`, `PredefinedTokenSpec`,
-// `predefined_token_by_profile`, and `blood_discard_cost` are `pub` for `np-lowering`.
+pub use inspection::{InspectionCatalog, VerifiedPack};
 
-pub const PACK_SCHEMA_VERSION: u16 = 6;
-pub use np_game_types::identity::{AbilityId, CardId};
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CapabilityProfile {
-    Traditional,
-    CommanderDuel,
-    #[default]
-    CommanderReview,
-}
-
-impl CapabilityProfile {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Traditional => "traditional",
-            Self::CommanderDuel => "commander_duel",
-            Self::CommanderReview => "commander_review",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Result<Self, ArtifactError> {
-        match name {
-            "traditional" => Ok(Self::Traditional),
-            "commander_duel" => Ok(Self::CommanderDuel),
-            "commander_review" => Ok(Self::CommanderReview),
-            _ => Err(ArtifactError::new(format!(
-                "Unknown capability profile {name:?}"
-            ))),
-        }
-    }
-}
-
-pub use np_game_types::card::{CardLayout, CardType, ManaColor, ManaCost};
-
-pub use np_program_queries::Keyword;
-
-/// A printed combat keyword can remain on a permanent while it is
-/// not a creature. Combat still checks type and attack eligibility.
-pub fn allows_dormant_combat(keyword: Keyword, types: &[CardType], abilities: &[AbilityDefinition]) -> bool {
-    match keyword {
-        Keyword::Vigilance => types == [CardType::Land],
-        Keyword::Flying if types == [CardType::Artifact] => abilities.iter().any(|ability| {
-            matches!(&ability.kind, AbilityKind::Activated { activation }
-                if activation.result == ActivationResult::Stack)
-                && matches!(ability.instructions.as_slice(), [
-                    Operation::ModifySourceCharacteristics {
-                        card_types:Some(types), base_power:Some(_), base_toughness:Some(_),
-                        remove_all_abilities:false, ..
-                    }
-                ] if types.contains(&CardType::Creature) && types.contains(&CardType::Artifact))
-        }),
-        _ => false,
-    }
-}
-
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CardFaceDefinition {
-    pub face_id: String,
-    pub name: String,
-    pub card_types: Vec<CardType>,
-    pub legendary: bool,
-    pub basic: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub snow: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub world: bool,
-    pub subtypes: Vec<String>,
-    pub power: Option<i32>,
-    pub toughness: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loyalty: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub defense: Option<u32>,
-    pub keywords: Vec<Keyword>,
-    pub colors: Vec<ManaColor>,
-    pub mana_cost: Option<ManaCost>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aura_enchant: Option<AuraEnchant>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub saga_final_chapter: Option<u32>,
-    pub abilities: Vec<AbilityDefinition>,
-}
-
-/// Zero-allocation read view over either the mirrored primary face on `CardDefinition`
-/// or `CardDefinition::secondary_face`.
-#[derive(Clone, Copy, Debug)]
-pub struct CardFaceRef<'a> {
-    pub name: &'a str,
-    pub card_types: &'a [CardType],
-    pub legendary: bool,
-    pub basic: bool,
-    pub snow: bool,
-    pub world: bool,
-    pub subtypes: &'a [String],
-    pub power: Option<i32>,
-    pub toughness: Option<i32>,
-    pub keywords: &'a [Keyword],
-    pub colors: &'a [ManaColor],
-    pub mana_cost: Option<ManaCost>,
-    pub aura_enchant: Option<&'a AuraEnchant>,
-    pub saga_final_chapter: Option<u32>,
-    pub abilities: &'a [AbilityDefinition],
-}
-
-impl<'a> CardFaceRef<'a> {
-    pub fn has_type(self, card_type: CardType) -> bool {
-        self.card_types.contains(&card_type)
-    }
-
-    pub fn spell_ability(self) -> Option<&'a AbilityDefinition> {
-        self.abilities
-            .iter()
-            .find(|ability| ability.kind == AbilityKind::Spell)
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CardDefinition {
-    pub id: CardId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "CardLayout::is_default")]
-    pub layout: CardLayout,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secondary_face: Option<CardFaceDefinition>,
-    pub card_types: Vec<CardType>,
-    pub legendary: bool,
-    pub basic: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub snow: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub world: bool,
-    pub token: bool,
-    pub subtypes: Vec<String>,
-    pub power: Option<i32>,
-    pub toughness: Option<i32>,
-    pub keywords: Vec<Keyword>,
-    pub colors: Vec<ManaColor>,
-    pub color_identity: Vec<ManaColor>,
-    pub mana_cost: Option<ManaCost>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aura_enchant: Option<AuraEnchant>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub saga_final_chapter: Option<u32>,
-    pub abilities: Vec<AbilityDefinition>,
-    pub source: CardProvenance,
-}
-
-impl CardDefinition {
-    /// All authored programs, for registration or a previously sealed stack ID.
-    /// Never use this iterator to offer an action on a live object.
-    pub fn all_face_abilities(&self) -> impl Iterator<Item = &AbilityDefinition> {
-        self.abilities.iter().chain(self.secondary_face.iter().flat_map(|face| face.abilities.iter()))
-    }
-
-
-
-
-
-
-    /// The named face of a real transforming pair, distinct from its catalog title.
-    pub fn transform_face_programs(
-        &self,
-        face: np_game_types::object::FaceState,
-    ) -> Option<(&str, &[AbilityDefinition])> {
-        use np_game_types::object::FaceState;
-
-        if self.layout != CardLayout::Transform {
-            return None;
-        }
-        let back = self.secondary_face.as_ref()?;
-        let front = match self.name.split_once(" // ") {
-            Some((front, suffix))
-                if !front.is_empty() && suffix == back.name && !suffix.contains(" // ") => front,
-            Some(_) => return None,
-            None => self.name.as_str(),
-        };
-        match face {
-            FaceState::Front => Some((front, &self.abilities)),
-            FaceState::Back => Some((&back.name, &back.abilities)),
-        }
-    }
-
-    /// A Room is the shared-type form of a split card. Printed order is authoritative.
-    pub fn printed_room_faces(&self) -> Option<[&str; 2]> {
-        if self.layout != CardLayout::Split || self.card_types != [CardType::Enchantment]
-            || self.subtypes.as_slice() != ["room"]
-        {
-            return None;
-        }
-        let (left, right) = self.name.split_once(" // ")?;
-        let secondary = self.secondary_face.as_ref()?;
-        (!left.is_empty() && !right.is_empty() && left != right && !right.contains(" // ")
-            && secondary.name == right && secondary.face_id == right
-            && secondary.card_types == [CardType::Enchantment]
-            && secondary.subtypes.as_slice() == ["room"])
-            .then_some([left, right])
-    }
-
-    pub fn room_door_cost(&self, door: np_game_types::object::RoomDoor) -> Option<ManaCost> {
-        self.printed_room_faces()?;
-        match door {
-            np_game_types::object::RoomDoor::Left => self.mana_cost,
-            np_game_types::object::RoomDoor::Right => self.secondary_face.as_ref()?.mana_cost,
-        }
-    }
-
-    pub fn has_type(&self, card_type: CardType) -> bool {
-        self.card_types.contains(&card_type)
-    }
-
-    pub fn spell_ability(&self) -> Option<&AbilityDefinition> {
-        self.abilities
-            .iter()
-            .find(|ability| ability.kind == AbilityKind::Spell)
-    }
-
-    /// The separate instant or sorcery inset of a physical Prepared card.
-    pub fn prepared_inset(&self) -> Option<&CardFaceDefinition> {
-        if self.layout != CardLayout::Prepare || self.token || !self.has_type(CardType::Creature) {
-            return None;
-        }
-        let inset = self.secondary_face.as_ref()?;
-        let spell = match inset.abilities.as_slice() {
-            [spell] => spell,
-            [spell, _] if self.prepared_next_cast_pair().is_some() => spell,
-            _ => return None,
-        };
-        (matches!(inset.card_types.as_slice(), [CardType::Instant] | [CardType::Sorcery])
-            && !inset.face_id.is_empty() && inset.mana_cost.is_some()
-            && spell.kind == AbilityKind::Spell && !spell.instructions.is_empty())
-            .then_some(inset)
-    }
-
-    /// The exact source-local next-spell copy companion on a Prepared inset.
-    pub fn prepared_next_cast_pair(&self) -> Option<(&AbilityDefinition, &AbilityDefinition)> {
-        use self::instruction::{DelayedScheduleTiming, NextCastSpellScope, StackCopySource, StackCopyTargetMode};
-        let face = self.secondary_face.as_ref()?;
-        let [spell, child] = face.abilities.as_slice() else { return None };
-        if self.layout != CardLayout::Prepare || self.token || !self.has_type(CardType::Creature)
-            || !matches!(face.card_types.as_slice(), [CardType::Instant] | [CardType::Sorcery])
-            || face.mana_cost.is_none()
-            || spell.id != format!("{}:spell:{}", self.id, face.face_id)
-            || child.id != format!("{}:delayed:0", spell.id)
-            || spell.kind != AbilityKind::Spell || spell.has_mode_shape() || spell.costs.is_some()
-            || !spell.targets.is_empty() || !spell.target_groups.is_empty()
-            || !matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
-            || child.has_mode_shape() || child.costs.is_some()
-            || !child.targets.is_empty() || !child.target_groups.is_empty()
-            || !matches!(spell.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
-                timing: DelayedScheduleTiming::SameTurnNextSpellCast {
-                    scope: NextCastSpellScope::InstantOrSorcery, maximum_mana_value: None,
-                },
-                ability_id, bind_source: false, object_binding: None,
-            }] if ability_id == &child.id)
-            || !matches!(child.instructions.as_slice(), [Operation::CopyStackItem {
-                source: StackCopySource::EventSpellCopySource,
-                target_mode: StackCopyTargetMode::Retarget,
-            }])
-        {
-            return None;
-        }
-        Some((spell, child))
-    }
-
-    /// Inset profile currently supported by the paid priority route.
-    pub fn paid_prepared_inset(&self) -> Option<&CardFaceDefinition> {
-        let face = self.prepared_inset()?;
-        let spell = &face.abilities[0];
-        let ordinary_targets = spell.target_groups.is_empty() || (spell.targets.is_empty()
-            && matches!(spell.target_groups.as_slice(), [group] if {
-                use self::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-                let creature = TargetRequirement::Object { predicate: ObjectPredicate {
-                    zones: vec![np_game_types::object::Zone::Battlefield],
-                    types_any: vec![CardType::Creature], ..Default::default()
-                }};
-                (group.requirement == TargetRequirement::Creature || group.requirement == creature)
-                    && *group == TargetGroup::new(TargetGroupId(0), group.requirement.clone(),
-                        TargetCount::Range { minimum: 1, maximum: 2 })
-            }));
-        (ordinary_targets && !spell.has_mode_shape()
-            && spell.costs.as_ref().is_none_or(|cost| {
-                let mut unsupported = cost.clone();
-                unsupported.x_units = 0;
-                unsupported.extended_mana = None;
-                cost.x_units <= 1 && unsupported == CostSpec::default()
-                    && cost.extended_mana.as_ref().is_none_or(|mana| {
-                        use self::cost::SpecialManaSymbol;
-                        mana.x_count == 0 && matches!(mana.symbols.as_slice(), [SpecialManaSymbol::Hybrid { .. }])
-                    })
-            }))
-            .then_some(face)
-    }
-
-    pub fn reconfigure_attach_ability(&self) -> Option<&AbilityDefinition> {
-        validation::reconfigure_pair(self).map(|[attach, _]| attach)
-    }
-
-    pub fn continuous_modifiers(&self) -> impl Iterator<Item = &ContinuousModifier> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::Continuous { modifier } => Some(modifier),
-                _ => None,
-            })
-    }
-
-    pub fn cast_cost_modifiers(&self) -> impl Iterator<Item = &CastCostModifier> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::CastCost { modifier } => Some(modifier),
-                _ => None,
-            })
-    }
-
-    pub fn activation_cost_modifiers(&self) -> impl Iterator<Item = &ActivationCostModifier> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::ActivationCost { modifier } => Some(modifier),
-                _ => None,
-            })
-    }
-
-    pub fn damage_rules(&self) -> impl Iterator<Item = &DamageRule> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::DamageRule { rule } => Some(rule),
-                _ => None,
-            })
-    }
-
-    pub fn untap_rules(&self) -> impl Iterator<Item = &UntapStepRule> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::UntapStepRule { rule } => Some(rule),
-                _ => None,
-            })
-    }
-
-    pub fn turn_step_skip_rules(&self) -> impl Iterator<Item = &TurnStepSkipRule> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::TurnStepSkipRule { rule } => Some(rule),
-                _ => None,
-            })
-    }
-
-    pub fn deck_construction_rules(&self) -> impl Iterator<Item = &DeckConstructionRule> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::DeckConstructionRule { rule } => Some(rule),
-                _ => None,
-            })
-    }
-
-    pub fn deck_copy_limit_rule(&self) -> Option<(&str, Option<u32>)> {
-        self.deck_construction_rules().find_map(|rule| match &rule.rule {
-            DeckConstructionRuleKind::CopyLimit { card_name, maximum } => {
-                Some((card_name.as_str(), *maximum))
-            }
-            DeckConstructionRuleKind::Designated { .. } => None,
-        })
-    }
-
-    /// Count the English card name across printings and registration roles.
-    /// A conflicting definition may never relax an already recorded limit.
-    pub fn record_deck_copies(
-        &self,
-        copies: &mut std::collections::BTreeMap<String, (usize, usize)>,
-        quantity: usize,
-        default_limit: usize,
-    ) {
-        let limit = match self.deck_copy_limit_rule() {
-            Some((_, Some(maximum))) => maximum as usize,
-            Some((_, None)) => usize::MAX,
-            None if registration::is_basic_land(self) => usize::MAX,
-            None => default_limit,
-        };
-        let entry = copies.entry(self.name.clone()).or_insert((0, limit));
-        entry.0 = entry.0.saturating_add(quantity);
-        entry.1 = entry.1.min(limit);
-    }
-
-    pub fn designated_construction_grants(&self) -> impl Iterator<Item = ConstructionGrant> + '_ {
-        self.deck_construction_rules().filter_map(|rule| match &rule.rule {
-            DeckConstructionRuleKind::Designated { grant } => Some(*grant),
-            DeckConstructionRuleKind::CopyLimit { .. } => None,
-        })
-    }
-
-    pub fn static_action_permissions(
-        &self,
-    ) -> impl Iterator<Item = &crate::permission_spec::static_permissions::StaticActionPermission>
-    {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::StaticActionPermission { permission } => Some(permission),
-                _ => None,
-            })
-    }
-
-    pub fn cast_static_rules(
-        &self,
-    ) -> impl Iterator<Item = &crate::permission_spec::cast_permissions::StaticCastRuleSpec> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::CastStaticRule { rule } => Some(rule),
-                _ => None,
-            })
-    }
-
-    pub fn entry_rules(&self) -> impl Iterator<Item = &EntryRule> {
-        self.abilities
-            .iter()
-            .filter_map(|ability| match &ability.kind {
-                AbilityKind::Entry { rule } => Some(rule),
-                _ => None,
-            })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeckEntry {
-    pub card: CardId,
-    pub quantity: u16,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeckDefinition {
-    pub name: String,
-    pub commander: CardId,
-    pub main: Vec<DeckEntry>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CardProvenance {
-    pub oracle_source_hash: String,
-    pub rulings_source_hash: String,
-    pub card_program_fingerprint: String,
-    pub commander_legal: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PackProvenance {
-    pub source_revision: String,
-    pub compiler_version: String,
-    pub card_program_schema_version: u16,
-    pub profile: String,
-    pub rules_source_sha256: String,
-    pub oracle_source_sha256: String,
-    pub rulings_source_sha256: String,
-    pub capability_registry_fingerprint: String,
-    pub capability_evidence_fingerprint: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub authoring_inputs_sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub producer_extension_sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_receipt: Option<ProfileReceipt>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProfileReceipt {
-    pub profile: CapabilityProfile,
-    pub card_programs_sha256: String,
-}
-
-#[derive(Debug)]
-pub struct ArtifactError(String);
-
-impl ArtifactError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
-
-impl fmt::Display for ArtifactError {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(out)
-    }
-}
-
-impl std::error::Error for ArtifactError {}
-
-impl From<ArtifactError> for Error {
-    fn from(error: ArtifactError) -> Self {
-        Self::new(ErrorCode::InvalidArtifact, error.to_string())
-    }
-}
-
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdmissionStage {
-    CardDefinition,
-    Ability,
-    Deck,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ArtifactIssue {
-    pub stage: AdmissionStage,
-    pub card: Option<CardId>,
-    pub ability: Option<AbilityId>,
-    pub deck: Option<String>,
-    pub code: ErrorCode,
-    pub capability: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction_path: Option<InstructionPath>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<ModeId>,
-    pub detail: String,
-}
+use np_game_types::error::{Error, ErrorCode};
+use np_program_admission::{AdmissionCatalog, AdmissionHost};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Serialize)]
 pub struct ArtifactAdmissionReport {
@@ -768,30 +110,124 @@ pub struct ProgramRegistry {
 
 pub(crate) type Catalog = ProgramRegistry;
 
-mod inspection;
-pub use inspection::{InspectionCatalog, VerifiedPack};
-
-pub mod reanimation_departure;
-
 type EffectIndex = BTreeMap<
     AbilityId,
     BTreeMap<Option<ModeId>, BTreeMap<InstructionPath, effect_operands::CanonicalEffect>>,
 >;
 
+impl MechanicsCatalog for ProgramRegistry {
+    fn schema_version(&self) -> u16 {
+        self.schema_version
+    }
+
+    fn card_for_ability(&self, id: &str) -> Option<&CardDefinition> {
+        ProgramRegistry::card_for_ability(self, id)
+    }
+
+    fn face_for_ability(&self, id: &str) -> Option<CardFaceRef<'_>> {
+        ProgramRegistry::face_for_ability(self, id)
+    }
+
+    fn token(&self, id: &str) -> Option<&CardDefinition> {
+        ProgramRegistry::token(self, id)
+    }
+
+    fn token_at_instruction_root(
+        &self,
+        id: &str,
+        parent_ability: &str,
+        root: usize,
+    ) -> Option<&CardDefinition> {
+        ProgramRegistry::token_at_instruction_root(self, id, parent_ability, root)
+    }
+}
+
+impl AdmissionCatalog for ProgramRegistry {
+    fn card(&self, id: &str) -> Option<&CardDefinition> {
+        ProgramRegistry::card(self, id)
+    }
+
+    fn ability(&self, id: &str) -> Option<&AbilityDefinition> {
+        ProgramRegistry::ability(self, id)
+    }
+
+    fn validate_operation(&self, operation: &Operation) -> Result<(), Error> {
+        validate_operation(operation)
+    }
+
+    fn is_exact_treasure(&self, card: &CardDefinition) -> bool {
+        np_program_validation::token::is_exact_treasure(card)
+    }
+
+    fn is_exact_ability_token(&self, card: &CardDefinition) -> bool {
+        np_program_validation::token::is_exact_ability_token(card)
+    }
+
+    fn is_exact_ability_token_for_pack(&self, card: &CardDefinition, version: u16) -> bool {
+        np_program_validation::token::is_exact_ability_token_for_pack(card, version)
+    }
+}
+
+impl AdmissionHost for ProgramRegistry {
+    fn operation_requires_v4(&self, operation: &Operation) -> bool {
+        operation_requires_v4(operation)
+    }
+
+    fn operation_requires_v5(&self, operation: &Operation) -> bool {
+        operation_requires_v5(operation)
+    }
+
+    fn operation_requires_v6(&self, operation: &Operation) -> bool {
+        operation_requires_v6(operation)
+    }
+
+    fn validate_token_for_pack(&self, token: &TokenDefinition, version: u16) -> bool {
+        validate_token_for_pack(token, version)
+    }
+}
+
+impl RegistrationCatalog for ProgramRegistry {
+    fn profile(&self) -> CapabilityProfile {
+        self.profile
+    }
+}
+
+impl ValidationCatalog for ProgramRegistry {
+    fn cards(&self) -> &[CardDefinition] {
+        &self.cards
+    }
+
+    fn decks(&self) -> &[DeckDefinition] {
+        &self.decks
+    }
+
+    fn registered_decks(&self) -> &[RegisteredDeck] {
+        &self.registered_decks
+    }
+
+    fn reanimation_companions(&self) -> &reanimation_departure::Companions {
+        &self.reanimation_companions
+    }
+}
+
 // This is an exclusion test only. A qualifying source anywhere in the
 // catalog still requires the full battlefield walk and per-object predicates.
 // Check the final catalog including materialized derivative tokens.
 fn form_sources(cards: &[CardDefinition]) -> std::collections::BTreeSet<String> {
-    cards.iter().filter(|card| card.all_face_abilities().any(|ability| {
-        match &ability.kind {
-            AbilityKind::ControlledEnchantmentAnimation => true,
-            AbilityKind::QualifiedContinuous { modifier } => !modifier.form_changes.is_empty(),
-            AbilityKind::QualifiedContinuousGroup { modifiers } => {
-                modifiers.iter().any(|modifier| !modifier.form_changes.is_empty())
-            }
-            _ => false,
-        }
-    })).map(|card| card.id.clone()).collect()
+    cards
+        .iter()
+        .filter(|card| {
+            card.all_face_abilities().any(|ability| match &ability.kind {
+                AbilityKind::ControlledEnchantmentAnimation => true,
+                AbilityKind::QualifiedContinuous { modifier } => !modifier.form_changes.is_empty(),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                    modifiers.iter().any(|modifier| !modifier.form_changes.is_empty())
+                }
+                _ => false,
+            })
+        })
+        .map(|card| card.id.clone())
+        .collect()
 }
 
 impl Catalog {
@@ -922,8 +358,21 @@ impl Catalog {
         if expected != profile {
             return Err(profile_mismatch(expected, profile));
         }
-        validation::verify_profile_receipt(&pack, profile)?;
-        source_slots::verify(&pack, profile, source_wire.as_ref())?;
+        validation::verify_profile_receipt(
+            pack.schema_version,
+            &pack.provenance,
+            &pack.cards,
+            &pack.decks,
+            profile,
+        )?;
+        source_slots::verify(
+            pack.schema_version,
+            pack.source_slots.as_ref(),
+            &pack.cards,
+            &pack.token_definitions,
+            profile,
+            source_wire.as_ref(),
+        )?;
         if pack.cards.is_empty() {
             return Err(ArtifactError::new(
                 "Native card pack has no card definitions",
@@ -941,7 +390,11 @@ impl Catalog {
         }
         pack.cards.extend(token_rows);
         let pack_len = pack.cards.len();
-        dungeon::append_for_pack(&mut pack.cards, pack.schema_version)?;
+        np_program_mechanics::artifacts::dungeon::append_for_pack(
+            &mut pack.cards,
+            pack.schema_version,
+            validation::materialize_tokens,
+        )?;
         let (card_index, ability_index, tracks_upkeep_boundaries) =
             index_pack_cards(&pack.cards, pack.schema_version)?;
         validate_emblems(&pack.emblems, pack.schema_version)?;
@@ -998,7 +451,9 @@ impl Catalog {
             .get(id)
             .and_then(|&(card, location)| match location {
                 ProgramLocation::Primary(index) => self.cards[card].abilities.get(index),
-                ProgramLocation::Secondary(index) => self.cards[card].secondary_face.as_ref()?.abilities.get(index),
+                ProgramLocation::Secondary(index) => {
+                    self.cards[card].secondary_face.as_ref()?.abilities.get(index)
+                }
             })
             .or_else(|| self.reanimation_companions.get(id).map(|(_, ability)| ability))
     }
@@ -1071,8 +526,12 @@ impl Catalog {
         root: usize,
     ) -> Option<&CardDefinition> {
         let path = derivative_address::require_derivative_path(
-            id, parent_ability, self.schema_version, None,
-        ).ok()?;
+            id,
+            parent_ability,
+            self.schema_version,
+            None,
+        )
+        .ok()?;
         (path.root() == root).then(|| self.token(id)).flatten()
     }
 
@@ -1166,9 +625,15 @@ impl Catalog {
         Ok(deck)
     }
 
-    pub fn tracks_permanent_activations(&self) -> bool { self.tracks_permanent_activations }
-    pub fn tracks_expend(&self) -> bool { self.tracks_expend }
-    pub fn tracks_player_speed(&self) -> bool { self.tracks_player_speed }
+    pub fn tracks_permanent_activations(&self) -> bool {
+        self.tracks_permanent_activations
+    }
+    pub fn tracks_expend(&self) -> bool {
+        self.tracks_expend
+    }
+    pub fn tracks_player_speed(&self) -> bool {
+        self.tracks_player_speed
+    }
 
     pub fn tracks_upkeep_boundaries(&self) -> bool {
         self.tracks_upkeep_boundaries
@@ -1206,6 +671,18 @@ impl Catalog {
     pub fn provenance(&self) -> &PackProvenance {
         &self.provenance
     }
+
+    /// Validate a single lowered card and its derivative token definitions
+    /// directly through `validation::visit_issues` without fabricating a V4+
+    /// `SourceSlotReceipt`. Used by the Rust V6 projector (`lowering::project`).
+    pub(crate) fn from_lowered_card(
+        card: CardDefinition,
+        token_definitions: Vec<TokenDefinition>,
+        schema_version: u16,
+        profile: CapabilityProfile,
+    ) -> Result<Self, ArtifactError> {
+        build_synthetic_catalog(vec![card], token_definitions, schema_version, profile)
+    }
 }
 
 fn profile_mismatch(expected: CapabilityProfile, actual: CapabilityProfile) -> ArtifactError {
@@ -1214,23 +691,6 @@ fn profile_mismatch(expected: CapabilityProfile, actual: CapabilityProfile) -> A
         expected.name(),
         actual.name()
     ))
-}
-
-pub(super) use np_program_queries::unique;
-
-fn fingerprint(value: &impl Serialize, omitted_field: &str) -> Result<String, ArtifactError> {
-    let mut payload = serde_json::to_value(value).map_err(|error| {
-        ArtifactError::new(format!("Cannot canonicalize native card pack: {error}"))
-    })?;
-    payload
-        .as_object_mut()
-        .expect("a serialized pack is an object")
-        .remove(omitted_field);
-    let mut canonical = Vec::new();
-    validation::write_canonical(&payload, &mut canonical).map_err(|error| {
-        ArtifactError::new(format!("Cannot canonicalize native card pack: {error}"))
-    })?;
-    Ok(sha256_hex(&canonical))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1243,6 +703,7 @@ pub(crate) struct PackAssemblyReceipt {
     pub decks: usize,
 }
 
+#[cfg(test)]
 pub(crate) fn canonical_fingerprint(
     value: &impl Serialize,
     omitted_field: &str,
@@ -1344,15 +805,14 @@ fn verify_fingerprint(value: &impl Serialize, expected: &str) -> Result<(), Arti
     Ok(())
 }
 
-
-
-
 #[cfg(test)]
 mod fixture_definitions {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/definitions.rs"));
 }
 #[cfg(test)]
-pub(crate) use fixture_definitions::{fixture_ability, fixture_card_provenance, fixture_forest, test_instant_card};
+pub(crate) use fixture_definitions::{
+    fixture_ability, fixture_card_provenance, test_instant_card,
+};
 
 #[cfg(test)]
 pub(super) fn fixture_catalog(cards: Vec<CardDefinition>) -> Result<Catalog, ArtifactError> {
@@ -1377,8 +837,11 @@ fn legacy_inspection_registry(
     mut token_definitions: Vec<TokenDefinition>,
 ) -> Result<Catalog, ArtifactError> {
     stamp_token_digests(&mut token_definitions)?;
-    let provenance =
-        synthetic_provenance(&cards, CapabilityProfile::CommanderReview, "oracle-ir-v0-test-fixture")?;
+    let provenance = synthetic_provenance(
+        &cards,
+        CapabilityProfile::CommanderReview,
+        "oracle-ir-v0-test-fixture",
+    )?;
     let mut pack = Pack {
         schema_version: 3,
         fingerprint: String::new(),
@@ -1396,20 +859,6 @@ fn legacy_inspection_registry(
     Catalog::from_json(&bytes)
 }
 
-impl Catalog {
-    /// Validate a single lowered card and its derivative token definitions
-    /// directly through `validation::visit_issues` without fabricating a V4+
-    /// `SourceSlotReceipt`. Used by the Rust V6 projector (`lowering::project`).
-    pub(crate) fn from_lowered_card(
-        card: CardDefinition,
-        token_definitions: Vec<TokenDefinition>,
-        schema_version: u16,
-        profile: CapabilityProfile,
-    ) -> Result<Self, ArtifactError> {
-        build_synthetic_catalog(vec![card], token_definitions, schema_version, profile)
-    }
-}
-
 /// Build a schema-v6 catalog for unit tests without fabricating a full V4+
 /// `SourceSlotReceipt`. Still runs token materialization, index checks, and
 /// `validation::visit_issues` under `PACK_SCHEMA_VERSION`.
@@ -1424,15 +873,6 @@ pub(super) fn fixture_catalog_v6_with_tokens(
         PACK_SCHEMA_VERSION,
         CapabilityProfile::CommanderReview,
     )
-}
-
-fn stamp_token_digests(token_definitions: &mut [TokenDefinition]) -> Result<(), ArtifactError> {
-    for definition in token_definitions {
-        if definition.definition_sha256.is_empty() {
-            definition.definition_sha256 = fingerprint(definition, "definition_sha256")?;
-        }
-    }
-    Ok(())
 }
 
 fn synthetic_provenance(
@@ -1479,8 +919,7 @@ fn validate_emblems(
                 emblem.id
             )));
         }
-        emblem
-            .validate()
+        validate_emblem_definition(emblem)
             .map_err(|error| ArtifactError::new(error.to_string()))?;
         if !seen_ids.insert(emblem.id.as_str()) {
             return Err(ArtifactError::new(format!(
@@ -1493,18 +932,25 @@ fn validate_emblems(
 }
 
 fn tracks_expend(cards: &[CardDefinition]) -> bool {
-    cards.iter().flat_map(|card| {
-        card.abilities.iter().chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
-    }).any(|ability| {
-        matches!(&ability.kind, AbilityKind::Triggered { event }
-            if event.subscriptions().iter().any(|sub| matches!(sub.timing,
-                crate::event_spec::Timing::Expend { .. })))
-    })
+    cards
+        .iter()
+        .flat_map(|card| {
+            card.abilities
+                .iter()
+                .chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
+        })
+        .any(|ability| {
+            matches!(&ability.kind, AbilityKind::Triggered { event }
+                if event.subscriptions().iter().any(|sub| matches!(sub.timing,
+                    crate::event_spec::Timing::Expend { .. })))
+        })
 }
 
 fn tracks_player_speed(cards: &[CardDefinition]) -> bool {
     cards.iter().any(|card| {
-        card.abilities.iter().chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
+        card.abilities
+            .iter()
+            .chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
             .any(|ability| matches!(ability.kind, AbilityKind::StartYourEngines))
     })
 }
@@ -1540,8 +986,15 @@ fn index_pack_cards(
                 card.id
             )));
         }
-        let primary = card.abilities.iter().enumerate().map(|(i, a)| (ProgramLocation::Primary(i), a));
-        let secondary = card.secondary_face.iter().flat_map(|face| face.abilities.iter().enumerate())
+        let primary = card
+            .abilities
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (ProgramLocation::Primary(i), a));
+        let secondary = card
+            .secondary_face
+            .iter()
+            .flat_map(|face| face.abilities.iter().enumerate())
             .map(|(i, a)| (ProgramLocation::Secondary(i), a));
         for (ability_index_value, ability) in primary.chain(secondary) {
             if ability_index
@@ -1583,7 +1036,11 @@ fn prepare_synthetic_catalog(
     }
     cards.extend(token_rows);
     let pack_len = cards.len();
-    dungeon::append_for_pack(&mut cards, schema_version)?;
+    np_program_mechanics::artifacts::dungeon::append_for_pack(
+        &mut cards,
+        schema_version,
+        validation::materialize_tokens,
+    )?;
     let (card_index, ability_index, tracks_upkeep_boundaries) =
         index_pack_cards(&cards, schema_version)?;
     let reanimation_companions = if schema_version == 6 {
@@ -1597,7 +1054,7 @@ fn prepare_synthetic_catalog(
         pack_fingerprint: "0".repeat(64),
         provenance,
         tracks_permanent_activations: tracks_permanent_activations(&cards),
-            tracks_expend: tracks_expend(&cards),
+        tracks_expend: tracks_expend(&cards),
         tracks_player_speed: tracks_player_speed(&cards),
         form_sources: form_sources(&cards),
         cards,
@@ -1637,19 +1094,9 @@ fn build_synthetic_catalog(
     Ok(catalog)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    use fmt::Write as _;
-    let mut hex = String::with_capacity(64);
-    for byte in digest(&SHA256, bytes).as_ref() {
-        write!(hex, "{byte:02x}").expect("writing to a String succeeds");
-    }
-    hex
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn test_source_slot_receipt(card: &CardDefinition) -> source_slots::SourceSlotReceipt {
         let ability = &card.abilities[0];
@@ -1685,7 +1132,6 @@ mod tests {
         receipt["receipt_sha256"] = serde_json::Value::String(receipt_sha256);
         serde_json::from_value(receipt).expect("deserialize source slot receipt")
     }
-
 
     #[test]
     fn assemble_verified_pack_json_round_trips_v6_with_source_slots_and_token() {

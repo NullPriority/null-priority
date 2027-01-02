@@ -1,5 +1,6 @@
 //! Real M2.3 private and target-result controls for the grouped gate.
 
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::stateful_tests::{
     A, B, cast, command, fixture_card, game, named_option, object, pass_round, rejected, tap,
 };

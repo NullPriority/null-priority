@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 mod activated_effects;
 mod chapter_effects;
 mod continuous_modifiers;
@@ -4201,11 +4202,11 @@ fn temporary_land_mana_uses_the_recipient_and_its_committed_cost_after_restore()
             .unwrap();
         let quoted = funding.iter().flat_map(|group| &group.modes)
             .find(|step| step.source == land && step.ability == id).unwrap();
-        let proposal = quoted.proposal_for_catalog(&game.state, &game.catalog, A, None).unwrap();
+        let proposal = quoted.proposal_for_catalog(&super::hosts::RuntimePaymentHost, &game.state, &game.catalog, A, None).unwrap();
         assert_eq!(proposal.paid_tap, grant == TemporaryLandMana::TapAnyColor);
         let mut forged = quoted.clone();
         forged.source = opponent;
-        assert!(forged.proposal_for_catalog(&game.state, &game.catalog, B, None).is_err());
+        assert!(forged.proposal_for_catalog(&super::hosts::RuntimePaymentHost, &game.state, &game.catalog, B, None).is_err());
         let choices = mode.map(|mode| choice("mana_output", vec![ChoiceValue::ManaOutput { mode }]))
             .into_iter().collect();
         let use_grant = command(&game, A, granted, choices);
@@ -4522,7 +4523,8 @@ fn printed_special_costs_keep_mana_value_across_cast_payment_and_restore() {
                 if spent.iter().sum::<u32>() == mana_paid && facts.mana_value == Some(mana_value))));
         let stack = crate::game::scheduler::stack(&game.state);
         let read = CharacteristicRead::new(&game.state, &game.catalog);
-        assert_eq!(super::stack_spell_mana_value(&read, stack.last().unwrap()).unwrap(), Some(mana_value));
+        let t_read = np_rules_actions_targets::host::CharacteristicRead::new(read.state(), read.catalog(), &super::hosts::RuntimeTargetsHost);
+        assert_eq!(super::stack_spell_mana_value(&t_read, stack.last().unwrap()).unwrap(), Some(mana_value));
         let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
         for actor in [A, B] {
             assert_eq!(pass(&mut game, actor).events, pass(&mut replay, actor).events);
@@ -6121,9 +6123,10 @@ fn ferocious_flash_uses_current_controlled_power_only() {
         let game = v6_game(vec![spell,helper],vec![
             fixture_card(ISAMARU, A, Zone::Hand), fixture_card(ELVES, seat, Zone::Battlefield),
         ]);
-        let paths = cast_paths::source_paths(
+        let paths = np_rules_actions_casting::cast_paths::source_paths(
+            &super::hosts::RuntimeCastingHost,
             &game.state,&game.catalog,game.state.player(A).unwrap(),
-            PriorityContext {is_active_player:false,in_main_phase:false,stack_is_empty:true},
+            np_rules_actions_casting::PriorityContext {is_active_player:false,in_main_phase:false,stack_is_empty:true},
             game.state.object(stable_object(&game,ISAMARU)).unwrap(),game.catalog.card(ISAMARU).unwrap(),
         ).unwrap();
         assert_eq!(!paths.is_empty(),eligible);
@@ -6170,9 +6173,10 @@ fn public_cast_available(game: &Game, actor: SeatId, main: bool) -> bool {
     let source = stable_object(game, ISAMARU);
     let card = game.state.object(source).unwrap();
     let definition = game.catalog.card(ISAMARU).unwrap();
-    !cast_paths::source_paths(
+    !np_rules_actions_casting::cast_paths::source_paths(
+        &super::hosts::RuntimeCastingHost,
         &game.state, &game.catalog, game.state.player(actor).unwrap(),
-        PriorityContext { is_active_player: main, in_main_phase: main, stack_is_empty: true },
+        np_rules_actions_casting::PriorityContext { is_active_player: main, in_main_phase: main, stack_is_empty: true },
         card, definition,
     ).unwrap().is_empty()
 }
@@ -7338,13 +7342,13 @@ fn harmonize_fixed_price_can_be_paid_without_tapping_a_creature() {
     game.submit(&cast).unwrap();
     let [entry] = crate::game::scheduler::stack(&game.state) else { panic!("expected a paid spell") };
     let announcement = entry.action_announcement.unwrap();
-    assert!(cast_paths::committed_graveyard_cast_arrival(&game.state, entry, announcement).is_some());
+    assert!(np_rules_actions_casting::cast_paths::committed_graveyard_cast_arrival(&super::hosts::RuntimeCastingHost, &game.state, entry, announcement).is_some());
     let mut forged = entry.clone();
     forged.paid_cost.as_mut().unwrap().announced_source.incarnation += 1;
-    assert!(cast_paths::committed_graveyard_cast_arrival(&game.state, &forged, announcement).is_none());
+    assert!(np_rules_actions_casting::cast_paths::committed_graveyard_cast_arrival(&super::hosts::RuntimeCastingHost, &game.state, &forged, announcement).is_none());
     let mut misplaced = entry.clone();
     misplaced.id = crate::game::state::StackId(entry.id.0 + 1);
-    assert!(cast_paths::committed_graveyard_cast_arrival(&game.state, &misplaced, announcement).is_none());
+    assert!(np_rules_actions_casting::cast_paths::committed_graveyard_cast_arrival(&super::hosts::RuntimeCastingHost, &game.state, &misplaced, announcement).is_none());
     let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
     pass(&mut restored, A);
     pass(&mut restored, B);
@@ -7504,7 +7508,7 @@ fn escape_slot_emits_only_with_enough_other_graveyard_cards() {
 
 #[test]
 fn mana_spend_rule_and_snow_tiers_enforce_exact_intersections() {
-    use super::resources::{
+    use np_rules_actions_payment::resources::{
         Funds, ManaSpendRule, SpendContext, card_type_bit, mana_color_bit, zone_bit,
     };
     use crate::game::artifacts::ManaSpendRestriction;
@@ -8359,8 +8363,8 @@ fn owned_creature_flash_changes_timing_only_and_follows_its_source() {
     let paths = |game: &Game, seat: SeatId, zone: Zone| {
         let player = game.state.player(seat).unwrap();
         let card = game.state.card(game.state.objects_in(seat, zone)[0]).unwrap();
-        let ctx = PriorityContext { is_active_player: false, in_main_phase: false, stack_is_empty: false };
-        cast_paths::source_paths(&game.state, &game.catalog, player, ctx,
+        let ctx = np_rules_actions_casting::PriorityContext { is_active_player: false, in_main_phase: false, stack_is_empty: false };
+        np_rules_actions_casting::cast_paths::source_paths(&super::hosts::RuntimeCastingHost, &game.state, &game.catalog, player, ctx,
             card, game.catalog.card(CLAW).unwrap()).unwrap().len()
     };
     assert_eq!(paths(&game, A, Zone::Hand), 1);
@@ -8404,8 +8408,8 @@ fn crew_toughness_offer_and_commit_use_the_same_live_stat() {
     let pilot = stable_object(&game, CLAW);
     let frame = CharacteristicRead::new(&game.state, &game.catalog);
     assert_eq!(frame.current(pilot).unwrap().unwrap().power, Some(0));
-    assert!(activation::can_crew(&game.state, &game.catalog, A, vehicle, 6).unwrap());
-    assert!(!activation::can_crew(&game.state, &game.catalog, A, vehicle, 7).unwrap());
+    assert!(np_rules_actions_casting::activation::can_crew(&super::hosts::RuntimeCastingHost, &game.state, &game.catalog, A, vehicle, 6).unwrap());
+    assert!(!np_rules_actions_casting::activation::can_crew(&super::hosts::RuntimeCastingHost, &game.state, &game.catalog, A, vehicle, 7).unwrap());
     assert_eq!(object_payment::validate_crew_tap(&frame, A, vehicle, 6, &[pilot]).unwrap(), 6);
     assert!(object_payment::validate_crew_tap(&frame, A, vehicle, 7, &[pilot]).is_err());
     assert!(object_payment::validate_saddle_tap(&frame, A, vehicle, 1, &[pilot]).is_err());
@@ -8482,7 +8486,8 @@ fn crew_validator_enforces_cr_702_122_power_distinctness_control_and_summoning_s
 
 #[test]
 fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
-    use super::object_payment::{crew_power_bonus_for_object, validate_crew_tap};
+    use super::object_payment::validate_crew_tap;
+    use np_rules_actions_payment::object_payment::crew_power_bonus_for_object;
     use crate::game::artifacts::continuous::{
         ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
     };
@@ -8594,8 +8599,9 @@ fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
     let frame = CharacteristicRead::new(&game.state, &game.catalog);
 
     // 1/1 Pilot with +2 crew bonus satisfies Crew 3 alone, with 0 saddle bonus.
-    assert_eq!(crew_power_bonus_for_object(&frame, crew_ref, false).unwrap(), 2);
-    assert_eq!(crew_power_bonus_for_object(&frame, crew_ref, true).unwrap(), 0);
+    let p_frame = np_rules_actions_payment::layers::CharacteristicRead::new(&super::hosts::RuntimePaymentHost, frame.state(), frame.catalog());
+    assert_eq!(crew_power_bonus_for_object(&p_frame, crew_ref, false).unwrap(), 2);
+    assert_eq!(crew_power_bonus_for_object(&p_frame, crew_ref, true).unwrap(), 0);
     assert_eq!(
         validate_crew_tap(&frame, A, vehicle_ref, 3, &[crew_ref]).unwrap(),
         3
@@ -8604,23 +8610,24 @@ fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
 
     assert_eq!(frame.current(saddle_ref).unwrap().unwrap().power, Some(1));
     // 1/1 Pilot with saddle_mounts=true contributes +2 for both Crew and Saddle.
-    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, false).unwrap(), 2);
-    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, true).unwrap(), 2);
+    assert_eq!(crew_power_bonus_for_object(&p_frame, saddle_ref, false).unwrap(), 2);
+    assert_eq!(crew_power_bonus_for_object(&p_frame, saddle_ref, true).unwrap(), 2);
     assert_eq!(
         validate_crew_tap(&frame, A, vehicle_ref, 3, &[saddle_ref]).unwrap(),
         3
     );
-    assert!(activation::can_crew(&game.state, &game.catalog, A, vehicle_ref, 6).unwrap());
-    assert!(!activation::can_crew(&game.state, &game.catalog, A, vehicle_ref, 7).unwrap());
+    assert!(np_rules_actions_casting::activation::can_crew(&super::hosts::RuntimeCastingHost, &game.state, &game.catalog, A, vehicle_ref, 6).unwrap());
+    assert!(!np_rules_actions_casting::activation::can_crew(&super::hosts::RuntimeCastingHost, &game.state, &game.catalog, A, vehicle_ref, 7).unwrap());
     let mut hidden = game.state.clone();
     hidden.object_mut(saddle_ref).unwrap().face_down = true;
     hidden.set_face_down_form_for_test(
         saddle_ref, Some(crate::game::state::FaceDownForm::Manifest),
     ).unwrap();
-    assert!(!activation::can_crew(&hidden, &game.catalog, A, vehicle_ref, 6).unwrap());
+    assert!(!np_rules_actions_casting::activation::can_crew(&super::hosts::RuntimeCastingHost, &hidden, &game.catalog, A, vehicle_ref, 6).unwrap());
     let frame = CharacteristicRead::new(&hidden, &game.catalog);
-    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, true).unwrap(), 0);
-    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, false).unwrap(), 0);
+    let p_frame = np_rules_actions_payment::layers::CharacteristicRead::new(&super::hosts::RuntimePaymentHost, frame.state(), frame.catalog());
+    assert_eq!(crew_power_bonus_for_object(&p_frame, saddle_ref, true).unwrap(), 0);
+    assert_eq!(crew_power_bonus_for_object(&p_frame, saddle_ref, false).unwrap(), 0);
 }
 
 #[test]
@@ -9031,20 +9038,22 @@ fn opponent_choice_requires_a_legal_linked_creature_across_all_seats() {
         },
     ];
     let frame = CharacteristicRead::new(&game.state, &game.catalog);
-    let offered = grouped_targets::group_slots(&frame, context, None, &groups).unwrap().unwrap();
+    let t_frame = np_rules_actions_targets::host::CharacteristicRead::new(frame.state(), frame.catalog(), &super::hosts::RuntimeTargetsHost);
+    let offered = np_rules_actions_targets::actions::grouped_targets::group_slots(&t_frame, context, None, &groups).unwrap().unwrap();
     assert_eq!(offered[0].options, vec![ChoiceValue::Target { target: Target::Player { seat: B } }]);
     let missing = Selection { choices: vec![choice("target_group_0", vec![
         ChoiceValue::Target { target: Target::Player { seat: SeatId(2) } }
     ])] };
     assert!(grouped_targets::quote_groups(&frame, context, None, &groups, &[], &missing).is_err());
     groups[1].count = TargetCount::up_to(1);
-    let optional = grouped_targets::group_slots(&frame, context, None, &groups).unwrap().unwrap();
+    let optional = np_rules_actions_targets::actions::grouped_targets::group_slots(&t_frame, context, None, &groups).unwrap().unwrap();
     assert_eq!(optional[0].options.len(), 2);
     groups[1].count = TargetCount::Fixed(1);
     let only = game.state.card(game.state.objects_in(B, Zone::Battlefield)[0]).unwrap().reference();
     game.state.object_mut(only).unwrap().phased_out = true;
     let frame = CharacteristicRead::new(&game.state, &game.catalog);
-    assert!(grouped_targets::group_slots(&frame, context, None, &groups).unwrap().is_none());
+    let t_frame = np_rules_actions_targets::host::CharacteristicRead::new(frame.state(), frame.catalog(), &super::hosts::RuntimeTargetsHost);
+    assert!(np_rules_actions_targets::actions::grouped_targets::group_slots(&t_frame, context, None, &groups).unwrap().is_none());
 }
 
 #[test]

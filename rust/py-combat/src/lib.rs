@@ -1,4 +1,4 @@
-﻿use pyo3::prelude::*;
+use pyo3::prelude::*;
 
 pub mod affected_permanents_py;
 pub mod affected_player_damage_multiplier;

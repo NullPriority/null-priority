@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
 use crate::game::artifacts::instruction::AnnouncedTargetMove;

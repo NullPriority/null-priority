@@ -1,6 +1,6 @@
 //! Original variant geometry and the exact supplemental registration selected at setup.
 
-use super::registration::is_trimmed_no_control;
+use np_program_targets::source_identity::is_trimmed_no_control;
 use super::{ArtifactError, CommanderPairingKind};
 use crate::vocabulary::GameFormat;
 use np_game_types::identity::SeatId;

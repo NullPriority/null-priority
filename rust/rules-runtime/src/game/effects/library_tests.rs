@@ -1,5 +1,6 @@
 //! Real compiled V4 private library controls for the grouped gate.
 
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::Game;
 use crate::game::artifacts::{CardId, Catalog};
 use crate::game::events::{EventKind, LibraryActionKind};

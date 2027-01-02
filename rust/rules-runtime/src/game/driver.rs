@@ -5,6 +5,9 @@
 //! restore mid-transition checkpoints, and fork deterministic branches without
 //! ever exposing staged state or corrupting the last committed boundary.
 
+#[allow(unused_imports)]
+use crate::game::ext_prelude::*;
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};

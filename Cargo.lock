@@ -249,12 +249,17 @@ name = "np-card-program"
 version = "0.1.0"
 dependencies = [
  "np-game-types",
+ "np-program-admission",
+ "np-program-admission-ops",
  "np-program-combat",
  "np-program-costs",
  "np-program-events",
+ "np-program-ir",
+ "np-program-mechanics",
  "np-program-permissions",
  "np-program-queries",
  "np-program-targets",
+ "np-program-validation",
  "ring",
  "serde",
  "serde_json",
@@ -281,9 +286,148 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-game-state"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-game-types"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-activations"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-activations-mana",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-activations-mana"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-cast-perms",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-attachments"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-combat-rules",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-batch"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-choose-option",
+ "np-lower-combat-rules",
+ "np-lower-continuous",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-control",
+ "np-lower-inst-counters",
+ "np-lower-inst-damage",
+ "np-lower-inst-helpers",
+ "np-lower-inst-lib-search",
+ "np-lower-inst-lib-select",
+ "np-lower-inst-modifiers",
+ "np-lower-inst-zone-removal",
+ "np-lower-inst-zone-return",
+ "np-lower-keywords",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-rules-ops",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-cast-perms"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-choose-option"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-keywords",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-rules-ops",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
  "serde",
  "serde_json",
 ]
@@ -294,6 +438,58 @@ version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-types",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-continuous"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-continuous-effects"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-cost-rules"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-cast-perms",
+ "np-lower-costs",
+ "np-lower-layouts",
  "np-lower-queries",
  "np-lower-targets",
  "np-lowering-input",
@@ -314,6 +510,235 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-lower-inst-control"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-counters"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-damage"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-helpers"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-lib-search"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-lib-select"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-modifiers"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-zone-removal"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-inst-zone-return"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-helpers",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-keywords"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-lower-layouts"
 version = "0.1.0"
 dependencies = [
@@ -327,11 +752,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-lower-project"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lowering",
+ "np-lowering-input",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-lower-queries"
 version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-types",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-rules-ops"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-attachments",
+ "np-lower-cast-perms",
+ "np-lower-combat-rules",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
  "np-lowering-input",
  "serde",
  "serde_json",
@@ -350,16 +810,102 @@ dependencies = [
 ]
 
 [[package]]
-name = "np-lowering"
+name = "np-lower-tokens"
 version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-types",
  "np-lower-combat-rules",
  "np-lower-costs",
+ "np-lower-queries",
+ "np-lower-targets",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-triggers"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-cast-perms",
+ "np-lower-costs",
  "np-lower-layouts",
  "np-lower-queries",
  "np-lower-targets",
+ "np-lower-triggers-combat",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-triggers-combat"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-triggers-core",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lower-triggers-core"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-costs",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lowering-input",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-lowering"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-types",
+ "np-lower-activations",
+ "np-lower-activations-mana",
+ "np-lower-attachments",
+ "np-lower-batch",
+ "np-lower-cast-perms",
+ "np-lower-choose-option",
+ "np-lower-combat-rules",
+ "np-lower-continuous",
+ "np-lower-continuous-effects",
+ "np-lower-cost-rules",
+ "np-lower-costs",
+ "np-lower-inst-control",
+ "np-lower-inst-counters",
+ "np-lower-inst-damage",
+ "np-lower-inst-helpers",
+ "np-lower-inst-lib-search",
+ "np-lower-inst-lib-select",
+ "np-lower-inst-modifiers",
+ "np-lower-inst-zone-removal",
+ "np-lower-inst-zone-return",
+ "np-lower-keywords",
+ "np-lower-layouts",
+ "np-lower-queries",
+ "np-lower-rules-ops",
+ "np-lower-targets",
+ "np-lower-tokens",
+ "np-lower-triggers",
+ "np-lower-triggers-combat",
+ "np-lower-triggers-core",
  "np-lowering-input",
  "ring",
  "serde",
@@ -386,6 +932,41 @@ dependencies = [
  "np-ai",
  "np-rules-native",
  "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-program-admission"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-admission-ops",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-ir",
+ "np-program-mechanics",
+ "np-program-permissions",
+ "np-program-queries",
+ "np-program-targets",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-program-admission-ops"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-ir",
+ "np-program-mechanics",
+ "np-program-permissions",
+ "np-program-queries",
+ "np-program-targets",
  "serde",
  "serde_json",
 ]
@@ -437,6 +1018,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-program-mechanics"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-ir",
+ "np-program-permissions",
+ "np-program-queries",
+ "np-program-targets",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-program-permissions"
 version = "0.1.0"
 dependencies = [
@@ -462,6 +1060,26 @@ version = "0.1.0"
 dependencies = [
  "np-game-types",
  "np-program-queries",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-program-validation"
+version = "0.1.0"
+dependencies = [
+ "np-game-types",
+ "np-program-admission",
+ "np-program-admission-ops",
+ "np-program-combat",
+ "np-program-costs",
+ "np-program-events",
+ "np-program-ir",
+ "np-program-mechanics",
+ "np-program-permissions",
+ "np-program-queries",
+ "np-program-targets",
+ "ring",
  "serde",
  "serde_json",
 ]
@@ -585,14 +1203,621 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-rules-actions-casting"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-actions-payment"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-actions-targets"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-combat"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-diff-runner"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-rules-events-core",
+ "np-rules-native",
+ "np-rules-state",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-core"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-dispatch"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-library"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-permanents"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-permissions"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-private"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-rules"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-runtime"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-effects-core",
+ "np-rules-effects-dispatch",
+ "np-rules-effects-library",
+ "np-rules-effects-permanents",
+ "np-rules-effects-permissions",
+ "np-rules-effects-private",
+ "np-rules-effects-rules",
+ "np-rules-effects-zones",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-host-effects-board",
+ "np-rules-host-effects-flow",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-effects-zones"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-events-core"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-events-departures"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-events-domains"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-events-occurrences"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-events-zones"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-host-actions"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-actions-casting",
+ "np-rules-actions-payment",
+ "np-rules-actions-targets",
+ "np-rules-combat",
+ "np-rules-events-core",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-host-effects-board"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-effects-core",
+ "np-rules-effects-permanents",
+ "np-rules-effects-private",
+ "np-rules-effects-zones",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-host-effects-flow"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-effects-dispatch",
+ "np-rules-effects-library",
+ "np-rules-effects-permissions",
+ "np-rules-effects-rules",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-host-events"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-effects-permissions",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-host-scheduler"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-effects-permissions",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-scheduler-core",
+ "np-rules-scheduler-flows",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-layers"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
  "np-card-program",
  "np-game-catalog",
+ "np-game-state",
  "np-game-types",
  "np-mana",
  "np-rule-kernel",
+ "np-rules-actions-casting",
+ "np-rules-actions-payment",
+ "np-rules-actions-targets",
+ "np-rules-combat",
+ "np-rules-effects-core",
+ "np-rules-effects-dispatch",
+ "np-rules-effects-library",
+ "np-rules-effects-permanents",
+ "np-rules-effects-permissions",
+ "np-rules-effects-private",
+ "np-rules-effects-rules",
+ "np-rules-effects-runtime",
+ "np-rules-effects-zones",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-occurrences",
+ "np-rules-events-zones",
+ "np-rules-host-actions",
+ "np-rules-host-effects-board",
+ "np-rules-host-effects-flow",
+ "np-rules-host-events",
+ "np-rules-host-scheduler",
+ "np-rules-layers",
+ "np-rules-sba-artifacts",
+ "np-rules-scheduler-core",
+ "np-rules-scheduler-flows",
+ "np-rules-state",
+ "np-rules-state-data",
+ "np-rules-view",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-sba-artifacts"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-combat",
+ "np-rules-events-core",
+ "np-rules-events-departures",
+ "np-rules-events-domains",
+ "np-rules-events-zones",
+ "np-rules-layers",
+ "np-rules-state",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-scheduler-core"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-scheduler-flows"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-state"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-state-data"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-rules-view"
+version = "0.1.0"
+dependencies = [
+ "np-card-program",
+ "np-game-catalog",
+ "np-game-state",
+ "np-game-types",
+ "np-mana",
+ "np-rule-kernel",
+ "np-rules-state-data",
  "ring",
  "serde",
  "serde_json",
@@ -615,7 +1840,11 @@ dependencies = [
  "base64",
  "chrono",
  "np-rules-native",
+ "null-priority-native-record",
  "null-priority-record-codec",
+ "null-priority-record-cohort1",
+ "null-priority-record-combat",
+ "null-priority-record-flow",
  "percent-encoding",
  "ring",
  "rusqlite",
@@ -624,6 +1853,22 @@ dependencies = [
  "subtle",
  "tempfile",
  "tiny_http",
+]
+
+[[package]]
+name = "null-priority-native-record"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "np-rules-native",
+ "null-priority-record-codec",
+ "null-priority-record-cohort1",
+ "null-priority-record-combat",
+ "null-priority-record-flow",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -657,6 +1902,39 @@ dependencies = [
  "serde_json",
  "subtle",
  "tempfile",
+]
+
+[[package]]
+name = "null-priority-record-cohort1"
+version = "0.1.0"
+dependencies = [
+ "np-rules-native",
+ "null-priority-record-codec",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "null-priority-record-combat"
+version = "0.1.0"
+dependencies = [
+ "np-rules-native",
+ "null-priority-record-codec",
+ "null-priority-record-cohort1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "null-priority-record-flow"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "np-rules-native",
+ "null-priority-record-codec",
+ "null-priority-record-cohort1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

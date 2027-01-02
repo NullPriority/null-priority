@@ -11,6 +11,8 @@
 //!   `PublicCondition::TargetEnteredThisTurn`.
 //! - `scope: "night"` lowered to `PublicCondition::IsNight`.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 use serde_json::{Map, Value};
 
 use np_card_program::artifacts::action_targets::TargetRequirement;

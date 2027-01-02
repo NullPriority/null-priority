@@ -2,6 +2,8 @@
 //! predicates into `np_card_program::combat_spec::{restrictions, declaration_rules}` and
 //! `AbilityKind::QualifiedContinuous`.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod attack_payments;
 pub mod blocker_choice;
 pub mod declaration_restrictions_global;

@@ -3,11 +3,13 @@
 //! Consumes captured `CardRecord` / `CardProgram` JSON (while `quorune/oracle_ir` stays in Python)
 //! and lowers directly into `np_card_program::artifacts::*` types with zero mirror structs.
 
+#[allow(unused_imports)]
+use np_card_program::{OperationValidateExt, TokenValidateExt};
 mod ability_dispatch;
-mod card_header;
+pub use np_lower_batch::card_header;
 mod finalization;
-mod keyword_evidence;
-mod printed_heading;
+pub use np_lower_keywords::keyword_evidence;
+pub use np_lower_keywords::printed_heading;
 
 use ability_dispatch::{AbilityOutcome, lower_single_ability};
 use finalization::{LoweredFaceOutputs, finalize_card_definition_with_secondary};
@@ -38,58 +40,724 @@ use printed_heading::{
     reconcile_printed_heading_keywords,
 };
 
-pub(crate) mod prevention_damage_ext;
+pub use np_lower_rules_ops::prevention_damage_ext;
 
-pub mod action_permission_rules;
-pub mod opening_hand_reveal;
+pub use np_lower_rules_ops::action_permission_rules;
+pub(crate) const BATCH_HOOKS: np_lower_batch::BatchHooks = np_lower_batch::BatchHooks {
+    lower_instruction_with_derivatives: instructions::lower_instruction_with_derivatives,
+    is_tapped_treasure_discover: cast_permissions::impulse::is_tapped_treasure_discover,
+    lower_fixed_token: tokens::lower_fixed_token,
+    choose_option_hooks: choose_option::CHOOSE_OPTION_HOOKS,
+};
+
+pub mod opening_hand_reveal {
+    pub use np_lower_batch::opening_hand_reveal::*;
+
+    pub fn lower_opening_hand_reveal(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<
+        Option<(
+            np_card_program::permission_spec::opening_hand_reveal::OpeningRevealTiming,
+            Vec<np_card_program::artifacts::Operation>,
+        )>,
+    > {
+        np_lower_batch::opening_hand_reveal::lower_opening_hand_reveal(
+            ctx,
+            ability,
+            derivatives,
+            &super::BATCH_HOOKS,
+        )
+    }
+}
 pub mod activations;
-pub mod attachments;
-pub mod batch_ops;
+pub use np_lower_attachments::attachments;
+pub mod batch_ops {
+    pub use np_lower_batch::batch_ops::{
+        lower_arrival_proliferate, lower_choose_mana, lower_cumulative_upkeep, lower_exploit,
+        lower_proliferate, lower_tempt_with_the_ring, optional_main_phase_land_mana,
+    };
+
+    pub fn lower_offer_optional_payment(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_batch::batch_ops::lower_offer_optional_payment(
+            ctx, map, targets, derivatives, &super::BATCH_HOOKS,
+        )
+    }
+
+    pub fn lower_counter_stack_followup(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_batch::batch_ops::lower_counter_stack_followup(
+            ctx, map, targets, derivatives, &super::BATCH_HOOKS,
+        )
+    }
+}
 pub use np_lower_layouts::battles_vehicles;
-pub mod bestow_granted;
-mod awaken;
-pub mod cast_permissions;
+pub use np_lower_keywords::bestow_granted;
+pub use np_lower_batch::awaken;
+pub mod cast_permissions {
+    pub use np_lower_cast_perms::cast_permissions::*;
+
+    pub fn lower_cast_permission(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+        np_lower_cast_perms::cast_permissions::lower_cast_permission(
+            ctx,
+            ability,
+            &super::continuous::conditional_flash::lower_timing,
+        )
+    }
+
+    pub mod next_spell {
+        pub use np_lower_cast_perms::cast_permissions::next_spell::*;
+
+        pub fn lower_grant_cast_permission_extended(
+            ctx: &super::super::context::LoweringContext<'_>,
+            map: &serde_json::Map<String, serde_json::Value>,
+            targets: &[np_card_program::artifacts::TargetRequirement],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_cast_perms::cast_permissions::next_spell::lower_grant_cast_permission_extended(
+                ctx,
+                map,
+                targets,
+                derivatives,
+                &super::super::instructions::control_stack_turns::outcome::require_admitted_source_frame,
+            )
+        }
+    }
+}
 pub mod choose_option;
 pub use np_lower_combat_rules::combat_block_rules;
 pub use np_lower_combat_rules::combat_restrictions;
 pub mod context;
 pub mod continuous;
 pub use np_lower_combat_rules::enlist;
-pub mod costs;
-pub mod damage_rules;
-pub mod deck_construction;
-pub mod delayed_trigger;
-pub mod entry;
-pub mod face_down;
-pub mod gain_control;
+pub mod costs {
+    pub use np_lower_cost_rules::costs::*;
+
+    pub fn selected_kicker(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<np_card_program::artifacts::CostSpec>> {
+        np_lower_cost_rules::costs::selected_kicker(
+            ctx,
+            ability,
+            &super::cast_permissions::lower_alt_object_cost,
+        )
+    }
+
+    pub fn lower_kicker_entry(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<np_card_program::artifacts::cost::KickerEntryCounterSpec>> {
+        np_lower_cost_rules::costs::lower_kicker_entry(
+            ctx,
+            ability,
+            &super::cast_permissions::lower_alt_object_cost,
+        )
+    }
+
+    pub fn lower_spell_cost(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<np_card_program::artifacts::CostSpec>> {
+        np_lower_cost_rules::costs::lower_spell_cost(
+            ctx,
+            ability,
+            &super::targets::lower_targets,
+            &super::cast_permissions::lower_alt_object_cost,
+            &super::continuous::conditional_flash::lower_timing,
+            &|ctx, ab| super::awaken::verify(ctx, ab).map(|_| ()),
+            &super::instructions::give_control::has_paid_x_control_cohort,
+            &super::instructions::counters_tokens::time_travel::has_announced_time_counter_modes,
+        )
+    }
+}
+pub use np_lower_rules_ops::damage_rules;
+pub use np_lower_batch::deck_construction;
+pub mod delayed_trigger {
+    pub use np_lower_rules_ops::delayed_trigger::*;
+
+    pub fn lower_delayed_trigger(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::delayed_trigger::lower_delayed_trigger(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::instructions::lower_instruction_with_derivatives,
+        )
+    }
+
+    pub fn lower_delayed_trigger_with_companion(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_lower_rules_ops::delayed_trigger::LoweredDelayedTrigger> {
+        np_lower_rules_ops::delayed_trigger::lower_delayed_trigger_with_companion(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::instructions::lower_instruction_with_derivatives,
+        )
+    }
+
+    pub fn collect_delayed_trigger_companions(
+        ctx: &super::context::LoweringContext<'_>,
+        effects: &[serde_json::Value],
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<Vec<np_card_program::artifacts::AbilityDefinition>> {
+        np_lower_rules_ops::delayed_trigger::collect_delayed_trigger_companions(
+            ctx,
+            effects,
+            targets,
+            derivatives,
+            &super::instructions::lower_instruction_with_derivatives,
+            &super::instructions::control_stack_turns::extra_turn::lower_extra_turn_tail,
+            &super::tokens::myriad::lower_choose_attacking_token_destinations,
+            &super::triggers::lower_trigger,
+        )
+    }
+
+    pub mod scheduled_actions {
+        pub use np_lower_rules_ops::delayed_trigger::scheduled_actions::*;
+
+        pub fn companion_op_for_schedule_fixed_object_action(
+            ctx: &super::super::context::LoweringContext<'_>,
+            map: &serde_json::Map<String, serde_json::Value>,
+            timing: Option<&str>,
+        ) -> Option<np_card_program::artifacts::Operation> {
+            np_lower_rules_ops::delayed_trigger::scheduled_actions::companion_op_for_schedule_fixed_object_action(
+                ctx,
+                map,
+                timing,
+                &super::super::triggers::lower_trigger,
+            )
+        }
+
+        pub fn lower_schedule_fixed_object_action(
+            ctx: &super::super::context::LoweringContext<'_>,
+            map: &serde_json::Map<String, serde_json::Value>,
+            targets: &[np_card_program::artifacts::TargetRequirement],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_rules_ops::delayed_trigger::scheduled_actions::lower_schedule_fixed_object_action(
+                ctx,
+                map,
+                targets,
+                derivatives,
+                &super::super::triggers::lower_trigger,
+            )
+        }
+    }
+}
+pub mod entry {
+    pub use np_lower_cost_rules::entry::*;
+
+    fn validate_fixed_if_below(
+        handler: &serde_json::Value,
+        schema_version: u16,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::entry::EntryRule> {
+        use np_card_program::artifacts::entry::{
+            EntryRule, ThresholdEntryComparison, ThresholdEntrySource,
+        };
+        use super::instructions::counters_tokens::placement::{
+            FixedIfBelowSource, validate_fixed_if_below_self_entry,
+        };
+        let v = validate_fixed_if_below_self_entry(handler, schema_version)?;
+        let source = match v.source {
+            FixedIfBelowSource::ManaWasSpent => ThresholdEntrySource::ManaWasSpent,
+            FixedIfBelowSource::ManaColorsSpent => ThresholdEntrySource::ManaColorsSpent,
+        };
+        Ok(EntryRule::ThresholdCounters {
+            counter: v.kind,
+            amount: v.count,
+            source,
+            minimum: v.minimum,
+            comparison: ThresholdEntryComparison::Below,
+        })
+    }
+
+    fn validate_fixed_if_at_least(
+        handler: &serde_json::Value,
+        schema_version: u16,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::entry::EntryRule> {
+        use np_card_program::artifacts::entry::{
+            EntryRule, ThresholdEntryComparison, ThresholdEntrySource,
+        };
+        use super::instructions::counters_tokens::placement::{
+            FixedIfAtLeastSource, validate_fixed_if_at_least_self_entry,
+        };
+        let v = validate_fixed_if_at_least_self_entry(handler, schema_version)?;
+        let source = match v.source {
+            FixedIfAtLeastSource::ControllerAttacked => ThresholdEntrySource::ControllerAttacked,
+            FixedIfAtLeastSource::CreaturesDied => ThresholdEntrySource::CreaturesDied,
+            FixedIfAtLeastSource::ControllerPermanentsLeft => {
+                ThresholdEntrySource::ControllerPermanentsLeft
+            }
+            FixedIfAtLeastSource::CastFromHand => ThresholdEntrySource::CastFromHand,
+            FixedIfAtLeastSource::OpponentsLifeLost => ThresholdEntrySource::OpponentsLifeLost,
+            FixedIfAtLeastSource::ControllerSpellsCast => {
+                ThresholdEntrySource::ControllerSpellsCast
+            }
+            FixedIfAtLeastSource::Escaped => ThresholdEntrySource::Escaped,
+        };
+        Ok(EntryRule::ThresholdCounters {
+            counter: v.kind,
+            amount: v.count,
+            source,
+            minimum: v.minimum,
+            comparison: ThresholdEntryComparison::AtLeast,
+        })
+    }
+
+    pub fn lower_entry(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+        np_lower_cost_rules::entry::lower_entry(
+            ctx,
+            ability,
+            &validate_fixed_if_below,
+            &validate_fixed_if_at_least,
+        )
+    }
+
+    pub fn lower_entry_rules(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> super::context::LoweringResult<Option<Vec<np_card_program::artifacts::AbilityKind>>> {
+        np_lower_cost_rules::entry::lower_entry_rules(
+            ctx,
+            ability,
+            &validate_fixed_if_below,
+            &validate_fixed_if_at_least,
+        )
+    }
+}
+pub use np_lower_cast_perms::face_down;
+pub mod gain_control {
+    pub use np_lower_rules_ops::gain_control::*;
+
+    pub fn implicit_tap_or_control_target(
+        ctx: &super::context::LoweringContext<'_>,
+        ability: &super::input::AbilityIR,
+    ) -> bool {
+        np_lower_rules_ops::gain_control::implicit_tap_or_control_target(
+            ctx,
+            ability,
+            &super::activations::matches_printed_legacy_activation,
+            &super::activations::printed_activation_line,
+        )
+    }
+
+    pub fn lower_tap_or_control_activation(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::gain_control::lower_tap_or_control_activation(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::activations::matches_printed_legacy_activation,
+            &super::activations::printed_activation_line,
+        )
+    }
+}
 pub mod input;
-mod chosen_entry_type;
+pub use np_lower_cost_rules::chosen_entry_type;
 pub use np_lower_combat_rules::max_speed;
-mod result_draws;
-mod cases;
+pub use np_lower_batch::result_draws;
+pub use np_lower_rules_ops::cases;
 pub mod instructions;
-mod keyword_dispatch;
-mod printed_x_spells;
-mod printed_mana;
+pub use np_lower_keywords::keyword_dispatch;
+
+pub(crate) fn closes_airbend_modal_schema(
+    ctx: &context::LoweringContext<'_>,
+    schema: &serde_json::Value,
+    modes: &[np_card_program::artifacts::ModeDefinition],
+) -> bool {
+    let Ok(authored) = targets::lower_mode_schema(ctx, schema) else {
+        return false;
+    };
+    if authored.branches.len() != 2 {
+        return false;
+    }
+    authored
+        .branches
+        .iter()
+        .zip(modes)
+        .all(|(branch, compiled)| {
+            let Ok(ordinal) = u8::try_from(branch.mode_id) else {
+                return false;
+            };
+            let Ok(mode_ctx) = ctx.for_mode(ordinal) else {
+                return false;
+            };
+            let [effect] = branch.effects.as_slice() else {
+                return false;
+            };
+            compiled.id.0 == branch.mode_id
+                && compiled.targets == branch.targets
+                && compiled.target_groups == branch.target_groups
+                && instructions::lower_instruction_with_groups(
+                    &mode_ctx.for_instruction(0),
+                    effect,
+                    &branch.targets,
+                    &branch.target_groups,
+                    &mut Vec::new(),
+                )
+                .is_ok_and(|rebound| compiled.instructions == [rebound])
+        })
+}
+
+pub(crate) fn keyword_dispatch_hooks() -> np_lower_keywords::KeywordDispatchHooks {
+    np_lower_keywords::KeywordDispatchHooks {
+        closes_double: instructions::counters_tokens::counter_growth::closes_double,
+        lower_exile_all: instructions::zone_moves::exile::lower_exile_all,
+        lower_phase_out_permanent: instructions::permanent_state::phasing::lower_phase_out_permanent,
+        lower_instruction_with_groups: instructions::lower_instruction_with_groups,
+        closes_airbend_modal_schema,
+        explore_result_trigger,
+        lower_library_action_trigger,
+        lower_entry_clash: instructions::library_hand::lower_entry_clash,
+        lower_trigger: triggers::lower_trigger,
+        is_variable_reinforce: activations::is_variable_reinforce,
+        nested_counter_target_group: instructions::counters_tokens::sets::nested_counter_target_group,
+        top_library_cast_plan: choose_option::top_library_cast::plan,
+    }
+}
+pub use np_lower_keywords::printed_x_spells;
+pub use np_lower_batch::printed_mana;
 pub use np_lower_layouts::layouts_extra;
 #[cfg(test)]
 mod layouts_extra_tests;
-pub mod life_replacement;
-pub mod linked_exile;
-mod miracle;
-mod first_draw_reveal;
-pub mod mana_op;
-pub mod mana_rider;
-pub mod move_ops;
+pub use np_lower_rules_ops::life_replacement;
+pub use np_lower_attachments::linked_exile;
+pub use np_lower_keywords::miracle;
+pub use np_lower_batch::first_draw_reveal;
+pub mod mana_op {
+    pub use np_lower_rules_ops::mana_op::*;
+
+    pub fn lower_mana(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::mana_op::lower_mana(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::triggers::lower_trigger,
+            &super::quantities::paid_sacrifice_mana_value,
+        )
+    }
+}
+pub use np_lower_rules_ops::mana_rider;
+pub mod move_ops {
+    pub use np_lower_rules_ops::move_ops::*;
+
+    pub fn lower_discard_random_cards(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::move_ops::lower_discard_random_cards(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::activations::verified_fixed_discard_x,
+        )
+    }
+
+    pub fn lower_discard_hands(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::move_ops::lower_discard_hands(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::activations::verified_fixed_discard_x,
+        )
+    }
+}
 pub mod predicates;
-pub mod prevention;
-pub mod project;
+pub mod prevention {
+    pub use np_lower_rules_ops::prevention::*;
+
+    pub fn lower_create_damage_prevention_shield(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::prevention::lower_create_damage_prevention_shield(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::instructions::damage_life::resolve_target_group_slot_ref,
+            &super::tokens::lower_fixed_token,
+            &|ctx, ab| super::awaken::verify(ctx, ab).map(|p| p.is_some_and(|pair| pair.paid)),
+        )
+    }
+
+    pub fn lower_create_damage_redirection(
+        ctx: &super::context::LoweringContext<'_>,
+        map: &serde_json::Map<String, serde_json::Value>,
+        targets: &[np_card_program::artifacts::TargetRequirement],
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::Operation> {
+        np_lower_rules_ops::prevention::lower_create_damage_redirection(
+            ctx,
+            map,
+            targets,
+            derivatives,
+            &super::instructions::damage_life::resolve_target_group_slot_ref,
+        )
+    }
+}
 pub mod quantities;
-pub mod rank;
 pub use np_lower_layouts::saga;
-pub mod tap_state;
+pub use np_lower_rules_ops::tap_state;
 pub mod targets;
-pub mod tokens;
+pub mod tokens {
+    pub use np_lower_tokens::tokens::*;
+
+    pub fn lower_predefined_treasure_token(
+        ctx: &super::context::LoweringContext<'_>,
+        derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+    ) -> super::context::LoweringResult<np_game_types::identity::CardId> {
+        np_lower_tokens::tokens::lower_predefined_treasure_token(
+            ctx,
+            derivatives,
+            &super::cast_permissions::impulse::is_tapped_treasure_discover,
+        )
+    }
+
+    pub fn lower_fixed_token(
+        ctx: &super::context::LoweringContext<'_>,
+        raw: &serde_json::Value,
+    ) -> super::context::LoweringResult<np_card_program::artifacts::TokenDefinition> {
+        np_lower_tokens::tokens::lower_fixed_token(
+            ctx,
+            raw,
+            &super::cast_permissions::impulse::is_tapped_treasure_discover,
+            &super::bestow_granted::lower_granted_activated_fragment,
+            &super::bestow_granted::lower_granted_triggered_fragment,
+            &super::triggers::lower_trigger,
+            &super::instructions::lower_instruction,
+            &super::instructions::lower_instruction_with_derivatives,
+            &super::continuous::lower_continuous,
+            &super::activations::validate_token_equip_child,
+        )
+    }
+
+    pub fn parse_create_token_then_counters_spec(
+        ctx: &super::context::LoweringContext<'_>,
+        raw: &serde_json::Value,
+    ) -> super::context::LoweringResult<np_lower_tokens::tokens::CreateTokenThenCountersSpec> {
+        np_lower_tokens::tokens::parse_create_token_then_counters_spec(
+            ctx,
+            raw,
+            &super::cast_permissions::impulse::is_tapped_treasure_discover,
+            &super::bestow_granted::lower_granted_activated_fragment,
+            &super::bestow_granted::lower_granted_triggered_fragment,
+            &super::triggers::lower_trigger,
+            &super::instructions::lower_instruction,
+            &super::instructions::lower_instruction_with_derivatives,
+            &super::continuous::lower_continuous,
+            &super::activations::validate_token_equip_child,
+        )
+    }
+
+    pub mod ability_fragments {
+        pub use np_lower_tokens::tokens::ability_fragments::*;
+
+        pub fn lower_token_ability_fragment(
+            schema_version: u16,
+            token_id: &str,
+            fragment_index: usize,
+            token_keywords: &[np_card_program::artifacts::Keyword],
+            item: &serde_json::Value,
+        ) -> super::super::context::LoweringResult<np_lower_tokens::tokens::ability_fragments::TokenFragmentOutcome> {
+            np_lower_tokens::tokens::ability_fragments::lower_token_ability_fragment(
+                schema_version,
+                token_id,
+                fragment_index,
+                token_keywords,
+                item,
+                &super::super::bestow_granted::lower_granted_activated_fragment,
+                &super::super::bestow_granted::lower_granted_triggered_fragment,
+            )
+        }
+
+        pub fn lower_token_granted_activated(
+            schema_version: u16,
+            token_id: &str,
+            fragment_index: usize,
+            value: &serde_json::Value,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::AbilityDefinition> {
+            np_lower_tokens::tokens::ability_fragments::lower_token_granted_activated(
+                schema_version,
+                token_id,
+                fragment_index,
+                value,
+                &super::super::bestow_granted::lower_granted_activated_fragment,
+            )
+        }
+
+        pub fn lower_token_sacrifice_mana_activation(
+            schema_version: u16,
+            token_id: &str,
+            fragment_index: usize,
+            value: &serde_json::Value,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::AbilityDefinition> {
+            np_lower_tokens::tokens::ability_fragments::lower_token_sacrifice_mana_activation(
+                schema_version,
+                token_id,
+                fragment_index,
+                value,
+                &super::super::bestow_granted::lower_granted_activated_fragment,
+            )
+        }
+
+        pub fn lower_token_granted_triggered(
+            schema_version: u16,
+            token_id: &str,
+            fragment_index: usize,
+            value: &serde_json::Value,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::AbilityDefinition> {
+            np_lower_tokens::tokens::ability_fragments::lower_token_granted_triggered(
+                schema_version,
+                token_id,
+                fragment_index,
+                value,
+                &super::super::bestow_granted::lower_granted_triggered_fragment,
+            )
+        }
+
+        pub fn reject_token_granted_triggered(
+            value: &serde_json::Value,
+        ) -> super::super::context::LoweringResult<()> {
+            np_lower_tokens::tokens::ability_fragments::reject_token_granted_triggered(
+                value,
+                &super::super::bestow_granted::lower_granted_triggered_fragment,
+            )
+        }
+    }
+
+    pub mod myriad {
+        pub use np_lower_tokens::tokens::myriad::*;
+
+        pub fn lower_choose_fixed_attacking_token_destinations(
+            ctx: &super::super::context::LoweringContext<'_>,
+            map: &serde_json::Map<String, serde_json::Value>,
+            targets: &[np_card_program::artifacts::TargetRequirement],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_tokens::tokens::myriad::lower_choose_fixed_attacking_token_destinations(
+                ctx,
+                map,
+                targets,
+                derivatives,
+                &super::super::cast_permissions::impulse::is_tapped_treasure_discover,
+                &super::super::bestow_granted::lower_granted_activated_fragment,
+                &super::super::bestow_granted::lower_granted_triggered_fragment,
+                &super::super::triggers::lower_trigger,
+                &super::super::instructions::lower_instruction,
+                &super::super::instructions::lower_instruction_with_derivatives,
+                &super::super::continuous::lower_continuous,
+                &super::super::activations::validate_token_equip_child,
+            )
+        }
+    }
+
+    pub mod roles {
+        pub use np_lower_tokens::tokens::roles::*;
+
+        pub fn lower_optional_wicked_role(
+            ctx: &super::super::context::LoweringContext<'_>,
+            effect: &serde_json::Value,
+            groups: &[np_card_program::artifacts::action_targets::TargetGroup],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_tokens::tokens::roles::lower_optional_wicked_role(
+                ctx,
+                effect,
+                groups,
+                derivatives,
+                &super::super::choose_option::payments::lower_offer_optional_payment_w7,
+                &super::super::continuous::lower_continuous,
+                &super::super::triggers::lower_trigger,
+                &super::super::instructions::lower_instruction,
+            )
+        }
+
+        pub fn lower_grouped_wicked_role(
+            ctx: &super::super::context::LoweringContext<'_>,
+            effect: &serde_json::Value,
+            groups: &[np_card_program::artifacts::action_targets::TargetGroup],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_tokens::tokens::roles::lower_grouped_wicked_role(
+                ctx,
+                effect,
+                groups,
+                derivatives,
+                &super::super::continuous::lower_continuous,
+                &super::super::triggers::lower_trigger,
+                &super::super::instructions::lower_instruction,
+            )
+        }
+
+        pub fn lower_create_role_token(
+            ctx: &super::super::context::LoweringContext<'_>,
+            map: &serde_json::Map<String, serde_json::Value>,
+            targets: &[np_card_program::artifacts::TargetRequirement],
+            derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
+        ) -> super::super::context::LoweringResult<np_card_program::artifacts::Operation> {
+            np_lower_tokens::tokens::roles::lower_create_role_token(
+                ctx,
+                map,
+                targets,
+                derivatives,
+                &super::super::continuous::lower_continuous,
+                &super::super::triggers::lower_trigger,
+                &super::super::instructions::lower_instruction,
+            )
+        }
+    }
+}
 mod die_token_triggers;
 mod death_power_tokens;
 pub use np_lower_layouts::transform_layouts;
@@ -2948,7 +3616,7 @@ const COMMANDER_PAIRING_SPECS: &[(&str, &str, CommanderPairingKind)] = &[
     ),
 ];
 
-fn parse_partner_with_handler(ability: &AbilityIR, card_name: &str) -> LoweringResult<String> {
+pub fn parse_partner_with_handler(ability: &AbilityIR, card_name: &str) -> LoweringResult<String> {
     if ability.handlers.len() != 1 {
         return Err(LoweringError::native(
             "partner with game.setup requires exactly one partner-with handler",

@@ -4,6 +4,13 @@
 //! can only be constructed from a fully admitted pack. Diagnostic registries
 //! never grant authority to start a game.
 
+pub(crate) use self::allocated_damage::AllocatedDamageExt;
+pub(crate) use self::cost::CostDeclarationExt;
+pub(crate) use self::cost::PaidCostReceiptExt;
+pub(crate) use self::cost::KickerEntryCounterSpecExt;
+pub(crate) use self::instruction::NextCastSpellScopeExt;
+pub(crate) use self::target_prohibition::TargetProhibitionRestrictionExt;
+
 pub use np_card_program::artifacts::*;
 pub use np_game_catalog::artifacts::{
     Catalog, activation_requirements, cast_permissions, entry, validation,
@@ -19,6 +26,7 @@ pub(crate) use live::{CardDefinitionExt, LiveAbilityPrograms};
 
 #[cfg(test)]
 mod fixture_definitions {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../card-program/tests/support/definitions.rs"));
 }
 #[cfg(test)]

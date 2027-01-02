@@ -1,12 +1,16 @@
 use super::*;
-use np_card_program::artifacts::ManaColor;
+use serde_json::{Map, Value};
+use np_card_program::artifacts::{AbilityKind, CardType, ControllerRelation, Keyword, ManaColor, ObjectPredicate, TriggerEvent};
+use np_game_types::object::Zone;
+use crate::lowering::context::LoweringContext;
+use crate::lowering::input::AbilityIR;
 use np_card_program::artifacts::object_predicate::{ManaValueFilter, PowerBound};
 use np_card_program::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
 use np_card_program::artifacts::trigger::{AttachmentChangeKind, PlayerRelation};
 use np_card_program::event_spec::{AttackSubject, BlockSubject, Cardinality, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation, Subscription, TapManaScope, Timing, UsageLimit, ZoneTiming};
 use np_game_types::turn::Step;
 use serde_json::json;
-use super::common::{battlefield_predicate, controller_clause};
+use super::common::{battlefield_predicate, controller_clause, source_object_clause};
 use crate::lowering::input::{CardProgram, CardRecord};
 
 fn make_ability(

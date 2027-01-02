@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::scheduler::Step;
 use crate::game::artifacts::{Keyword, TriggerEvent, fixture_ability};
 use crate::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef, EffectiveStat};

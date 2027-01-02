@@ -1,159 +1,54 @@
-//! Evaluate authored target-prohibition rules against live runtime facts.
+//! Thin runtime shim forwarding target-prohibition evaluation to `np-rules-sba-artifacts`.
+
+#[allow(unused_imports)]
+use crate::game::ext_prelude::*;
 
 use crate::game::actions::TargetContext;
-use crate::game::artifacts::{AbilityKind, CardType};
+use crate::game::artifacts::AbilityKind;
 #[cfg(test)]
-use crate::game::artifacts::ManaColor;
+use crate::game::artifacts::{CardType, ManaColor};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead, active_source_abilities};
-use crate::game::scheduler::{StackKind, stack};
-use crate::game::state::{AttachmentTarget, Card, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectRef, State};
+#[cfg(test)]
+use crate::game::state::{AttachmentTarget, SeatId, Zone};
 use crate::game::wire::Error;
-
-pub use np_card_program::artifacts::target_prohibition::{
-    TargetProhibitionAffected, TargetProhibitionControllerRelation,
-    TargetProhibitionRestriction, TargetProhibitionRule, TargetProhibitionSourceKind,
+use np_rules_sba_artifacts::artifacts::target_prohibition::{
+    TargetProhibitionCallbacks, TargetProhibitionContext,
 };
 
-pub trait TargetProhibitionRestrictionExt {
-    /// Returns whether this restriction applies to the target described by
-    /// `(target_ref, target_controller, target_zone, target_facts)` given the
-    /// rule's battlefield source `(rule_source_ref, rule_source_controller, rule_source_attached_to)`.
-    #[allow(clippy::too_many_arguments)]
-    fn affects(
-        &self,
-        rule_source_ref: ObjectRef,
-        rule_source_controller: SeatId,
-        rule_source_attached_to: Option<AttachmentTarget>,
-        target_ref: ObjectRef,
-        target_controller: SeatId,
-        target_zone: Zone,
-        target_facts: &CharacteristicFacts,
-    ) -> bool;
+pub use np_rules_sba_artifacts::artifacts::target_prohibition::{
+    TargetProhibitionAffected, TargetProhibitionControllerRelation,
+    TargetProhibitionRestriction, TargetProhibitionRestrictionExt, TargetProhibitionRule,
+    TargetProhibitionSourceKind,
+};
 
-    /// Returns whether this restriction blocks a targeting spell or ability with the
-    /// given controller, stack kind, and optional source characteristics.
-    fn matches_source(
-        &self,
-        rule_controller: SeatId,
-        actor: SeatId,
-        source_kind: TargetProhibitionSourceKind,
-        source_facts: Option<&CharacteristicFacts>,
-    ) -> bool;
+struct FrameTargetProhibitionCallbacks<'a, 'b> {
+    frame: &'a CharacteristicRead<'b>,
 }
 
-impl TargetProhibitionRestrictionExt for TargetProhibitionRestriction {
-    /// Returns whether this restriction applies to the target described by
-    /// `(target_ref, target_controller, target_zone, target_facts)` given the
-    /// rule's battlefield source `(rule_source_ref, rule_source_controller, rule_source_attached_to)`.
-    #[allow(clippy::too_many_arguments)]
-    fn affects(
+impl TargetProhibitionCallbacks for FrameTargetProhibitionCallbacks<'_, '_> {
+    fn current_characteristics(
         &self,
-        rule_source_ref: ObjectRef,
-        rule_source_controller: SeatId,
-        rule_source_attached_to: Option<AttachmentTarget>,
-        target_ref: ObjectRef,
-        target_controller: SeatId,
-        target_zone: Zone,
-        target_facts: &CharacteristicFacts,
-    ) -> bool {
-        match self.affected {
-            TargetProhibitionAffected::Source => {
-                target_zone == Zone::Battlefield && target_ref == rule_source_ref
-            }
-            TargetProhibitionAffected::AttachedCreature => {
-                target_zone == Zone::Battlefield
-                    && rule_source_attached_to == Some(AttachmentTarget::Object(target_ref))
-                    && target_facts.has_type(CardType::Creature)
-            }
-            TargetProhibitionAffected::GraveyardCards => target_zone == Zone::Graveyard,
-            TargetProhibitionAffected::ControlledCreatures => {
-                target_zone == Zone::Battlefield
-                    && target_controller == rule_source_controller
-                    && target_facts.has_type(CardType::Creature)
-            }
-            TargetProhibitionAffected::Creatures => {
-                target_zone == Zone::Battlefield && target_facts.has_type(CardType::Creature)
-            }
-        }
+        object: ObjectRef,
+    ) -> Result<Option<CharacteristicFacts>, Error> {
+        self.frame.current(object)
     }
 
-    /// Returns whether this restriction blocks a targeting spell or ability with the
-    /// given controller, stack kind, and optional source characteristics.
-    fn matches_source(
+    fn active_target_prohibitions(
         &self,
-        rule_controller: SeatId,
-        actor: SeatId,
-        source_kind: TargetProhibitionSourceKind,
-        source_facts: Option<&CharacteristicFacts>,
-    ) -> bool {
-        if !self.kinds.contains(&source_kind) {
-            return false;
-        }
-        let relation_ok = match self.controller_relation {
-            TargetProhibitionControllerRelation::Any => true,
-            TargetProhibitionControllerRelation::ActingOpponent
-            | TargetProhibitionControllerRelation::SourceOpponent => actor != rule_controller,
+        source: ObjectRef,
+    ) -> Result<Vec<TargetProhibitionRule>, Error> {
+        let Some(abilities) = active_source_abilities(self.frame, source)? else {
+            return Ok(Vec::new());
         };
-        if !relation_ok {
-            return false;
-        }
-        if !self.needs_source_facts() {
-            return true;
-        }
-        let Some(facts) = source_facts else {
-            return false;
-        };
-        if !self.colors_any.is_empty()
-            && !facts.colors.iter().any(|color| self.colors_any.contains(color))
-        {
-            return false;
-        }
-        if !self.colors_none.is_empty()
-            && facts
-                .colors
-                .iter()
-                .any(|color| self.colors_none.contains(color))
-        {
-            return false;
-        }
-        if !self
-            .types_all
-            .iter()
-            .all(|required| facts.has_type(*required))
-        {
-            return false;
-        }
-        if !self.subtypes_all.iter().all(|required| {
-            facts
-                .subtypes
-                .iter()
-                .any(|sub| sub.eq_ignore_ascii_case(required))
-        }) {
-            return false;
-        }
-        true
-    }
-}
-
-fn classify_targeting_source_kind(
-    state: &State,
-    context: TargetContext,
-) -> Option<TargetProhibitionSourceKind> {
-    if let Some(stack_id) = context.source_stack {
-        let entry = stack(state).iter().find(|entry| entry.id == stack_id)?;
-        return match entry.object.kind {
-            StackKind::Spell => Some(TargetProhibitionSourceKind::Spell),
-            StackKind::ActivatedAbility | StackKind::TriggeredAbility => {
-                Some(TargetProhibitionSourceKind::Ability)
-            }
-        };
-    }
-    let source_ref = context.source?;
-    let source_card = state.object(source_ref).ok()?;
-    if source_card.zone == Zone::Battlefield {
-        Some(TargetProhibitionSourceKind::Ability)
-    } else {
-        Some(TargetProhibitionSourceKind::Spell)
+        Ok(abilities
+            .programs
+            .into_iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::TargetProhibition { rule } => Some(rule.clone()),
+                _ => None,
+            })
+            .collect())
     }
 }
 
@@ -167,45 +62,18 @@ pub fn blocked_by_target_prohibitions(
     target_facts: &CharacteristicFacts,
     source_facts: Option<&CharacteristicFacts>,
 ) -> Result<bool, Error> {
-    if !matches!(target_card.zone, Zone::Battlefield | Zone::Graveyard) {
-        return Ok(false);
-    }
-    let Some(source_kind) = classify_targeting_source_kind(state, context) else {
-        return Ok(false);
-    };
-    for permanent in state.battlefield() {
-        let source_ref = permanent.reference();
-        let Some(abilities) = active_source_abilities(frame, source_ref)? else {
-            continue;
-        };
-        for ability in abilities.programs {
-            let AbilityKind::TargetProhibition { rule } = &ability.kind else {
-                continue;
-            };
-            for restriction in &rule.restrictions {
-                if !restriction.affects(
-                    source_ref,
-                    permanent.controller,
-                    permanent.attached_to,
-                    target_card.reference(),
-                    target_card.controller,
-                    target_card.zone,
-                    target_facts,
-                ) {
-                    continue;
-                }
-                if restriction.matches_source(
-                    permanent.controller,
-                    context.actor,
-                    source_kind,
-                    source_facts,
-                ) {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
+    np_rules_sba_artifacts::artifacts::target_prohibition::blocked_by_target_prohibitions(
+        state,
+        &FrameTargetProhibitionCallbacks { frame },
+        TargetProhibitionContext {
+            actor: context.actor,
+            source: context.source,
+            source_stack: context.source_stack,
+        },
+        target_card,
+        target_facts,
+        source_facts,
+    )
 }
 
 /// Returns `true` when an active battlefield Aura/permanent with
@@ -216,46 +84,16 @@ pub fn excludes_other_auras_for(
     target_object: ObjectRef,
     candidate_aura: ObjectRef,
 ) -> Result<bool, Error> {
-    let state = frame.state();
-    let Ok(target_card) = state.object(target_object) else {
-        return Ok(false);
-    };
-    let Some(target_facts) = frame.current(target_object)? else {
-        return Ok(false);
-    };
-    for permanent in state.battlefield() {
-        let source_ref = permanent.reference();
-        if source_ref == candidate_aura {
-            continue;
-        }
-        let Some(abilities) = active_source_abilities(frame, source_ref)? else {
-            continue;
-        };
-        for ability in abilities.programs {
-            let AbilityKind::TargetProhibition { rule } = &ability.kind else {
-                continue;
-            };
-            if rule.restrictions.iter().any(|r| {
-                r.excludes_other_auras
-                    && r.affects(
-                        source_ref,
-                        permanent.controller,
-                        permanent.attached_to,
-                        target_card.reference(),
-                        target_card.controller,
-                        target_card.zone,
-                        &target_facts,
-                    )
-            }) {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+    np_rules_sba_artifacts::artifacts::target_prohibition::excludes_other_auras_for(
+        frame.state(),
+        &FrameTargetProhibitionCallbacks { frame },
+        target_object,
+        candidate_aura,
+    )
 }
-
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::state::ObjectId;
 

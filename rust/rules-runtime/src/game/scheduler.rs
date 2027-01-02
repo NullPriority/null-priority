@@ -1,1034 +1,187 @@
 //! Authoritative request validation and game transition scheduling.
 //!
-//! Game stages a single transaction around each call to submit. This module
-//! advances that staged state to the next external decision or game result.
+//! Thin forwarding shim wiring `np-rules-scheduler-core` and
+//! `np-rules-scheduler-flows` into `np-rules-native` via zero-sized host adapters.
 
-pub(crate) mod cascade;
+pub(crate) mod core_host;
+pub(crate) mod flows_host;
+
+const CORE: core_host::RuntimeSchedulerCoreHost = core_host::RuntimeSchedulerCoreHost;
+const FLOWS: flows_host::RuntimeSchedulerFlowsHost = flows_host::RuntimeSchedulerFlowsHost;
+
+use np_rules_host_scheduler::facade as fc;
+
+pub use np_rules_state_data::scheduler::NativeDecisionReceipt;
+
+// --- Submodule shims (16 test-bearing files retain only shims + #[cfg(test)]) ---
 pub(crate) mod child_cast;
-mod choices;
-mod continuation;
-mod departed_turns;
-mod entry;
-mod execution;
-mod mana_retention;
-pub(crate) mod miracle;
+pub(crate) mod choices;
+pub(crate) mod continuation;
+pub(crate) mod departed_turns;
+pub(crate) mod entry;
+pub(crate) mod execution;
 pub(crate) mod locked_allocation;
-mod opening;
-mod opening_hand_redraw;
-mod phase_insertion;
+pub(crate) mod opening;
+pub(crate) mod phase_insertion;
 pub(crate) mod placement;
-mod retarget_groups;
-pub(crate) use retarget_groups::latest as latest_retarget_groups;
-pub(crate) mod copied_choices;
-mod policies;
 pub(crate) mod replies;
+pub(crate) mod rule_modes;
+pub(crate) mod runestone;
+pub(crate) mod stabilization;
+pub(crate) mod turn;
+pub(crate) mod turn_agenda;
+
+// --- Pure inline modules re-exported directly from np-rules-host-scheduler::facade ---
+pub(crate) use fc::{dungeon_disclosure, retarget_groups, types, yield_lifetime};
+
+// --- Host-binding inline modules delegating to np-rules-host-scheduler::facade ---
+pub(crate) mod cascade {
+    use super::FLOWS;
+    use crate::game::{artifacts::Catalog, events::{EventError, EventId, Trigger}, scheduler::{NativeDecisionReceipt, StackEntry, Work}, state::{SeatId, StackId, State}, wire::{Error, Offer, Selection}};
+    pub use np_rules_host_scheduler::facade::cascade::{is_program, is_trigger, DECLINE_SLOT, PROGRAM};
+    use np_rules_host_scheduler::facade::cascade as c;
+    pub(crate) fn discover(s: &mut State, cat: &Catalog, cast: EventId) -> Result<(), EventError> { c::discover(&FLOWS, s, cat, cast) }
+    pub(crate) fn validate_trigger(s: &State, cat: &Catalog, t: &Trigger) -> Result<(), EventError> { c::validate_trigger(&FLOWS, s, cat, t) }
+    pub(crate) fn decision_offers(s: &State, cat: &Catalog, p: StackId, scan: EventId, a: SeatId) -> Result<Vec<Offer>, Error> { c::decision_offers(&FLOWS, s, cat, p, scan, a) }
+    pub(crate) fn resolve(cat: &Catalog, s: &mut State, e: &StackEntry) -> Result<Work, Error> { c::resolve(&FLOWS, cat, s, e).map(super::flows_host::work_to_rt) }
+    pub(crate) fn respond(s: &mut State, cat: &Catalog, p: StackId, scan: EventId, o: &Offer, sel: &Selection, g: &NativeDecisionReceipt) -> Result<Work, Error> { c::respond(&FLOWS, s, cat, p, scan, o, sel, g).map(super::flows_host::work_to_rt) }
+    pub(crate) fn validate_history(s: &State, cat: &Catalog) -> Result<(), Error> { c::validate_history(&FLOWS, s, cat) }
+    pub(crate) fn validate_stack(s: &State, cat: &Catalog, e: &StackEntry) -> Result<(), Error> { c::validate_stack(&FLOWS, s, cat, e) }
+}
+
+pub(crate) mod copied_choices {
+    use super::FLOWS;
+    use crate::game::{artifacts::Catalog, events::{EventId, ZoneArrival}, scheduler::StackEntry, state::{SeatId, State}, wire::{Error, Target}};
+    pub use np_rules_host_scheduler::facade::copied_choices::{has_original_choices, recorded_x, stored_copy, Choices};
+    use np_rules_host_scheduler::facade::copied_choices as cc;
+    pub(crate) fn announced_x(cat: &Catalog, s: &State, e: &StackEntry) -> Option<u32> { cc::announced_x(&FLOWS, cat, s, e) }
+    pub(crate) fn valid_original(s: &State, cat: &Catalog, e: &StackEntry) -> bool { cc::valid_original(&FLOWS, s, cat, e) }
+    pub(crate) fn checked<'a>(cat: &Catalog, s: &'a State, e: &StackEntry, a: Option<&ZoneArrival>) -> Option<(EventId, &'a Choices)> { cc::checked(&FLOWS, cat, s, e, a) }
+    pub(crate) fn paid_or_inherited_gift(cat: &Catalog, s: &State, e: &StackEntry) -> Result<Option<SeatId>, Error> { cc::paid_or_inherited_gift(&FLOWS, cat, s, e) }
+    pub(crate) fn choices_to_copy(cat: &Catalog, s: &State, o: &StackEntry, c: SeatId, r: Option<&[Target]>) -> Result<Option<(EventId, Choices)>, Error> { cc::choices_to_copy(&FLOWS, cat, s, o, c, r) }
+}
+
+pub(crate) mod miracle {
+    use super::FLOWS;
+    use crate::game::{artifacts::{AbilityDefinition, Catalog}, events::{EventError, EventId, Trigger}, scheduler::StackEntry, state::{ObjectRef, SeatId, State}};
+    pub use np_rules_host_scheduler::facade::miracle::{is_permission, Reveal, RevealExt2, TurnReveal, DECLINE, REVEAL};
+    use np_rules_host_scheduler::facade::miracle as m;
+    pub(crate) fn revealed(s: &State, a: SeatId, src: ObjectRef, card: &str, cause: EventId) -> bool { m::revealed(&FLOWS, s, a, src, card, cause) }
+    pub(crate) fn permission<'a>(cat: &'a Catalog, def: &str) -> Option<&'a AbilityDefinition> { m::permission(&FLOWS, cat, def) }
+    pub(crate) fn public_hand_source(s: &State, cat: &Catalog, src: ObjectRef) -> bool { m::public_hand_source(&FLOWS, s, cat, src) }
+    pub(crate) fn request(s: &State, cat: &Catalog, a: SeatId, draw: EventId) -> Option<Reveal> { m::request(&FLOWS, s, cat, a, draw) }
+    pub(crate) fn validate_trigger(s: &State, cat: &Catalog, t: &Trigger) -> Result<(), EventError> { m::validate_trigger(&FLOWS, s, cat, t) }
+    pub(crate) fn is_entry(cat: &Catalog, e: &StackEntry) -> bool { m::is_entry(&FLOWS, cat, e) }
+}
+
+pub(crate) mod policies {
+    use super::CORE;
+    use crate::game::{state::{SeatId, State}, wire::Error};
+    pub use np_rules_host_scheduler::facade::policies::{active_yield_for_seat, fork_timeline, priority_auto_pass_empty, ActiveYieldView, PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus, PriorityWindowOutcome};
+    use np_rules_host_scheduler::facade::policies as p;
+    pub(crate) fn clock_step(s: &State) -> crate::priority::yield_policy::Step { p::clock_step(&CORE, s) }
+    pub(crate) fn edit_priority(s: &mut State, a: SeatId, e: &PriorityEdit) -> Result<PriorityEditReceipt, Error> { p::edit_priority(&CORE, s, a, e) }
+    pub(crate) fn manual_active_main(s: &State, a: SeatId) -> bool { p::manual_active_main(&CORE, s, a) }
+    pub(crate) fn priority_status(s: &State, a: SeatId) -> Result<PriorityStatus, Error> { p::priority_status(&CORE, s, a) }
+    pub(crate) fn priority_window_clock(s: &State) -> crate::priority::yield_policy::WindowTime { p::priority_window_clock(&CORE, s) }
+}
+
+pub(crate) mod suspend {
+    use super::FLOWS;
+    use crate::game::{artifacts::{AbilityDefinition, Catalog}, events::{EventError, EventId, Trigger}, state::{ObjectRef, SeatId, State}, wire::Error};
+    pub use np_rules_host_scheduler::facade::suspend::{is_permission, valid_live_count, DECLINE_SLOT};
+    use np_rules_host_scheduler::facade::suspend as s;
+    pub(crate) fn permission<'a>(cat: &'a Catalog, def: &str) -> Option<&'a AbilityDefinition> { s::permission(&FLOWS, cat, def) }
+    pub(crate) fn finish_exile(cat: &Catalog, st: &mut State, a: SeatId, src: ObjectRef, c: EventId) -> Result<(), Error> { s::finish_exile(&FLOWS, cat, st, a, src, c) }
+    pub(crate) fn hand_timing(cat: &Catalog, st: &State, a: SeatId, src: ObjectRef) -> Result<bool, Error> { s::hand_timing(&FLOWS, cat, st, a, src) }
+    pub(crate) fn upkeep_candidates(st: &State, a: SeatId) -> Vec<(ObjectRef, u32)> { s::upkeep_candidates(&FLOWS, st, a) }
+    pub(crate) fn validate_trigger(st: &State, cat: &Catalog, t: &Trigger) -> Result<(), EventError> { s::validate_trigger(&FLOWS, st, cat, t) }
+}
+
+pub(crate) mod stack_exile {
+    use super::FLOWS;
+    use crate::game::{artifacts::{Catalog, Operation}, scheduler::StackEntry, state::State, wire::Error};
+    use np_rules_host_scheduler::facade::stack_exile as se;
+    pub(crate) fn counter_opponents_stack_abilities(s: &mut State, cat: &Catalog, e: &StackEntry) -> Result<bool, Error> { se::counter_opponents_stack_abilities(&FLOWS, s, cat, e) }
+    pub(crate) fn exile_stack_spells(s: &mut State, cat: &Catalog, e: &StackEntry, op: &Operation) -> Result<bool, Error> { se::exile_stack_spells(&FLOWS, s, cat, e, op) }
+}
+
+// --- Pure *Ext trait re-exports (19/26 take no host) ---
+pub(crate) use self::child_cast::{ChildManaExt, ChildSelectionsExt};
+pub(crate) use self::miracle::RevealExt2;
+pub(crate) use self::opening::BottomCohortExt;
+pub(crate) use self::phase_insertion::{BeginningInsertionsExt, ExtraCombatAgendaExt, InsertedPhaseKindExt};
+pub(crate) use self::rule_modes::{IdenticalTriggerOrderExt, MulliganBottomTimingExt, PriorityFenceModeExt, SchedulerRuleModesExt};
+pub(crate) use self::turn_agenda::{BoundarySkipEntryExt, BoundarySkipQueueExt, DelayedCleanupKindTurnAgendaExt, ScheduledEndCleanupQueueExt, TurnAgendaExt, TurnEntryExt};
+pub(crate) use self::types::{PendingKindExt, SchedulerStateExt};
+
+// --- Host-binding *Ext trait wrappers (7/26 bind CORE or FLOWS) ---
+np_rules_host_scheduler::define_scheduler_ext_traits!(CORE, FLOWS, flows_host::work_to_rt);
+
+// --- Public & pub(crate) re-exports preserving the exact runtime surface ---
+pub use departed_turns::{DepartedTurnBoundary, TurnDeparture, has_departed_turn_visit_after};
+pub use opening::{MulliganStatus, OpeningDecisionKind, OpeningDecisionScope, OpeningHandAction, OpeningHandActionKind, OpeningHandReply, mulligan_penalty, mulligan_round, mulligan_status, opening_decision_scope};
+pub use phase_insertion::{ExtraCombatScheduleKind, PhaseBoundary};
+pub(crate) use phase_insertion::{in_inserted_beginning, is_first_combat_phase_of_turn, schedule_extra_combat, should_untap_turn_attackers_at_beginning_combat};
+pub use placement::stack_note;
+pub use policies::{PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus, PriorityWindowOutcome};
+pub(crate) use policies::{ActiveYieldView, active_yield_for_seat, edit_priority, fork_timeline, manual_active_main, priority_auto_pass_empty, priority_status, priority_window_clock};
 pub use replies::is_library_remainder_order;
-mod rule_modes;
-mod stabilization;
-mod stack_exile;
-pub(crate) use stack_exile::{counter_opponents_stack_abilities, exile_stack_spells};
-pub(crate) mod suspend;
-mod siege;
-mod runestone;
-pub(crate) mod dungeon_disclosure;
-mod top_library_cast;
-mod turn;
-mod turn_agenda;
-pub(crate) mod types;
-mod yield_lifetime;
+pub use rule_modes::{IdenticalTriggerOrder, MulliganBottomTiming, SchedulerRuleModes};
+pub use stabilization::{post_resolution_priority_seat, priority_concession_resume_from};
+pub use turn::{active_player, apnap_order, apply_optional_untap_plan, classify_skip_resume, current_turn_entry, extra_turns, last_normal_turn_player, phase_index, resolve_step_skip, scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, turn_start_skip_required, upkeep_completed, validate_optional_untap_sources};
+pub(crate) use turn::{delayed_cleanup_for_token, schedule_extra_turn, schedule_turn_skip};
+pub use turn_agenda::{BoundarySkipEntry, BoundarySkipQueue, DelayedCleanupKind, OptionalUntapPlan, OptionalUntapSource, ScheduledEndCleanupQueue, SkippableBoundary, TurnEntry, TurnEntryId, TurnGrantSource, TurnSkipResumeKind};
+pub use types::{DecisionRole, Direction, LibraryPileReply, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState, StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState};
+pub(crate) use types::{PendingDecision, PendingKind};
 pub use yield_lifetime::PriorityOpportunityFacts;
 pub(crate) use yield_lifetime::LIMIT_SLOTS as YIELD_LIMIT_SLOTS;
-pub(crate) use execution::read_ahead_allows_chapter_trigger;
-pub(crate) use policies::{ActiveYieldView, active_yield_for_seat, priority_auto_pass_empty};
-
-pub use departed_turns::{DepartedTurnBoundary, TurnDeparture, has_departed_turn_visit_after};
-pub use opening::{
-    MulliganStatus, OpeningDecisionKind, OpeningDecisionScope, OpeningHandAction,
-    OpeningHandActionKind, OpeningHandReply, mulligan_penalty, mulligan_round, mulligan_status,
-    opening_decision_scope,
-};
-pub use phase_insertion::{ExtraCombatScheduleKind, PhaseBoundary};
-pub use rule_modes::{IdenticalTriggerOrder, MulliganBottomTiming, SchedulerRuleModes};
-pub(crate) use phase_insertion::{
-    in_inserted_beginning, is_first_combat_phase_of_turn, schedule_extra_combat,
-    should_untap_turn_attackers_at_beginning_combat,
-};
-pub use policies::{
-    PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus,
-    PriorityWindowOutcome,
-};
-pub(crate) use policies::{
-    edit_priority, fork_timeline, manual_active_main, priority_status, priority_window_clock,
-};
-pub use stabilization::{post_resolution_priority_seat, priority_concession_resume_from};
-pub use turn::{
-    active_player, apnap_order, apply_optional_untap_plan, classify_skip_resume,
-    current_turn_entry, extra_turns, last_normal_turn_player, phase_index, resolve_step_skip,
-    scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, turn_start_skip_required,
-    upkeep_completed, validate_optional_untap_sources,
-};
-pub(crate) use turn::{delayed_cleanup_for_token, schedule_extra_turn, schedule_turn_skip};
-pub use turn_agenda::{
-    BoundarySkipEntry, BoundarySkipQueue, DelayedCleanupKind, OptionalUntapPlan,
-    OptionalUntapSource, ScheduledEndCleanupQueue, SkippableBoundary, TurnEntry, TurnEntryId,
-    TurnGrantSource, TurnSkipResumeKind,
-};
-pub use types::{
-    LibraryPileReply,
-    DecisionRole, Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
-    StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
-};
-
-pub(crate) use super::events::TriggerReceiptId;
-use choices::decision_for;
-pub(crate) use choices::{
-    damage_replacement_slot, damage_source_choice_slot, decode_damage_replacement,
-    decode_damage_source_choice, decode_destruction_replacement, decode_optional_effect,
-    destruction_replacement_slot, optional_effect_slot, priority_context,
-};
+pub(crate) use retarget_groups::latest as latest_retarget_groups;
+pub(crate) use stack_exile::{counter_opponents_stack_abilities, exile_stack_spells};
+pub(crate) use choices::{damage_replacement_slot, damage_source_choice_slot, decode_damage_replacement, decode_damage_source_choice, decode_destruction_replacement, decode_optional_effect, destruction_replacement_slot, optional_effect_slot, priority_context};
 pub(crate) use continuation::{expected_source_cost, validate_restored};
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
-pub(crate) use execution::{counter_context_stack, counter_stack, move_spell_by_effect, return_spell_to_hand};
-pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
-use execution::{drive, run_response};
-pub(crate) use placement::{
-    change_single_target, change_stack_targets,
-    ProvisionalCast, begin_cast_placement, copy_stack_item_during_resolution, equivalent_trigger_order,
-    original_source_transform_cause, public_stack_card, trigger_order_previews,
-};
-pub use placement::stack_note;
-use replies::{ReplyCompleteness, validate_reply};
-use std::fmt::Display;
-pub(crate) use types::{PendingDecision, PendingKind};
+pub(crate) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, counter_context_stack, counter_stack, drive_budgeted, move_spell_by_effect, read_ahead_allows_chapter_trigger, return_spell_to_hand};
+pub(crate) use placement::{ProvisionalCast, begin_cast_placement, change_single_target, change_stack_targets, copy_stack_item_during_resolution, equivalent_trigger_order, original_source_transform_cause, public_stack_card, trigger_order_previews};
+pub(crate) use super::events::TriggerReceiptId;
 
 use super::actions;
 use super::artifacts::Catalog;
 use super::events::{self, EventKind};
 use super::state::{SeatId, State};
-use super::wire::{
-    Command, Decision, DecisionId, Error, ErrorCode, Offer, OfferId, PaymentQuoteRequest,
-    Transition,
-};
+use super::wire::{Command, Decision, DecisionId, Error, Offer, OfferId, PaymentQuoteRequest, Transition};
 
-pub(crate) fn initialize(catalog: &Catalog, state: &mut State) -> Result<(), Error> {
-    if state.scheduler.initialized {
-        return validate_restored(catalog, state);
-    }
-    initialize_anchor(state);
-    let hand_size = state.config().opening_hand_size;
-    for seat in apnap_order(state) {
-        draw_opening(
-            catalog,
-            state,
-            seat,
-            hand_size,
-            events::OpeningDrawReason::OpeningHand,
-        )?;
-    }
-    drive(catalog, state, Work::OpenRound)
+// --- Top-level forwarding functions ---
+pub use fc::top::{decision_kind, decision_owner, decision_role, pending_trigger_frames, priority_pass_count, stack};
+pub(crate) use fc::invalid_state;
+pub(crate) use fc::top::{miracle_reveal_source, validate_command_header};
+pub(super) use fc::top::StagedResponse;
+
+pub(crate) fn initialize(cat: &Catalog, s: &mut State) -> Result<(), Error> { fc::top::initialize(&CORE, cat, s) }
+pub(crate) fn initialize_fixture(cat: &Catalog, s: &mut State) -> Result<(), Error> { fc::top::initialize_fixture(&CORE, cat, s) }
+pub fn decision(cat: &Catalog, s: &State) -> Result<Option<Decision>, Error> { fc::top::decision(&CORE, cat, s) }
+pub(crate) fn optional_effect_body<'a>(cat: &'a Catalog, s: &State, seat: SeatId) -> Option<(OfferId, &'a [super::artifacts::Operation])> { fc::top::optional_effect_body(&CORE, cat, s, seat) }
+pub(crate) fn entry_prompt<'a>(cat: &Catalog, s: &'a State, v: SeatId) -> Result<Option<(OfferId, &'a events::ZoneChoice)>, Error> { fc::top::entry_prompt(&CORE, cat, s, v) }
+pub(crate) fn library_prompt(cat: &Catalog, s: &State, v: SeatId) -> Result<Option<(OfferId, np_rules_scheduler_core::host::AuthorizedLibraryPrompt)>, Error> { fc::top::library_prompt(&CORE, cat, s, v) }
+pub(crate) fn tomb_prompt(cat: &Catalog, s: &State, v: SeatId) -> Result<Option<np_rules_scheduler_core::host::TombPrompt>, Error> { fc::top::tomb_prompt(&CORE, cat, s, v) }
+pub(crate) fn private_selection_prompt(cat: &Catalog, s: &State, v: SeatId) -> Result<Option<(OfferId, np_rules_scheduler_core::host::AuthorizedPrivatePrompt)>, Error> { fc::top::private_selection_prompt(&CORE, cat, s, v) }
+pub(crate) fn submit(cat: &Catalog, s: &mut State, cmd: &Command) -> Result<Transition, Error> { fc::top::submit(&CORE, cat, s, cmd) }
+pub(super) fn submit_issued(cat: &Catalog, s: &mut State, cmd: &Command, issued: &Decision) -> Result<Transition, Error> { fc::top::submit_issued(&CORE, cat, s, cmd, issued) }
+pub(super) fn stage_response(cat: &Catalog, s: &mut State, cmd: &Command) -> Result<StagedResponse, Error> { fc::top::stage_response(&CORE, cat, s, cmd) }
+pub(crate) fn quote_payment(cat: &Catalog, s: &State, a: SeatId, req: &PaymentQuoteRequest) -> Result<actions::PaymentQuote, Error> {
+    let q = fc::top::quote_payment(&CORE, cat, s, a, req)?;
+    let updates = q.updates.into_iter().map(|u| actions::QuoteDomainUpdate { slot: u.slot, domain: serde_json::from_value(u.domain).unwrap_or(actions::QuotedSlotDomain::Unchanged) }).collect();
+    Ok(actions::PaymentQuote { next: q.next, can_finish: q.can_finish, price: q.price, updates })
 }
-
-/// A separately selected, checked test fixture starts after its preloaded opening.
-pub(crate) fn initialize_fixture(catalog: &Catalog, state: &mut State) -> Result<(), Error> {
-    if state.scheduler.initialized {
-        return validate_restored(catalog, state);
-    }
-    initialize_anchor(state);
-    drive(catalog, state, Work::BeginTurn { fixture: true })
-}
-
-fn initialize_anchor(state: &mut State) {
-    state.scheduler.turn.active = state.starting_player();
-    state.scheduler.initialized = true;
-}
-
-pub fn decision(catalog: &Catalog, state: &State) -> Result<Option<Decision>, Error> {
-    #[cfg(feature = "native-profile")]
-    let _profile = crate::game::profile::scope("scheduler.decision");
-    state
-        .scheduler
-        .pending
-        .as_ref()
-        .map(|pending| {
-            validate_pending_header(state, pending)?;
-            decision_for(catalog, state, pending)
-        })
-        .transpose()
-}
-
-pub(crate) fn optional_effect_body<'a>(
-    catalog: &'a Catalog,
-    state: &State,
-    seat: SeatId,
-) -> Option<(OfferId, &'a [super::artifacts::Operation])> {
-    let (held, entry) = checked_effect_prompt(state, seat).ok().flatten()?;
-    held.optional_effect_body(catalog, entry)
-        .map(|body| (EFFECT_CHOICE_OFFER, body))
-}
-const EFFECT_CHOICE_OFFER: OfferId = OfferId(0);
-
-/// The authenticated reply consumed by the current Game transaction.
-#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct NativeDecisionReceipt {
-    actor: SeatId,
-    revision: u64,
-    decision: DecisionId,
-    approved_optional: bool,
-    event: Option<events::EventId>,
-    #[serde(skip)]
-    private_objects: Vec<super::state::ObjectRef>,
-    #[serde(skip)]
-    submitted_child_reply: Option<super::wire::Selection>,
-    #[serde(skip)]
-    submitted_child_action: Option<super::wire::Action>,
-}
-
-impl NativeDecisionReceipt {
-    pub(in crate::game) fn matches_child_action(&self, action: &super::wire::Action) -> bool {
-        self.submitted_child_action.as_ref() == Some(action)
-    }
-
-    pub(super) fn seals_child_reply(
-        &self,
-        state: &State,
-        actor: SeatId,
-        slots: &[super::wire::ChoiceSlot],
-        selection: &super::wire::Selection,
-    ) -> bool {
-        if self.actor != actor || self.revision != state.revision()
-            || self.decision.0 != state.scheduler.next_decision || self.decision.0 == 0
-        {
-            return false;
-        }
-        let Some(submitted) = &self.submitted_child_reply else { return false };
-        let projected = submitted.choices.iter()
-            .filter(|choice| slots.iter().any(|slot| slot.id == choice.slot))
-            .collect::<Vec<_>>();
-        projected.len() == selection.choices.len()
-            && projected.into_iter().zip(&selection.choices).all(|(a,b)| a == b)
-    }
-
-    pub(crate) fn actor(&self) -> SeatId {
-        self.actor
-    }
-    pub(crate) fn revision(&self) -> u64 {
-        self.revision
-    }
-    pub(crate) fn decision(&self) -> DecisionId {
-        self.decision
-    }
-
-    pub(crate) fn seal_optional_effect(
-        mut self,
-        state: &mut State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-    ) -> Result<Self, Error> {
-        if !self.approved_optional || !self.can_seal(state, entry, path) {
-            return Err(invalid_state("Optional effect lost its accepted reply"));
-        }
-        self.event = Some(events::emit(
-            state,
-            EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
-                actor: self.actor,
-                decision: self.decision,
-                revision: self.revision,
-                stack: entry.id,
-                path: path.clone(),
-            }),
-        )?);
-        Ok(self)
-    }
-
-    pub(crate) fn seal_repeated_effect_choice(
-        &self, state: &mut State, entry: &StackEntry, path: &super::artifacts::InstructionPath,
-        slot: super::wire::ChoiceSlot, selection: &super::wire::Selection,
-    ) -> Result<(), Error> {
-        if self.approved_optional || !self.can_seal(state, entry, path)
-            || !self.seals_child_reply(state, entry.object.controller, &[slot], selection)
-        {
-            return Err(invalid_state("Repeated effect lost its accepted reply"));
-        }
-        events::emit(state, EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted {
-            actor: self.actor, decision: self.decision, revision: self.revision,
-            stack: entry.id, path: path.clone(),
-        }))?;
-        Ok(())
-    }
-
-    pub(crate) fn validate_optional_effect(
-        &self,
-        state: &State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-    ) -> Result<(), Error> {
-        let receipt = self.committed_reply(state, entry, path);
-        if !self.approved_optional
-            || !matches!(receipt,
-                Some(EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted { actor, decision, revision, stack, path: accepted }))
-                    if (*actor, *decision, *revision, *stack, accepted) == (self.actor, self.decision, self.revision, entry.id, path))
-        {
-            return Err(invalid_state(
-                "Optional continuation differs from its accepted reply",
-            ));
-        }
-        Ok(())
-    }
-
-    fn can_seal(
-        &self,
-        state: &State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-    ) -> bool {
-        self.event.is_none()
-            && self.revision == state.revision()
-            && self.decision.0 == state.scheduler.next_decision
-            && entry.targets_checked
-            && stack(state).last() == Some(entry)
-            && path.root() == entry.instruction
-    }
-
-    fn committed_reply<'a>(
-        &self,
-        state: &'a State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-    ) -> Option<&'a EventKind> {
-        if self.revision > state.revision()
-            || self.decision.0 >= state.scheduler.next_decision
-            || path.root() != entry.instruction
-        {
-            return None;
-        }
-        events::event_at(state, self.event?).map(|row| &row.kind)
-    }
-
-    /// APNAP decline is also a committed choice. Keep the selected identities
-    /// scoped to their pilot using the existing private decision event.
-    pub(crate) fn seal_tomb_reply(
-        self,
-        state: &mut State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-        selected: &[super::state::ObjectRef],
-    ) -> Result<(), Error> {
-        if self.approved_optional || selected.len() > 1
-            || self.private_objects.as_slice() != selected
-            || !self.can_seal(state, entry, path)
-        {
-            return Err(invalid_state("Tomb choice lost its accepted object reply"));
-        }
-        events::emit(state, EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted {
-            actor: self.actor,
-            decision: self.decision,
-            revision: self.revision,
-            stack: entry.id,
-            path: path.clone(),
-            objects: self.private_objects,
-        }))?;
-        Ok(())
-    }
-
-    pub(crate) fn seal_effect_objects(
-        mut self,
-        state: &mut State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-        selected: &[super::state::ObjectRef],
-    ) -> Result<Self, Error> {
-        if self.approved_optional
-            || selected.is_empty()
-            || self.private_objects.as_slice() != selected
-            || !self.can_seal(state, entry, path)
-        {
-            return Err(invalid_state(
-                "Private movement lost its accepted object reply",
-            ));
-        }
-        self.event = Some(events::emit(
-            state,
-            EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted {
-                actor: self.actor,
-                decision: self.decision,
-                revision: self.revision,
-                stack: entry.id,
-                path: path.clone(),
-                objects: std::mem::take(&mut self.private_objects),
-            }),
-        )?);
-        Ok(self)
-    }
-
-    pub(crate) fn committed_effect_objects_event(
-        &self,
-        state: &State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-        selected: &[super::state::ObjectRef],
-    ) -> Result<events::EventId, Error> {
-        let event = self.event.ok_or_else(|| invalid_state("accepted effect has no decision event"))?;
-        // A freshly sealed object decision can bind a movement in the same
-        // command. Restored continuations still require a prior decision.
-        let live = self.decision.0 != 0
-            && self.decision.0 == state.scheduler.next_decision
-            && self.revision == state.revision()
-            && state.scheduler.pending.is_none()
-            && entry.targets_checked
-            && stack(state).last() == Some(entry)
-            && path.root() == entry.instruction
-            && self.matches_child_action(&super::wire::Action::Choose)
-            && events::event_time(state, event).is_some_and(|time| time.revision == self.revision);
-        if live {
-            self.validate_effect_objects_reply(
-                events::event_at(state, event).map(|row| &row.kind), entry, path, selected,
-            )?;
-        } else {
-            self.validate_effect_objects(state, entry, path, selected)?;
-        }
-        Ok(event)
-    }
-
-    pub(crate) fn validate_effect_objects(
-        &self,
-        state: &State,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-        selected: &[super::state::ObjectRef],
-    ) -> Result<(), Error> {
-        self.validate_effect_objects_reply(self.committed_reply(state, entry, path), entry, path, selected)
-    }
-
-    fn validate_effect_objects_reply(
-        &self,
-        reply: Option<&EventKind>,
-        entry: &StackEntry,
-        path: &super::artifacts::InstructionPath,
-        selected: &[super::state::ObjectRef],
-    ) -> Result<(), Error> {
-        if self.approved_optional
-            || selected.is_empty()
-            || !matches!(reply,
-                Some(EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted { actor, decision, revision, stack, path: accepted, objects }))
-                    if (*actor, *decision, *revision, *stack, accepted, objects.as_slice())
-                        == (self.actor, self.decision, self.revision, entry.id, path, selected))
-        {
-            return Err(invalid_state(
-                "Private continuation differs from its accepted object reply",
-            ));
-        }
-        Ok(())
-    }
-}
-
-fn accepted_private_objects(
-    pending: &PendingDecision,
-    offer: &Offer,
-    selection: &super::wire::Selection,
-) -> Vec<super::state::ObjectRef> {
-    if !matches!(pending.kind, PendingKind::Effect(_)) {
-        return Vec::new();
-    }
-    if let Some(remainder) = offer.choices.iter().find(|slot| replies::is_library_remainder_order(&slot.id)) {
-        return [replies::SELECTION_CARDS, remainder.id.as_str()]
-            .into_iter()
-            .filter_map(|slot| selection.choices.iter().find(|input| input.slot == slot))
-            .flat_map(|input| &input.values)
-            .map(|value| match value {
-                super::wire::ChoiceValue::Target {
-                    target: super::wire::Target::Object { object },
-                } => Some(*object),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()
-            .unwrap_or_default();
-    }
-    for slot_id in [
-        replies::SELECTION_CARDS,
-        "reveal_until_graveyard",
-        replies::ALTERNATIVE_DISCARD_QUALIFYING,
-        "encode_cipher",
-    ] {
-        if !offer.choices.iter().any(|slot| slot.id == slot_id) {
-            continue;
-        }
-        if let Some(objects) = selection
-            .choices
-            .iter()
-            .find(|input| input.slot == slot_id && !input.values.is_empty())
-            .and_then(|input| {
-                input
-                    .values
-                    .iter()
-                    .map(|value| match value {
-                        super::wire::ChoiceValue::Target {
-                            target: super::wire::Target::Object { object },
-                        } => Some(*object),
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()
-            })
-        {
-            return objects;
-        }
-    }
-    Vec::new()
-}
-
-pub(crate) fn entry_prompt<'a>(
-    catalog: &Catalog,
-    state: &'a State,
-    viewer: SeatId,
-) -> Result<Option<(OfferId, &'a events::ZoneChoice)>, Error> {
-    let Some(pending) = state
-        .scheduler
-        .pending
-        .as_ref()
-        .filter(|pending| pending.actor == viewer && live(state, viewer))
-    else {
-        return Ok(None);
-    };
-    validate_pending_header(state, pending)?;
-    match &pending.kind {
-        PendingKind::Entry(frame) => frame.authorized_prompt(catalog, state, viewer),
-        PendingKind::Effect(effect) => {
-            let Some(choice) = effect.held_zone_choice().filter(|choice| {
-                !matches!(choice.kind, events::ZoneChoiceKind::CommanderDestination)
-            }) else {
-                return Ok(None);
-            };
-            let entry = stack(state)
-                .last()
-                .ok_or_else(|| invalid_state("Held zone effect has no stack item"))?;
-            if effect.actor() != viewer || choice.actor != viewer {
-                return Err(invalid_state("Held entry effect changed its actor"));
-            }
-            super::effects::validate_continuation(state, catalog, entry, effect)?;
-            Ok(Some((EFFECT_CHOICE_OFFER, choice)))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// One actor-scoped inspection of the exact library request already held.
-pub(crate) fn library_prompt<'a>(
-    catalog: &Catalog,
-    state: &'a State,
-    viewer: SeatId,
-) -> Result<Option<(OfferId, super::effects::AuthorizedLibraryPrompt<'a>)>, Error> {
-    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
-        return Ok(None);
-    };
-    Ok(continuation
-        .authorized_library_prompt(state, catalog, entry, viewer)?
-        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
-}
-
-pub(crate) fn tomb_prompt(
-    catalog: &Catalog,
-    state: &State,
-    viewer: SeatId,
-) -> Result<Option<super::effects::tomb::TombPrompt>, Error> {
-    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
-        return Ok(None);
-    };
-    let Some(prompt) = continuation.tomb_prompt() else { return Ok(None); };
-    super::effects::validate_continuation(state, catalog, entry, continuation)?;
-    Ok(Some(prompt))
-}
-
-pub(crate) fn private_selection_prompt(
-    catalog: &Catalog,
-    state: &State,
-    viewer: SeatId,
-) -> Result<Option<(OfferId, super::effects::AuthorizedPrivatePrompt)>, Error> {
-    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
-        return Ok(None);
-    };
-    Ok(continuation
-        .authorized_private_prompt(state, catalog, entry, viewer)?
-        .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
-}
-
-fn checked_effect_prompt(
-    state: &State,
-    viewer: SeatId,
-) -> Result<Option<(&super::effects::EffectContinuation, &StackEntry)>, Error> {
-    let Some(pending) = state
-        .scheduler
-        .pending
-        .as_ref()
-        .filter(|pending| pending.actor == viewer && live(state, viewer))
-    else {
-        return Ok(None);
-    };
-    let PendingKind::Effect(continuation) = &pending.kind else {
-        return Ok(None);
-    };
-    if continuation.actor() != viewer {
-        return Err(invalid_state("Pending effect changed its responding actor"));
-    }
-    validate_pending_header(state, pending)?;
-    let entry = stack(state)
-        .last()
-        .ok_or_else(|| invalid_state("Held effect request has no active stack entry"))?;
-    Ok(Some((continuation, entry)))
-}
-
-pub fn decision_kind(state: &State) -> Option<super::wire::DecisionKind> {
-    state
-        .scheduler
-        .pending
-        .as_ref()
-        .map(|pending| pending.kind.decision_kind())
-}
-pub fn decision_owner(state: &State) -> Option<SeatId> {
-    state
-        .scheduler
-        .pending
-        .as_ref()
-        .map(|pending| pending.actor)
-}
-
-pub fn decision_role(state: &State, viewer: SeatId) -> Result<Option<DecisionRole>, Error> {
-    let Some(pending) = state.scheduler.pending.as_ref().filter(|pending| pending.actor == viewer && live(state, viewer)) else {
-        return Ok(None);
-    };
-    validate_pending_header(state, pending)?;
-    Ok(Some(pending.kind.decision_role()))
-}
-
-pub fn priority_pass_count(state: &State) -> usize {
-    state.scheduler.passes.len()
-}
-
-/// Waiting batch rows that have been transferred into a held stack-placement
-/// decision and are still dependent on current/departure occurrence facts.
-pub fn pending_trigger_frames(state: &State) -> impl Iterator<Item = &events::Trigger> {
-    let (first, remaining) = match state
-        .scheduler
-        .pending
-        .as_ref()
-        .map(|pending| &pending.kind)
-    {
-        Some(PendingKind::TriggerTarget {
-            trigger, remaining, ..
-        }) => (Some(trigger.as_ref()), remaining.as_slice()),
-        Some(PendingKind::TriggerOrder { request, .. }) => (None, request.triggers.as_slice()),
-        _ => (None, &[][..]),
-    };
-    first.into_iter().chain(remaining)
-}
-pub(crate) fn miracle_reveal_source(state: &State, viewer: SeatId) -> Option<crate::game::state::ObjectRef> {
-    let pending = state.scheduler.pending.as_ref().filter(|pending| pending.actor == viewer)?;
-    match &pending.kind {
-        PendingKind::MiracleReveal(frame) => Some(frame.request.source()),
-        PendingKind::Effect(effect) => effect.miracle_reveal_source(),
-        _ => None,
-    }
-}
-
-pub fn stack(state: &State) -> &[StackEntry] {
-    &state.scheduler.stack
-}
-
-pub(crate) fn validate_command_header(state: &State, command: &Command) -> Result<(), Error> {
-    authorize_header(
-        state,
-        command.pilot,
-        command.expected_revision,
-        command.decision_id,
-    )
-    .map(|_| ())
-}
-
-fn authorize_header(
-    state: &State,
-    actor: SeatId,
-    expected_revision: u64,
-    decision_id: DecisionId,
-) -> Result<&PendingDecision, Error> {
-    if state.result().is_some() {
-        return Err(Error::new(ErrorCode::TerminalGame, "Game has ended"));
-    }
-    if expected_revision != state.revision() {
-        return Err(Error::new(
-            ErrorCode::StaleRevision,
-            "Command revision changed",
-        ));
-    }
-    let pending = state
-        .scheduler
-        .pending
-        .as_ref()
-        .ok_or_else(|| Error::new(ErrorCode::StaleDecision, "No decision is pending"))?;
-    validate_pending_header(state, pending)?;
-    if decision_id != pending.id {
-        return Err(Error::new(
-            ErrorCode::StaleDecision,
-            "Decision is no longer pending",
-        ));
-    }
-    if actor != pending.actor {
-        return Err(Error::new(
-            ErrorCode::ForeignPilot,
-            "Decision belongs to another pilot",
-        ));
-    }
-    Ok(pending)
-}
-
-fn authorize_offer(
-    catalog: &Catalog,
-    state: &State,
-    pending: &PendingDecision,
-    id: OfferId,
-) -> Result<Offer, Error> {
-    decision_for(catalog, state, pending)?
-        .offers
-        .into_iter()
-        .find(|offer| offer.id == id)
-        .ok_or_else(|| Error::new(ErrorCode::UnknownOffer, "Offer is no longer available"))
-}
-
-pub(crate) fn quote_payment(
-    catalog: &Catalog,
-    state: &State,
-    actor: SeatId,
-    request: &PaymentQuoteRequest,
-) -> Result<actions::PaymentQuote, Error> {
-    let pending = authorize_header(state, actor, request.expected_revision, request.decision_id)?;
-    if catalog.schema_version() >= 6
-        && let PendingKind::TriggerTarget { trigger, .. } = &pending.kind
-    {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        if !trigger.reflexive_body.is_empty() {
-            let (_, r_targets, r_groups) =
-                crate::game::effects::reflexive_trigger_parts(&trigger.reflexive_body);
-            return actions::quote_reflexive_trigger_targets(
-                state,
-                catalog,
-                trigger,
-                r_targets,
-                r_groups,
-                &request.prefix,
-            );
-        }
-        let ability = placement::trigger_ability(catalog, trigger)?;
-        return actions::quote_trigger_targets(state, catalog, trigger, ability, &request.prefix);
-    }
-    if let PendingKind::TopLibraryCast(window) = &pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        return top_library_cast::quote_payment(state, catalog, window, &offer, &request.prefix);
-    }
-    if let PendingKind::Runestone(window) = &pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        return runestone::quote_payment(state, catalog, window, &offer, &request.prefix);
-    }
-    if let PendingKind::MiracleCast { parent } = pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
-            return Err(payment_quote_unavailable());
-        }
-        return miracle::quote(state, catalog, parent, actor, &request.prefix);
-    }
-    if let PendingKind::CascadeCast { parent, scan } = pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
-            return Err(payment_quote_unavailable());
-        }
-        return cascade::payment_quote(state, catalog, parent, scan, actor, &request.prefix);
-    }
-    if let PendingKind::SiegeDefeat(decision) = &pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
-            return Err(payment_quote_unavailable());
-        }
-        return siege::payment_quote(state, catalog, decision, actor, &request.prefix);
-    }
-    if let PendingKind::SuspendCast { parent } = pending.kind {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
-            return Err(payment_quote_unavailable());
-        }
-        return suspend::payment_quote(state, catalog, parent, actor, &request.prefix);
-    }
-    if let PendingKind::Effect(effect) = &pending.kind
-        && let Some(bounded) = effect.bounded_hand_cast_request()
-    {
-        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-        let super::wire::Action::Cast { source, .. } = offer.action else {
-            return Err(payment_quote_unavailable());
-        };
-        let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
-        validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-        return child_cast::quote_declared(
-            state, catalog, entry, bounded.child_request(source)?, &request.prefix,
-        );
-    }
-    let resolution = match &pending.kind {
-        PendingKind::Priority => None,
-        PendingKind::Effect(effect) => {
-            let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
-            if effect.pending_child_cast_offers(state, catalog, entry)?
-                .iter().any(|offer| offer.id == request.offer_id)
-            {
-                let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-                validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-                return effect.quote_pending_child_cast(state, catalog, entry, &offer, &request.prefix);
-            }
-            let payment = effect
-                .resolution_mana_request()
-                .filter(|payment| payment.payer == actor)
-                .ok_or_else(payment_quote_unavailable)?;
-            let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
-            super::effects::validate_continuation(state, catalog, entry, effect)?;
-            Some(payment)
-        }
-        _ => return Err(payment_quote_unavailable()),
-    };
-    let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
-    validate_reply(catalog, &offer, &request.prefix, ReplyCompleteness::Prefix)?;
-    if let Some(payment) = resolution {
-        return actions::resolution_mana_quote(state, catalog, payment, &request.prefix);
-    }
-    actions::quote_payment(
-        state,
-        catalog,
-        &actor,
-        priority_context(state, actor),
-        &offer,
-        &request.prefix,
-    )
-}
-
-fn payment_quote_unavailable() -> Error {
-    Error::new(
-        ErrorCode::IllegalAction,
-        "Payment quote requires a live priority offer",
-    )
-}
-pub(crate) fn submit(
-    catalog: &Catalog,
-    state: &mut State,
-    command: &Command,
-) -> Result<Transition, Error> {
-    submit_at_pending_decision(catalog, state, command, None)
-}
-
-/// Reuses the decision made by Game inside this same exclusive pilot call.
-/// The caller must hold the original issuance across read-only advice and
-/// policy selection and pass it directly into the existing transaction.
-pub(super) fn submit_issued(
-    catalog: &Catalog,
-    state: &mut State,
-    command: &Command,
-    issued: &Decision,
-) -> Result<Transition, Error> {
-    submit_at_pending_decision(catalog, state, command, Some(issued))
-}
-
-pub(super) struct StagedResponse {
-    pub(super) work: Work,
-    pub(super) revision: u64,
-    pub(super) event_cursor: events::EventId,
-}
-
-pub(super) fn stage_response(
-    catalog: &Catalog,
-    state: &mut State,
-    command: &Command,
-) -> Result<StagedResponse, Error> {
-    stage_response_at_pending_decision(catalog, state, command, None)
-}
-
-fn submit_at_pending_decision(
-    catalog: &Catalog,
-    state: &mut State,
-    command: &Command,
-    issued: Option<&Decision>,
-) -> Result<Transition, Error> {
-    let staged = stage_response_at_pending_decision(catalog, state, command, issued)?;
-    drive(catalog, state, staged.work)?;
-    Ok(Transition {
-        revision: staged.revision,
-        events: events::events_after(state, staged.event_cursor).to_vec(),
-    })
-}
-
-fn stage_response_at_pending_decision(
-    catalog: &Catalog,
-    state: &mut State,
-    command: &Command,
-    issued: Option<&Decision>,
-) -> Result<StagedResponse, Error> {
-    #[cfg(feature = "native-profile")]
-    let _profile = crate::game::profile::scope("scheduler.submit");
-    let pending = authorize_header(
-        state,
-        command.pilot,
-        command.expected_revision,
-        command.decision_id,
-    )?;
-    let fresh;
-    let issued = if let Some(issued) = issued {
-        #[cfg(feature = "native-profile")]
-        let _profile = crate::game::profile::scope("scheduler.validate_issued");
-        if issued.id != pending.id
-            || issued.actor != pending.actor
-            || issued.revision != state.revision()
-            || issued.kind != pending.kind.decision_kind()
-        {
-            return Err(invalid_state(
-                "Trusted issuance differs from the pending decision",
-            ));
-        }
-        issued
-    } else {
-        fresh = decision_for(catalog, state, pending)?;
-        &fresh
-    };
-    let offer = issued
-        .offers
-        .iter()
-        .find(|offer| offer.id == command.offer_id)
-        .ok_or_else(|| Error::new(ErrorCode::UnknownOffer, "Offer is no longer available"))?;
-    validate_reply(catalog, offer, &command.selection, ReplyCompleteness::Complete)?;
-    let event_cursor = events::tail(state);
-    let revision = state.advance_revision()?;
-    let pending = state
-        .scheduler
-        .pending
-        .take()
-        .ok_or_else(|| invalid_state("Decision vanished after authorization"))?;
-    let grant = NativeDecisionReceipt {
-        actor: pending.actor,
-        decision: pending.id,
-        revision,
-        approved_optional: matches!(pending.kind, PendingKind::Effect(_))
-            && offer
-                .choices
-                .iter()
-                .any(|slot| slot.id == choices::OPTIONAL_EFFECT_SLOT)
-            && matches!(
-                choices::decode_optional_effect(&command.selection),
-                Ok(super::effects::OptionalAnswer::Apply)
-            ),
-        event: None,
-        private_objects: accepted_private_objects(&pending, offer, &command.selection),
-        submitted_child_reply: Some(command.selection.clone()),
-        submitted_child_action: Some(offer.action.clone()),
-    };
-    let work = run_response(
-        catalog,
-        state,
-        pending,
-        offer,
-        &issued.offers,
-        &command.selection,
-        grant,
-    )?;
-    Ok(StagedResponse {
-        work,
-        revision,
-        event_cursor,
-    })
-}
-
-fn validate_pending_header(state: &State, pending: &PendingDecision) -> Result<(), Error> {
-    if pending.id.0 == 0
-        || pending.id.0 != state.scheduler.next_decision
-        || !live(state, pending.actor)
-    {
-        return Err(invalid_state("Invalid saved decision identity"));
-    }
-    // M1.0 issued one decision at revision zero, then one after each
-    // accepted nonterminal transition. Its saved decision ID binds the
-    // revision even though that format did not store a separate stamp.
-    let issued_revision = pending
-        .issued_revision
-        .or_else(|| pending.id.0.checked_sub(1));
-    if issued_revision != Some(state.revision()) {
-        return Err(invalid_state(
-            "Pending decision belongs to another revision",
-        ));
-    }
-    Ok(())
-}
-
-fn issue(state: &mut State, actor: SeatId, kind: PendingKind) -> Result<(), Error> {
-    if state.scheduler.pending.is_some() || state.result().is_some() || !live(state, actor) {
-        return Err(invalid_state("Cannot issue this decision to the pilot"));
-    }
-    let counter = increment(state.scheduler.next_decision, "Decision ID exhausted")?;
-    state.scheduler.next_decision = counter;
-    state.scheduler.pending = Some(PendingDecision {
-        id: DecisionId(counter),
-        issued_revision: Some(state.revision()),
-        priority_grant: None,
-        actor,
-        kind,
-    });
-    Ok(())
-}
-
-fn live(state: &State, seat: SeatId) -> bool {
-    state.player(seat).is_ok_and(|player| player.in_game)
-}
-
-fn increment(counter: u64, label: &str) -> Result<u64, Error> {
-    counter.checked_add(1).ok_or_else(|| invalid_state(label))
-}
-
-fn record(state: &mut State, kind: SchedulerEvent) -> Result<(), Error> {
-    events::emit(state, EventKind::Scheduler(kind))?;
-    Ok(())
-}
-
-fn draw_opening(
-    catalog: &Catalog,
-    state: &mut State,
-    seat: SeatId,
-    count: usize,
-    reason: events::OpeningDrawReason,
-) -> Result<(), Error> {
-    if catalog.schema_version() < 6 {
-        return draw(catalog, state, seat, count, events::DrawMode::Opening);
-    }
-    for _ in 0..count {
-        if events::commit_opening_draw(state, catalog, seat, reason)? == events::DrawResult::Empty {
-            break;
-        }
-    }
-    Ok(())
-}
-
-fn draw(
-    catalog: &Catalog,
-    state: &mut State,
-    seat: SeatId,
-    count: usize,
-    mode: events::DrawMode,
-) -> Result<(), Error> {
-    for _ in state.draw(seat, count)? {
-        events::publish_committed_draw(state, catalog, seat, mode)?;
-    }
-    Ok(())
-}
-fn invalid_state(error: impl Display) -> Error {
-    Error::new(ErrorCode::InvalidState, error.to_string())
+pub(crate) fn draw_opening(cat: &Catalog, s: &mut State, seat: SeatId, count: usize, reason: events::OpeningDrawReason) -> Result<(), Error> {
+    use np_rules_scheduler_core::host::OpeningDrawReason as R;
+    let r = match reason { events::OpeningDrawReason::OpeningHand => R::OpeningHand, events::OpeningDrawReason::Mulligan => R::Mulligan, events::OpeningDrawReason::HandExileRedraw(ev) => R::HandExileRedraw(ev) };
+    fc::top::draw_opening(&CORE, cat, s, seat, count, r)
 }
 
 #[cfg(test)]
 mod tomb_resolution_tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::artifacts::{
         AbilityKind, CardDefinition, CardType, ManaCost, fixture_ability,
@@ -1108,7 +261,7 @@ mod tomb_resolution_tests {
             event: None, approved_optional: false, private_objects: selected,
             submitted_child_reply: None, submitted_child_action: None,
         };
-        effects::resume_instruction(state, catalog, entry, decision.continuation.clone(), &selection, grant)
+        effects::resume_instruction(state, catalog, entry, decision.continuation.clone(), &selection, &grant)
     }
 
     #[test]

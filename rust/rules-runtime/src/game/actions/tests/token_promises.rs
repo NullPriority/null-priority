@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::scheduler::Step;
 use super::*;
 use crate::game::artifacts::cost::{GiftCostSpec, GiftKind};

@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::{
     A, AbilityKind, Action, ActivationResult, ActivationSpec, Arc, B, BOLT, CLAW, COUNTERSPELL,
     CardType, CastPermission, ChoiceValue, Command, ELVES, FOREST, Game, ISAMARU, MOUNTAIN,

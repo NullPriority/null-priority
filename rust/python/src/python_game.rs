@@ -3,7 +3,9 @@
 use _np_rules_native::game::artifacts::{ArtifactError, CapabilityProfile};
 use _np_rules_native::game::authority::Capabilities;
 use _np_rules_native::game::scheduler::{self, PriorityEdit};
-use _np_rules_native::game::state::{DeckSetup, RegisteredMatchSetup, SeatId, Snapshot};
+use _np_rules_native::game::state::{
+    DeckSetup, RegisteredMatchSetup, SeatId, Snapshot, StatePureExt as _,
+};
 use _np_rules_native::game::view::motion_projection::{self, VisibleBoundary};
 use _np_rules_native::game::view::{Observation, browser};
 use _np_rules_native::game::wire::{Command, Error, ErrorCode, Viewer};

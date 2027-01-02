@@ -3,6 +3,8 @@
 //!
 //! Extracted verbatim from `lowering/w8_cost_addons.rs`.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

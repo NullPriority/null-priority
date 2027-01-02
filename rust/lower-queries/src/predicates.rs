@@ -1,5 +1,7 @@
 //! Normalize checked `ObjectQuerySpec` payloads into `np_card_program::artifacts::ObjectPredicate`.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod public_state;
 
 pub mod apply_if_target;

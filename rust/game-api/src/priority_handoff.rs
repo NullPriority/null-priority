@@ -24,6 +24,18 @@ pub struct StagedPriorityHandoff {
     pub(crate) live_events: Vec<ObservationEvent>,
 }
 
+impl null_priority_native_record::PriorityHandoffCommit for StagedPriorityHandoff {
+    fn checkpoint(&self) -> &EncodedCheckpoint {
+        &self.checkpoint
+    }
+    fn event_suffix(&self) -> &[u8] {
+        &self.event_suffix
+    }
+    fn opportunity_suffix(&self) -> &[u8] {
+        &self.opportunity_suffix
+    }
+}
+
 type Fields = BTreeMap<String, Box<RawValue>>;
 
 impl PreparedPriorityPass {

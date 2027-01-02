@@ -1586,4 +1586,5 @@ pub fn validate_definition_shape(card: &CardDefinition, schema_version: u16) -> 
 }
 
 /// Pure shape queries shared with runtime admission consumers.
-pub use super::validation::{opponent_attachment_activation, opponent_attachment_target, validate_saga_final_chapter};
+pub use np_program_ir::artifacts::{opponent_attachment_activation, opponent_attachment_target};
+pub use super::validation::validate_saga_final_chapter;

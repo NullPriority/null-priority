@@ -1954,7 +1954,7 @@ fn collect_snapshot_special_state(
     Vec<String>,
     Vec<String>,
 ) {
-    let players_len = state.players().len();
+    let players_len = state.players.len();
     let mut special = SnapshotSpecialState::default();
     let mut coverage = catalog.map(|_| SchemaV6CoverageSummary::default());
     let mut ref_violations = Vec::new();
@@ -2003,7 +2003,7 @@ fn collect_snapshot_special_state(
         if card.phased_out {
             special.phased_out_objects += 1;
         }
-        if card.transformed_timestamp().is_some() {
+        if card.transformed_timestamp.is_some() {
             special.transformed_objects += 1;
         }
 
@@ -2018,7 +2018,7 @@ fn collect_snapshot_special_state(
             cov.record_card(def, 1);
         }
 
-        let has_world_stamp = card.world_supertype_timestamp().is_some();
+        let has_world_stamp = card.world_supertype_timestamp.is_some();
         let is_world = has_world_stamp || def_opt.is_some_and(|def| def.world);
         if has_world_stamp {
             special.world_objects += 1;
@@ -2046,7 +2046,7 @@ fn collect_snapshot_special_state(
             special.siege_mode_objects += 1;
         }
 
-        if let Some(final_chapter) = card.saga_final_chapter() {
+        if let Some(final_chapter) = card.saga_final_chapter {
             special.saga_final_chapter_objects += 1;
             if final_chapter == 0 {
                 ref_violations.push(format!(
@@ -3902,7 +3902,7 @@ fn duel(arguments: impl Iterator<Item = String>) -> Result<ExitCode, String> {
         &json!({
             "status": if ok { "duel_completed" } else { "duel_incomplete" },
             "catalog_fingerprint": catalog.fingerprint(),
-            "seats": final_snap.state().players().len(),
+            "seats": final_snap.state().players.len(),
             "seed": seed,
             "policy": policy_version.id(),
             "policy_seed": policy_seed,
@@ -3996,7 +3996,7 @@ fn inspect_save(arguments: impl Iterator<Item = String>) -> Result<ExitCode, Str
     let anchor = snapshot.timeline_anchor();
     let state = snapshot.state();
     let config = state.config();
-    let players = state.players();
+    let players = &state.players;
 
     let mut integrity_checks = Vec::new();
     integrity_checks.push(VerificationCheck {

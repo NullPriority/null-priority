@@ -1,4 +1,4 @@
-﻿//! PyO3 bindings for wire serialization, canonicalization, protection, fragments, and prefiltering.
+//! PyO3 bindings for wire serialization, canonicalization, protection, fragments, and prefiltering.
 
 #![recursion_limit = "256"]
 

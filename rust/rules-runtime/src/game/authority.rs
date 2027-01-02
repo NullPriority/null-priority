@@ -198,6 +198,7 @@ fn unauthorized() -> Error {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::wire::{Action, DecisionKind, Offer};
 

@@ -1,4 +1,4 @@
-﻿//! Extracted `np-py-turns-misc` PyO3 binding crate from `np-python`.
+//! Extracted `np-py-turns-misc` PyO3 binding crate from `np-python`.
 
 #![allow(unused_imports)]
 

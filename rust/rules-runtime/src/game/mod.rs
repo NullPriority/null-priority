@@ -1,13 +1,16 @@
 //! One authoritative game shared by the standalone runner and host adapters.
 
+#[allow(unused_imports)]
+use crate::game::ext_prelude::*;
+
 pub mod actions;
 pub mod artifacts;
 pub mod attachments;
 pub mod authority;
 pub mod combat;
-pub mod diff_runner;
 pub mod driver;
 pub mod effects;
+pub(crate) mod ext_prelude;
 pub mod events;
 pub mod layers;
 pub mod pilot;
@@ -163,7 +166,7 @@ impl Game {
         modes: rules_profile::VerifiedStockRuleModes,
     ) -> Result<Self, Error> {
         let profile = rules_profile::RulesProfile::for_verified_stock(modes);
-        let state = State::from_verified_stock_priority(&catalog, candidate, profile, origin)?;
+        let state = <State as state::StateLegacyExt>::from_verified_stock_priority(&catalog, candidate, profile, origin)?;
         scheduler::validate_restored(&catalog, &state)?;
         Ok(Self { catalog, state })
     }

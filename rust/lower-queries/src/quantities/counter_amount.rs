@@ -61,6 +61,8 @@
 //!
 //! Zero card-name dispatch, zero silent fallbacks, zero modifications to other files.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

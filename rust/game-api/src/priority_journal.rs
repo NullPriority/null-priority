@@ -43,6 +43,21 @@ pub struct StagedPriorityJournals {
     pub(crate) next_state_hash: String,
 }
 
+impl null_priority_native_record::PriorityJournalsCommit for StagedPriorityJournals {
+    fn prior_state_hash(&self) -> &str {
+        &self.prior_state_hash
+    }
+    fn next_state_hash(&self) -> &str {
+        &self.next_state_hash
+    }
+    fn command_suffix(&self) -> &[u8] {
+        &self.command_suffix
+    }
+    fn decision_suffix(&self) -> &[u8] {
+        &self.decision_suffix
+    }
+}
+
 impl PreparedPriorityPass {
     /// Build the command that replays this handoff and the corresponding
     /// pilot decision audit. The completed handoff owner has verified that

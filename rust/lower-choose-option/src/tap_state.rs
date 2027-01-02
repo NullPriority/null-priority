@@ -1,0 +1,96 @@
+//! Optional tap-state choices bound to one fixed battlefield target group member.
+
+use super::{ChooseOptionHooks, LoweringContext, LoweringResult, Operation, RecipientRef, TargetRequirement, err};
+use np_lower_targets::targets::is_permanent_target_list;
+use serde_json::{Map, Value, json};
+
+pub fn has_distinct_pair(ability: &np_lowering_input::input::AbilityIR) -> bool {
+    ability.event == "resolve" && ability.active_zone == "stack" && ability.modes.is_empty()
+        && (matches!(ability.effects.as_slice(), [first, second] if first["op"] == "choose_option"
+            && second["op"] == "choose_option") || matches!(ability.effects.as_slice(), [first, second, cipher]
+                if first["op"] == "choose_option" && second["op"] == "choose_option"
+                    && *cipher == json!({"op":"encode_cipher"})))
+        && ability.effects[..2].iter().all(|operation| {
+            operation["target"].as_str().is_some_and(|reference| reference.starts_with("$target_group."))
+                && operation.pointer("/then_by_choice/tap").is_some()
+                && operation.pointer("/then_by_choice/untap").is_some()
+        })
+}
+
+pub fn lower_pair_group(
+    ctx: &LoweringContext<'_>,
+    schema: &Value,
+) -> LoweringResult<Vec<np_card_program::artifacts::TargetGroup>> {
+    use np_card_program::artifacts::action_targets::TargetCount;
+    let mut groups = np_lower_targets::targets::lower_target_groups(ctx, schema)?;
+    for group in &mut groups {
+        if group.count == (TargetCount::Range { minimum: 1, maximum: 1 }) {
+            group.count = TargetCount::Fixed(1);
+        }
+    }
+    if groups != np_card_program::artifacts::TargetGroup::distinct_permanent_pair() {
+        return Err(err("Paired tap-state choices require two distinct permanent targets"));
+    }
+    Ok(groups)
+}
+
+pub fn lower_pair_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    groups: &[np_card_program::artifacts::TargetGroup],
+    hooks: &ChooseOptionHooks,
+) -> LoweringResult<Operation> {
+    use np_card_program::artifacts::TargetGroup;
+    if groups != TargetGroup::distinct_permanent_pair() {
+        return Err(err("Paired tap-state choices lost their distinct roles"));
+    }
+    let requirements = groups.iter().map(|group| group.requirement.clone()).collect::<Vec<_>>();
+    let reference = map.get("target").and_then(Value::as_str)
+        .ok_or_else(|| err("Missing paired tap-state target"))?;
+    let operation = lower_grouped_choice(ctx, map, &requirements, reference, hooks)?;
+    if !matches!(&operation, Operation::ChooseOption { target: Some(slot), .. }
+        if Some(usize::from(*slot)) == ctx.current_instruction_index)
+    {
+        return Err(err("Each tap-state choice must resolve its own target in printed order"));
+    }
+    Ok(operation)
+}
+
+pub fn lower_grouped_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    reference: &str,
+    hooks: &ChooseOptionHooks,
+) -> LoweringResult<Operation> {
+    let invalid = || err("Grouped tap-state choice must preserve its target, three choices and controller");
+    if ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "resolve"
+            && ability.active_zone == "stack" && ability.modes.is_empty())
+        || !["permanent.tap_state.optional_choice", "permanent.tap.effect",
+             "permanent.untap.effect", "target.revalidate_resolution"]
+            .iter().all(|capability| ctx.has_capability(capability))
+        || json!({
+            "op":"choose_option", "player":"$controller",
+            "prompt":"Tap, untap, or leave the target unchanged.", "target":reference,
+            "options":[{"id":"tap","label":"Tap"},{"id":"untap","label":"Untap"},
+                       {"id":"decline","label":"Leave unchanged"}],
+            "then_by_choice":{"tap":[{"op":"tap","card":reference}],
+                              "untap":[{"op":"untap","card":reference}],"decline":[]}
+        }).as_object() != Some(map)
+    {
+        return Err(invalid());
+    }
+    let target = (hooks.resolve_target_group_slot_ref)(ctx, reference, targets)?;
+    if !targets.get(usize::from(target))
+        .is_some_and(|requirement| is_permanent_target_list(std::slice::from_ref(requirement)))
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::ChooseOption {
+        player: RecipientRef::Controller,
+        target: Some(target),
+        options: vec![vec![Operation::TapTarget { target }],
+                      vec![Operation::UntapTarget { target }], vec![]],
+    })
+}

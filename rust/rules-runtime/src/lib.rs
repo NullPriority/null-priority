@@ -65,7 +65,5 @@ pub use np_rule_kernel::{
 
 pub use np_mana::{mana_search, mana_solver, ordered_mana, triggered_mana_variants};
 
-pub mod python_effective_card_cache;
-
 #[cfg(feature = "native-game")]
 pub mod game;

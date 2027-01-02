@@ -1,4 +1,4 @@
-﻿//! Extracted PyO3 binding crate (`np-py-scalars-targets`).
+//! Extracted PyO3 binding crate (`np-py-scalars-targets`).
 
 use pyo3::prelude::*;
 

@@ -1,4 +1,4 @@
-﻿//! Zone, graveyard, death, exile, and reanimation PyO3 bindings extracted from `np-python`.
+//! Zone, graveyard, death, exile, and reanimation PyO3 bindings extracted from `np-python`.
 
 use pyo3::prelude::*;
 

@@ -25,6 +25,8 @@
 //!   - Crew threshold & ability header verification aligned with `lowering::activations`
 //!     (`ability.activated.crew.v1`, CR 702.122).
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod siege;
 use std::collections::BTreeSet;
 

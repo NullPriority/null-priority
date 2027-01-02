@@ -85,7 +85,7 @@ fn two_face_record(
                 let mut actual = BTreeSet::new();
                 crate::lowering::keyword_dispatch::reconcile(
                     &record, program, "Left Door", face, std::slice::from_ref(rule),
-                    &[], expected, &mut actual,
+                    &[], expected, &mut actual, &crate::lowering::keyword_dispatch_hooks(),
                 );
                 actual
             };

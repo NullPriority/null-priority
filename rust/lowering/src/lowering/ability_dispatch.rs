@@ -24,6 +24,8 @@ use super::{
     try_lower_decayed_static_keyword, untap_and_modify_creatures, untap_and_modify_target_schema,
     validate_modal_ability_branch_exclusivity, verified_cycling_shadow,
 };
+#[allow(unused_imports)]
+use np_card_program::{OperationValidateExt, TokenValidateExt};
 use np_card_program::artifacts::cost::ConspireCostSpec;
 use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, AuraEnchant, CardLayout, CardType,
@@ -1711,7 +1713,13 @@ fn lower_single_ability_body<'a>(
     // and Job Select). Registers any derived token definitions into `derivatives`.
     if matches!(kind, AbilityKind::Triggered { .. }) {
         if let Some((attach_targets, attach_ops)) =
-            attachments::lower_attachment_trigger_with_derivatives(&ctx, ability, derivatives)?
+            attachments::lower_attachment_trigger_with_derivatives(
+                &ctx,
+                ability,
+                derivatives,
+                crate::lowering::tokens::lower_fixed_token,
+                crate::lowering::tokens::register_token,
+            )?
         {
             if !v6
                 && matches!(

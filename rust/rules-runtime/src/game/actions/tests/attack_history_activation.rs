@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::artifacts::{Keyword, fixture_ability, quantity::PublicCondition};
 use crate::game::combat::declaration_slot_id;

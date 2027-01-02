@@ -1,5 +1,7 @@
 //! Lower closed target domains, grouped target roles, and modal branches.
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 pub mod multiplicity;
 
 pub mod predicates;

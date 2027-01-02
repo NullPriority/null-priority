@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::artifacts::instruction::TokenCopyBatchSubjects;
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
@@ -938,7 +939,7 @@ fn qualified_controllers_create_once_before_the_shared_destruction() {
         unreachable!()
     };
     predicate.types_any.pop();
-    assert!(crate::game::effects::admission::admit_ability_body(&catalog, &mismatched, None).is_err());
+    assert!(np_rules_effects_core::admission::admit_ability_body(&catalog, &mismatched, None).is_err());
 
     let mut game = Game::from_checked_fixture(
         Arc::clone(&catalog),

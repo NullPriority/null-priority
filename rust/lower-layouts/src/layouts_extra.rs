@@ -108,6 +108,8 @@
 //!   - `Card.flipped: bool` (battlefield-only; cleared on leaving battlefield; copied per CR 707.2)
 //!   - `Operation::FlipSource` + Layer 1a flipped-face characteristic swap in `layers/facts.rs`
 
+use np_card_program::artifacts::entry::EntryRuleExt;
+use np_card_program::OperationValidateExt;
 pub mod preparation;
 pub mod type_lines;
 use np_lowering_input::context::{

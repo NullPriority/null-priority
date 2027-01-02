@@ -1,5 +1,6 @@
 //! Real developer-pack M2.1 interaction witnesses.
 
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::Game;
 use crate::game::artifacts::{CardId, CardType, Catalog, Keyword, Operation, RecipientRef};
 use crate::game::events::{self, DamageTarget, EventKind};

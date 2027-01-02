@@ -1,0 +1,38 @@
+[package]
+name = "np-rules-diff-runner"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["native-game"]
+native-game = [
+    "dep:np-game-catalog",
+    "np-game-catalog/native-game",
+    "dep:np-rules-events-core",
+    "np-rules-events-core/native-game",
+    "dep:np-rules-native",
+    "np-rules-native/native-game",
+    "dep:np-rules-state",
+    "np-rules-state/native-game",
+    "dep:ring",
+    "dep:serde",
+    "dep:serde_json",
+]
+
+[dependencies]
+np-game-catalog = { workspace = true, optional = true }
+np-rules-events-core = { workspace = true, optional = true }
+np-rules-native = { workspace = true, optional = true }
+np-rules-state = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+np-card-program = { workspace = true }
+np-game-catalog = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::combat::declaration_slot_id;
 use super::{
     A, AbilityKind, Action, Arc, B, BOLT, CardType, ChoiceValue, CostSpec, ELVES, FOREST,

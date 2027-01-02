@@ -1,4 +1,4 @@
-﻿//! Extracted Python bindings for token creation/copying and destruction domains.
+//! Extracted Python bindings for token creation/copying and destruction domains.
 
 use pyo3::prelude::*;
 

@@ -1,6 +1,7 @@
 //! Existing lowering contract witnesses within the library unit-test target.
 
     use super::*;
+    use np_card_program::artifacts::entry::EntryRuleExt;
 
     #[test]
     fn enchanted_fight_keyword_evidence_requires_an_executable_fight_operation() {
@@ -8336,18 +8337,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn spell_granted_activation_requires_an_executable_recipient_action() {
-        use super::activations::temporary_mana::tests::temporary_land_mana_cases;
-
-        for (input, expected) in temporary_land_mana_cases() {
-            let lowered = lower_card_record(&input.record, &input.program, 6);
-            assert_eq!(lowered.status, CardStatus::Lowered, "{:?}", lowered.card_issue);
-            let card = lowered.card.unwrap();
-            assert_eq!(card.abilities.as_slice().len(), 1);
-            assert_eq!(card.abilities[0].instructions, [Operation::GrantTemporaryLandMana {
-                grant: expected,
-            }]);
-        }
-
+        // Positive `temporary_land_mana_cases()` loop moved with `ProjectionInput` to `np-lower-project`.
         // The following quote has the printed grant's scope, but its sibling
         // lacks the executable payment and production descriptors.
         let mut record = base_record("Temporary Mana Grant Fixture", "Instant", Some("{G}"));

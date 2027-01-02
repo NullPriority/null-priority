@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::{
     A, Action, Arc, B, BOLT, CardType, ChoiceValue, CostSpec, ELVES, ErrorCode, FixtureCard, Game,
     ISAMARU, MOUNTAIN, ManaColor, ManaCost, ObjectPredicate, ObjectRef, Operation, PLAINS, Target,

@@ -1,5 +1,6 @@
 //! Runtime behavior for prepared card definitions.
 
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use super::fixture_definitions::{VALIDATION_CARD_ID as CARD_A, validation_base_card as base_card};
 use super::projection::validate_definition_shape as validate_card;

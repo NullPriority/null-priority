@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::Game;
 use crate::game::artifacts::continuous::{QualifiedContinuousModifier, RecipientBinding};
@@ -14,7 +15,9 @@ use crate::game::artifacts::{
 use crate::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, State, Zone,
 };
-use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer};
+use crate::game::wire::{
+    Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Viewer,
+};
 use std::sync::Arc;
 
 // Pinned Oracle records supply the independently expected fixed characteristics.
@@ -301,12 +304,12 @@ fn characteristic_definitions_follow_the_source_across_zones_without_changing_id
     let mut artifact = state.cards().find(|object| object.definition == DRAKE).unwrap().reference();
     for zone in [Zone::Hand, Zone::Battlefield, Zone::Graveyard, Zone::Exile] {
         assert_eq!(state.object(member).unwrap().zone, zone);
-        let facts = super::forms::early_facts(&state, &catalog, state.object(member).unwrap()).unwrap();
+        let facts = np_rules_layers::forms::early_facts(&super::runtime_host::RuntimeLayerHost, &state, &catalog, state.object(member).unwrap()).unwrap();
         for subtype in ["human", "cleric", "rogue", "warrior", "wizard"] {
             assert!(facts.subtypes.iter().any(|actual| actual == subtype));
         }
         assert!(!facts.all_creature_types);
-        let facts = super::forms::early_facts(&state, &catalog, state.object(artifact).unwrap()).unwrap();
+        let facts = np_rules_layers::forms::early_facts(&super::runtime_host::RuntimeLayerHost, &state, &catalog, state.object(artifact).unwrap()).unwrap();
         assert_eq!(facts.colors.len(), 5);
         assert!(facts.colors.contains(&ManaColor::Blue));
         assert!(facts.colors.contains(&ManaColor::Red));
@@ -4140,8 +4143,8 @@ fn native_real_soulbond_uses_exact_entry_and_expires_with_its_pair() {
 
 #[test]
 fn cr613_layer_ordering_combines_types_keywords_counters_and_pt_modifiers() {
-    use super::forms::{apply_type_add, apply_type_set};
-    use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits};
+    use np_rules_layers::forms::{apply_type_add, apply_type_set};
+    use np_rules_layers::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits};
     use crate::game::artifacts::protection::ProtectionQuality;
 
     // Layer 4: type replacement then type addition (deduplicated).
@@ -4207,7 +4210,7 @@ fn cr613_layer_ordering_combines_types_keywords_counters_and_pt_modifiers() {
 
 #[test]
 fn order_layer_effects_breaks_dependency_cycles_by_timestamp() {
-    use super::modifiers::order_layer_effects;
+    use np_rules_layers::modifiers::order_layer_effects;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     struct Item {
@@ -4414,7 +4417,10 @@ fn face_down_presets_grant_ward_two_only_on_disguise_and_cloak() {
 
 #[test]
 fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
-    use super::hand_limit::{HandLimit, hand_limit};
+    use np_rules_layers::hand_limit::HandLimit;
+    let hand_limit = |state: &State, catalog: &Catalog, seat: SeatId| {
+        np_rules_layers::hand_limit::hand_limit(&super::runtime_host::RuntimeLayerHost, state, catalog, seat)
+    };
     use crate::game::artifacts::fixture_catalog_v6;
 
     const TOWER: &str = "30000000-0000-0000-0000-000000000001";
@@ -4476,12 +4482,12 @@ fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
         HandLimit::Limited(state.player(B).unwrap().max_hand_size)
     );
     assert_eq!(
-        super::hand_limit::hand_limit_with_modifiers(&state, &catalog, A, Some(0), &[-10], &[0])
+        np_rules_layers::hand_limit::hand_limit_with_modifiers(&super::runtime_host::RuntimeLayerHost, &state, &catalog, A, Some(0), &[-10], &[0])
             .unwrap(),
         HandLimit::Unlimited
     );
     assert_eq!(
-        super::hand_limit::hand_limit_with_modifiers(&state, &catalog, B, Some(5), &[-3], &[4])
+        np_rules_layers::hand_limit::hand_limit_with_modifiers(&super::runtime_host::RuntimeLayerHost, &state, &catalog, B, Some(5), &[-3], &[4])
             .unwrap(),
         HandLimit::Limited(4)
     );
@@ -4969,9 +4975,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
     assert!(attached_leveler.has_keyword(Keyword::Vigilance));
 
     // HexproofQuality and GrantedAbility survive on ResultValues.
-    let early = super::forms::early_facts(&state, &catalog, state.object(devoid_ref).unwrap()).unwrap();
-    let sources = super::modifiers::StaticSources::collect(&state, &catalog).unwrap();
-    let raw = super::modifiers::current_values(&state, state.object(devoid_ref).unwrap(), &early, &sources).unwrap();
+    let early = np_rules_layers::forms::early_facts(&super::runtime_host::RuntimeLayerHost, &state, &catalog, state.object(devoid_ref).unwrap()).unwrap();
+    let sources = np_rules_layers::modifiers::StaticSources::collect(&super::runtime_host::RuntimeLayerHost, &state, &catalog).unwrap();
+    let raw = np_rules_layers::modifiers::current_values(&super::runtime_host::RuntimeLayerHost, &state, state.object(devoid_ref).unwrap(), &early, &sources).unwrap();
     assert_eq!(
         raw.hexproof_from_qualities,
         vec![

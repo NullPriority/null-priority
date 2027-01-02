@@ -1,0 +1,37 @@
+[package]
+name = "np-rules-host-events"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["native-game"]
+native-game = ["dep:np-card-program", "dep:np-game-catalog", "np-game-catalog/native-game", "dep:np-game-state", "np-game-state/native-game", "dep:np-game-types", "dep:np-rules-state-data", "np-rules-state-data/native-game", "dep:np-rules-state", "np-rules-state/native-game", "dep:np-rules-layers", "np-rules-layers/native-game", "dep:np-rules-combat", "np-rules-combat/native-game", "dep:np-rules-events-core", "np-rules-events-core/native-game", "dep:np-rules-events-occurrences", "np-rules-events-occurrences/native-game", "dep:np-rules-events-zones", "np-rules-events-zones/native-game", "dep:np-rules-events-departures", "np-rules-events-departures/native-game", "dep:np-rules-effects-permissions", "np-rules-effects-permissions/native-game", "dep:np-rules-events-domains", "np-rules-events-domains/native-game", "dep:ring", "dep:serde", "dep:serde_json", "np-rule-kernel/native-game"]
+
+[dependencies]
+np-card-program = { workspace = true, optional = true }
+np-game-catalog = { workspace = true, optional = true }
+np-game-state = { workspace = true, optional = true }
+np-game-types = { workspace = true, optional = true }
+np-rules-state-data = { workspace = true, optional = true }
+np-rules-state = { workspace = true, optional = true }
+np-rules-layers = { workspace = true, optional = true }
+np-rules-combat = { workspace = true, optional = true }
+np-rules-events-core = { workspace = true, optional = true }
+np-rules-events-occurrences = { workspace = true, optional = true }
+np-rules-events-zones = { workspace = true, optional = true }
+np-rules-events-departures = { workspace = true, optional = true }
+np-rules-effects-permissions = { workspace = true, optional = true }
+np-rules-events-domains = { workspace = true, optional = true }
+np-mana.workspace = true
+np-rule-kernel.workspace = true
+ring = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+np-game-catalog = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

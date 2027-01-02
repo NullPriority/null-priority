@@ -1,4 +1,4 @@
-﻿//! PyO3 bindings for spell casting, stack control, counter, and reveal rules.
+//! PyO3 bindings for spell casting, stack control, counter, and reveal rules.
 
 use pyo3::prelude::*;
 

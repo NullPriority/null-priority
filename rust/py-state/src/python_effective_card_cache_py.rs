@@ -1,5 +1,5 @@
 mod python_impl {
-    use _np_rules_native::python_effective_card_cache::*;
+    use crate::python_effective_card_cache::*;
     use crate::python_read_copy::copy_characteristic_snapshot;
 use std::collections::HashMap;
     use pyo3::exceptions::PyAttributeError;

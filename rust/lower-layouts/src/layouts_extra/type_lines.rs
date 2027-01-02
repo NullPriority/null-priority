@@ -90,6 +90,8 @@
 
 #![allow(dead_code)]
 
+#[allow(unused_imports)]
+use np_card_program::OperationValidateExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

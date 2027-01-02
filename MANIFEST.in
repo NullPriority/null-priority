@@ -83,4 +83,138 @@ include rust/py-zones/Cargo.toml
 recursive-include rust/py-zones/src *.rs *.json *.jsonl
 include rust/game-api-record-codec/Cargo.toml
 recursive-include rust/game-api-record-codec/src *.rs *.json *.jsonl
+include rust/game-api-record-cohort1/Cargo.toml
+recursive-include rust/game-api-record-cohort1/src *.rs *.json *.jsonl
+include rust/game-api-record-combat/Cargo.toml
+recursive-include rust/game-api-record-combat/src *.rs *.json *.jsonl
+include rust/game-api-record-flow/Cargo.toml
+recursive-include rust/game-api-record-flow/src *.rs *.json *.jsonl
+include rust/game-api-native-record/Cargo.toml
+recursive-include rust/game-api-native-record/src *.rs *.json *.jsonl
 recursive-include rust/ai/tests *.rs *.json *.jsonl
+include rust/ai/Cargo.toml
+recursive-include rust/ai/src *.rs *.json *.jsonl
+include rust/browser-runtime/Cargo.toml
+recursive-include rust/browser-runtime/src *.rs *.json *.jsonl
+include rust/engine-conformance/Cargo.toml
+recursive-include rust/engine-conformance/src *.rs *.json *.jsonl
+include rust/game-api/Cargo.toml
+recursive-include rust/game-api/src *.rs *.json *.jsonl
+include rust/game-state/Cargo.toml
+recursive-include rust/game-state/src *.rs *.json *.jsonl
+include rust/game-types/Cargo.toml
+recursive-include rust/game-types/src *.rs *.json *.jsonl
+include rust/lower-activations/Cargo.toml
+recursive-include rust/lower-activations/src *.rs *.json *.jsonl
+include rust/lower-activations-mana/Cargo.toml
+recursive-include rust/lower-activations-mana/src *.rs *.json *.jsonl
+include rust/lower-attachments/Cargo.toml
+recursive-include rust/lower-attachments/src *.rs *.json *.jsonl
+include rust/lower-cast-perms/Cargo.toml
+recursive-include rust/lower-cast-perms/src *.rs *.json *.jsonl
+include rust/lower-choose-option/Cargo.toml
+recursive-include rust/lower-choose-option/src *.rs *.json *.jsonl
+include rust/lower-continuous/Cargo.toml
+recursive-include rust/lower-continuous/src *.rs *.json *.jsonl
+include rust/lower-continuous-effects/Cargo.toml
+recursive-include rust/lower-continuous-effects/src *.rs *.json *.jsonl
+include rust/lower-cost-rules/Cargo.toml
+recursive-include rust/lower-cost-rules/src *.rs *.json *.jsonl
+include rust/lower-inst-control/Cargo.toml
+recursive-include rust/lower-inst-control/src *.rs *.json *.jsonl
+include rust/lower-inst-counters/Cargo.toml
+recursive-include rust/lower-inst-counters/src *.rs *.json *.jsonl
+include rust/lower-inst-damage/Cargo.toml
+recursive-include rust/lower-inst-damage/src *.rs *.json *.jsonl
+include rust/lower-inst-helpers/Cargo.toml
+recursive-include rust/lower-inst-helpers/src *.rs *.json *.jsonl
+include rust/lower-inst-lib-search/Cargo.toml
+recursive-include rust/lower-inst-lib-search/src *.rs *.json *.jsonl
+include rust/lower-inst-lib-select/Cargo.toml
+recursive-include rust/lower-inst-lib-select/src *.rs *.json *.jsonl
+include rust/lower-inst-modifiers/Cargo.toml
+recursive-include rust/lower-inst-modifiers/src *.rs *.json *.jsonl
+include rust/lower-inst-zone-removal/Cargo.toml
+recursive-include rust/lower-inst-zone-removal/src *.rs *.json *.jsonl
+include rust/lower-inst-zone-return/Cargo.toml
+recursive-include rust/lower-inst-zone-return/src *.rs *.json *.jsonl
+include rust/lower-keywords/Cargo.toml
+recursive-include rust/lower-keywords/src *.rs *.json *.jsonl
+include rust/lower-rules-ops/Cargo.toml
+recursive-include rust/lower-rules-ops/src *.rs *.json *.jsonl
+include rust/lower-tokens/Cargo.toml
+recursive-include rust/lower-tokens/src *.rs *.json *.jsonl
+include rust/lower-triggers/Cargo.toml
+recursive-include rust/lower-triggers/src *.rs *.json *.jsonl
+include rust/lower-triggers-combat/Cargo.toml
+recursive-include rust/lower-triggers-combat/src *.rs *.json *.jsonl
+include rust/lower-triggers-core/Cargo.toml
+recursive-include rust/lower-triggers-core/src *.rs *.json *.jsonl
+include rust/lowering/Cargo.toml
+recursive-include rust/lowering/src *.rs *.json *.jsonl
+include rust/mana/Cargo.toml
+recursive-include rust/mana/src *.rs *.json *.jsonl
+include rust/program-admission/Cargo.toml
+recursive-include rust/program-admission/src *.rs *.json *.jsonl
+include rust/program-admission-ops/Cargo.toml
+recursive-include rust/program-admission-ops/src *.rs *.json *.jsonl
+include rust/program-mechanics/Cargo.toml
+recursive-include rust/program-mechanics/src *.rs *.json *.jsonl
+include rust/program-validation/Cargo.toml
+recursive-include rust/program-validation/src *.rs *.json *.jsonl
+include rust/python/Cargo.toml
+recursive-include rust/python/src *.rs *.json *.jsonl
+include rust/rules-combat/Cargo.toml
+recursive-include rust/rules-combat/src *.rs *.json *.jsonl
+include rust/rules-events-core/Cargo.toml
+recursive-include rust/rules-events-core/src *.rs *.json *.jsonl
+include rust/rules-events-domains/Cargo.toml
+recursive-include rust/rules-events-domains/src *.rs *.json *.jsonl
+include rust/rules-events-occurrences/Cargo.toml
+recursive-include rust/rules-events-occurrences/src *.rs *.json *.jsonl
+include rust/rules-events-zones/Cargo.toml
+recursive-include rust/rules-events-zones/src *.rs *.json *.jsonl
+include rust/rules-layers/Cargo.toml
+recursive-include rust/rules-layers/src *.rs *.json *.jsonl
+include rust/rules-runtime/Cargo.toml
+recursive-include rust/rules-runtime/src *.rs *.json *.jsonl
+include rust/rules-diff-runner/Cargo.toml
+include rust/rules-host-events/Cargo.toml
+recursive-include rust/rules-host-events/src *.rs
+include rust/rules-host-scheduler/Cargo.toml
+recursive-include rust/rules-host-scheduler/src *.rs
+include rust/rules-host-effects-board/Cargo.toml
+recursive-include rust/rules-host-effects-board/src *.rs
+include rust/rules-host-effects-flow/Cargo.toml
+include rust/rules-host-actions/Cargo.toml
+recursive-include rust/rules-host-actions/src *.rs
+include rust/rules-effects-runtime/Cargo.toml
+recursive-include rust/rules-effects-runtime/src *.rs
+include rust/rules-sba-artifacts/Cargo.toml
+recursive-include rust/rules-sba-artifacts/src *.rs
+include rust/rules-effects-permissions/Cargo.toml
+recursive-include rust/rules-effects-permissions/src *.rs
+include rust/rules-events-departures/Cargo.toml
+recursive-include rust/rules-events-departures/src *.rs
+recursive-include rust/rules-host-effects-flow/src *.rs
+recursive-include rust/rules-diff-runner/src *.rs *.json *.jsonl
+recursive-include rust/rules-diff-runner/tests *.rs *.json *.jsonl
+include rust/rules-scheduler-core/Cargo.toml
+recursive-include rust/rules-scheduler-core/src *.rs *.json *.jsonl
+include rust/rules-scheduler-flows/Cargo.toml
+recursive-include rust/rules-scheduler-flows/src *.rs *.json *.jsonl
+include rust/rules-state/Cargo.toml
+recursive-include rust/rules-state/src *.rs *.json *.jsonl
+include rust/rules-state-data/Cargo.toml
+recursive-include rust/rules-state-data/src *.rs *.json *.jsonl
+include rust/rules-view/Cargo.toml
+recursive-include rust/rules-view/src *.rs *.json *.jsonl
+include rust/sim/Cargo.toml
+recursive-include rust/sim/src *.rs *.json *.jsonl
+recursive-include rust/rules-effects-private *
+recursive-include rust/rules-effects-library *
+recursive-include rust/rules-effects-core *
+recursive-include rust/rules-effects-zones *
+recursive-include rust/rules-effects-permanents *
+recursive-include rust/rules-effects-rules *
+recursive-include rust/rules-effects-dispatch *

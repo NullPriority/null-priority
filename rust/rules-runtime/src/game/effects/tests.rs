@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use crate::game::Game;
 use crate::game::artifacts::allocated_damage::AllocatedDamageExt;
 use crate::game::artifacts::{
@@ -1864,7 +1865,7 @@ fn populate_chooses_a_controlled_creature_token_and_grants_noncopiable_haste() {
     );
     assert!(make_copy(&mut state, opposing).is_err());
     assert!(matches!(make_copy(&mut state, first).unwrap(),
-        EffectProgress::Complete(InstructionOutcome::Applied)));
+        np_rules_effects_permanents::EffectProgress::Complete(np_rules_effects_permanents::InstructionOutcome::Applied)));
     let mut copies = state.battlefield().filter(|card| card.kind.is_token() && card.controller == CASTER)
         .map(|card| card.reference()).filter(|object| *object != first && *object != second)
         .collect::<Vec<_>>();
@@ -2738,7 +2739,7 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
     assert!(!lotus_profile.error.is_empty());
     let mut lotus = build_token(
         10, lotus_profile.profile, "Lotus", vec![], vec![],
-        crate::game::artifacts::token::exact_three_of_one_color(),
+        crate::game::artifacts::exact_three_of_one_color(),
     );
     lotus.subtypes.clear();
     assert!(lotus.validate_for_pack(6));
@@ -3196,11 +3197,11 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
     assert!(prepare_optional_mana(&entry, OPPONENT, &price, target_spell).is_err());
 
     assert_eq!(
-        answer_from_mana(&ResolutionPaymentAnswer::Paid([0; 6])),
+        answer_from_mana(&np_rules_effects_core::host::ResolutionPaymentAnswer::Paid([0; 6])),
         OptionalAnswer::Apply
     );
     assert_eq!(
-        answer_from_mana(&ResolutionPaymentAnswer::Declined),
+        answer_from_mana(&np_rules_effects_core::host::ResolutionPaymentAnswer::Declined),
         OptionalAnswer::Decline
     );
 }
@@ -4110,6 +4111,7 @@ fn renown_resolution_publishes_one_status_receipt_and_queues_the_source_observer
 
 #[cfg(test)]
 mod ward_continuations {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::artifacts::continuous::{
         ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
@@ -4502,6 +4504,7 @@ mod ward_continuations {
 
 #[cfg(test)]
 mod search_continuations {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::artifacts::fixture_catalog_v6;
     use crate::game::artifacts::library::LibraryInstruction;

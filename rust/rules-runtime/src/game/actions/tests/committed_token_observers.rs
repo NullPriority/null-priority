@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::artifacts::{
     ActivationAccess, CastPermission, TokenDefinition, TriggerEvent, fixture_ability, fixture_catalog_v6_with_tokens,
@@ -129,7 +130,7 @@ fn loyalty_observer_uses_committed_fixed_loyalty_activation_and_skips_an_ordinar
 
 #[test]
 fn subtype_less_fixed_mana_token_resolves_once_and_sacrifices_for_three_of_one_color() {
-    use crate::game::artifacts::token::exact_three_of_one_color;
+    use crate::game::artifacts::exact_three_of_one_color;
     use crate::game::artifacts::trigger::{LifeDirection, PlayerRelation};
     let mut observer = card(ELVES, "Life observer", CardType::Creature, ManaColor::Green);
     let id = format!("{ELVES}:observe");

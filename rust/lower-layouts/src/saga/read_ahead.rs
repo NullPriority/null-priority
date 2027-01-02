@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+use np_card_program::artifacts::entry::EntryRuleExt;
+use np_card_program::OperationValidateExt;
 use np_card_program::artifacts::entry::EntryRule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

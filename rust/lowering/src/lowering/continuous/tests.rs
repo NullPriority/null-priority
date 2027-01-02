@@ -567,11 +567,11 @@ fn named_creature_cda_rejects_a_foreign_literal_name() {
     "handler_id": "ability.static.query-power-toughness-definition.v1",
     "schema_version": 1
 })];
-    let definitions = super::printed_keywords::lower_power_toughness_definition(&ctx, &ability).unwrap().unwrap();
+    let definitions = super::lower_power_toughness_definition(&ctx, &ability).unwrap().unwrap();
     assert_eq!(definitions.len(), 2);
     assert!(definitions.iter().all(|(_, kind)| matches!(kind, AbilityKind::StatDefinition { .. })));
     ability.handlers[0]["fragment"]["value"]["quantity"]["literal_name"] = json!("Different Rat");
-    assert!(super::printed_keywords::lower_power_toughness_definition(&ctx, &ability).is_err());
+    assert!(super::lower_power_toughness_definition(&ctx, &ability).is_err());
 }
 
 #[test]

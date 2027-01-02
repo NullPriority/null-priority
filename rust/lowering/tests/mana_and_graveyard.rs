@@ -12,6 +12,7 @@ use np_card_program::artifacts::CardType;
 use np_card_program::artifacts::DevourMultiplier;
 use np_card_program::artifacts::DevourQuality;
 use np_card_program::artifacts::EntryRule;
+use np_card_program::artifacts::entry::EntryRuleExt;
 use np_card_program::artifacts::ManaColor;
 use np_card_program::artifacts::ManaColorDomain;
 use np_card_program::artifacts::ManaCost;

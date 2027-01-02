@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::{
     Card, CommanderDesignationId, FixtureCard, GameConfig, ObjectKind, SeatId, State, StateError,
     Zone, archive::LegacyCheckpointArchive,
@@ -131,7 +132,7 @@ fn named_streams_and_order_resume_exactly_after_snapshot_roundtrip() {
     }
     let saved = serde_json::to_string(&state.snapshot("test-catalog")).unwrap();
     let snapshot: super::Snapshot = serde_json::from_str(&saved).unwrap();
-    let mut restored = snapshot.state;
+    let mut restored = snapshot.state().clone();
     assert!(restored.rng_position(Some("opening-library:0")) >= 9);
 
     let b_order = state.objects_in(b, Zone::Library).to_vec();
@@ -617,20 +618,25 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
         snapshot.clone().restore(&other_catalog),
         Err(StateError::InvalidSnapshot(_))
     ));
-    let mut forged = snapshot.clone();
-    forged
-        .state
+    let mut forged_state = snapshot.state().clone();
+    forged_state
         .cards
         .get_mut(&super::ObjectId(1))
         .unwrap()
         .face_down = true;
+    let mut forged_json = serde_json::to_value(&snapshot).unwrap();
+    forged_json["state"] = serde_json::to_value(&forged_state).unwrap();
+    let forged: super::Snapshot = serde_json::from_value(forged_json).unwrap();
     assert!(matches!(
         forged.restore(&catalog),
         Err(StateError::Unsupported(_))
     ));
-    let mut forged = snapshot.clone();
-    let stolen = forged.state.cards.get_mut(&super::ObjectId(1)).unwrap();
+    let mut forged_state = snapshot.state().clone();
+    let stolen = forged_state.cards.get_mut(&super::ObjectId(1)).unwrap();
     stolen.controller = SeatId(1);
+    let mut forged_json = serde_json::to_value(&snapshot).unwrap();
+    forged_json["state"] = serde_json::to_value(&forged_state).unwrap();
+    let forged: super::Snapshot = serde_json::from_value(forged_json).unwrap();
     assert!(matches!(
         forged.restore(&catalog),
         Err(StateError::InvalidSnapshot(_))
@@ -1269,7 +1275,8 @@ fn restricted_mana_pays_only_the_named_tier_and_failed_spends_leave_rows_unchang
 
 #[test]
 fn stale_counter_batch_keeps_the_original_amount_on_every_subject() {
-    use crate::game::{artifacts::CounterKind, events::CounterAmountUpdate};
+    use crate::game::artifacts::CounterKind;
+    use np_rules_state::host::CounterAmountUpdate;
 
     let actor = SeatId(0);
     let mut state = match_state(842, 2);
@@ -1374,7 +1381,7 @@ fn permanent_counter_stamp_reflects_latest_placement_and_survives_partial_remova
     let before = state.clone();
     assert!(
         state
-            .commit_ordered_counter_amounts(&[crate::game::events::CounterAmountUpdate {
+            .commit_ordered_counter_amounts(&[np_rules_state::host::CounterAmountUpdate {
                 object: permanent,
                 counter: flying,
                 before: 0,
@@ -1600,7 +1607,7 @@ fn add_defined(
 #[test]
 fn all_five_face_down_forms_enforce_metadata_ward_costs_and_install_rules() {
     use super::FaceDownForm;
-    use super::object_forms::FaceDownMetadata;
+    use np_game_state::object_forms::FaceDownMetadata;
     use crate::game::artifacts::ManaCost;
 
     let catalog = v6_test_catalog();

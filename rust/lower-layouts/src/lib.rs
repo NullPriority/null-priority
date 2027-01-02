@@ -4,6 +4,11 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
+#[allow(unused_imports)]
+pub(crate) use np_card_program::OperationValidateExt;
+#[allow(unused_imports)]
+pub(crate) use np_card_program::artifacts::entry::EntryRuleExt;
+
 pub mod battles_vehicles;
 pub mod layouts_extra;
 pub mod saga;

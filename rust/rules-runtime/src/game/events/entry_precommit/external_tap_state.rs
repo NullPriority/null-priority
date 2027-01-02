@@ -1,59 +1,49 @@
-//! Apply external tap/untap entry rules from their live source incarnations.
+//! Thin shim forwarding to np_rules_events_zones::events::entry_precommit::external_tap_state.
 
-use super::{Catalog, EntryPlan, EventError, State};
-use crate::game::artifacts::{AbilityKind, EntryRule};
-use crate::game::state::ObjectRef;
+#[allow(unused_imports)]
+use crate::game::ext_prelude::*;
+#[allow(unused_imports)]
+use super::{
+    CommittedTapCause, DamageContinuation, DamageModifier, DamageProposal,
+    DamageSource, DamageTarget, DepartureCause, DepartureDemand, DepartureReceipt, DrawFacts,
+    DrawMode, Event, EventError, EventId, EventKind, LibraryActionKind, ModifierId,
+    NewDamageModifier, PaidDepartureKind, Subscription, Timing, Trigger, TriggerContext,
+    TriggerId, TriggerReceiptId, TriggerSpec, ZoneArrival, ZoneContinuation, ZoneDraft,
+    ZoneOptions, ZoneProgress, ZoneProposal,
+};
+#[allow(unused_imports)]
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityId, CardDefinition, CardId, CardType, Catalog, CounterKind,
+    ManaBundle, ManaColor, ManaCost, ManaRetention, ManaSpendRestriction, ObjectPredicate,
+};
+#[allow(unused_imports)]
+use crate::game::combat::{AttackDeclaration, AttackRecipient, DeclaredBlockPair};
+#[allow(unused_imports)]
+use crate::game::layers::CharacteristicFacts;
+#[allow(unused_imports)]
+use crate::game::scheduler::{StackEntry, Step};
+#[allow(unused_imports)]
+use crate::game::state::{Card, ManaPool, ManaSourceLot, ObjectRef, RoomDoor, SeatId, StackId, State, Zone};
+#[allow(unused_imports)]
+use std::collections::{BTreeMap, BTreeSet};
+
 
 pub(super) fn apply(
     state: &State,
     catalog: &Catalog,
     entering: ObjectRef,
-    plan: &mut EntryPlan,
-) -> Result<(), EventError> {
-    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
-    let mut tapped = false;
-    let mut untapped = false;
-    for source in state
-        .battlefield()
-        .filter(|card| card.reference() != entering && !card.phased_out && !card.face_down)
-    {
-        if !state.player(source.controller)?.in_game {
-            continue;
-        }
-        let Some((_, programs)) =
-            crate::game::events::occurrences::source_programs(&read, catalog, source)?
-        else {
-            continue;
-        };
-        for ability in programs {
-            let AbilityKind::Entry {
-                rule: EntryRule::OtherPermanentsEnterWithSourceTapState { source_tapped },
-            } = &ability.kind
-            else {
-                continue;
-            };
-            if source.tapped == *source_tapped {
-                if *source_tapped {
-                    tapped = true;
-                } else {
-                    untapped = true;
-                }
-            }
-        }
-    }
-    if tapped || untapped {
-        plan.tapped = !untapped;
-        plan.extended = true;
-    }
-    Ok(())
+    plan: &mut np_rules_state_data::events::entry_precommit::EntryPlan,
+) -> Result<(), EventError>  {
+    np_rules_events_zones::events::entry_precommit::external_tap_state::apply(&super::super::host_zones::RuntimeEventsZonesHost, state, catalog, entering, plan)
 }
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)] use crate::game::ext_prelude::*;
     use super::*;
     use crate::game::artifacts::{
-        CardDefinition, CardType, ManaColor, ManaCost, fixture_ability, fixture_card_provenance,
-        fixture_catalog_v6,
+        AbilityKind, CardDefinition, CardType, EntryRule, ManaColor, ManaCost, fixture_ability,
+        fixture_card_provenance, fixture_catalog_v6,
     };
     use crate::game::events::{self, ZoneProposal};
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone};

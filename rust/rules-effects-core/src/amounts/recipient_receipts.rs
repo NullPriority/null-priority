@@ -1,0 +1,87 @@
+//! Resolution amounts over announced targets and authenticated zone receipts.
+
+#[allow(unused_imports)]
+use crate::ext_prelude::*;
+
+use super::{
+    BTreeSet, CardType, Catalog, Error, QuantityDemand, StackEntry, State, Target, Zone,
+    invalid_state,
+};
+use crate::host::EffectsCoreHost;
+
+pub fn announced_opponents_creature_count(
+    host: &dyn EffectsCoreHost,
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<i32, Error> {
+    use np_rules_state_data::artifacts::TargetRequirement;
+    if super::super::single_declared_target_group_len(entry)? != Some(entry.object.targets.len()) {
+        return Err(invalid_state(
+            "opponent creature count lacks its declared group",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut count = 0i32;
+    for target in &entry.object.targets {
+        let Target::Player { seat } = *target else {
+            return Err(invalid_state(
+                "opponent creature count contains a non-player target",
+            ));
+        };
+        if !seen.insert(seat) {
+            return Err(invalid_state(
+                "opponent creature count repeats a target player",
+            ));
+        }
+        if host.target_is_legal(
+            state,
+            catalog,
+            super::super::bindings::target_context(entry),
+            &TargetRequirement::OpponentPlayer,
+            target,
+        )? {
+            let creatures = host.count_controlled_type(state, catalog, seat, CardType::Creature)?;
+            count = count
+                .checked_add(creatures)
+                .ok_or_else(|| invalid_state("opponent creature count overflow"))?;
+        }
+    }
+    Ok(count)
+}
+
+pub fn graveyard_target_value(
+    host: &dyn EffectsCoreHost,
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<i32, Error> {
+    let Some(Target::Object { object }) = entry.object.targets.first() else {
+        return Err(invalid_state(
+            "graveyard target value lacks its announced card",
+        ));
+    };
+    if state
+        .object(*object)
+        .is_ok_and(|card| card.zone == Zone::Graveyard)
+    {
+        let value = host
+            .mana_value_of(state, catalog, *object)?
+            .ok_or_else(|| invalid_state("graveyard target has no mana value"))?;
+        return i32::try_from(value).map_err(|_| invalid_state("graveyard mana value overflow"));
+    }
+    let receipt =
+        super::super::bindings::prior_zone_target_in(host, state, entry, 0, Zone::Graveyard)?;
+    let cause = super::super::cause(entry)
+        .ok_or_else(|| invalid_state("graveyard value has no resolving cause"))?;
+    if !crate::compat::event_at(state, receipt.event).is_some_and(|event| event.cause == Some(cause))
+    {
+        return Err(invalid_state(
+            "graveyard value belongs to another resolution",
+        ));
+    }
+    receipt
+        .quantity(&QuantityDemand::GraveyardTargetManaValue)
+        .and_then(|sealed| sealed.value)
+        .ok_or_else(|| invalid_state("graveyard target has no authorized retained mana value"))
+}

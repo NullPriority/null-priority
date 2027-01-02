@@ -1,5 +1,6 @@
 //! Real V4 commands for ordered target and departure effects.
 
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::stateful_tests::{
     A, B, cast, command, fixture_card, game, named_option, object, pass, pass_round, rejected, tap,
     target,

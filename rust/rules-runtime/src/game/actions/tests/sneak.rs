@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 use crate::game::artifacts::fixture_ability;
 use crate::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};

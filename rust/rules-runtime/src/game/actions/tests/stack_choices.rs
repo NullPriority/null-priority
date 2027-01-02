@@ -1,3 +1,4 @@
+#[allow(unused_imports)] use crate::game::ext_prelude::*;
 use super::*;
 
 #[test]
@@ -691,7 +692,7 @@ fn virtuous_role_entry_targets_and_scales_after_restore() {
         }],
     ));
     let roles = |power_per: i32| {
-        let mut quantity = crate::game::artifacts::token::virtuous_role_quantity();
+        let mut quantity = crate::game::artifacts::virtuous_role_quantity();
         quantity.power_per = power_per;
         let modifier: QualifiedContinuousModifier = serde_json::from_value(serde_json::json!({
             "base": {

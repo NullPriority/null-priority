@@ -1,4 +1,4 @@
-﻿//! Extracted costs, mana, and payment PyO3 bindings (`np-py-costs`).
+//! Extracted costs, mana, and payment PyO3 bindings (`np-py-costs`).
 
 #![recursion_limit = "256"]
 

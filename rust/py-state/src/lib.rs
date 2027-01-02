@@ -1,4 +1,4 @@
-﻿//! State, continuous-layers, priority, read-copy, and snapshot PyO3 bindings (`np-py-state`).
+//! State, continuous-layers, priority, read-copy, and snapshot PyO3 bindings (`np-py-state`).
 
 use pyo3::prelude::*;
 
@@ -10,6 +10,7 @@ mod python_compiled_activation;
 mod python_current_base_power_counters;
 mod python_current_face_keywords;
 mod python_effect_shape;
+mod python_effective_card_cache;
 mod python_effective_card_cache_py;
 mod python_entry_characteristic_plans;
 mod python_entry_copy_identity;
