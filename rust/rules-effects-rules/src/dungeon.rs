@@ -564,7 +564,8 @@ pub fn transfer_departing_initiative(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires State::from_fixture + crate::game::layers::public_condition_holds (5 unique tests)
+#[cfg(any())]
 pub mod tests {
     use super::*;
     use np_card_program::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost, Operation, fixture_catalog_v6};

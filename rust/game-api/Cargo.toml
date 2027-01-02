@@ -9,22 +9,22 @@ publish.workspace = true
 native-game = ["np-rules-native/native-game", "null-priority-record-codec/native-game", "null-priority-record-cohort1/native-game", "null-priority-record-combat/native-game", "null-priority-record-flow/native-game", "null-priority-native-record/native-game"]
 
 [dependencies]
-base64 = "=0.22.1"
-chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+base64.workspace = true
+chrono.workspace = true
 null-priority-native-record.workspace = true
 null-priority-record-codec.workspace = true
 null-priority-record-cohort1.workspace = true
 null-priority-record-combat.workspace = true
 null-priority-record-flow.workspace = true
-percent-encoding = "=2.3.2"
+percent-encoding.workspace = true
 np-rules-native.workspace = true
 ring.workspace = true
-rusqlite = { version = "=0.37.0", features = ["bundled"] }
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-subtle = "=2.6.1"
-tempfile = "=3.27.0"
-tiny_http = "=0.12.0"
+subtle.workspace = true
+tempfile.workspace = true
+tiny_http.workspace = true
 
 [dev-dependencies]
 null-priority-record-codec = { workspace = true, features = ["test-support"] }

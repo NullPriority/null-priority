@@ -965,6 +965,7 @@ mod tests {
     fn players_in_game_x_limit_caps_offer_and_rejects_excess_x() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 9 tests use crate::game::* and full ActionsTargetsHost
 #[cfg(any())]
 mod runtime_tests_deferred {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

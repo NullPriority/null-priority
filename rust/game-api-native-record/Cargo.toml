@@ -17,7 +17,7 @@ native-game = [
 test-support = ["native-game", "null-priority-record-codec/test-support"]
 
 [dependencies]
-base64 = "=0.22.1"
+base64.workspace = true
 np-rules-native.workspace = true
 null-priority-record-codec.workspace = true
 null-priority-record-cohort1.workspace = true
@@ -26,7 +26,7 @@ null-priority-record-flow.workspace = true
 ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile = "=3.27.0"
+tempfile.workspace = true
 
 [dev-dependencies]
 null-priority-record-codec = { workspace = true, features = ["test-support"] }

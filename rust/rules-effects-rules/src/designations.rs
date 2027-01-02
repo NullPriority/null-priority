@@ -844,12 +844,13 @@ pub fn try_grant_citys_blessing(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;
     use np_rules_state_data::state::{FixtureCard, GameConfig, ObjectId};
 
+    // UNIQUE-DEFERRED-TO-RUNTIME: citys_blessing_threshold_is_sticky_and_counts_only_controlled_permanents (requires State::empty + State::insert_card)
+    #[cfg(any())]
     #[test]
     fn citys_blessing_threshold_is_sticky_and_counts_only_controlled_permanents() {
         let mut state = State::empty(
@@ -948,7 +949,7 @@ mod tests {
 
     #[test]
     fn source_transform_guard_uses_original_incarnation_and_strict_event_order() {
-        use crate::game::events::{Event, EventKind};
+        use np_rules_state_data::events::{Event, EventKind};
         use np_rules_state_data::layers::CharacteristicFacts;
 
         let source = ObjectRef { id: ObjectId(11), incarnation: 2 };

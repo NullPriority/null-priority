@@ -1,0 +1,21 @@
+# Fast linking configuration using Rust's bundled `rust-lld`.
+# On Linux (`x86_64-unknown-linux-gnu`), `-C linker-features=+lld` is still
+# unstable on Rust 1.101.0, and `-C link-arg=-fuse-ld=lld` requires `lld` to be
+# installed on the system. Leave it commented out so CI runners without `lld`
+# or `clang` do not fail; opt in locally via RUSTFLAGS or user config:
+# [target.x86_64-unknown-linux-gnu]
+# rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+
+# On Windows (`x86_64-pc-windows-msvc`), use the bundled `rust-lld.exe` linker.
+# Note: MSVC build tools are still required for system import libraries.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
+# Optional compiler cache (`sccache`) for faster cold builds:
+# Do NOT enable unconditionally here so builds work without `sccache` installed.
+# To enable in your shell:
+#   PowerShell: $env:RUSTC_WRAPPER = "sccache"
+#   bash/zsh:   export RUSTC_WRAPPER=sccache
+# Or set it globally in `~/.cargo/config.toml`:
+#   [build]
+#   rustc-wrapper = "sccache"

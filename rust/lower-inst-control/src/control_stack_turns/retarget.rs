@@ -97,17 +97,20 @@ pub fn lower_single_change(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use np_lowering_input::input::{AbilityIR, CardProgram, CardRecord};
+
     #[test]
     #[ignore = "requires unextracted np-lowering::targets::lower_targets"]
     fn mandatory_change_lowers_captured_spell_and_source_turn_up_nodes() {
         panic!("deferred to np-lowering integration test");
     }
-}
-#[cfg(any())]
-mod _deferred_retarget_tests {
-    use super::*;
-    use np_lowering_input::input::{AbilityIR, CardProgram, CardRecord};
-    use crate::lowering::targets::lower_targets;
+
+    // UNIQUE-DEFERRED-TO-RUNTIME: mandatory_change_lowers_captured_spell_and_source_turn_up_nodes, optional_stack_retarget_admits_exact_spell_and_ability_roles (require np-lowering::targets::lower_targets)
+    #[cfg(any())]
+    mod _deferred_retarget_lower_targets_tests {
+        use super::*;
+        use crate::lowering::targets::lower_targets;
 
     #[test]
     fn mandatory_change_lowers_captured_spell_and_source_turn_up_nodes() {
@@ -169,39 +172,6 @@ mod _deferred_retarget_tests {
     }
 
     #[test]
-    fn source_directed_retarget_binds_the_source_and_exact_stack_role() {
-        let record = CardRecord::default();
-        let program = CardProgram::default();
-        for (event, version, optional, target) in [
-            ("permanent.enter.self", 1, true, TargetRequirement::StackSpellOrAbility {
-                exclude_self: true, predicate: None,
-            }),
-            ("activate", 1, false, TargetRequirement::StackSpellOrAbility {
-                exclude_self: true, predicate: None,
-            }),
-            ("permanent.enter.self", 2, true, TargetRequirement::single_target_instant_or_sorcery()),
-        ] {
-            let raw = json!({"op":"retarget_stack_item","optional":optional,
-                "recipient":"$source.zone_object","source_directed_redirect_version":version,"stack":"$target.0"});
-            let mut ability = AbilityIR {
-                event: event.into(), active_zone: "battlefield".into(),
-                effects: vec![raw],
-                capability_dependencies: ["stack.target.change.source_directed", "target.revalidate_resolution",
-                    "trigger.event.normalized_target_announcement"].into_iter().map(str::to_owned).collect(),
-                ..Default::default()
-            };
-            let lower = |ability: &AbilityIR| {
-                let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
-                ctx.current_ability = Some(ability);
-                lower_single_change(&ctx, ability.effects[0].as_object().unwrap(), std::slice::from_ref(&target))
-            };
-            assert_eq!(lower(&ability).unwrap(), Operation::RedirectStackTargetToSource { optional });
-            ability.effects[0]["recipient"] = json!("$controller");
-            assert!(lower(&ability).is_err());
-        }
-    }
-
-    #[test]
     fn optional_stack_retarget_admits_exact_spell_and_ability_roles() {
         let record = CardRecord::default();
         let program = CardProgram::default();
@@ -240,6 +210,40 @@ mod _deferred_retarget_tests {
             } else {
                 assert_eq!(lowered.unwrap(), Operation::ChooseNewStackTargets);
             }
+        }
+    }
+    }
+
+    #[test]
+    fn source_directed_retarget_binds_the_source_and_exact_stack_role() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        for (event, version, optional, target) in [
+            ("permanent.enter.self", 1, true, TargetRequirement::StackSpellOrAbility {
+                exclude_self: true, predicate: None,
+            }),
+            ("activate", 1, false, TargetRequirement::StackSpellOrAbility {
+                exclude_self: true, predicate: None,
+            }),
+            ("permanent.enter.self", 2, true, TargetRequirement::single_target_instant_or_sorcery()),
+        ] {
+            let raw = json!({"op":"retarget_stack_item","optional":optional,
+                "recipient":"$source.zone_object","source_directed_redirect_version":version,"stack":"$target.0"});
+            let mut ability = AbilityIR {
+                event: event.into(), active_zone: "battlefield".into(),
+                effects: vec![raw],
+                capability_dependencies: ["stack.target.change.source_directed", "target.revalidate_resolution",
+                    "trigger.event.normalized_target_announcement"].into_iter().map(str::to_owned).collect(),
+                ..Default::default()
+            };
+            let lower = |ability: &AbilityIR| {
+                let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+                ctx.current_ability = Some(ability);
+                lower_single_change(&ctx, ability.effects[0].as_object().unwrap(), std::slice::from_ref(&target))
+            };
+            assert_eq!(lower(&ability).unwrap(), Operation::RedirectStackTargetToSource { optional });
+            ability.effects[0]["recipient"] = json!("$controller");
+            assert!(lower(&ability).is_err());
         }
     }
 }

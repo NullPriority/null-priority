@@ -11,13 +11,13 @@ native-game = ["np-rules-native/native-game"]
 test-support = ["native-game"]
 
 [dependencies]
-base64 = "=0.22.1"
+base64.workspace = true
 np-rules-native.workspace = true
 ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-subtle = "=2.6.1"
-tempfile = "=3.27.0"
+subtle.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

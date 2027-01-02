@@ -574,6 +574,7 @@ mod tests {
     fn attached_activation_rule_blocks_enforces_scopes_and_attachment_state() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 5 tests use crate::game::* and full ActionsTargetsHost
 #[cfg(any())]
 mod runtime_tests_deferred {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

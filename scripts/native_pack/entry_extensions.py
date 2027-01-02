@@ -2,7 +2,7 @@
 
 ``entry.py`` delegates here so envelope checks, counter-kind normalization,
 and wire-shape emission live in one module aligned with
-``rust/rules-runtime/src/game/artifacts/entry.rs``.
+``rust/program-ir/src/artifacts/entry.rs``.
 """
 
 from quorune.characteristic_evaluation import type_parts

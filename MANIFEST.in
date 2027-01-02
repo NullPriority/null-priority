@@ -218,3 +218,14 @@ recursive-include rust/rules-effects-zones *
 recursive-include rust/rules-effects-permanents *
 recursive-include rust/rules-effects-rules *
 recursive-include rust/rules-effects-dispatch *
+include rust/rules-actions-payment/Cargo.toml
+recursive-include rust/rules-actions-payment/src *.rs *.json *.jsonl
+include rust/rules-actions-targets/Cargo.toml
+recursive-include rust/rules-actions-targets/src *.rs *.json *.jsonl
+include rust/rules-actions-casting/Cargo.toml
+recursive-include rust/rules-actions-casting/src *.rs *.json *.jsonl
+include rust/lower-batch/Cargo.toml
+recursive-include rust/lower-batch/src *.rs *.json *.jsonl
+include rust/lower-project/Cargo.toml
+recursive-include rust/lower-project/src *.rs *.json *.jsonl
+recursive-include rust/lower-project/tests *.rs *.json *.jsonl

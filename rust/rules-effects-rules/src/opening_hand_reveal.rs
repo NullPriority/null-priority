@@ -75,7 +75,6 @@ pub fn opening_hand_reveal_candidates_for_viewer(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;
@@ -116,6 +115,8 @@ mod tests {
         assert!(!OpeningRevealTiming::YourFirstMain.matches_first_main(p1, p0));
     }
 
+    // UNIQUE-DEFERRED-TO-RUNTIME: opening_hand_reveal_viewer_never_leaks_to_opponents_or_spectators (requires State::empty + fixture_catalog_v6)
+    #[cfg(any())]
     #[test]
     fn opening_hand_reveal_viewer_never_leaks_to_opponents_or_spectators() {
         let state = np_rules_state_data::state::State::empty(

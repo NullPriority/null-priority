@@ -93,16 +93,181 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<i32, String> {
     let policy = parse_policy(&policy_json)?;
 
     let mut report = check_metadata(&metadata, &policy)?;
-    if let Some(limit) = policy.production_line_limit {
-        let root = metadata["workspace_root"]
-            .as_str()
-            .ok_or("source budgets require workspace_root in Cargo metadata")?;
-        let inventory = crate::inventory::scan_root_with_metadata(Path::new(root), &metadata)?;
-        apply_source_budget(&mut report, &inventory, limit, &policy.legacy_source_debt)?;
+    if let Some(root) = metadata["workspace_root"].as_str() {
+        let root_path = Path::new(root);
+        if let Some(limit) = policy.production_line_limit {
+            let inventory = crate::inventory::scan_root_with_metadata(root_path, &metadata)?;
+            apply_source_budget(&mut report, &inventory, limit, &policy.legacy_source_debt)?;
+        }
+        let mut extra_violations = Vec::new();
+        check_manifest_in_coverage(root_path, &metadata, &mut extra_violations)?;
+        check_referenced_rust_paths(root_path, &mut extra_violations)?;
+        append_violations(&mut report, extra_violations)?;
+    } else if policy.production_line_limit.is_some() {
+        return Err("source budgets require workspace_root in Cargo metadata".to_owned());
     }
     let passed = report["status"].as_str() == Some("ok");
     write_json_report(options.output.as_deref(), &report)?;
     Ok(if passed { 0 } else { 1 })
+}
+
+fn append_violations(report: &mut Value, extra: Vec<Violation>) -> Result<(), String> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    let mut violations = report["violations"]
+        .as_array()
+        .ok_or("architecture report lacks violations")?
+        .clone();
+    violations.extend(extra.iter().map(Violation::to_json));
+    report["status"] = json!("failed");
+    report["violation_count"] = json!(violations.len());
+    report["violations"] = json!(violations);
+    Ok(())
+}
+
+fn manifest_in_references_dir(manifest_text: &str, rel_dir: &str) -> bool {
+    for raw_line in manifest_text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        for token in line.split_whitespace() {
+            let normalized = token.replace('\\', "/");
+            if normalized == rel_dir
+                || normalized
+                    .strip_prefix(rel_dir)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn check_manifest_in_coverage(
+    workspace_root: &Path,
+    metadata: &Value,
+    violations: &mut Vec<Violation>,
+) -> Result<(), String> {
+    let manifest_path = workspace_root.join("MANIFEST.in");
+    let manifest_text = match fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(err) => {
+            violations.push(Violation {
+                code: "missing_manifest_in",
+                crate_name: "MANIFEST.in".to_owned(),
+                detail: format!(
+                    "cannot read '{}' to verify workspace member coverage: {err}",
+                    manifest_path.display()
+                ),
+            });
+            return Ok(());
+        }
+    };
+    let members = extract_workspace_members(metadata)?;
+    for member in members {
+        let Some(member_dir) = member.manifest_path.parent() else {
+            continue;
+        };
+        let Ok(rel) = member_dir.strip_prefix(workspace_root) else {
+            continue;
+        };
+        let rel_str = rel
+            .components()
+            .filter_map(|c| c.as_os_str().to_str())
+            .collect::<Vec<_>>()
+            .join("/");
+        if rel_str.is_empty() || rel_str == "." {
+            continue;
+        }
+        if !manifest_in_references_dir(&manifest_text, &rel_str) {
+            violations.push(Violation {
+                code: "missing_from_manifest_in",
+                crate_name: member.name,
+                detail: format!(
+                    "workspace member directory '{rel_str}' is not referenced in MANIFEST.in"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn extract_rust_rs_paths(text: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let bytes = text.as_bytes();
+    let prefix = b"rust/";
+    let mut idx = 0usize;
+    while let Some(offset) = bytes[idx..]
+        .windows(prefix.len())
+        .position(|w| w == prefix)
+    {
+        let start = idx + offset;
+        let mut end = start + prefix.len();
+        while end < bytes.len() {
+            let b = bytes[end];
+            if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-') {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        if let Ok(candidate) = std::str::from_utf8(&bytes[start..end])
+            && candidate.ends_with(".rs")
+        {
+            found.insert(candidate.to_owned());
+        }
+        idx = end.max(start + 1);
+    }
+    found
+}
+
+fn check_referenced_rust_paths(
+    workspace_root: &Path,
+    violations: &mut Vec<Violation>,
+) -> Result<(), String> {
+    let mut targets: Vec<PathBuf> = Vec::new();
+    let platform_dir = workspace_root.join("platform");
+    if platform_dir.is_dir() {
+        let mut json_files: Vec<PathBuf> = fs::read_dir(&platform_dir)
+            .map_err(|err| format!("failed to read '{}': {err}", platform_dir.display()))?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
+            .collect();
+        json_files.sort();
+        targets.extend(json_files);
+    }
+    for rel in [
+        "scripts/quick_gate.py",
+        "scripts/native_pack/entry_extensions.py",
+    ] {
+        let path = workspace_root.join(rel);
+        if path.is_file() {
+            targets.push(path);
+        }
+    }
+
+    for target in targets {
+        let rel_label = target
+            .strip_prefix(workspace_root)
+            .ok()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| target.display().to_string());
+        let text = fs::read_to_string(&target)
+            .map_err(|err| format!("failed to read '{rel_label}': {err}"))?;
+        for rust_path in extract_rust_rs_paths(&text) {
+            if !workspace_root.join(&rust_path).is_file() {
+                violations.push(Violation {
+                    code: "stale_rust_path_reference",
+                    crate_name: rel_label.clone(),
+                    detail: format!("referenced Rust path '{rust_path}' does not exist on disk"),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn apply_source_budget(

@@ -253,7 +253,8 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), EventErr
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires crate::game::Game::from_checked_fixture + Game::restore (1 unique test)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

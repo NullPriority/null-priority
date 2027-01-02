@@ -575,7 +575,8 @@ pub fn static_mana_spending_modes(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires State::from_fixture + EffectsPermissionsHost harness (11 unique tests)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

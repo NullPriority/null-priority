@@ -1995,50 +1995,6 @@ pub fn lower_optional_mana_payment(
     }
 }
 
-#[cfg(any())]
-fn _deferred_lower_cumulative_object_payment(
-    ctx: &LoweringContext<'_>,
-    map: &Map<String, Value>,
-    targets: &[TargetRequirement],
-) -> LoweringResult<Operation> {
-    use crate::lowering::instructions::zone_moves::sacrifice_sacrifice_opt::{
-        parse_cumulative_payment, CumulativePaymentKind,
-    };
-    use np_lower_queries::predicates::lower_object_predicate_ext;
-
-    let ability = require_ability(ctx)?;
-    if !exact_payment_frame(ctx, map) || !targets.is_empty()
-        || !is_event_zone(ctx, "step.begin", "battlefield")
-        || ability.event_condition.as_ref() != Some(&serde_json::json!({"all":[
-            {"field":"player","op":"eq","value":"$source.controller"},
-            {"field":"step","op":"eq","value":"upkeep"}
-        ]}))
-        || !has_all_caps(ctx, &["cost.object.repeated_resolution",
-            "counter.producer.cumulative_upkeep_fixed_objects", "trigger.source.fixed_maintenance",
-            "zone.change.destination_replacement"])
-    {
-        return Err(err("object upkeep requires its exact battlefield controller upkeep trigger"));
-    }
-    let spec = parse_cumulative_payment(ctx.schema_version, map)?;
-    let amount = u16::try_from(spec.amount).map_err(|_| err("object upkeep price exceeds u16"))?;
-    let (zone, capability) = match spec.kind {
-        CumulativePaymentKind::Sacrifice => (Zone::Battlefield, "choice.affected_player.fixed_sacrifice"),
-        CumulativePaymentKind::Discard => (Zone::Hand, "choice.affected_player.fixed_discard"),
-    };
-    if !ctx.has_capability(capability) || spec.predicate.get("zones") != Some(&serde_json::json!([zone])) {
-        return Err(err("object upkeep lacks its exact payment zone or capability"));
-    }
-    let predicate = lower_object_predicate_ext(&spec.predicate, Some(&[zone]),
-        None, None, ctx.schema_version, true, true, true)?;
-    let cost_per_counter = match spec.kind {
-        CumulativePaymentKind::Sacrifice => OptionalPaymentCost::Sacrifice { predicate, amount },
-        CumulativePaymentKind::Discard => OptionalPaymentCost::Discard { predicate, amount },
-    };
-    let operation = Operation::CumulativeUpkeepObjects { cost_per_counter };
-    operation.validate().map_err(|error| err(error.to_string()))?;
-    Ok(operation)
-}
-
 fn lower_life_gain_draw_payment(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -2833,6 +2789,7 @@ mod tests {
     fn combat_damage_dealer_draw_rejects_unbound_controller_or_damage_roles() {
         panic!("deferred to np-lowering integration test");
     }
+    // UNIQUE-DEFERRED-TO-RUNTIME: combat_damage_dealer_draw_rejects_unbound_controller_or_damage_roles (requires np-lowering::triggers::lower_trigger)
     #[cfg(any())]
     fn _deferred_combat_damage_dealer_draw_rejects_unbound_controller_or_damage_roles() {
         let dealer = json!({"kind":"damage_dealer_controller_information","schema_version":1});

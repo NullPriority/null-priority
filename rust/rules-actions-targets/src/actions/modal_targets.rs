@@ -1932,6 +1932,7 @@ mod tests {
     fn cast_mode_limit_kind_maps_both_conditions_and_keeps_resolution_bounds() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 11 tests use crate::game::* and full ActionsTargetsHost
 #[cfg(any())]
 mod runtime_tests_deferred {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

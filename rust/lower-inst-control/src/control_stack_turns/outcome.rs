@@ -860,6 +860,7 @@ mod tests {
             event: np_card_program::artifacts::TriggerEvent::SelfEnteredBattlefield,
         };
         assert!(true); // deferred: np-lowering::should_lower_target_groups_for_ability
+        // UNIQUE-DEFERRED-TO-RUNTIME: monarch_group_mill target groups check (requires np-lowering::should_lower_target_groups_for_ability)
         #[cfg(any())]
         {
         assert!(crate::lowering::should_lower_target_groups_for_ability(true, &kind, &schema, &ability.effects));

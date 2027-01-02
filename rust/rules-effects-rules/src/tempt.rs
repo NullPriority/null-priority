@@ -290,7 +290,8 @@ pub fn begin_tempt_with_ring(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires State::from_fixture + crate::game::layers::* (5 unique tests)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

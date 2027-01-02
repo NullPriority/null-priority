@@ -14,7 +14,7 @@ null-priority-game-api.workspace = true
 pyo3 = { workspace = true, features = ["extension-module"] }
 serde.workspace = true
 serde_json.workspace = true
-tempfile = "=3.27.0"
+tempfile.workspace = true
 
 [lints]
 workspace = true

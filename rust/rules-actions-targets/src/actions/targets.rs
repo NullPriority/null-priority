@@ -2785,6 +2785,7 @@ mod tests {
     fn player_target_protection_enforces_hexproof_shroud_and_phasing() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 20 tests use crate::game::* and full ActionsTargetsHost
 #[cfg(any())]
 mod runtime_tests_deferred {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

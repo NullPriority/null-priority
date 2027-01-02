@@ -283,7 +283,7 @@
   },
   "native_producers": {
     "choose_countered_death_land": {
-      "owner": "rust/rules-runtime/src/python_countered_death_land.rs#prepare",
+      "owner": "rust/py-zones/src/python_countered_death_land.rs#prepare",
       "fields": {
         "card": "refs"
       },
@@ -291,7 +291,7 @@
       "automatic_only": false
     },
     "choose_optional_attachment_reassignment": {
-      "owner": "rust/rules-runtime/src/python_attachment_reassignment.rs#prepare",
+      "owner": "rust/py-tokens-destroy/src/python_attachment_reassignment.rs#prepare",
       "fields": {
         "order": "refs",
         "card": "refs"
@@ -300,7 +300,7 @@
       "automatic_only": false
     },
     "choose_own_graveyard_return": {
-      "owner": "rust/rules-runtime/src/python_graveyard_choice_runtime.rs#prepare_owned",
+      "owner": "rust/py-zones/src/python_graveyard_choice_runtime.rs#prepare_owned",
       "fields": {
         "card": "ref",
         "cards": "refs",
@@ -310,7 +310,7 @@
       "automatic_only": false
     },
     "choose_sacrificed_source_equipment": {
-      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "owner": "rust/py-turns-misc/src/python_c10_zack.rs#prepare_choice",
       "fields": {
         "objects": "refs"
       },
@@ -318,19 +318,19 @@
       "automatic_only": false
     },
     "place_controller_power_above_base_counters": {
-      "owner": "rust/rules-runtime/src/python_current_base_power_counters.rs#prepare",
+      "owner": "rust/py-state/src/python_current_base_power_counters.rs#prepare",
       "fields": {},
       "scope": "Automatic counter placement.",
       "automatic_only": true
     },
     "place_sacrificed_source_counters": {
-      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "owner": "rust/py-turns-misc/src/python_c10_zack.rs#prepare_choice",
       "fields": {},
       "scope": "Counter placement continues to the separate equipment instruction.",
       "automatic_only": true
     },
     "sacrificed_source_counter_equipment_inheritance": {
-      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "owner": "rust/py-turns-misc/src/python_c10_zack.rs#prepare_choice",
       "fields": {},
       "scope": "Automatic continuation before equipment selection.",
       "automatic_only": true

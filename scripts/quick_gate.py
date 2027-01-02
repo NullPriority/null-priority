@@ -13,6 +13,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+import tomllib
 from typing import Sequence
 
 
@@ -73,20 +74,17 @@ _NATIVE_GAME_TRIGGER_PREFIXES = (
     ".agents/skills/native-migration/assets/",
     "rust/mana/", "rust/rule-kernel/", "rust/native-cli/", "rust/ai/",
     "rust/game-types/",
+    "rust/game-catalog/", "rust/game-state/",
     "rust/card-program/",
-    "rust/program-queries/", "rust/program-costs/", "rust/program-combat/",
-    "rust/program-events/", "rust/program-targets/", "rust/program-permissions/",
-    "rust/rules-runtime/src/game/",
-    "rust/rules-runtime/tests/game_",
+    "rust/program-",
+    "rust/rules-",
     "scripts/native_pack/",
 )
 _LOWERING_TRIGGER_PREFIXES = (
-    "rust/lowering/", "rust/lowering-input/", "rust/lower-queries/",
-    "rust/lower-targets/", "rust/lower-costs/",
+    "rust/lowering/", "rust/lowering-input/", "rust/lower-",
     "rust/game-types/",
     "rust/card-program/",
-    "rust/program-queries/", "rust/program-costs/", "rust/program-combat/",
-    "rust/program-events/", "rust/program-targets/", "rust/program-permissions/",
+    "rust/program-",
 )
 _LOWERING_TRIGGER_PATHS = frozenset({
     "Cargo.toml",
@@ -103,7 +101,7 @@ _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     "rust/rules-runtime/Cargo.toml",
     "rust/native-cli/src/main.rs",
     "rust/rules-runtime/src/lib.rs",
-    "rust/rules-runtime/src/python_game.rs",
+    "rust/python/src/python_game.rs",
     "rust/rules-runtime/tests/artifact_admission.rs",
     "rust/rules-runtime/tests/layers_and_combat.rs",
     "rust/migration/build_native.py",
@@ -122,9 +120,10 @@ _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
     "Cargo.lock",
     "rust/game-api/Cargo.toml",
     "rust/game-api/src/lib.rs",
-    "rust/game-api/src/native_record.rs",
-    "rust/game-api/src/native_record_state.rs",
-    "rust/game-api/src/record_state.rs",
+    "rust/game-api-native-record/src/native_record.rs",
+    "rust/game-api-native-record/src/native_record_state.rs",
+    "rust/game-api-record-codec/src/native_record.rs",
+    "rust/game-api-record-codec/src/record_state.rs",
     "rust/game-api/tests/native_record.rs",
     "rust/migration/state_compatibility.py",
 })
@@ -274,6 +273,35 @@ def _base_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     ]
 
 
+def _extracted_crate_packages(cargo_paths: Sequence[str], *, root: Path = ROOT) -> tuple[str, ...]:
+    """Map changed extracted rust/<crate>/... paths to their Cargo package names."""
+    covered_dirs = frozenset({
+        "ai", "browser-runtime", "card-program", "engine-conformance",
+        "game-api", "game-types", "lowering", "lowering-input",
+        "lower-costs", "lower-queries", "lower-targets",
+        "mana", "native-cli",
+        "program-combat", "program-costs", "program-events",
+        "program-permissions", "program-queries", "program-targets",
+        "python", "rule-kernel", "rules-runtime", "sim",
+    })
+    packages: set[str] = set()
+    for rel in cargo_paths:
+        parts = rel.replace("\\", "/").split("/")
+        if len(parts) < 3 or parts[0] != "rust" or parts[1] in covered_dirs:
+            continue
+        manifest = root / "rust" / parts[1] / "Cargo.toml"
+        if not manifest.is_file():
+            continue
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        name = data.get("package", {}).get("name")
+        if isinstance(name, str) and name:
+            packages.add(name)
+    return tuple(sorted(packages))
+
+
 def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     python_manifest = "rust/python/Cargo.toml"
     steps = []
@@ -300,6 +328,10 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
         ))
+    extracted_crates = _extracted_crate_packages(cargo_paths)
+    if extracted_crates:
+        pkg_args = [arg for name in extracted_crates for arg in ("-p", name)]
+        steps.append(QuickStep("rust-affected-crates", ("cargo", "test", "--locked", *pkg_args)))
     if broad_consumers:
         steps.append(QuickStep("rust-card-program", (
             "cargo", "test", "--locked", "-p", "np-card-program",
@@ -307,8 +339,8 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             "-p", "np-program-events", "-p", "np-program-targets", "-p", "np-program-permissions",
         )))
     if broad_consumers or any(path.startswith((
-        "rust/lowering/", "rust/lowering-input/", "rust/lower-queries/",
-        "rust/lower-targets/", "rust/lower-costs/", "rust/rules-runtime/", "rust/engine-conformance/",
+        "rust/lowering/", "rust/lowering-input/", "rust/lower-",
+        "rust/rules-", "rust/engine-conformance/",
     )) for path in paths):
         steps.append(QuickStep("rust-engine-conformance", (
             "cargo", "test", "--locked", "-p", "np-engine-conformance",
@@ -363,7 +395,12 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             )),
         ))
     if any(
-        path in _NATIVE_RECORD_TRIGGER_PATHS or path.startswith("rust/game-api/src/native_record/")
+        path in _NATIVE_RECORD_TRIGGER_PATHS
+        or path.startswith((
+            "rust/game-api/src/native_record/",
+            "rust/game-api-native-record/",
+            "rust/game-api-record-",
+        ))
         for path in paths
     ):
         steps.append(QuickStep("rust-native-record", (

@@ -457,6 +457,7 @@ mod tests {
         let operation = lower_loss(&loss_program).unwrap();
         let companion_id = format!("{}:delayed:0", loss_program.abilities[0].key);
         assert_eq!(operation, Operation::ExtraTurnWithEndStepLoss { ability_id: companion_id.clone() });
+        // UNIQUE-DEFERRED-TO-RUNTIME: extra_turn loss companion check (requires np-lowering::delayed_trigger::collect_delayed_trigger_companions)
         #[cfg(any())]
         {
             let companions = crate::lowering::delayed_trigger::collect_delayed_trigger_companions(

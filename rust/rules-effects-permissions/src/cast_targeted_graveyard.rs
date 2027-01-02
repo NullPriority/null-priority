@@ -519,7 +519,8 @@ pub fn resume_cast_targeted_graveyard(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires State::from_fixture + EffectsPermissionsHost harness (6 unique tests)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

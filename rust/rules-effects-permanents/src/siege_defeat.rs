@@ -477,7 +477,8 @@ pub fn resolve_siege_optional_cast_choice(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: 4 tests require full EffectsPermanentsHost (apply_defense_counter_change, exile_defeated_siege_for_cast, all_exile_links)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

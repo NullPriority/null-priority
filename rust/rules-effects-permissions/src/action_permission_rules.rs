@@ -582,7 +582,8 @@ pub fn has_battlefield_top_library_spell_permission(
 }
 
 #[cfg(test)]
-#[cfg(any())] // requires full np-rules-native integration harness
+// UNIQUE-DEFERRED-TO-RUNTIME: requires State::from_fixture + crate::game::layers::PermanentStatusChange (9 unique tests)
+#[cfg(any())]
 mod tests {
     #[allow(unused_imports)] use crate::ext_prelude::*;
     use super::*;

@@ -176,13 +176,13 @@
     {
       "id": "shared-small-cardinal-compiler-grammar",
       "patterns": [
-        "rust/rules-runtime/src/small_cardinal.rs",
-        "rust/rules-runtime/src/cast_amass.rs",
-        "rust/rules-runtime/src/impulse_access_templates.rs",
-        "rust/rules-runtime/src/paired_counter_sets.rs",
-        "rust/rules-runtime/src/python_cast_amass.rs",
-        "rust/rules-runtime/src/python_impulse_access_templates.rs",
-        "rust/rules-runtime/src/python_paired_counter_sets.rs"
+        "rust/python-bridge/src/small_cardinal.rs",
+        "rust/py-spells/src/cast_amass.rs",
+        "rust/py-turns-misc/src/impulse_access_templates.rs",
+        "rust/py-turns-misc/src/paired_counter_sets.rs",
+        "rust/py-spells/src/python_cast_amass.rs",
+        "rust/py-turns-misc/src/python_impulse_access_templates.rs",
+        "rust/py-turns-misc/src/python_paired_counter_sets.rs"
       ],
       "test_modules": [
         "test_amass_rules",
@@ -31176,7 +31176,7 @@
         "quorune/rules/trigger_source_information.py",
         "quorune/rules/event_subscriptions.py",
         "quorune/trigger_discovery.py",
-        "rust/rules-runtime/src/python_compiled_fragment_selection.rs"
+        "rust/py-wire/src/python_compiled_fragment_selection.rs"
       ],
       "test_modules": [
         "test_card_program_trust",
@@ -32129,7 +32129,7 @@
         "tests/test_faction_entry_trigger.py",
         "quorune/compiler/mirran_phyrexian_faction.py",
         "quorune/rules/mirran_phyrexian_faction.py",
-        "rust/rules-runtime/src/mirran_phyrexian_faction.rs",
+        "rust/py-tokens-destroy/src/mirran_phyrexian_faction.rs",
         "tests/fixtures/mirran-phyrexian-faction-cards.json",
         "tests/test_mirran_phyrexian_faction.py"
       ],
@@ -39243,7 +39243,7 @@
         "quorune/rules/controlled_land_mana_value_search.py",
         "quorune/rules/library_search_capability_shapes.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/library_search_permission.rs",
+        "rust/py-turns-misc/src/library_search_permission.rs",
         "tests/fixtures/controlled-land-mana-value-search-cards.json",
         "tests/test_controlled_land_mana_value_search.py"
       ],
@@ -39256,7 +39256,7 @@
       "patterns": [
         "quorune/compiler/threshold_looting.py",
         "quorune/compiler/trigger_result_templates.py",
-        "rust/rules-runtime/src/c9_reveal_partition.rs",
+        "rust/py-turns-misc/src/c9_reveal_partition.rs",
         "tests/fixtures/threshold-looting-cards.json",
         "tests/test_threshold_looting.py"
       ],
@@ -39270,7 +39270,7 @@
         "quorune/compiler/resolution_effect_templates.py",
         "quorune/phasing_model.py",
         "quorune/rules/occurrence_object_results.py",
-        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "rust/py-combat/src/first_equipped_combat_phase.rs",
         "tests/fixtures/equipped-creature-phasing-cards.json",
         "tests/test_equipped_creature_phasing.py"
       ],
@@ -39303,7 +39303,7 @@
         "quorune/rules/permanent_predicate_capability_shapes.py",
         "quorune/rules/revolt_destruction.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/revolt-destruction-cards.json",
         "tests/test_revolt_destruction.py"
       ],
@@ -39330,7 +39330,7 @@
         "quorune/compiler/trigger_result_templates.py",
         "quorune/rules/scheduled_player_shapes.py",
         "quorune/rules/upkeep_player_loss_counter.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/upkeep-player-loss-counter-cards.json",
         "tests/test_upkeep_player_loss_counter.py"
       ],
@@ -39348,7 +39348,7 @@
         "quorune/rules/scheduled_player_shapes.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
         "quorune/trigger_discovery.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/enchanted-player-graveyard-mill-cards.json",
         "tests/test_enchanted_player_graveyard_mill.py"
       ],
@@ -39366,7 +39366,7 @@
         "quorune/rules/event_subscriptions.py",
         "quorune/rules/second_main_tapped_hand_entry.py",
         "quorune/rules/trigger_source_information.py",
-        "rust/rules-runtime/src/c10_turn_history.rs",
+        "rust/py-costs/src/c10_turn_history.rs",
         "tests/fixtures/second-main-tapped-hand-entry-cards.json",
         "tests/test_second_main_tapped_hand_entry.py"
       ],
@@ -39393,7 +39393,7 @@
         "quorune/compiler/occurrence_object_results.py",
         "quorune/rules/damage_permanent_recipients.py",
         "quorune/rules/destruction_regeneration_capability_shapes.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/stinkweed-imp-cards.json",
         "tests/test_stinkweed_imp.py"
       ],
@@ -39409,7 +39409,7 @@
         "quorune/rules/all_player_turn_rules.py",
         "quorune/rules/controller_color_damage_protection.py",
         "quorune/rules/effect_node_capabilities.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/controller-color-damage-protection-cards.json",
         "tests/test_controller_color_damage_protection.py"
       ],
@@ -39436,7 +39436,7 @@
       "patterns": [
         "quorune/compiler/activated_counter_costs.py",
         "quorune/rules/selected_counter_costs.py",
-        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "rust/py-costs/src/python_activation_price_compiler.rs",
         "tests/fixtures/nonland-selected-counter-cost-cards.json",
         "tests/test_nonland_selected_counter_costs.py"
       ],
@@ -39465,7 +39465,7 @@
         "quorune/compiler/fixed_public_multi_event_bindings.py",
         "quorune/rules/owned_commander_occurrences.py",
         "quorune/rules/trigger_condition_values.py",
-        "rust/rules-runtime/src/c10_turn_history.rs",
+        "rust/py-costs/src/c10_turn_history.rs",
         "tests/fixtures/norns-choirmaster-cards.json",
         "tests/test_norns_choirmaster.py"
       ],
@@ -39495,7 +39495,7 @@
         "quorune/public_zone_moves.py",
         "quorune/rules/public_exile_result_model.py",
         "quorune/rules/public_zone_move_capability_shapes.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/sunfall-incubation-cards.json",
         "tests/test_sunfall_incubation.py"
       ],
@@ -39509,7 +39509,7 @@
         "quorune/card_programs/runtime_requirements.py",
         "quorune/compiler/role_token_nodes.py",
         "quorune/rules/role_token_shapes.py",
-        "rust/rules-runtime/src/python_token_definition_alternatives.rs",
+        "rust/py-tokens-destroy/src/python_token_definition_alternatives.rs",
         "tests/fixtures/monstrous-rage-cards.json",
         "tests/test_monstrous_rage.py"
       ],
@@ -39537,7 +39537,7 @@
         "quorune/compiler/modal_context_nodes.py",
         "quorune/rules/entry_permanent_results.py",
         "quorune/rules/modal_node_capabilities.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/tapped-land-entry-modes-cards.json",
         "tests/test_tapped_land_entry_modes.py"
       ],
@@ -39553,7 +39553,7 @@
         "quorune/rules/linked_exile_return_shapes.py",
         "quorune/rules/linked_return_subtype_draw.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/splash-portal-cards.json",
         "tests/test_splash_portal.py"
       ],
@@ -39584,7 +39584,7 @@
         "quorune/rules/occurrence_object_results.py",
         "quorune/semantic_choices/optional_effect.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/entry-aura-reattachment-cards.json",
         "tests/test_entry_aura_reattachment.py"
       ],
@@ -39608,7 +39608,7 @@
       "id": "goro-goro-attack-activation",
       "patterns": [
         "quorune/compiler/public_state_queries.py",
-        "rust/rules-runtime/src/python_activation_restriction_text.rs",
+        "rust/py-turns-misc/src/python_activation_restriction_text.rs",
         "tests/fixtures/goro-goro-attack-activation-cards.json",
         "tests/test_goro_goro_attack_activation.py"
       ],
@@ -39627,7 +39627,7 @@
         "quorune/semantic_runtime/counter_removal_handlers.py",
         "quorune/semantic_runtime/intents.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/coalition-relic-charge-mana-cards.json",
         "tests/test_coalition_relic_charge_mana.py"
       ],
@@ -39656,7 +39656,7 @@
       "patterns": [
         "quorune/compiler/modal_context_nodes.py",
         "quorune/rules/target_announcements.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/attack-or-opponent-spell-modal-cards.json",
         "tests/test_attack_or_opponent_spell_modal.py"
       ],
@@ -39673,7 +39673,7 @@
         "quorune/semantic_choices/defaults.py",
         "quorune/semantic_choices/untargeted_untap.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/white-plume-adventurer-cards.json",
         "tests/test_white_plume_adventurer.py"
       ],
@@ -39701,7 +39701,7 @@
         "quorune/library_search_model.py",
         "quorune/query_effect_amount_model.py",
         "quorune/rules/query_bound_library_search.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/death-power-basic-land-search-cards.json",
         "tests/test_death_power_basic_land_search.py"
       ],
@@ -39716,7 +39716,7 @@
         "quorune/riot.py",
         "quorune/semantic_runtime/continuous_registry.py",
         "quorune/semantic_runtime/riot_grants.py",
-        "rust/rules-runtime/src/python_command_storm_grant.rs",
+        "rust/py-spells/src/python_command_storm_grant.rs",
         "tests/fixtures/spider-punk-cards.json",
         "tests/test_spider_punk.py"
       ],
@@ -39740,7 +39740,7 @@
       "id": "fain-counter-payments",
       "patterns": [
         "quorune/rules/selected_counter_costs.py",
-        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "rust/py-costs/src/python_activation_price_compiler.rs",
         "tests/fixtures/fain-counter-payments-cards.json",
         "tests/test_fain_counter_payments.py"
       ],
@@ -39754,7 +39754,7 @@
         "quorune/compiler/state_trigger_nodes.py",
         "quorune/rules/state_triggers.py",
         "quorune/state_trigger_model.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/darksteel-reactor-cards.json",
         "tests/test_darksteel_reactor.py"
       ],
@@ -39771,7 +39771,7 @@
         "quorune/rules/controlled_combat_monarch.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
         "quorune/trigger_processing.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/controlled-combat-monarch-cards.json",
         "tests/test_controlled_combat_monarch.py"
       ],
@@ -39819,7 +39819,7 @@
       "patterns": [
         "quorune/compiler/controlled_subtype_damage_batch.py",
         "quorune/rules/controlled_subtype_damage_batch.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/feline-sovereign-cards.json",
         "tests/test_feline_sovereign.py"
       ],
@@ -39844,7 +39844,7 @@
     {
       "id": "blossoming-tortoise",
       "patterns": [
-        "rust/rules-runtime/src/python_scoped_committed_mill.rs",
+        "rust/py-spells/src/python_scoped_committed_mill.rs",
         "tests/fixtures/blossoming-tortoise-cards.json",
         "tests/test_blossoming_tortoise.py"
       ],
@@ -39879,7 +39879,7 @@
         "quorune/compiler/random_graveyard_returns.py",
         "quorune/rules/random_graveyard_returns.py",
         "quorune/semantic_runtime/random_graveyard_returns.py",
-        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "rust/py-zones/src/python_graveyard_return_compiler.rs",
         "tests/fixtures/deadbridge-chant-cards.json",
         "tests/test_deadbridge_chant.py"
       ],
@@ -39905,7 +39905,7 @@
       "patterns": [
         "quorune/compiler/level_up_granted_attack.py",
         "quorune/rules/level_up_granted_attack.py",
-        "rust/rules-runtime/src/level_up.rs",
+        "rust/py-turns-misc/src/level_up.rs",
         "tests/fixtures/waterbender-ascension-cards.json",
         "tests/test_waterbender_ascension.py"
       ],
@@ -39917,7 +39917,7 @@
       "id": "optional-controller-hand-redraw",
       "patterns": [
         "quorune/compiler/discard_result_templates.py",
-        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "rust/py-scalars-targets/src/python_event_player_draw_templates.rs",
         "tests/fixtures/optional-controller-hand-redraw-cards.json",
         "tests/test_optional_controller_hand_redraw.py"
       ],
@@ -39930,7 +39930,7 @@
       "patterns": [
         "quorune/compiler/attached_granted_ability_nodes.py",
         "quorune/compiler/generated_program_identity.py",
-        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "rust/py-wire/src/python_ability_fragment_models.rs",
         "tests/fixtures/bestow-dual-continuous-count-cards.json",
         "tests/test_bestow_dual_continuous_count.py"
       ],
@@ -39946,7 +39946,7 @@
         "quorune/compiler/public_cast_cost_modifiers.py",
         "quorune/compiler/static_cast_rule_templates.py",
         "quorune/semantic_runtime/static_cast_rules.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/mana-value-cast-reduction-protection-cards.json",
         "tests/test_mana_value_cast_reduction_protection.py"
       ],
@@ -39977,7 +39977,7 @@
         "quorune/semantic_choices/intent_host.py",
         "quorune/semantic_runtime/counter_removal_handlers.py",
         "quorune/semantic_runtime/executor.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/final-act-player-counters-cards.json",
         "tests/test_final_act_player_counters.py"
       ],
@@ -39993,7 +39993,7 @@
         "quorune/opponent_library_exile_model.py",
         "quorune/rules/opponent_library_exile_triggers.py",
         "quorune/rules/private_opponent_top_exile.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/decadent-dragon-cards.json",
         "tests/test_decadent_dragon.py"
       ],
@@ -40022,7 +40022,7 @@
     {
       "id": "river-kelpie",
       "patterns": [
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/river-kelpie-cards.json",
         "tests/test_river_kelpie.py"
       ],
@@ -40037,7 +40037,7 @@
         "quorune/rules/enchanted_departure_events.py",
         "quorune/rules/enchanted_departure_return.py",
         "quorune/rules/reanimation_capability_shapes.py",
-        "rust/rules-runtime/src/death_or_exile.rs",
+        "rust/py-zones/src/death_or_exile.rs",
         "tests/fixtures/athreos-shroud-veiled-cards.json",
         "tests/test_athreos_shroud_veiled.py"
       ],
@@ -40053,7 +40053,7 @@
         "quorune/rules/attacking_token_results.py",
         "quorune/rules/event_damage_sources.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
+        "rust/py-combat/src/equipped_attacker_power_damage.rs",
         "tests/fixtures/legendary-equipped-attack-tokens-cards.json",
         "tests/test_legendary_equipped_attack_tokens.py"
       ],
@@ -40079,7 +40079,7 @@
         "quorune/rules/keyword_runtime_requirements.py",
         "quorune/semantic_runtime/cast_costs.py",
         "quorune/semantic_runtime/static_cast_rules.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/radagast-of-rhosgobel-cards.json",
         "tests/test_radagast_of_rhosgobel.py"
       ],
@@ -40114,7 +40114,7 @@
         "quorune/continuous_effect_state.py",
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/granted_match_protection.py",
-        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "rust/py-wire/src/python_ability_fragment_models.rs",
         "tests/fixtures/granted-match-protection-cards.json",
         "tests/test_granted_match_protection.py"
       ],
@@ -40127,7 +40127,7 @@
       "patterns": [
         "quorune/compiler/die_damage_table.py",
         "quorune/rules/die_roll_token_count.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/hoarding-ogre-cards.json",
         "tests/test_hoarding_ogre.py"
       ],
@@ -40161,7 +40161,7 @@
         "quorune/rules/optional_death_exile_return.py",
         "quorune/semantic_choices/optional_effect.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "rust/py-zones/src/python_graveyard_return_compiler.rs",
         "tests/fixtures/optional-death-exile-return-cards.json",
         "tests/test_optional_death_exile_return.py"
       ],
@@ -40177,7 +40177,7 @@
         "quorune/impulse_access_model.py",
         "quorune/rules/impulse_access_capability_shapes.py",
         "quorune/semantic_runtime/impulse_access_handlers.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/minds-desire-cards.json",
         "tests/test_minds_desire.py"
       ],
@@ -40208,7 +40208,7 @@
         "quorune/effect_runtime/zones_and_attachments.py",
         "quorune/rules/p2_sa_02.py",
         "quorune/rules/source_protection_choice_shapes.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/brave-the-elements-cards.json",
         "tests/test_brave_the_elements.py",
         "tests/test_p2_wire_sa_02.py"
@@ -40248,7 +40248,7 @@
         "quorune/rules/ripple_casting.py",
         "quorune/rules/ripple_resolution_model.py",
         "quorune/semantic_choices/ripple.py",
-        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "rust/py-scalars-targets/src/python_event_player_draw_templates.rs",
         "tests/fixtures/aetherworks-private-cast-cards.json",
         "tests/test_aetherworks_private_cast.py"
       ],
@@ -40263,7 +40263,7 @@
         "quorune/compiler/targeted_exile_token_templates.py",
         "quorune/rules/targeted_exile_token_results.py",
         "quorune/semantic_choices/simultaneous_movement.py",
-        "rust/rules-runtime/src/python_fixed_target_set.rs",
+        "rust/py-zones/src/python_fixed_target_set.rs",
         "tests/fixtures/amphin-mutineer-cards.json",
         "tests/test_amphin_mutineer.py"
       ],
@@ -40277,7 +40277,7 @@
         "quorune/compiler/fixed_library_selection_templates.py",
         "quorune/rules/library_selection_capability_shapes.py",
         "quorune/semantic_choices/fixed_library_selection.py",
-        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "rust/py-scalars-targets/src/python_event_player_draw_templates.rs",
         "tests/fixtures/public-top-creature-or-graveyard-cards.json",
         "tests/test_public_top_creature_or_graveyard.py"
       ],
@@ -40291,7 +40291,7 @@
         "quorune/compiler/fixed_resolution_characteristics.py",
         "quorune/resolution_characteristic_model.py",
         "quorune/semantic_choices/scalar.py",
-        "rust/rules-runtime/src/chosen_type_result_grammar.rs",
+        "rust/py-turns-misc/src/chosen_type_result_grammar.rs",
         "tests/fixtures/orcrist-goblin-cleaver-cards.json",
         "tests/test_orcrist_goblin_cleaver.py"
       ],
@@ -40306,7 +40306,7 @@
         "quorune/rules/stack_controller_payment_shapes.py",
         "quorune/selection/targeting.py",
         "quorune/stack_counter.py",
-        "rust/rules-runtime/src/mixed_stack_counter_target.rs",
+        "rust/py-spells/src/mixed_stack_counter_target.rs",
         "tests/fixtures/printed-x-stack-counter-cards.json",
         "tests/test_printed_x_stack_counter.py"
       ],
@@ -40335,7 +40335,7 @@
       "id": "extinguisher-battleship",
       "patterns": [
         "quorune/compiler/damage_templates.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/extinguisher-battleship-cards.json",
         "tests/test_extinguisher_battleship.py"
       ],
@@ -40348,7 +40348,7 @@
       "patterns": [
         "quorune/compiler/continuous_templates.py",
         "quorune/compiler/fixed_resolution_characteristic_queries.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/creature-and-forest-keyword-cards.json",
         "tests/test_creature_and_forest_keyword_set.py"
       ],
@@ -40362,7 +40362,7 @@
         "quorune/compiler/typed_observer_nodes.py",
         "quorune/rules/event_player_result_shapes.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/deathtouch-combat-poison-cards.json",
         "tests/test_deathtouch_combat_poison.py"
       ],
@@ -40378,7 +40378,7 @@
         "quorune/event_card_return.py",
         "quorune/rules/opponent_death_exile_counters.py",
         "quorune/rules/special_node_shapes.py",
-        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "rust/py-zones/src/python_graveyard_return_compiler.rs",
         "tests/fixtures/opponent-death-exile-counter-cards.json",
         "tests/test_opponent_death_exile_counters.py"
       ],
@@ -40394,7 +40394,7 @@
         "quorune/rules/graveyard_mobilize.py",
         "quorune/rules/keyword_runtime_requirements.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/token_attack_play.rs",
+        "rust/py-tokens-destroy/src/token_attack_play.rs",
         "tests/fixtures/graveyard-scaled-mobilize-cards.json",
         "tests/test_graveyard_scaled_mobilize.py"
       ],
@@ -40410,7 +40410,7 @@
         "quorune/rules/stack_spell_copy_shapes.py",
         "quorune/semantic_choices/stack_targets.py",
         "quorune/stack_spell_copy_model.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/storm-of-saruman-cards.json",
         "tests/test_storm_of_saruman.py"
       ],
@@ -40423,7 +40423,7 @@
       "patterns": [
         "quorune/compiler/fixed_characteristic_settings.py",
         "quorune/preflight.py",
-        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "rust/py-combat/src/live_battlefield_count_grammar.rs",
         "tests/fixtures/awakened-land-type-cards.json",
         "tests/test_awakened_land_type.py"
       ],
@@ -40435,7 +40435,7 @@
       "id": "infiltration-lens",
       "patterns": [
         "quorune/compiler/fixed_public_event_trigger_bindings.py",
-        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
+        "rust/py-combat/src/equipped_attacker_power_damage.rs",
         "tests/fixtures/infiltration-lens-cards.json",
         "tests/test_infiltration_lens.py"
       ],
@@ -40448,7 +40448,7 @@
       "patterns": [
         "quorune/compiler/pawprint_mode_templates.py",
         "quorune/pawprint_modes.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/rootcast-apprenticeship-cards.json",
         "tests/test_rootcast_apprenticeship.py"
       ],
@@ -40460,8 +40460,8 @@
       "id": "goblin-turn-entry-damage",
       "patterns": [
         "quorune/public_history_query_model.py",
-        "rust/rules-runtime/src/python_scalar_amount_model.rs",
-        "rust/rules-runtime/src/python_scalar_effect_amounts.rs",
+        "rust/py-scalars-targets/src/python_scalar_amount_model.rs",
+        "rust/py-scalars-targets/src/python_scalar_effect_amounts.rs",
         "tests/fixtures/goblin-turn-entry-damage-cards.json",
         "tests/test_goblin_turn_entry_damage.py"
       ],
@@ -40477,7 +40477,7 @@
         "quorune/extra_combat_model.py",
         "quorune/rules/event_subscriptions.py",
         "quorune/semantic_runtime/extra_combat.py",
-        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "rust/py-combat/src/first_equipped_combat_phase.rs",
         "tests/fixtures/hexplate-wallbreaker-cards.json",
         "tests/test_hexplate_wallbreaker.py"
       ],
@@ -40490,7 +40490,7 @@
       "patterns": [
         "quorune/compiler/damage_templates.py",
         "quorune/rules/damage_capability_shapes.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/chainsaw-cards.json",
         "tests/test_chainsaw.py"
       ],
@@ -40505,7 +40505,7 @@
         "quorune/compiler/fixed_public_action_event_bindings.py",
         "quorune/rules/attack_batches.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/controller_counter_attack_amount.rs",
+        "rust/py-spells/src/controller_counter_attack_amount.rs",
         "tests/fixtures/curse-of-verbosity-cards.json",
         "tests/test_curse_of_verbosity.py"
       ],
@@ -40520,7 +40520,7 @@
         "quorune/rules/capability_mechanic_gates.py",
         "quorune/rules/combat_recipient_goad.py",
         "quorune/rules/trigger_source_information.py",
-        "rust/rules-runtime/src/python_combat_recipient_goad.rs",
+        "rust/py-combat/src/python_combat_recipient_goad.rs",
         "tests/fixtures/self-or-equipped-combat-goad-cards.json",
         "tests/test_self_or_equipped_combat_goad.py"
       ],
@@ -40534,7 +40534,7 @@
         "quorune/compiler/trigger_result_templates.py",
         "quorune/rules/event_player_result_shapes.py",
         "quorune/rules/special_node_shapes.py",
-        "rust/rules-runtime/src/python_event_player_choice_compiler.rs",
+        "rust/py-scalars-targets/src/python_event_player_choice_compiler.rs",
         "tests/fixtures/bloodroot-apothecary-cards.json",
         "tests/test_bloodroot_apothecary.py"
       ],
@@ -40549,7 +40549,7 @@
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/fixed_resolution_characteristic_shapes.py",
         "quorune/semantic_choices/scalar.py",
-        "rust/rules-runtime/src/chosen_type_result_grammar.rs",
+        "rust/py-turns-misc/src/chosen_type_result_grammar.rs",
         "tests/fixtures/and-they-shall-know-no-fear-cards.json",
         "tests/test_and_they_shall_know_no_fear.py"
       ],
@@ -40562,7 +40562,7 @@
       "patterns": [
         "quorune/compiler/resolution_condition_templates.py",
         "quorune/resolution_conditions.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/spell-mastery-search-mana-cards.json",
         "tests/test_spell_mastery_search_mana.py"
       ],
@@ -40575,7 +40575,7 @@
       "patterns": [
         "quorune/compiler/damage_templates.py",
         "quorune/semantic_runtime/damage_replacements.py",
-        "rust/rules-runtime/src/python_source_qualified_damage_double.rs",
+        "rust/py-combat/src/python_source_qualified_damage_double.rs",
         "tests/fixtures/sound-of-drums-cards.json",
         "tests/test_attached_combat_damage_double.py"
       ],
@@ -40587,7 +40587,7 @@
       "id": "firespitter-whelp",
       "patterns": [
         "quorune/compiler/spell_cast_predicates.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/firespitter-whelp-cards.json",
         "tests/test_firespitter_whelp.py"
       ],
@@ -40600,7 +40600,7 @@
       "patterns": [
         "quorune/compiler/class_context_nodes.py",
         "quorune/compiler/runtime_templates.py",
-        "rust/rules-runtime/src/python_treasure_cast_results.rs",
+        "rust/py-spells/src/python_treasure_cast_results.rs",
         "tests/fixtures/equipped-class-keywords-cards.json",
         "tests/test_equipped_class_keywords.py"
       ],
@@ -40612,7 +40612,7 @@
       "id": "legions-landing",
       "patterns": [
         "quorune/compiler/fixed_public_action_event_bindings.py",
-        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "rust/py-combat/src/python_source_attack_power_stats.rs",
         "tests/fixtures/legions-landing-cards.json",
         "tests/test_legions_landing.py"
       ],
@@ -40629,7 +40629,7 @@
         "quorune/rules/special_node_shapes.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
         "quorune/trigger_discovery.py",
-        "rust/rules-runtime/src/graveyard_departure_draw.rs",
+        "rust/py-zones/src/graveyard_departure_draw.rs",
         "tests/fixtures/departure-counter-mutagen-cards.json",
         "tests/test_departure_counter_mutagen.py"
       ],
@@ -40644,7 +40644,7 @@
         "quorune/effect_runtime/persistent_copy.py",
         "quorune/effect_runtime/persistent_copy_handlers.py",
         "quorune/rules/persistent_self_copy_trigger.py",
-        "rust/rules-runtime/src/first_main_named_copy.rs",
+        "rust/py-tokens-destroy/src/first_main_named_copy.rs",
         "tests/fixtures/named-dinosaur-self-copy-cards.json",
         "tests/test_named_dinosaur_self_copy.py"
       ],
@@ -40657,8 +40657,8 @@
       "patterns": [
         "quorune/compiler/destruction_followup_templates.py",
         "quorune/rules/destruction_result_model.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
-        "rust/rules-runtime/src/python_destruction_sets.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_sets.rs",
         "tests/fixtures/deadly-tempest-cards.json",
         "tests/test_deadly_tempest.py"
       ],
@@ -40673,7 +40673,7 @@
         "quorune/compiler/resolution_condition_templates.py",
         "quorune/rules/ferocious_keyword_append.py",
         "quorune/rules/resolution_condition_shapes.py",
-        "rust/rules-runtime/src/c8_turn_results.rs",
+        "rust/py-wire/src/c8_turn_results.rs",
         "tests/fixtures/might-of-the-meek-cards.json",
         "tests/test_might_of_the_meek.py"
       ],
@@ -40685,7 +40685,7 @@
       "id": "matoya-archon-elder",
       "patterns": [
         "quorune/compiler/fixed_public_action_event_bindings.py",
-        "rust/rules-runtime/src/c9_reveal_partition.rs",
+        "rust/py-turns-misc/src/c9_reveal_partition.rs",
         "tests/fixtures/matoya-archon-elder-cards.json",
         "tests/test_matoya_archon_elder.py"
       ],
@@ -40699,7 +40699,7 @@
         "quorune/compiler/saga_chapter_nodes.py",
         "quorune/rules/fixed_homogeneous_target_set_capability_shapes.py",
         "quorune/rules/linked_exile_return_shapes.py",
-        "rust/rules-runtime/src/saga_lore_reward.rs",
+        "rust/py-combat/src/saga_lore_reward.rs",
         "tests/fixtures/saga-budgeted-graveyard-return-cards.json",
         "tests/test_saga_budgeted_graveyard_return.py"
       ],
@@ -40714,7 +40714,7 @@
         "quorune/compiler/off_turn_opponent_cast_token.py",
         "quorune/rules/event_subscriptions.py",
         "quorune/rules/spell_cast_events.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/off-turn-opponent-cast-token-cards.json",
         "tests/test_off_turn_opponent_cast_token.py"
       ],
@@ -40733,7 +40733,7 @@
         "quorune/semantic_runtime/executor.py",
         "quorune/semantic_runtime/intents.py",
         "quorune/semantic_runtime/return_to_hand_handlers.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/boomerang-basics-cards.json",
         "tests/test_boomerang_basics.py"
       ],
@@ -40747,7 +40747,7 @@
         "quorune/compiler/airbend_templates.py",
         "quorune/compiler/resolution_effect_templates.py",
         "quorune/rules/airbend.py",
-        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "rust/py-state/src/python_zone_transition_model.rs",
         "tests/fixtures/airbender-reversal-cards.json",
         "tests/test_airbender_reversal.py"
       ],
@@ -40764,7 +40764,7 @@
         "quorune/rules/reveal_until_reflexive.py",
         "quorune/semantic_choices/reveal_until_library_selection.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/committed_creature_death.rs",
+        "rust/py-zones/src/committed_creature_death.rs",
         "tests/fixtures/equipped-death-library-reveal-cards.json",
         "tests/test_equipped_death_library_reveal.py"
       ],
@@ -40776,7 +40776,7 @@
       "id": "eviscerators-insight",
       "patterns": [
         "quorune/compiler/additional_cost_payment_faces.py",
-        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "rust/py-spells/src/cast_origin_conditions.rs",
         "tests/fixtures/eviscerators-insight-cards.json",
         "tests/test_eviscerators_insight.py"
       ],
@@ -40793,7 +40793,7 @@
         "quorune/replacement_decisions.py",
         "quorune/rules/creature_power_damage_capability_shapes.py",
         "quorune/rules/damage_capability_shapes.py",
-        "rust/rules-runtime/src/c10_turn_history.rs",
+        "rust/py-costs/src/c10_turn_history.rs",
         "tests/fixtures/windswift-slice-cards.json",
         "tests/test_windswift_slice.py"
       ],
@@ -40805,7 +40805,7 @@
       "id": "shadowheart-paid-power-draw",
       "patterns": [
         "quorune/compiler/activation_paid_sacrifice_results.py",
-        "rust/rules-runtime/src/python_paid_sacrifice_amounts.rs",
+        "rust/py-costs/src/python_paid_sacrifice_amounts.rs",
         "tests/fixtures/shadowheart-paid-power-draw-cards.json",
         "tests/test_shadowheart_paid_power_draw.py"
       ],
@@ -40817,7 +40817,7 @@
       "id": "chocobo-knights",
       "patterns": [
         "quorune/compiler/fixed_resolution_characteristics.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/chocobo-knights-cards.json",
         "tests/test_chocobo_knights.py"
       ],
@@ -40833,7 +40833,7 @@
         "quorune/rules/special_node_shapes.py",
         "quorune/rules/transform_capability_shapes.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/ordered_upkeep_power_results.rs",
+        "rust/py-turns-misc/src/ordered_upkeep_power_results.rs",
         "tests/fixtures/surveil-graveyard-transform-cards.json",
         "tests/test_surveil_graveyard_transform.py"
       ],
@@ -40850,7 +40850,7 @@
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/fixed_resolution_characteristic_shapes.py",
         "quorune/rules/resolution_characteristic_shapes.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/unctus-grand-metatect-cards.json",
         "tests/test_unctus_grand_metatect.py"
       ],
@@ -40867,7 +40867,7 @@
         "quorune/excess_damage.py",
         "quorune/replacement_decisions.py",
         "quorune/rules/damage_capability_shapes.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/bottle-cap-blast-cards.json",
         "tests/test_bottle_cap_blast.py"
       ],
@@ -40883,7 +40883,7 @@
         "quorune/rules/chosen_opponent_hand_surplus.py",
         "quorune/semantic_choices/scalar.py",
         "quorune/semantic_runtime/stack_instruction_preparation.py",
-        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "rust/py-scalars-targets/src/python_event_player_draw_templates.rs",
         "tests/fixtures/entry-chosen-opponent-hand-surplus-cards.json",
         "tests/test_entry_chosen_opponent_hand_surplus.py"
       ],
@@ -40897,7 +40897,7 @@
         "quorune/compiler/loyalty_spell_results.py",
         "quorune/rules/loyalty_spell_results.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/sorin-imperious-bloodlord-cards.json",
         "tests/test_sorin_imperious_bloodlord.py"
       ],
@@ -40915,7 +40915,7 @@
         "quorune/rules/hand_library_redraw.py",
         "quorune/rules/redraw_history_damage.py",
         "quorune/semantic_runtime/values.py",
-        "rust/rules-runtime/src/c10_turn_history.rs",
+        "rust/py-costs/src/c10_turn_history.rs",
         "tests/fixtures/molten-psyche-cards.json",
         "tests/test_molten_psyche.py"
       ],
@@ -40931,8 +40931,8 @@
         "quorune/rules/entry_cast_information.py",
         "quorune/rules/noncast_entry_illusion_copy.py",
         "quorune/trigger_discovery.py",
-        "rust/rules-runtime/src/python_token_copy_compiler.rs",
-        "rust/rules-runtime/src/python_token_copy_references.rs",
+        "rust/py-tokens-destroy/src/python_token_copy_compiler.rs",
+        "rust/py-tokens-destroy/src/python_token_copy_references.rs",
         "tests/fixtures/noncast-entry-illusion-copy-cards.json",
         "tests/test_noncast_entry_illusion_copy.py"
       ],
@@ -40945,7 +40945,7 @@
       "patterns": [
         "quorune/compiler/attack_event_results.py",
         "quorune/rules/attack_batches.py",
-        "rust/rules-runtime/src/controller_counter_attack_amount.rs",
+        "rust/py-spells/src/controller_counter_attack_amount.rs",
         "tests/fixtures/curse-of-disturbance-cards.json",
         "tests/test_curse_of_disturbance.py"
       ],
@@ -40958,7 +40958,7 @@
       "patterns": [
         "quorune/compiler/damage_templates.py",
         "quorune/semantic_runtime/damage_replacements.py",
-        "rust/rules-runtime/src/python_source_qualified_damage_double.rs",
+        "rust/py-combat/src/python_source_qualified_damage_double.rs",
         "tests/fixtures/inquisitors-flail-cards.json",
         "tests/test_inquisitors_flail.py"
       ],
@@ -40972,7 +40972,7 @@
         "quorune/compiler/fixed_resolution_characteristics.py",
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/resolution_characteristic_shapes.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/enter-the-avatar-state-cards.json",
         "tests/test_enter_the_avatar_state.py"
       ],
@@ -40986,7 +40986,7 @@
         "quorune/compiler/typed_observer_nodes.py",
         "quorune/rules/attachment_actions.py",
         "quorune/semantic_choices/created_token_counters.py",
-        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "rust/py-combat/src/first_equipped_combat_phase.rs",
         "tests/fixtures/second-cast-created-equipment-choice-cards.json",
         "tests/test_second_cast_created_equipment_choice.py"
       ],
@@ -41001,7 +41001,7 @@
         "quorune/compiler/retained_die_roll.py",
         "quorune/compiler/runtime_templates.py",
         "quorune/rules/retained_die_roll.py",
-        "rust/rules-runtime/src/python_treasure_cast_results.rs",
+        "rust/py-spells/src/python_treasure_cast_results.rs",
         "tests/fixtures/barbarian-class-cards.json",
         "tests/test_barbarian_class.py"
       ],
@@ -41019,7 +41019,7 @@
         "quorune/rules/impulse_access_capability_shapes.py",
         "quorune/rules/noncombat_damage_impulse.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/python_noncombat_opponent_damage_draw.rs",
+        "rust/py-combat/src/python_noncombat_opponent_damage_draw.rs",
         "tests/fixtures/virtue-of-courage-cards.json",
         "tests/test_virtue_of_courage.py"
       ],
@@ -41033,7 +41033,7 @@
         "quorune/compiler/entry_keyword_nodes.py",
         "quorune/compiler/generated_program_identity.py",
         "quorune/compiler/typed_observer_nodes.py",
-        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "rust/py-state/src/python_entry_characteristic_plans.rs",
         "tests/fixtures/tapped-historic-untap-cards.json",
         "tests/test_tapped_historic_untap.py"
       ],
@@ -41047,7 +41047,7 @@
         "quorune/compiler/resolution_effect_templates.py",
         "quorune/rules/stack_target_change_shapes.py",
         "quorune/stack_target_change_model.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/wild-ricochet-cards.json",
         "tests/test_wild_ricochet.py"
       ],
@@ -41063,7 +41063,7 @@
         "quorune/compiler/one_or_more_combat_proliferate.py",
         "quorune/rules/aggregated_arrival_counters.py",
         "quorune/rules/one_or_more_combat_proliferate.py",
-        "rust/rules-runtime/src/python_noncombat_opponent_damage_draw.rs",
+        "rust/py-combat/src/python_noncombat_opponent_damage_draw.rs",
         "tests/fixtures/contaminant-grafter-cards.json",
         "tests/test_contaminant_grafter.py"
       ],
@@ -41076,7 +41076,7 @@
       "patterns": [
         "quorune/compiler/continuous_templates.py",
         "quorune/semantic_runtime/continuous_components.py",
-        "rust/rules-runtime/src/owned_subtype_turn_death.rs",
+        "rust/py-zones/src/owned_subtype_turn_death.rs",
         "tests/fixtures/other-controlled-rat-toxic-cards.json",
         "tests/test_other_controlled_rat_toxic.py"
       ],
@@ -41089,7 +41089,7 @@
       "patterns": [
         "quorune/compiler/committed_nonland_mill.py",
         "quorune/rules/committed_nonland_mill.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/mirelurk-queen-cards.json",
         "tests/test_mirelurk_queen.py"
       ],
@@ -41107,7 +41107,7 @@
         "quorune/semantic_choices/intent_replacement.py",
         "quorune/semantic_runtime/counter_placement_handlers.py",
         "quorune/semantic_runtime/intents.py",
-        "rust/rules-runtime/src/python_c10_zack.rs",
+        "rust/py-turns-misc/src/python_c10_zack.rs",
         "tests/fixtures/scavenged-brawler-cards.json",
         "tests/test_scavenged_brawler.py"
       ],
@@ -41119,7 +41119,7 @@
       "id": "my-precious",
       "patterns": [
         "quorune/rules/attachment_actions.py",
-        "rust/rules-runtime/src/python_attachment_reassignment.rs",
+        "rust/py-tokens-destroy/src/python_attachment_reassignment.rs",
         "tests/fixtures/my-precious-cards.json",
         "tests/test_my_precious.py"
       ],
@@ -41134,7 +41134,7 @@
         "quorune/compiler/typed_observer_nodes.py",
         "quorune/rules/node_capability_shapes.py",
         "quorune/semantic_runtime/fixed_characteristic_settings.py",
-        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "rust/py-combat/src/live_battlefield_count_grammar.rs",
         "tests/fixtures/slime-counter-creature-settings-cards.json",
         "tests/test_slime_counter_creature_settings.py"
       ],
@@ -41148,7 +41148,7 @@
         "quorune/compiler/saga_chapter_nodes.py",
         "quorune/rules/per_player_target_sets.py",
         "quorune/rules/targeted_control_set.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/in-the-darkness-bind-them-cards.json",
         "tests/test_in_the_darkness_bind_them.py"
       ],
@@ -41162,7 +41162,7 @@
         "quorune/compiler/kicked_entry_trigger_nodes.py",
         "quorune/effect_runtime/mixed_owner_library.py",
         "quorune/rules/mixed_owner_library_choice.py",
-        "rust/rules-runtime/src/c8_turn_results.rs",
+        "rust/py-wire/src/c8_turn_results.rs",
         "tests/fixtures/subtlety-cards.json",
         "tests/test_subtlety.py"
       ],
@@ -41180,7 +41180,7 @@
         "quorune/rules/tap_state_capability_shapes.py",
         "quorune/rules/well_rested_untap.py",
         "quorune/semantic_runtime/attached_continuous.py",
-        "rust/rules-runtime/src/python_first_tap_untap.rs",
+        "rust/py-combat/src/python_first_tap_untap.rs",
         "tests/fixtures/well-rested-cards.json",
         "tests/test_well_rested.py"
       ],
@@ -41193,7 +41193,7 @@
       "patterns": [
         "quorune/compiler/qualified_entry_effects.py",
         "quorune/rules/qualified_entry_effects.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/noxious-ghoul-cards.json",
         "tests/test_noxious_ghoul.py"
       ],
@@ -41209,7 +41209,7 @@
         "quorune/rules/library_search_capability_shapes.py",
         "quorune/selection/different_name_search.py",
         "quorune/selection/search_predicates.py",
-        "rust/rules-runtime/src/three_subtype_library.rs",
+        "rust/py-turns-misc/src/three_subtype_library.rs",
         "tests/fixtures/distinct-dragon-search-cards.json",
         "tests/test_distinct_dragon_search.py"
       ],
@@ -41224,7 +41224,7 @@
         "quorune/extra_combat_model.py",
         "quorune/rules/attack_batches.py",
         "quorune/semantic_runtime/extra_combat.py",
-        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "rust/py-combat/src/first_equipped_combat_phase.rs",
         "tests/fixtures/akki-battle-squad-cards.json",
         "tests/test_akki_battle_squad.py"
       ],
@@ -41237,7 +41237,7 @@
       "patterns": [
         "quorune/compiler/hand_entry_templates.py",
         "quorune/compiler/trigger_result_templates.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/composer-of-spring-cards.json",
         "tests/test_composer_of_spring.py"
       ],
@@ -41251,7 +41251,7 @@
         "quorune/compiler/library_search_templates.py",
         "quorune/library_search_model.py",
         "quorune/selection/different_name_search.py",
-        "rust/rules-runtime/src/three_subtype_library.rs",
+        "rust/py-turns-misc/src/three_subtype_library.rs",
         "tests/fixtures/distinct-town-search-cards.json",
         "tests/test_distinct_town_search.py"
       ],
@@ -41266,7 +41266,7 @@
         "quorune/rules/event_player_choice_shapes.py",
         "quorune/rules/event_player_result_shapes.py",
         "quorune/rules/opponent_library_search.py",
-        "rust/rules-runtime/src/library_search_permission.rs",
+        "rust/py-turns-misc/src/library_search_permission.rs",
         "tests/fixtures/opponent-library-search-sacrifice-cards.json",
         "tests/test_opponent_library_search_sacrifice_life.py"
       ],
@@ -41283,7 +41283,7 @@
         "quorune/rules/announced_x_damage_protection.py",
         "quorune/rules/damage_capability_shapes.py",
         "quorune/stack_counter.py",
-        "rust/rules-runtime/src/mixed_stack_counter_target.rs",
+        "rust/py-spells/src/mixed_stack_counter_target.rs",
         "tests/fixtures/banefire-cards.json",
         "tests/test_banefire.py"
       ],
@@ -41297,7 +41297,7 @@
         "quorune/compiler/fixed_public_event_trigger_bindings.py",
         "quorune/compiler/trigger_result_templates.py",
         "quorune/rules/event_damage_sources.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/self-combat-damage-other-opponents-cards.json",
         "tests/test_self_combat_damage_other_opponents.py"
       ],
@@ -41324,7 +41324,7 @@
         "quorune/semantic_runtime/components.py",
         "quorune/semantic_runtime/face_up_admission.py",
         "quorune/zone_transitions.py",
-        "rust/rules-runtime/src/python_attachment_reassignment.rs",
+        "rust/py-tokens-destroy/src/python_attachment_reassignment.rs",
         "tests/fixtures/unable-to-scream-cards.json",
         "tests/test_unable_to_scream.py"
       ],
@@ -41337,7 +41337,7 @@
       "patterns": [
         "quorune/compiler/reanimation_templates.py",
         "quorune/compiler/source_self_effect_templates.py",
-        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "rust/py-zones/src/python_graveyard_return_compiler.rs",
         "tests/fixtures/bounded-death-graveyard-return-cards.json",
         "tests/test_bounded_death_graveyard_return.py"
       ],
@@ -41349,7 +41349,7 @@
       "id": "coppercoat-vanguard",
       "patterns": [
         "quorune/compiler/continuous_templates.py",
-        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "rust/py-combat/src/live_battlefield_count_grammar.rs",
         "tests/fixtures/coppercoat-vanguard-cards.json",
         "tests/test_coppercoat_vanguard.py"
       ],
@@ -41363,7 +41363,7 @@
         "quorune/characteristic_fragments.py",
         "quorune/compiler/upkeep_game_win_nodes.py",
         "quorune/rules/upkeep_game_win.py",
-        "rust/rules-runtime/src/python_victory_scope.rs",
+        "rust/py-state/src/python_victory_scope.rs",
         "tests/fixtures/distinct-demon-upkeep-win-cards.json",
         "tests/test_distinct_demon_upkeep_win.py"
       ],
@@ -41392,7 +41392,7 @@
         "quorune/rules/event_player_result_shapes.py",
         "quorune/rules/source_death_power_rad.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "rust/py-spells/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/source-death-power-rad-cards.json",
         "tests/test_source_death_power_rad.py",
         "tests/test_fixed_token_production.py",
@@ -41411,7 +41411,7 @@
       "patterns": [
         "quorune/compiler/commander_cast_copy_nodes.py",
         "quorune/rules/event_spell_copy.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/archmage-of-echoes-cards.json",
         "tests/test_archmage_of_echoes.py"
       ],
@@ -41428,7 +41428,7 @@
         "quorune/event_counter_reference.py",
         "quorune/rules/discarded_card_exile.py",
         "quorune/rules/token_creation_capability_shapes.py",
-        "rust/rules-runtime/src/c8_turn_results.rs",
+        "rust/py-wire/src/c8_turn_results.rs",
         "tests/fixtures/discard-batch-token-creation-cards.json",
         "tests/test_discard_batch_token_creation.py"
       ],
@@ -41463,7 +41463,7 @@
         "quorune/rules/committed_nonland_mill.py",
         "quorune/rules/fixed_effect_clause_shapes.py",
         "quorune/rules/trigger_limits.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/screeching-scorchbeast-cards.json",
         "tests/test_screeching_scorchbeast.py"
       ],
@@ -41480,7 +41480,7 @@
         "quorune/per_player_query_life_spec.py",
         "quorune/rules/per_player_query_life.py",
         "quorune/semantic_runtime/per_player_query_life.py",
-        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "rust/py-combat/src/python_source_attack_power_stats.rs",
         "tests/fixtures/within-range-cards.json",
         "tests/test_within_range.py"
       ],
@@ -41498,7 +41498,7 @@
         "quorune/rules/controlled_subtype_damage_batch.py",
         "quorune/semantic_choices/optional_effect.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/grouped-combat-opponent-draw-discard-cards.json",
         "tests/test_grouped_combat_opponent_draw_discard.py"
       ],
@@ -41514,7 +41514,7 @@
         "quorune/rules/opponent_hand_threshold_draw.py",
         "quorune/rules/special_node_shapes.py",
         "quorune/semantic_runtime/values.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/bandits-talent-cards.json",
         "tests/test_bandits_talent.py"
       ],
@@ -41533,7 +41533,7 @@
         "quorune/semantic_choices/manifest.py",
         "quorune/semantic_runtime/zone_move_intent.py",
         "quorune/zone_object_state.py",
-        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "rust/py-state/src/python_entry_characteristic_plans.rs",
         "tests/fixtures/scroll-of-fate-cards.json",
         "tests/test_scroll_of_fate.py"
       ],
@@ -41549,7 +41549,7 @@
         "quorune/rules/action_catalog.py",
         "quorune/rules/zone_action_permissions.py",
         "quorune/semantic_runtime/action_permissions.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/titania-natures-force-cards.json",
         "tests/test_titania_natures_force.py"
       ],
@@ -41561,7 +41561,7 @@
       "id": "vicious-rumors",
       "patterns": [
         "quorune/compiler/multisentence_effect_components.py",
-        "rust/rules-runtime/src/c8_turn_results.rs",
+        "rust/py-wire/src/c8_turn_results.rs",
         "tests/fixtures/vicious-rumors-cards.json",
         "tests/test_vicious_rumors.py"
       ],
@@ -41582,7 +41582,7 @@
         "quorune/rules/private_opponent_library_cast_shapes.py",
         "quorune/semantic_choices/fixed_library_selection.py",
         "quorune/zone_object_state.py",
-        "rust/rules-runtime/src/library_search_permission.rs",
+        "rust/py-turns-misc/src/library_search_permission.rs",
         "tests/fixtures/private-opponent-top-two-play-cards.json",
         "tests/test_private_opponent_top_two_play.py"
       ],
@@ -41594,7 +41594,7 @@
       "id": "lilianas-triumph",
       "patterns": [
         "quorune/compiler/resolution_condition_templates.py",
-        "rust/rules-runtime/src/c8_turn_results.rs",
+        "rust/py-wire/src/c8_turn_results.rs",
         "tests/fixtures/lilianas-triumph-cards.json",
         "tests/test_lilianas_triumph.py"
       ],
@@ -41609,7 +41609,7 @@
         "quorune/rules/end_step_draw_then_damage.py",
         "quorune/rules/scheduled_player_shapes.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/end_step_counter_reward.rs",
+        "rust/py-turns-misc/src/end_step_counter_reward.rs",
         "tests/fixtures/end-step-draw-then-damage-cards.json",
         "tests/test_end_step_draw_then_damage.py"
       ],
@@ -41625,7 +41625,7 @@
         "quorune/rules/death_battlefield_return.py",
         "quorune/rules/opposing_death_delayed_return.py",
         "quorune/rules/reanimation_capability_shapes.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/resurrection-orb-cards.json",
         "tests/test_resurrection_orb.py"
       ],
@@ -41641,7 +41641,7 @@
         "quorune/effect_runtime/cast_spell_suspend.py",
         "quorune/rules/capabilities.py",
         "quorune/rules/cast_spell_suspend.py",
-        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "rust/py-state/src/python_zone_transition_model.rs",
         "tests/fixtures/inspiring-refrain-cards.json",
         "tests/test_inspiring_refrain.py"
       ],
@@ -41656,7 +41656,7 @@
         "quorune/compiler/early_typed_event_nodes.py",
         "quorune/rules/combat_artifact_counter_choice.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/inspirit-flagship-vessel-cards.json",
         "tests/test_inspirit_flagship_vessel.py"
       ],
@@ -41672,7 +41672,7 @@
         "quorune/rules/milled_land_return.py",
         "quorune/rules/reanimation_capability_shapes.py",
         "quorune/target_predicates.py",
-        "rust/rules-runtime/src/python_scoped_committed_mill.rs",
+        "rust/py-spells/src/python_scoped_committed_mill.rs",
         "tests/fixtures/milled-land-return-cards.json",
         "tests/test_milled_land_return.py"
       ],
@@ -41687,7 +41687,7 @@
         "quorune/effect_runtime/characteristic_version_dispatch.py",
         "quorune/rules/attacking_target_ability_loss.py",
         "quorune/rules/fixed_resolution_characteristic_shapes.py",
-        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "rust/py-state/src/python_entry_characteristic_plans.rs",
         "tests/fixtures/azure-beastbinder-cards.json",
         "tests/test_azure_beastbinder.py"
       ],
@@ -41701,7 +41701,7 @@
         "quorune/compiler/creature_control_draw_wipe.py",
         "quorune/rules/capabilities.py",
         "quorune/rules/target_player_query_amounts.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/target-creature-count-wipe-cards.json",
         "tests/test_target_creature_count_wipe.py"
       ],
@@ -41717,8 +41717,8 @@
         "quorune/rules/announced_x_control_copy.py",
         "quorune/rules/resolution_condition_shapes.py",
         "quorune/semantic_choices/resolution_condition.py",
-        "rust/rules-runtime/src/python_announced_mana_value_rules.rs",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-zones/src/python_announced_mana_value_rules.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/blue-suns-twilight-cards.json",
         "tests/test_blue_suns_twilight.py"
       ],
@@ -41731,7 +41731,7 @@
       "patterns": [
         "quorune/compiler/target_recipient_results.py",
         "quorune/rules/target_recipient_results.py",
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
         "tests/fixtures/destroy-manifest-dread-recipient-cards.json",
         "tests/test_destroy_manifest_dread_recipient.py"
       ],
@@ -41745,7 +41745,7 @@
         "quorune/compiler/emblem_nodes.py",
         "quorune/emblem_program_model.py",
         "quorune/semantic_runtime/emblem_creation.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/ob-nixilis-reignited-cards.json",
         "tests/test_ob_nixilis_reignited.py"
       ],
@@ -41760,7 +41760,7 @@
         "quorune/rules/island_toughness_return.py",
         "quorune/rules/public_zone_move_capability_shapes.py",
         "quorune/semantic_runtime/values.py",
-        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "rust/py-state/src/python_zone_transition_model.rs",
         "tests/fixtures/spectral-deluge-cards.json",
         "tests/test_spectral_deluge.py"
       ],
@@ -41776,7 +41776,7 @@
         "quorune/rules/lesser_mana_value_death_return.py",
         "quorune/target_predicates.py",
         "quorune/trigger_discovery.py",
-        "rust/rules-runtime/src/death_toughness_return.rs",
+        "rust/py-zones/src/death_toughness_return.rs",
         "tests/fixtures/lesser-mana-value-death-return-cards.json",
         "tests/test_lesser_mana_value_death_return.py"
       ],
@@ -41788,7 +41788,7 @@
       "id": "city-of-death",
       "patterns": [
         "quorune/compiler/direct_target.py",
-        "rust/rules-runtime/src/python_token_copy_compiler.rs",
+        "rust/py-tokens-destroy/src/python_token_copy_compiler.rs",
         "tests/fixtures/city-of-death-cards.json",
         "tests/test_city_of_death.py"
       ],
@@ -41802,7 +41802,7 @@
         "quorune/compiler/attached_granted_ability_nodes.py",
         "quorune/compiler/generated_program_identity.py",
         "quorune/compiler/query_characteristic_templates.py",
-        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "rust/py-wire/src/python_ability_fragment_models.rs",
         "tests/fixtures/bestow-graveyard-creature-count-cards.json",
         "tests/test_bestow_graveyard_creature_count.py"
       ],
@@ -41819,7 +41819,7 @@
         "quorune/rules/whole_hand_discard_shapes.py",
         "quorune/semantic_choices/optional_whole_hand_redraw.py",
         "quorune/semantic_runtime/values.py",
-        "rust/rules-runtime/src/c10_turn_history.rs",
+        "rust/py-costs/src/c10_turn_history.rs",
         "tests/fixtures/knollspine-dragon-cards.json",
         "tests/test_knollspine_dragon.py"
       ],
@@ -41835,7 +41835,7 @@
         "quorune/compiler/whole_hand_discard_templates.py",
         "quorune/rules/optional_whole_hand_redraw.py",
         "quorune/rules/whole_hand_discard_shapes.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/optional-redraw-damage-cards.json",
         "tests/test_optional_redraw_damage.py"
       ],
@@ -41849,7 +41849,7 @@
         "quorune/compiler/qualified_attack_batches.py",
         "quorune/rules/attack_batches.py",
         "quorune/rules/source_attack_legendary_coattacker.py",
-        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "rust/py-combat/src/python_source_attack_power_stats.rs",
         "tests/fixtures/legendary-coattacker-draw-cards.json",
         "tests/test_legendary_coattacker_draw.py"
       ],
@@ -41865,7 +41865,7 @@
         "quorune/public_tap_state_sets.py",
         "quorune/rules/grouped_tapped_merfolk.py",
         "quorune/tap_state.py",
-        "rust/rules-runtime/src/python_stat_untap_templates.rs",
+        "rust/py-combat/src/python_stat_untap_templates.rs",
         "tests/fixtures/grouped-tapped-merfolk-cards.json",
         "tests/test_grouped_tapped_merfolk.py"
       ],
@@ -41885,7 +41885,7 @@
         "quorune/rules/delayed_draw_capability_shapes.py",
         "quorune/rules/same_turn_life_gain_loss.py",
         "quorune/trigger_processing.py",
-        "rust/rules-runtime/src/same_turn_occurrence_draw.rs",
+        "rust/py-turns-misc/src/same_turn_occurrence_draw.rs",
         "tests/fixtures/same-turn-life-gain-loss-cards.json",
         "tests/test_same_turn_life_gain_loss.py"
       ],
@@ -41902,7 +41902,7 @@
         "quorune/semantic_choices/defaults.py",
         "quorune/semantic_choices/discover.py",
         "quorune/semantic_choices/shuffled_nonland_reveal.py",
-        "rust/rules-runtime/src/python_mana_value_exile.rs",
+        "rust/py-costs/src/python_mana_value_exile.rs",
         "tests/fixtures/shuffled-nonland-reveal-cards.json",
         "tests/test_shuffled_nonland_reveal.py"
       ],
@@ -41915,8 +41915,8 @@
       "patterns": [
         "quorune/compiler/counter_placement_templates.py",
         "quorune/rules/counter_placement_capability_shapes.py",
-        "rust/rules-runtime/src/paired_counter_sets.rs",
-        "rust/rules-runtime/src/python_paired_counter_sets.rs",
+        "rust/py-turns-misc/src/paired_counter_sets.rs",
+        "rust/py-turns-misc/src/python_paired_counter_sets.rs",
         "tests/fixtures/midnight-banshee-cards.json",
         "tests/test_midnight_banshee.py"
       ],
@@ -41929,7 +41929,7 @@
       "patterns": [
         "quorune/compiler/fixed_token_production_templates.py",
         "quorune/rules/token_creation_capability_shapes.py",
-        "rust/rules-runtime/src/python_protection_fragments.rs",
+        "rust/py-wire/src/python_protection_fragments.rs",
         "tests/fixtures/targeted-player-creature-token-protection-cards.json",
         "tests/test_targeted_player_creature_token_protection.py"
       ],
@@ -41941,8 +41941,8 @@
       "id": "crawling-infestation-edhrec",
       "patterns": [
         "quorune/compiler/trigger_limit_nodes.py",
-        "rust/rules-runtime/src/owned_graveyard_land_arrivals.rs",
-        "rust/rules-runtime/src/python_owned_graveyard_land_arrivals.rs",
+        "rust/py-zones/src/owned_graveyard_land_arrivals.rs",
+        "rust/py-zones/src/python_owned_graveyard_land_arrivals.rs",
         "tests/fixtures/crawling-infestation-cards.json",
         "tests/test_crawling_infestation.py"
       ],
@@ -41956,7 +41956,7 @@
         "quorune/compiler/fixed_resolution_characteristics.py",
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/resolution_characteristic_shapes.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/biomass-mutation-cards.json",
         "tests/test_biomass_mutation.py"
       ],
@@ -41971,7 +41971,7 @@
         "quorune/library_search_model.py",
         "quorune/selection/search_descriptor_validation.py",
         "quorune/selection/searching.py",
-        "rust/rules-runtime/src/three_subtype_library.rs",
+        "rust/py-turns-misc/src/three_subtype_library.rs",
         "tests/fixtures/long-term-plans-cards.json",
         "tests/test_long_term_plans.py"
       ],
@@ -41984,7 +41984,7 @@
       "patterns": [
         "quorune/compiler/event_player_results.py",
         "quorune/rules/event_player_result_shapes.py",
-        "rust/rules-runtime/src/python_opponent_land_counter.rs",
+        "rust/py-spells/src/python_opponent_land_counter.rs",
         "tests/fixtures/nightshade-harvester-cards.json",
         "tests/test_nightshade_harvester.py"
       ],
@@ -41995,8 +41995,8 @@
     {
       "id": "elspeth-tirel-edhrec",
       "patterns": [
-        "rust/rules-runtime/src/python_destruction_compiler.rs",
-        "rust/rules-runtime/src/python_qualified_destruction.rs",
+        "rust/py-tokens-destroy/src/python_destruction_compiler.rs",
+        "rust/py-tokens-destroy/src/python_qualified_destruction.rs",
         "tests/fixtures/elspeth-tirel-cards.json",
         "tests/test_elspeth_tirel.py"
       ],
@@ -42008,7 +42008,7 @@
       "id": "bath-song-edhrec",
       "patterns": [
         "quorune/rules/any_number_target_shapes.py",
-        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "rust/py-scalars-targets/src/python_outcome_templates.rs",
         "tests/fixtures/bath-song-cards.json",
         "tests/test_bath_song.py"
       ],
@@ -42021,7 +42021,7 @@
       "patterns": [
         "quorune/compiler/occurrence_object_results.py",
         "quorune/rules/tap_state_capability_shapes.py",
-        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "rust/py-combat/src/python_damage_event_bindings.rs",
         "tests/fixtures/wall-of-frost-cards.json",
         "tests/test_wall_of_frost.py"
       ],
@@ -42033,7 +42033,7 @@
       "id": "cayth-famed-mechanist-edhrec",
       "patterns": [
         "quorune/compiler/granted_keyword_event_nodes.py",
-        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "rust/py-wire/src/python_ability_fragment_models.rs",
         "tests/fixtures/cayth-famed-mechanist-cards.json",
         "tests/test_cayth_famed_mechanist.py"
       ],
@@ -42045,7 +42045,7 @@
       "id": "skyknight-squire-edhrec",
       "patterns": [
         "quorune/compiler/fixed_characteristic_settings.py",
-        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "rust/py-combat/src/live_battlefield_count_grammar.rs",
         "tests/fixtures/skyknight-squire-cards.json",
         "tests/test_skyknight_squire.py"
       ],
@@ -42058,7 +42058,7 @@
       "patterns": [
         "quorune/compiler/fixed_stat_multipliers.py",
         "quorune/rules/fixed_stat_multipliers.py",
-        "rust/rules-runtime/src/python_fixed_stat_multiplier.rs",
+        "rust/py-combat/src/python_fixed_stat_multiplier.rs",
         "tests/fixtures/god-eternal-rhonas-cards.json",
         "tests/test_god_eternal_rhonas.py"
       ],
@@ -42070,8 +42070,8 @@
       "id": "stolen-by-the-fae-edhrec",
       "patterns": [
         "quorune/rules/announced_mana_value_target.py",
-        "rust/rules-runtime/src/python_announced_mana_value_compiler.rs",
-        "rust/rules-runtime/src/python_announced_mana_value_rules.rs",
+        "rust/py-zones/src/python_announced_mana_value_compiler.rs",
+        "rust/py-zones/src/python_announced_mana_value_rules.rs",
         "tests/fixtures/stolen-by-the-fae-cards.json",
         "tests/test_stolen_by_the_fae.py"
       ],
@@ -42085,7 +42085,7 @@
         "quorune/compiler/cast_spell_suspend_templates.py",
         "quorune/rules/cast_spell_suspend.py",
         "quorune/rules/closed_effect_program_shapes.py",
-        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "rust/py-state/src/python_zone_transition_model.rs",
         "tests/fixtures/suspended-sentence-cards.json",
         "tests/test_suspended_sentence.py"
       ],
@@ -42098,7 +42098,7 @@
       "patterns": [
         "quorune/compiler/scheduled_player_triggers.py",
         "quorune/rules/scheduled_player_shapes.py",
-        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "rust/py-scalars-targets/src/python_event_player_targets.rs",
         "tests/fixtures/upkeep-random-discard-cards.json",
         "tests/test_upkeep_random_discard.py"
       ],
@@ -42111,8 +42111,8 @@
       "patterns": [
         "quorune/compiler/fixed_effect_payment_templates.py",
         "quorune/rules/blight_model.py",
-        "rust/rules-runtime/src/python_fixed_payment_choices.rs",
-        "rust/rules-runtime/src/python_fixed_payment_shapes.rs",
+        "rust/py-costs/src/python_fixed_payment_choices.rs",
+        "rust/py-costs/src/python_fixed_payment_shapes.rs",
         "tests/fixtures/rush-of-inspiration-cards.json",
         "tests/test_rush_of_inspiration.py"
       ],
@@ -42128,7 +42128,7 @@
         "quorune/resolution_characteristic_model.py",
         "quorune/rules/loyalty_spell_results.py",
         "quorune/rules/resolution_characteristic_shapes.py",
-        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "rust/py-wire/src/python_temporary_interaction_compiler.rs",
         "tests/fixtures/archangel-elspeth-cards.json",
         "tests/test_archangel_elspeth.py"
       ],
@@ -42143,8 +42143,8 @@
         "quorune/event_card_return.py",
         "quorune/rules/graveyard_recycling.py",
         "quorune/rules/player_graveyard_selected_shuffle.py",
-        "rust/rules-runtime/src/c9_reveal_partition.rs",
-        "rust/rules-runtime/src/python_resolution_choice_wires.rs",
+        "rust/py-turns-misc/src/c9_reveal_partition.rs",
+        "rust/py-wire/src/python_resolution_choice_wires.rs",
         "tests/fixtures/gaeas-blessing-cards.json",
         "tests/test_gaeas_blessing.py"
       ],
@@ -42156,7 +42156,7 @@
       "id": "hyldas-crown-counted-draw-edhrec",
       "patterns": [
         "quorune/compiler/live_battlefield_quantities.py",
-        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "rust/py-combat/src/live_battlefield_count_grammar.rs",
         "tests/fixtures/hyldas-crown-counted-draw-cards.json",
         "tests/test_hyldas_crown_counted_draw.py"
       ],
@@ -42185,7 +42185,7 @@
         "quorune/rules/library_selection_capability_shapes.py",
         "quorune/semantic_choices/engine_coordination.py",
         "quorune/semantic_choices/fixed_library_selection.py",
-        "rust/rules-runtime/src/revealed_land_or_draw.rs",
+        "rust/py-spells/src/revealed_land_or_draw.rs",
         "tests/fixtures/defending-land-reveal-cards.json",
         "tests/test_defender_land_reveal.py"
       ],
@@ -42206,7 +42206,7 @@
         "quorune/semantic_choices/library_selection_intent_commit.py",
         "quorune/semantic_runtime/library_selection_intent.py",
         "quorune/variable_library_selection_model.py",
-        "rust/rules-runtime/src/three_subtype_library.rs",
+        "rust/py-turns-misc/src/three_subtype_library.rs",
         "tests/fixtures/revealed-library-window-cards.json",
         "tests/test_revealed_library_windows.py"
       ],
@@ -42226,8 +42226,8 @@
         "quorune/rules/library_search_capability_shapes.py",
         "quorune/rules/named_creature_entry_condition.py",
         "quorune/rules/qualified_library_search.py",
-        "rust/rules-runtime/src/python_power_aggregate.rs",
-        "rust/rules-runtime/src/python_qualified_destruction.rs",
+        "rust/py-combat/src/python_power_aggregate.rs",
+        "rust/py-tokens-destroy/src/python_qualified_destruction.rs",
         "tests/fixtures/tutorial-named-and-stat-trigger-cards.json",
         "tests/test_tutorial_named_and_stat_triggers.py"
       ],
@@ -42248,8 +42248,8 @@
         "quorune/rules/trigger_source_information.py",
         "quorune/semantic_runtime/action_permissions.py",
         "quorune/semantic_runtime/query_effect_amounts.py",
-        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
-        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "rust/py-combat/src/equipped_attacker_power_damage.rs",
+        "rust/py-costs/src/python_activation_price_compiler.rs",
         "tests/fixtures/source-equipment-quantity-cards.json",
         "tests/test_source_equipment_quantity.py"
       ],
@@ -43041,14 +43041,14 @@
         "rust/game-api/Cargo.toml",
         "rust/game-api/src/native_record*.rs",
         "rust/game-api/src/native_record/**",
-        "rust/game-api/src/record_state.rs",
+        "rust/game-api-record-codec/src/record_state.rs",
         "rust/game-api/tests/native_record.rs",
         "rust/rules-runtime/Cargo.toml",
         "rust/mana/**",
         "rust/game-types/**",
         "rust/rules-runtime/src/game/**",
         "rust/native-cli/src/main.rs",
-        "rust/rules-runtime/src/python_game.rs",
+        "rust/python/src/python_game.rs",
         "rust/rules-runtime/tests/artifact_admission.rs",
         "rust/rules-runtime/tests/game_*.rs",
         "rust/rules-runtime/tests/layers_and_combat.rs",
@@ -43231,10 +43231,10 @@
         ".agents/skills/native-migration/assets/snow-mana-controls.json",
         "rust/game-api/src/native_record*.rs",
         "rust/game-api/src/native_record/**",
-        "rust/game-api/src/record_state.rs",
+        "rust/game-api-record-codec/src/record_state.rs",
         "rust/rules-runtime/src/game/**",
         "rust/native-cli/src/main.rs",
-        "rust/rules-runtime/src/python_game.rs",
+        "rust/python/src/python_game.rs",
         "scripts/native_game_pack.py",
         "scripts/native_pack/**",
         "quorune/engine.py",

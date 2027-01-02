@@ -1068,6 +1068,19 @@ jobs:
           cargo test -p np-rules-native
           --locked --no-default-features --features native-game
           --no-fail-fast --lib --tests
+      - name: Run extracted rules crate tests
+        run: |
+          set -euo pipefail
+          mapfile -t crates < <(
+            cargo metadata --no-deps --format-version 1 \
+              | python -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted(p["name"] for p in m["packages"] if p["name"].startswith("np-rules-") and p["name"] != "np-rules-native")))'
+          )
+          test "${#crates[@]}" -gt 0
+          args=()
+          for crate in "${crates[@]}"; do
+            args+=(-p "$crate")
+          done
+          cargo test "${args[@]}" --locked --no-default-features --features native-game --no-fail-fast --lib --tests
       - name: Run actor policy and standalone runner tests
         run: cargo test --locked -p np-ai -p np-native-cli
       - name: Run game-api native-game tests

@@ -1809,6 +1809,7 @@ mod tests {
     fn validate_locked_groups_enforces_same_player_group_structure() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 9 tests use crate::game::* and full ActionsTargetsHost
 #[cfg(any())]
 mod runtime_tests_deferred {
     #[allow(unused_imports)] use crate::game::ext_prelude::*;

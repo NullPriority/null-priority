@@ -260,6 +260,7 @@ mod tests {
     fn unrepresented_combat_and_keyword_ops_fail_closed() {
         panic!("deferred to np-lowering integration test");
     }
+    // UNIQUE-DEFERRED-TO-RUNTIME: unrepresented_combat_and_keyword_ops_fail_closed (requires unextracted np-lowering::instructions::{damage_life,library_hand::manifest,permanent_state})
     #[cfg(any())]
     fn _deferred_unrepresented_combat_and_keyword_ops_fail_closed() {
         let cases: &[(&str, Handler, Value)] = &[

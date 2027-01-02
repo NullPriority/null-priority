@@ -152,6 +152,7 @@ mod tests {
     fn entwined_land_allowance_stays_in_its_single_untargeted_mode() {
         panic!("deferred to np-lowering integration test");
     }
+    // UNIQUE-DEFERRED-TO-RUNTIME: entwined_land_allowance_stays_in_its_single_untargeted_mode (requires np-lowering::lower_modes)
     #[cfg(any())]
     fn _deferred_entwined_land_allowance_stays_in_its_single_untargeted_mode() {
         let effect=json!({"op":"grant_cast_permission","additional_land_plays":2,"player":"$controller","schema_version":1});

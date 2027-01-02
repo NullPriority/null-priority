@@ -957,6 +957,7 @@ mod tests {
     fn bands_with_other_needs_a_second_matching_counterpart_for_damage_control() {}
 }
 
+// UNIQUE-DEFERRED-TO-RUNTIME: 18 tests use crate::game::* and runtime combat/layer host
 #[cfg(any())]
 mod runtime_tests_deferred {
     use super::*;
