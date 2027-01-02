@@ -1015,22 +1015,28 @@ impl AdditiveValues {
         )
     }
 
-    fn apply_grant(&mut self, ability: &GrantedAbility, timestamp: u64) {
+    fn apply_grant(&mut self, ability: &GrantedAbility, timestamp: u64) -> Result<(), Error> {
         if let GrantedAbility::Toxic { value } = ability {
-            self.granted_toxic = self.granted_toxic.saturating_add(*value);
+            self.granted_toxic = self.granted_toxic.checked_add(*value).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "granted toxic value exceeds the supported integer range",
+                )
+            })?;
         }
         if let GrantedAbility::HexproofFrom { quality } = ability {
             push_unique(&mut self.hexproof_from_qualities, *quality);
             if let HexproofQuality::Color { color } = quality {
                 push_unique(&mut self.hexproof_from, *color);
             }
-            return;
+            return Ok(());
         }
         if ability.is_ward() {
             self.ward_grants.push((timestamp, ability.clone()));
         } else {
             push_unique(&mut self.granted_abilities, ability.clone());
         }
+        Ok(())
     }
 
     fn apply_protection(&mut self, qualities: &[ProtectionQuality]) {
@@ -1640,7 +1646,7 @@ where
                 }
             }
             for granted in &qualified.granted_abilities {
-                values.apply_grant(granted, timestamp);
+                values.apply_grant(granted, timestamp)?;
             }
         }
         for granted in &qualified.granted_abilities {
@@ -1669,7 +1675,7 @@ where
         && early.ability_loss_at.is_none_or(|loss| timestamp >= loss)
     {
         for granted in &effect.modifier.granted_abilities {
-            values.apply_grant(granted, timestamp);
+            values.apply_grant(granted, timestamp)?;
         }
     }
     for granted in &effect.modifier.granted_abilities {
@@ -1914,7 +1920,7 @@ pub(super) fn current_values_with_base_power(host: &dyn LayerHost, state: &State
     if card.face_down && early.ability_loss_at.is_none()
         && state.face_down_form(card.reference()).is_some_and(|form| form.grants_ward_two())
     {
-        values.apply_grant(&GrantedAbility::WardGeneric { mana_cost: 2 }, card.timestamp);
+        values.apply_grant(&GrantedAbility::WardGeneric { mana_cost: 2 }, card.timestamp)?;
     }
     let earlier = PredicateFacts::before_modifiers(card, early);
     let timed = || {
@@ -2276,7 +2282,7 @@ pub(super) fn current_values_with_base_power(host: &dyn LayerHost, state: &State
                 if !matches!(granted, GrantedAbility::HexproofFrom { .. })
                     || last_hexproof_loss.is_none_or(|loss| timestamp > loss)
                 {
-                    values.apply_grant(granted, timestamp);
+                    values.apply_grant(granted, timestamp)?;
                 }
             }
         }
@@ -4370,6 +4376,30 @@ mod tests {
         assert!(stacked_wards.is_valid());
         assert!(stacked_wards.requires_v6());
         assert!(stacked_wards.validate().is_ok());
+    }
+    #[test]
+    fn apply_grant_rejects_granted_toxic_overflow() {
+        let mut values = AdditiveValues {
+            attachment_protection_exception: None,
+            stats: (None, None),
+            keywords: Vec::new(),
+            protection: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            granted_abilities: Vec::new(),
+            ward_grants: Vec::new(),
+            granted_toxic: 0,
+            declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
+        };
+        values
+            .apply_grant(&GrantedAbility::Toxic { value: u32::MAX }, 1)
+            .expect("initial u32::MAX toxic grant should succeed");
+        let err = values
+            .apply_grant(&GrantedAbility::Toxic { value: 1 }, 2)
+            .expect_err("toxic overflow should return Err");
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert_eq!(values.granted_toxic, u32::MAX);
     }
     #[test]
     #[ignore = "requires full np-rules-native runtime host"]

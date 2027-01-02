@@ -40,7 +40,7 @@ use crate::game::wire::{Action, Error, ErrorCode, Offer, Selection};
 use crate::priority::{RoundAdvance, announce_priority_pass, plan_consecutive_pass};
 use serde::{Deserialize, Serialize};
 
-pub const DRIVE_GUARD_LIMIT: u32 = 4096;
+pub const DRIVE_GUARD_LIMIT: u32 = 8192;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

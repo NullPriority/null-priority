@@ -829,7 +829,7 @@ struct VisitKey {
     phase: u8,
     bucket_idx: usize,
     min_feeder: usize,
-    counts: Vec<u16>,
+    counts: Vec<u32>,
     pool: Pool,
     snow_pool: Pool,
     life_loss: i64,
@@ -858,7 +858,7 @@ struct SolverCtx<'a> {
 }
 
 impl SolverCtx<'_> {
-    fn optimistic_reachable(&self, pool: Pool, snow_pool: Pool, counts: &[u16]) -> bool {
+    fn optimistic_reachable(&self, pool: Pool, snow_pool: Pool, counts: &[u32]) -> bool {
         let total_pool = pool_sum_i128(pool);
         let mut deficit = [0i64; 6];
         let mut total_deficit = 0i128;
@@ -946,7 +946,7 @@ impl SolverCtx<'_> {
         &self,
         leftover_pool: Pool,
         leftover_snow: Pool,
-        counts: &[u16],
+        counts: &[u32],
         life_paid: i64,
         life_loss: i64,
     ) -> (u16, i64) {
@@ -958,7 +958,7 @@ impl SolverCtx<'_> {
         // Build remaining sources from bucket counts.
         let mut remaining_sources: Vec<SolverSource> = Vec::new();
         for (bi, bucket) in self.buckets.iter().enumerate() {
-            let rem = usize::from(counts[bi]);
+            let rem = usize::try_from(counts[bi]).expect("bucket count fits usize");
             let start = bucket.source_ids.len() - rem;
             for &sid in &bucket.source_ids[start..] {
                 remaining_sources.push(SolverSource {
@@ -1055,7 +1055,7 @@ impl SolverCtx<'_> {
         &mut self,
         pool: Pool,
         snow_pool: Pool,
-        counts: &[u16],
+        counts: &[u32],
         steps: &[SolverStep],
         mut score: PlanScore,
         life_paid: i64,
@@ -1137,7 +1137,7 @@ impl SolverCtx<'_> {
         start_pos: usize,
         pool: Pool,
         snow_pool: Pool,
-        counts: &mut [u16],
+        counts: &mut [u32],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
@@ -1200,7 +1200,8 @@ impl SolverCtx<'_> {
                 continue;
             }
             let bucket = &self.buckets[bi];
-            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+            let sid = bucket.source_ids[bucket.source_ids.len()
+                - usize::try_from(counts[bi]).expect("bucket count fits usize")];
             for (mi, mode) in bucket.modes.iter().enumerate() {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
@@ -1293,7 +1294,8 @@ impl SolverCtx<'_> {
                 else {
                     continue;
                 };
-                let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+                let sid = bucket.source_ids[bucket.source_ids.len()
+                - usize::try_from(counts[bi]).expect("bucket count fits usize")];
                 let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
                     continue;
                 };
@@ -1335,7 +1337,7 @@ impl SolverCtx<'_> {
         min_feeder: usize,
         pool: Pool,
         snow_pool: Pool,
-        counts: &mut [u16],
+        counts: &mut [u32],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
@@ -1371,7 +1373,8 @@ impl SolverCtx<'_> {
                 continue;
             }
             let bucket = &self.buckets[bi];
-            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+            let sid = bucket.source_ids[bucket.source_ids.len()
+                - usize::try_from(counts[bi]).expect("bucket count fits usize")];
             for (mi, mode) in bucket.modes.iter().enumerate() {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
@@ -1450,7 +1453,8 @@ impl SolverCtx<'_> {
                     else {
                         continue;
                     };
-                    let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(counts[bi])];
+                    let sid = bucket.source_ids[bucket.source_ids.len()
+                - usize::try_from(counts[bi]).expect("bucket count fits usize")];
                     let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
                         continue;
                     };
@@ -1538,7 +1542,7 @@ impl SolverCtx<'_> {
         u_pos: usize,
         pool: Pool,
         snow_pool: Pool,
-        counts: &mut [u16],
+        counts: &mut [u32],
         steps: &mut Vec<SolverStep>,
         score: PlanScore,
         life_paid: i64,
@@ -1622,7 +1626,8 @@ impl SolverCtx<'_> {
             else {
                 continue;
             };
-            let sid = bucket.source_ids[bucket.source_ids.len() - usize::from(avail)];
+            let sid = bucket.source_ids
+                [bucket.source_ids.len() - usize::try_from(avail).expect("bucket count fits usize")];
             let Some(next_pool) = checked_add_pools(pool, mode.gain) else {
                 continue;
             };
@@ -1657,6 +1662,13 @@ impl SolverCtx<'_> {
         // Skip remaining sources in this bucket.
         self.visit_phase_b(u_pos + 1, pool, snow_pool, counts, steps, score, life_paid);
     }
+}
+
+fn bucket_counts(buckets: &[CollapsedBucket]) -> Result<Vec<u32>, SolverStatus> {
+    buckets
+        .iter()
+        .map(|b| u32::try_from(b.source_ids.len()).map_err(|_| SolverStatus::BudgetExceeded))
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1725,10 +1737,17 @@ fn solve_inner_report(
         )
     });
 
-    let mut counts: Vec<u16> = buckets
-        .iter()
-        .map(|b| b.source_ids.len().min(u16::MAX as usize) as u16)
-        .collect();
+    let mut counts = match bucket_counts(&buckets) {
+        Ok(counts) => counts,
+        Err(status) => {
+            return SolverReport {
+                status,
+                solution: None,
+                visits: 0,
+                budget_exceeded: true,
+            };
+        }
+    };
     let mut ctx = SolverCtx {
         unique_unpriced_paths: priced_indices.is_empty()
             && buckets.iter().all(|bucket| bucket.modes.len() == 1),
@@ -3252,5 +3271,100 @@ mod tests {
         assert!(rep.budget_exceeded);
         assert!(rep.has_incumbent());
         assert!(!rep.is_optimal());
+    }
+
+    #[test]
+    fn bucket_counts_widen_beyond_u16_max_without_truncation() {
+        const TOTAL: usize = 70_000;
+        let mut sources = Vec::with_capacity(TOTAL);
+        sources.push(SolverSource {
+            id: 42,
+            ref_rank: 0,
+            class_id: 0,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 0, 0, 0, 1, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 0,
+                life_payment_only: 0,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 2,
+            }],
+        });
+        for _ in 1..TOTAL {
+            let mut s = sources[0].clone();
+            s.id = 1;
+            s.ref_rank = 1;
+            sources.push(s);
+        }
+        let buckets = build_buckets(&sources);
+        assert_eq!(buckets.len(), 1);
+        let counts = bucket_counts(&buckets).expect("70_000 fits in u32");
+        assert_eq!(counts, vec![70_000u32]);
+
+        let demand_exact = SolverDemand {
+            fixed: [0; 6],
+            generic: 70_000,
+            reserve: [0; 6],
+        };
+        let demand_over = SolverDemand {
+            fixed: [0; 6],
+            generic: 70_001,
+            reserve: [0; 6],
+        };
+        let ctx_exact = SolverCtx {
+            buckets: &buckets,
+            priced_indices: Vec::new(),
+            unpriced_indices: vec![0],
+            unique_unpriced_paths: true,
+            primary: demand_exact,
+            required: [0; 6],
+            snow_required: 0,
+            followups: &[],
+            scarcity: [2; 6],
+            life_budget: None,
+            max_life_loss: None,
+            visit_limit: VISIT_LIMIT,
+            visits: 0,
+            budget_exceeded: false,
+            followup_budget_exceeded: Cell::new(false),
+            visited: HashMap::new(),
+            best: None,
+            evaluate_followups: false,
+        };
+        assert!(ctx_exact.optimistic_reachable([0; 6], [0; 6], &counts));
+        let ctx_over = SolverCtx {
+            primary: demand_over,
+            ..ctx_exact
+        };
+        assert!(!ctx_over.optimistic_reachable([0; 6], [0; 6], &counts));
+
+        // Solving for {1} must index `source_ids[70_000 - 70_000] == 42`,
+        // not the truncated `source_ids[70_000 - 65_535] == 1`.
+        let rep = solve_inner_report(
+            [0; 6],
+            [0; 6],
+            &sources,
+            SolverDemand {
+                fixed: [0; 6],
+                generic: 1,
+                reserve: [0; 6],
+            },
+            0,
+            &[],
+            [2; 6],
+            None,
+            None,
+            VISIT_LIMIT,
+            false,
+        );
+        assert_eq!(rep.status, SolverStatus::Optimal);
+        let sol = rep.solution.expect("expected optimal solution");
+        assert_eq!(sol.steps.len(), 1);
+        assert_eq!(sol.steps[0].source_id, 42);
     }
 }

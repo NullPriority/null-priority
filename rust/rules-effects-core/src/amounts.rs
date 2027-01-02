@@ -812,14 +812,7 @@ fn read_query_raw(
             if card.zone != Zone::Battlefield || card.phased_out {
                 return Ok(None);
             }
-            let count = card
-                .counters
-                .values()
-                .copied()
-                .fold(0u32, u32::saturating_add);
-            i32::try_from(count)
-                .map(Some)
-                .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
+            sum_source_counters(card.counters.values().copied()).map(Some)
         }
         QueryDomain::SourceStat { characteristic } => {
             let Some(source) = context.source else {
@@ -2075,6 +2068,15 @@ pub fn paid_sacrifice_receipt<'a>(
     Ok((object.object, receipt))
 }
 
+fn sum_source_counters(values: impl IntoIterator<Item = u32>) -> Result<i32, Error> {
+    let count = values
+        .into_iter()
+        .try_fold(0u32, u32::checked_add)
+        .ok_or_else(|| invalid_state("source counter quantity exceeds u32 range"))?;
+    i32::try_from(count)
+        .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2176,5 +2178,16 @@ mod tests {
     #[test]
     #[ignore = "requires full np-rules-native integration harness"]
     fn cast_mana_color_count_counts_distinct_wubrg_colors_only() {}
+
+    #[test]
+    fn sum_source_counters_rejects_u32_overflow_instead_of_clamping() {
+        assert_eq!(super::sum_source_counters([2, 3, 5]).unwrap(), 10);
+        let err = super::sum_source_counters([u32::MAX, 1])
+            .expect_err("counter sum exceeding u32::MAX must return an error");
+        assert!(format!("{err:?}").contains("source counter quantity exceeds u32 range"));
+        let err = super::sum_source_counters([i32::MAX as u32, 1])
+            .expect_err("counter sum exceeding i32::MAX must return an error");
+        assert!(format!("{err:?}").contains("source counter quantity exceeds signed i32 range"));
+    }
 
 }

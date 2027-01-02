@@ -13,7 +13,9 @@ use std::collections::HashMap;
 
     pub const EFFECTIVE_CARD_CACHE_ABI: u32 = 1;
 
-    const MAX_ENGINE_CACHES: usize = 64;
+    // `prune_dead_engines` drops dead weakrefs first and falls back to clearing
+    // all live entries when exceeded (not LRU). Each store is bounded per-engine.
+    const MAX_ENGINE_CACHES: usize = 128;
     const MAX_BATTLEFIELD_PERMANENTS: usize = 96;
     const MAX_COMMAND_CARDS: usize = 16;
     const MAX_CONTINUOUS_EFFECTS: usize = 64;

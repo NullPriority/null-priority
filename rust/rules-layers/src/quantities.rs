@@ -362,11 +362,10 @@ pub fn read_quantity_wide(host: &dyn LayerHost, state: &State,
             let Some(card) = battlefield_object(host, state, source)? else {
                 return Ok(None);
             };
-            let count = card
-                .counters
-                .values()
-                .copied()
-                .fold(0u32, u32::saturating_add);
+            let count = checked_sum_u32(
+                card.counters.values().copied(),
+                "source counter total exceeds the supported integer range",
+            )?;
             Ok(Some(i64::from(count)))
         }
         QueryDomain::SourceStat { characteristic } => {
@@ -676,11 +675,10 @@ pub fn read_quantity_wide(host: &dyn LayerHost, state: &State,
             if recipient.phased_out {
                 return Ok(None);
             }
-            let count = recipient
-                .counters
-                .values()
-                .copied()
-                .fold(0u32, u32::saturating_add);
+            let count = checked_sum_u32(
+                recipient.counters.values().copied(),
+                "attached object counter total exceeds the supported integer range",
+            )?;
             Ok(Some(i64::from(count)))
         }
         QueryDomain::AttachedObjectManaValue => {
@@ -1082,6 +1080,12 @@ pub(crate) fn checked_add_i64(lhs: i64, rhs: i64, detail: &'static str) -> Resul
     lhs.checked_add(rhs).ok_or_else(|| invalid_state(detail))
 }
 
+fn checked_sum_u32(values: impl IntoIterator<Item = u32>, detail: &'static str) -> Result<u32, Error> {
+    values
+        .into_iter()
+        .try_fold(0u32, |acc, value| acc.checked_add(value).ok_or_else(|| invalid_state(detail)))
+}
+
 #[allow(dead_code)]
 pub(crate) fn checked_mul_i64(lhs: i64, rhs: i64, detail: &'static str) -> Result<i64, Error> {
     lhs.checked_mul(rhs).ok_or_else(|| invalid_state(detail))
@@ -1460,7 +1464,9 @@ pub fn controller_largest_creature_type_group(host: &dyn LayerHost, state: &Stat
             continue;
         }
         if facts.all_creature_types {
-            changelings = changelings.saturating_add(1);
+            changelings = changelings
+                .checked_add(1)
+                .ok_or_else(|| invalid_state("changeling count exceeds the supported integer range"))?;
         } else {
             let mut seen = BTreeSet::new();
             for subtype in &facts.subtypes {
@@ -1475,7 +1481,9 @@ pub fn controller_largest_creature_type_group(host: &dyn LayerHost, state: &Stat
         }
     }
     let max_named = subtype_counts.values().copied().max().unwrap_or(0);
-    Ok(max_named.saturating_add(changelings))
+    max_named
+        .checked_add(changelings)
+        .ok_or_else(|| invalid_state("creature type group count exceeds the supported integer range"))
 }
 
 /// The payment and effect phases can inspect completed characteristics.
@@ -1911,13 +1919,15 @@ pub fn public_condition_holds(host: &dyn LayerHost, state: &State,
             let source = context
                 .source
                 .ok_or_else(|| invalid_state("counter condition requires its exact source"))?;
-            Ok(battlefield_object(host, state, source)?.is_some_and(|card| {
-                card.counters
-                    .values()
-                    .copied()
-                    .fold(0u32, u32::saturating_add)
-                    >= *minimum
-            }))
+            Ok(match battlefield_object(host, state, source)? {
+                Some(card) => {
+                    checked_sum_u32(
+                        card.counters.values().copied(),
+                        "source counter total exceeds the supported integer range",
+                    )? >= *minimum
+                }
+                None => false,
+            })
         }
         PublicCondition::UpkeepParticipantHandCount {
             comparison,
@@ -1969,9 +1979,13 @@ pub fn public_condition_holds(host: &dyn LayerHost, state: &State,
             let mut total = 0u32;
             for row in prev_rows {
                 if let EventKind::SpellCast { seat, .. } = &row.kind {
-                    total = total.saturating_add(1);
+                    total = total.checked_add(1).ok_or_else(|| {
+                        invalid_state("previous turn spell count exceeds the supported integer range")
+                    })?;
                     let entry = counts.entry(*seat).or_insert(0);
-                    *entry = entry.saturating_add(1);
+                    *entry = entry.checked_add(1).ok_or_else(|| {
+                        invalid_state("previous turn spell count exceeds the supported integer range")
+                    })?;
                 }
             }
             Ok(match mode {
@@ -2110,7 +2124,9 @@ pub fn public_condition_holds(host: &dyn LayerHost, state: &State,
                         let idx = card_color.index();
                         if !seen[idx] {
                             seen[idx] = true;
-                            counts[idx] = counts[idx].saturating_add(1);
+                            counts[idx] = counts[idx].checked_add(1).ok_or_else(|| {
+                                invalid_state("permanent color count exceeds the supported integer range")
+                            })?;
                         }
                     }
                 }
@@ -4127,6 +4143,17 @@ fn unsupported(detail: &'static str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_sum_u32_rejects_overflow() {
+        assert_eq!(checked_sum_u32([2, 3, 4], "overflow").unwrap(), 9);
+        assert_eq!(checked_sum_u32([], "overflow").unwrap(), 0);
+        let err = checked_sum_u32([u32::MAX, 1], "counter sum overflow")
+            .expect_err("counter sum overflow should return Err");
+        assert_eq!(err.code, ErrorCode::InvalidState);
+    }
+
     // Runtime-fixture tests below require full `np-rules-native` (`State::from_fixture` /
     // `events` / `scheduler` / `actions` / `effects`). Originals stay intact in
     // `rust/rules-runtime/src/game/layers/`.

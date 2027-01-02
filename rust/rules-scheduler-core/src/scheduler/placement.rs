@@ -785,6 +785,12 @@ pub fn place_casualty_copies(
     Ok(())
 }
 
+fn storm_total_copies(instances: usize, copies_per_trigger: usize) -> Result<usize, Error> {
+    instances
+        .checked_mul(copies_per_trigger)
+        .ok_or_else(|| invalid_state("storm copy count exceeds range"))
+}
+
 /// CR 702.40: Place real `ObjectKind::Copy` stack spell copies for each
 /// Storm instance and earlier committed `SpellCast` this turn. Copies carry
 /// `action_announcement: None` so they never increment storm count or trigger
@@ -820,9 +826,7 @@ fn place_storm_copies(
             entry.object.targets.clone(),
         )
     };
-    let total_copies = hooks
-        .storm_instances
-        .saturating_mul(hooks.storm_copies_per_trigger);
+    let total_copies = storm_total_copies(hooks.storm_instances, hooks.storm_copies_per_trigger)?;
     if total_copies == 0 {
         return Ok(());
     }
@@ -2665,4 +2669,13 @@ mod tests {
     #[test]
     #[ignore = "requires full np-rules-native runtime"]
     fn place_casualty_copies_creates_one_non_recursive_copy_per_paid_instance() {}
+
+    #[test]
+    fn storm_total_copies_rejects_overflow_instead_of_clamping() {
+        assert_eq!(super::storm_total_copies(0, usize::MAX).unwrap(), 0);
+        assert_eq!(super::storm_total_copies(3, 4).unwrap(), 12);
+        let err = super::storm_total_copies(usize::MAX, 2)
+            .expect_err("overflowing storm copy count must return an error");
+        assert!(format!("{err:?}").contains("storm copy count exceeds range"));
+    }
 }

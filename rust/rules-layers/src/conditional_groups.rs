@@ -306,10 +306,26 @@ fn fold_member(
     out: &mut EvaluatedGroupEffects,
     member: &ConditionalGroupMember,
     source_controller: SeatId,
-) {
+) -> Result<(), Error> {
     let base_mod = &member.modifier.base.modifier;
-    out.power_delta = out.power_delta.saturating_add(base_mod.power);
-    out.toughness_delta = out.toughness_delta.saturating_add(base_mod.toughness);
+    out.power_delta = out
+        .power_delta
+        .checked_add(base_mod.power)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "conditional group power delta exceeds the supported integer range",
+            )
+        })?;
+    out.toughness_delta = out
+        .toughness_delta
+        .checked_add(base_mod.toughness)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "conditional group toughness delta exceeds the supported integer range",
+            )
+        })?;
 
     for keyword in &base_mod.keywords {
         if !out.keywords.contains(keyword) {
@@ -374,6 +390,7 @@ fn fold_member(
     out.untap_policy = merge_untap_policies(out.untap_policy, member.untap_policy);
     out.all_creature_types |= member.modifier.all_creature_types;
     out.matched_roles.push(member.role);
+    Ok(())
 }
 
 /// Evaluate a conditional recipient group using a caller-supplied condition predicate.
@@ -404,7 +421,8 @@ where
             .effective_condition()
             .is_none_or(&mut condition_holds);
         if active {
-            fold_member(&mut out, member, ctx.source_controller);
+            fold_member(&mut out, member, ctx.source_controller)
+                .unwrap_or_else(|err| panic!("{err:?}"));
         }
     }
     out
@@ -440,7 +458,7 @@ pub fn evaluate_conditional_group_for_recipient(host: &dyn LayerHost,
             None => true,
         };
         if active {
-            fold_member(&mut out, member, ctx.source_controller);
+            fold_member(&mut out, member, ctx.source_controller)?;
         }
     }
     Ok(out)
@@ -924,5 +942,35 @@ mod tests {
         assert_eq!(all_on.power_delta, 3);
         assert_eq!(all_on.toughness_delta, 3);
         assert_eq!(all_on.keywords, vec![Keyword::Trample]);
+    }
+
+    #[test]
+    fn fold_member_rejects_power_and_toughness_overflow() {
+        let p0 = SeatId(0);
+        let mut power_out = EvaluatedGroupEffects {
+            power_delta: i32::MAX,
+            ..EvaluatedGroupEffects::default()
+        };
+        let plus_one_power = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::Source,
+            qualified(1, 0, vec![], None),
+        );
+        let err = fold_member(&mut power_out, &plus_one_power, p0)
+            .expect_err("power overflow should return Err");
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert_eq!(power_out.power_delta, i32::MAX);
+
+        let mut toughness_out = EvaluatedGroupEffects {
+            toughness_delta: i32::MIN,
+            ..EvaluatedGroupEffects::default()
+        };
+        let minus_one_toughness = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::Source,
+            qualified(0, -1, vec![], None),
+        );
+        let err = fold_member(&mut toughness_out, &minus_one_toughness, p0)
+            .expect_err("toughness underflow should return Err");
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert_eq!(toughness_out.toughness_delta, i32::MIN);
     }
 }

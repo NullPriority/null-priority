@@ -25,10 +25,14 @@ impl HandLimit {
     /// Apply a signed hand-size modifier, clamping limited results at a floor of 0.
     /// `Unlimited` remains `Unlimited` (CR 402.2).
     pub(crate) fn with_delta(self, delta: i64) -> Self {
+        self.with_delta_wide(i128::from(delta))
+    }
+
+    fn with_delta_wide(self, delta: i128) -> Self {
         match self {
             Self::Unlimited => Self::Unlimited,
             Self::Limited(current) => {
-                let base = i64::try_from(current).unwrap_or(i64::MAX);
+                let base = i128::try_from(current).unwrap_or(i128::MAX);
                 let adjusted = base.saturating_add(delta).max(0);
                 Self::Limited(usize::try_from(adjusted).unwrap_or(usize::MAX))
             }
@@ -56,10 +60,14 @@ fn apply_hand_limit_modifiers(
     if let Some(fixed) = fixed_override {
         limit = limit.with_fixed(fixed);
     }
-    // Sum signed deltas before clamping to 0 so modifier order never changes the result.
+    // Sum signed deltas in i128 before clamping to 0 so modifier order and large
+    // cancelling deltas never lose precision.
     if !deltas.is_empty() {
-        let total_delta = deltas.iter().copied().fold(0i64, i64::saturating_add);
-        limit = limit.with_delta(total_delta);
+        let total_delta = deltas
+            .iter()
+            .copied()
+            .fold(0i128, |acc, delta| acc.saturating_add(i128::from(delta)));
+        limit = limit.with_delta_wide(total_delta);
     }
     for &floor in floors {
         limit = limit.with_floor(floor);
@@ -98,15 +106,15 @@ pub fn hand_limit(host: &dyn LayerHost,
         np_rules_state_data::events::EventKind::UnlimitedHandSizeGranted {player,timestamp} if player==seat => Some(timestamp),
         _ => None,
     });
-    let mut value = lasting.is_none().then(||i64::try_from(baseline).unwrap_or(i64::MAX));
+    let mut value = lasting.is_none().then(|| i128::try_from(baseline).unwrap_or(i128::MAX));
     for (timestamp, rule) in rules {
         if lasting.is_some_and(|grant|timestamp<=grant) {continue;}
         match rule {
             AbilityKind::UnlimitedHandSize | AbilityKind::UnlimitedHandSizeAllPlayers => value = None,
-            AbilityKind::LinkedOpponentHandSize { amount } => value = Some(i64::from(*amount)),
-            AbilityKind::FixedHandSize { maximum } => value = Some(i64::from(*maximum)),
+            AbilityKind::LinkedOpponentHandSize { amount } => value = Some(i128::from(*amount)),
+            AbilityKind::FixedHandSize { maximum } => value = Some(i128::from(*maximum)),
             AbilityKind::HandSizeAdjustment { delta, .. } => {
-                value = value.map(|n| n.saturating_add(*delta));
+                value = value.map(|n| n.saturating_add(i128::from(*delta)));
             }
             _ => unreachable!(),
         }
@@ -155,6 +163,45 @@ mod tests {
                 .with_fixed(0)
                 .with_delta(-7)
                 .with_floor(10),
+            HandLimit::Unlimited
+        );
+    }
+    #[test]
+    fn cancelling_extreme_deltas_preserve_exact_baseline() {
+        assert_eq!(
+            apply_hand_limit_modifiers(
+                HandLimit::Limited(7),
+                None,
+                &[i64::MAX, -i64::MAX],
+                &[],
+            ),
+            HandLimit::Limited(7)
+        );
+        assert_eq!(
+            apply_hand_limit_modifiers(
+                HandLimit::Limited(7),
+                None,
+                &[i64::MAX, 5, -i64::MAX],
+                &[],
+            ),
+            HandLimit::Limited(12)
+        );
+        assert_eq!(
+            apply_hand_limit_modifiers(
+                HandLimit::Limited(7),
+                None,
+                &[i64::MAX, i64::MAX, -i64::MAX, -i64::MAX],
+                &[],
+            ),
+            HandLimit::Limited(7)
+        );
+        assert_eq!(
+            apply_hand_limit_modifiers(
+                HandLimit::Unlimited,
+                None,
+                &[i64::MAX, -i64::MAX],
+                &[10],
+            ),
             HandLimit::Unlimited
         );
     }
